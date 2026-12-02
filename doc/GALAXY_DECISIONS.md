@@ -1,6 +1,6 @@
 # 星系改造 · 四个前置决策
 
-> 对应 [GALAXY_GAP_REVIEW.md §6](./GALAXY_GAP_REVIEW.md) 的四个阻塞项。
+> 对应缺口复核中列出的四个阻塞项。
 > 每个决策给出可选项、影响面、默认推荐与验收方式。
 > **这四个定完，P0 才能开工。**
 
@@ -281,10 +281,9 @@ pnpm run smoke:cycle  # 周目作用域与隔离
 zh-CN 与 en，本次已补齐 zh-TW / de / ru / ko / ja / es-LA。
 
 **遗留**：de / ru / ko / ja / es-LA 的 57 个星系文案暂为英文占位（已标记 TODO），
-以及 193 条历史 i18n 缺口——见 [GALAXY_GAP_REVIEW_2.md §7](./GALAXY_GAP_REVIEW_2.md)。
+以及 193 条历史 i18n 缺口。
 
-> 第二轮复核见 [GALAXY_GAP_REVIEW_2.md](./GALAXY_GAP_REVIEW_2.md)：
-> 单机 localStorage 上限、名称本地化、全局累加器饿死等新发现。
+> 第二轮复核补充发现：单机 localStorage 上限、名称本地化、全局累加器饿死等问题。
 
 ---
 

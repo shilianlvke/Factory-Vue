@@ -11,9 +11,7 @@
 > 多段任务状态机、自由曲速代价、星门争夺、扫描分级、派系经济、世界事件、配置与验收标准。
 >
 > 📊 **具体数值与可直接粘贴的 config 见 [GALAXY_BALANCE.md](./GALAXY_BALANCE.md)**；
-> 🖼️ **界面与交互见 [GALAXY_UI_SPEC.md](./GALAXY_UI_SPEC.md)**；
-> 🔍 **开工前必读的缺口复核见 [GALAXY_GAP_REVIEW.md](./GALAXY_GAP_REVIEW.md)**——
-> 那里列出了与现有代码冲突的 3 个阻塞项（NPC id、单层扁平表、快照隔离）和 i18n 清单。
+> 🖼️ **界面与交互见 [GALAXY_UI_SPEC.md](./GALAXY_UI_SPEC.md)**。
 
 ---
 

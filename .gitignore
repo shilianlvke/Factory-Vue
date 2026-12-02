@@ -48,6 +48,9 @@ yarn.lock
 coverage
 *.tsbuildinfo
 
+# 本地第三方工具（含安装包，不入库）
+OtherTools/
+
 # 本地临时文件
 *.ini
 Thumbs.db

@@ -52,10 +52,8 @@ World
 
 ### 两层的实际对比
 
-![周目对比](./galaxy-cycles.png)
-
-上图由 `scripts/galaxy_cycles_preview.py` 用同一 `worldSeed` 派生出的两个
-`layoutSeed` 真实生成：星区位置、航道连通方式、星门落点全部不同，
+两层由同一 `worldSeed` 派生出的两个 `layoutSeed` 生成：
+星区位置、航道连通方式、星门落点全部不同，
 但恒星系数、连通性、航道密度保持一致——**同一套规则，不同的宇宙**。
 
 ---

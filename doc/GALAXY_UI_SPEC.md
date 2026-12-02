@@ -19,13 +19,6 @@
    组件用现有 shadcn-vue 套件（Card / Sheet / Dialog / Popover / Tabs / Badge / ScrollArea）。
 5. **移动端可用**：不依赖悬停；触屏用点击 + 底部抽屉。
 
-### 布局预演图
-
-![星图布局预演](./galaxy-preview.png)
-
-上图由 `scripts/galaxy_preview.py` 真实跑一遍布局算法生成（仅设计工具，不参与构建），
-可以直观看到：16 个星区、1024 个恒星系、区内航道网、跨区星门，以及一条 28 段的示例航线。
-
 ---
 
 ## 2. 页面结构与路由
@@ -524,11 +517,6 @@ cycle.pressure.warning      // 层压制提示
 ---
 
 ## 14. 历史设计：3D 星图（已由 2.5D 星图取代）
-
-![3D 投影预演](./galaxy-3d-preview.png)
-
-> 上图由 `scripts/galaxy_3d_preview.py` 用真实布局算法 + 透视投影渲染，
-> 同一宇宙的两个偏航角，用于判断深度层次是否成立。
 
 ### 14.1 结论：可以做，但不需要 WebGL
 

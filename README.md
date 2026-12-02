@@ -350,7 +350,6 @@ pnpm test
 
 星系系统重构进度与设计记录：
 
-- [星系状态总览](doc/GALAXY_STATUS.md)
 - [银河重设计](doc/GALAXY_REDESIGN.md)
 - [星图设计](doc/GALAXY_MAP_DESIGN.md)
 - [周目与循环](doc/GALAXY_CYCLES.md)
@@ -362,7 +361,6 @@ pnpm test
 |---|---|
 | [飞牛 Docker 部署](doc/DEPLOY_DOCKER.md) | fnOS 一键部署、镜像导入、环境变量与反代 |
 | [联机架构](doc/MULTIPLAYER.md) | 无头核心、命令层、服务端与同步协议 |
-| [星系状态](doc/GALAXY_STATUS.md) | 星系重构阶段与验收状态 |
 
 ## 参与贡献
 

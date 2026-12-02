@@ -15,8 +15,8 @@
         <button
           type="button"
           class="flex w-full items-center justify-center p-4 transition-colors hover:bg-muted/50 group-data-[collapsible=icon]:p-2"
-          :title="t('online.mainMenu')"
-          @click="router.push('/')"
+          :title="t('nav.overview')"
+          @click="router.push('/overview')"
         >
           <BrandLogo class="w-10 group-data-[collapsible=icon]:w-8" />
           <h1 class="text-xl font-bold ml-2 group-data-[collapsible=icon]:hidden">{{ APP_TITLE }}</h1>
@@ -368,6 +368,7 @@
   import BackToTop from '@/components/common/BackToTop.vue'
   import BrandLogo from '@/components/common/BrandLogo.vue'
   import FloatingPanel from '@/components/factory/FloatingPanel.vue'
+  import { allowShortcut } from '@/composables/useShortcutPace'
   import { PANEL_SHORTCUTS, factoryShortcutKey, useFactoryShortcuts } from '@/composables/useFactoryShortcuts'
   import { useFloatingPanel } from '@/composables/useFloatingPanel'
   import { useAppUpdate } from '@/composables/useAppUpdate'
@@ -517,7 +518,7 @@
     const shortcut = PANEL_SHORTCUTS.find(item => key && panelKey(item.id) === key)
     if (!shortcut) return
     event.preventDefault()
-    toggleFloatingPanel(shortcut.id)
+    if (allowShortcut('panels', 220)) toggleFloatingPanel(shortcut.id)
   }
   const appUpdate = useAppUpdate()
   watch([floatingPanelId, progressTab], ([id, tab]) => {

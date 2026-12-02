@@ -1,11 +1,13 @@
 import { ref, watch } from 'vue'
 
 export const FACTORY_SHORTCUTS = [
-  { id: 'disable', label: '停用', key: 'P' },
-  { id: 'enable', label: '启用', key: 'Shift+P' },
+  { id: 'togglePower', label: '启用 / 停用', key: 'P' },
   { id: 'upgrade', label: '升级', key: 'U' },
   { id: 'clear', label: '清空槽位', key: 'Shift+X' },
-  { id: 'focus', label: '居中显示', key: 'F' },
+  { id: 'focus', label: '居中显示', key: '' },
+  { id: 'resetView', label: '复位画布', key: 'F' },
+  { id: 'zoomIn', label: '放大', key: '=' },
+  { id: 'zoomOut', label: '缩小', key: '-' },
   { id: 'configure', label: '打开 / 关闭配置', key: 'E' },
   { id: 'copy', label: '复制槽位配置', key: 'C' },
   { id: 'paste', label: '粘贴槽位配置', key: 'V' }
@@ -23,7 +25,9 @@ const storageKey = 'factorio-production-shortcuts'
 const defaultKeys = Object.fromEntries(ALL_FACTORY_SHORTCUTS.map(({ id, key }) => [id, key])) as Record<FactoryShortcut, string>
 
 export function factoryShortcutKey(event: KeyboardEvent): string {
-  if (event.ctrlKey || event.metaKey || event.altKey || !/^[a-z0-9]$/i.test(event.key)) return ''
+  if (event.ctrlKey || event.metaKey || event.altKey) return ''
+  if (event.key === '+' || event.key === '=' || event.key === '-') return event.key
+  if (!/^[a-z0-9]$/i.test(event.key)) return ''
   return (event.shiftKey ? 'Shift+' : '') + event.key.toUpperCase()
 }
 
@@ -46,8 +50,10 @@ function createFactoryShortcuts() {
       }
       const usedKeys = new Set<string>()
       for (const { id } of ALL_FACTORY_SHORTCUTS) {
-        const key = saved?.keys?.[id]
-        const binding = typeof key === 'string' && /^(?:(?:Shift\+)?[A-Z0-9])?$/.test(key) ? key : defaultKeys[id]
+        let key = saved?.keys?.[id]
+        if (id === 'togglePower' && key === undefined) key = saved?.keys?.disable || saved?.keys?.enable
+        if (id === 'focus' && saved?.keys?.resetView === undefined && key === 'F') key = ''
+        const binding = typeof key === 'string' && /^(?:(?:Shift\+)?[A-Z0-9]|[+=-])?$/.test(key) ? key : defaultKeys[id]
         preferences.value.keys[id] = usedKeys.has(binding) ? '' : binding
         if (binding) usedKeys.add(binding)
       }

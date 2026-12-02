@@ -58,10 +58,10 @@
               清空选择
             </Button>
             <span class="mx-0.5 h-4 w-px bg-border" />
-            <Button size="sm" variant="outline" class="h-6 gap-1 px-2 text-[10px]" :disabled="selectedIds.length === 0" :title="shortcutHint('enable')" @click="applyBatch('enable')">
+            <Button size="sm" variant="outline" class="h-6 gap-1 px-2 text-[10px]" :disabled="selectedIds.length === 0" @click="applyBatch('enable')">
               <Power class="h-3 w-3" />启用
             </Button>
-            <Button size="sm" variant="outline" class="h-6 gap-1 px-2 text-[10px]" :disabled="selectedIds.length === 0" :title="shortcutHint('disable')" @click="applyBatch('disable')">
+            <Button size="sm" variant="outline" class="h-6 gap-1 px-2 text-[10px]" :disabled="selectedIds.length === 0" @click="applyBatch('disable')">
               <PowerOff class="h-3 w-3" />停用
             </Button>
             <Button size="sm" variant="outline" class="h-6 gap-1 px-2 text-[10px]" :disabled="selectedIds.length === 0" :title="shortcutHint('clear')" @click="requestClearSelection()">
@@ -83,14 +83,14 @@
               配置
             </Button>
             <div class="ml-auto flex items-center gap-0.5">
-              <Button size="sm" variant="ghost" class="h-6 w-6 p-0" title="缩小（不小于铺满视口）" :disabled="cellSize <= minCell" @click="zoomBy(-4)">
+              <Button size="sm" variant="ghost" class="h-6 w-6 p-0" :title="canvasActionTitle('缩小', 'zoomOut')" :disabled="cellSize <= minCell" @click="zoomBy(-4)">
                 <ZoomOut class="h-3.5 w-3.5" />
               </Button>
               <span class="w-12 text-center text-[10px] tabular-nums text-muted-foreground">{{ zoomPercent }}%</span>
-              <Button size="sm" variant="ghost" class="h-6 w-6 p-0" title="放大" @click="zoomBy(4)">
+              <Button size="sm" variant="ghost" class="h-6 w-6 p-0" :title="canvasActionTitle('放大', 'zoomIn')" @click="zoomBy(4)">
                 <ZoomIn class="h-3.5 w-3.5" />
               </Button>
-              <Button size="sm" variant="ghost" class="h-6 gap-1 px-1.5 text-[10px]" title="复位画布（铺满视口）" @click="resetCanvas">
+              <Button size="sm" variant="ghost" class="h-6 gap-1 px-1.5 text-[10px]" :title="canvasActionTitle('复位画布', 'resetView')" @click="resetCanvas">
                 <Scan class="h-3 w-3" />复位
               </Button>
             </div>
@@ -305,6 +305,7 @@
             <Power v-if="contextMenuInstance?.enabled" class="h-3.5 w-3.5" />
             <PowerOff v-else class="h-3.5 w-3.5" />
             {{ contextMenuInstance?.enabled ? '停用' : '启用' }}
+            <kbd v-if="shortcutHint('togglePower')" class="ml-auto text-[10px] text-muted-foreground">{{ shortcutHint('togglePower') }}</kbd>
           </button>
           <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="upgradeContext">
             <ArrowUpCircle class="h-3.5 w-3.5" />升级
@@ -339,7 +340,7 @@
             <Plus class="h-3.5 w-3.5" />新建建筑
           </button>
           <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="openZoneDialogFromCellMenu">
-            <MapPinned class="h-3.5 w-3.5" />创建区域（{{ cellContextMenu.cells.length }} 格）
+            <MapPinned class="h-3.5 w-3.5" />创建区域（{{ selectedRegionCells.length }} 格）
           </button>
           <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="clearCellContextSelection">
             <X class="h-3.5 w-3.5" />取消选择
@@ -429,6 +430,7 @@
   import BatchConfigDialog from '@/components/factory/BatchConfigDialog.vue'
   import BuildLibraryDialog from '@/components/factory/BuildLibraryDialog.vue'
   import ZoneDialog from '@/components/factory/ZoneDialog.vue'
+  import { allowShortcut } from '@/composables/useShortcutPace'
   import { FACTORY_SHORTCUTS, factoryShortcutKey, useFactoryShortcuts, type FactoryShortcut } from '@/composables/useFactoryShortcuts'
   import InstancePanel from '@/components/factory/InstancePanel.vue'
   import FactoryDiagnostics from '@/components/factory/FactoryDiagnostics.vue'
@@ -438,9 +440,10 @@
   import { useFactoryStore } from '@/stores/factoryStore'
   import { useTheme } from '@/composables/useTheme'
   import { BUILDINGS, BUILDING_GROUP, FACTORY_GRID_SIZE, MAX_INSTANCES } from '@/config/factory'
+  import { MAX_LEVEL } from '@/config/factory/balance'
   import { RECIPE_MAP } from '@/config/factory/recipes'
   import { MATERIALS } from '@/config/factory/materials'
-  import { isInsideGrid, storageCap } from '@/logic/factory/engine'
+  import { isInsideGrid, storageCap, upgradeDeltaCost } from '@/logic/factory/engine'
   import type { BuildingId, BuildingInstance, BuildingPasteOptions, MaterialId, ModuleType, PowerMachine, Slot } from '@/types/factory'
 
   const props = defineProps<{ embedded?: boolean }>()
@@ -715,15 +718,8 @@
   }
 
   function openZoneDialogFromCellMenu(): void {
-    const menuCells = cellContextMenu.value?.cells
     closeCellContextMenu()
-    const cells = menuCells ? menuCells.map(cell => `${cell.x},${cell.y}`) : selectedRegionCells.value
-    if (cells.length === 0) {
-      toast.info('请先选择要划分的格子')
-      return
-    }
-    zoneCells.value = cells
-    zoneDialogOpen.value = true
+    openZoneDialog()
   }
 
   function openBuildDialogForSelection(): void {
@@ -987,10 +983,11 @@
         toggleSelected(target.id)
         return
       }
-      const group = selectedSet.value.has(target.id) && selectedIds.value.length > 1
-      if (!group) selectedIds.value = [target.id]
-      if (!group) selectedCells.value = []
-      const ids = group ? selectedBuildings.value.map(inst => inst.id) : [target.id]
+      if (!selectedSet.value.has(target.id)) {
+        beginMarquee(cell, target.id, event)
+        return
+      }
+      const ids = selectedBuildings.value.map(inst => inst.id)
       const origins: Record<string, { x: number; y: number }> = {}
       for (const id of ids) {
         const inst = buildings.value.find(item => item.id === id)
@@ -1052,6 +1049,15 @@
       dragState.value = null
       dragCell.value = null
       releasePointer(event)
+      if (event.type === 'pointercancel') return
+      if (cell && !drag.moved) {
+        const instance = buildingMap.value.get(`${drag.anchorX},${drag.anchorY}`)
+        if (instance) {
+          selectedIds.value = [instance.id]
+          selectedCells.value = []
+        }
+        return
+      }
       if (!cell || placements.length === 0) return
       const moving = new Set(drag.ids)
       if (placements.some(placement => !isInsideGrid(placement.x, placement.y))) {
@@ -1236,11 +1242,49 @@
   }
 
   function batchUpgrade(): void {
-    if (selectedIds.value.length === 0) return
-    const result = store.batchUpgrade(selectedIds.value)
-    const count = result.ok ? (result.batchAction?.buildings ?? 0) : 0
-    if (result.ok && count > 0) toast.success(`已升级 ${count} 座建筑`)
-    else toast.error('批量升级失败', { description: '材料不足，或所选建筑都已满级' })
+    upgradeBuildings(selectedBuildings.value)
+  }
+
+  function upgradeBuildings(targets: BuildingInstance[]): void {
+    if (!targets.length) {
+      toast.info('请先选中要升级的建筑')
+      return
+    }
+    const eligible = targets.filter(inst => inst.level < MAX_LEVEL)
+    const atMax = targets.length - eligible.length
+    if (eligible.length === 0) {
+      toast.info('所选建筑已满级')
+      return
+    }
+
+    if (eligible.length === 1) {
+      const [target] = eligible
+      const missing = Object.entries(upgradeDeltaCost(target!.type, target!.level))
+        .map(([id, amount]) => ({ name: MATERIALS[id as MaterialId].name, amount: amount - (store.factory.stock[id as MaterialId] ?? 0) }))
+        .filter(item => item.amount > 0)
+      if (missing.length) {
+        toast.error('升级材料不足', { description: missing.map(item => `${item.name} 还缺 ${Math.ceil(item.amount)}`).join('、') })
+        return
+      }
+    }
+
+    const result = store.batchUpgrade(eligible.map(inst => inst.id))
+    if (!result.ok) {
+      toast.error('升级未执行', { description: '材料不足，或暂时无法连接服务器' })
+      return
+    }
+    if (!result.batchAction) {
+      toast.info('已发送升级请求，等待服务器确认')
+      return
+    }
+
+    const count = result.batchAction.buildings
+    const skipped = eligible.length - count
+    const details = [
+      atMax > 0 ? `跳过 ${atMax} 座满级建筑` : '',
+      skipped > 0 ? `${skipped} 座未能升级` : ''
+    ].filter(Boolean)
+    toast.success(`已升级 ${count} / ${targets.length} 座建筑`, { description: details.join('，') || undefined })
   }
 
   function batchRecipe(recipeId: string, slotMode: 'all' | 'empty'): void {
@@ -1398,17 +1442,20 @@
   function toggleContextEnabled(): void {
     const inst = contextMenuInstance.value
     closeContextMenu()
-    if (!inst) return
-    const result = store.batchSelection([inst.id], inst.enabled ? 'disable' : 'enable')
-    if (!result.ok) toast.error('切换启用状态失败')
+    if (inst) toggleBuildings([inst])
+  }
+
+  function toggleBuildings(targets: BuildingInstance[]): void {
+    if (!targets.length) return
+    // 混合选区统一停用。全部停用时，再按一次统一启用。
+    const action = targets.some(inst => inst.enabled) ? 'disable' : 'enable'
+    if (!store.batchSelection(targets.map(inst => inst.id), action).ok) toast.error('切换启用状态失败')
   }
 
   function upgradeContext(): void {
     const inst = contextMenuInstance.value
     closeContextMenu()
-    if (!inst) return
-    if (store.upgrade(inst.id).ok) toast.success(`已升级 ${BUILDINGS[inst.type].name}`)
-    else toast.error('升级失败', { description: '材料不足或已满级' })
+    if (inst) upgradeBuildings([inst])
   }
 
   function clearContextSlots(): void {
@@ -1510,6 +1557,11 @@
     return preferences.value.enabled ? preferences.value.keys[action] : ''
   }
 
+  function canvasActionTitle(label: string, action: FactoryShortcut): string {
+    const key = shortcutHint(action)
+    return key ? `${label}（${key}）` : label
+  }
+
   const pendingShortcutAction = ref<{ title: string; run: () => void } | null>(null)
 
   function focusConfirmation(event: Event): void {
@@ -1579,21 +1631,27 @@
     if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) {
       if (!event.repeat && shortcut === 'configure' && (panelOpen.value || batchConfigOpen.value) && !document.querySelector('[role="alertdialog"][data-state="open"]')) {
         event.preventDefault()
-        toggleConfiguration()
+        if (allowShortcut('configure', 250)) toggleConfiguration()
       }
       return
     }
     if (shortcut) {
       if (event.repeat || dragState.value || panning.value) return
       event.preventDefault()
+      const isZoom = shortcut === 'zoomIn' || shortcut === 'zoomOut'
+      const delay = shortcut === 'upgrade' ? 500 : isZoom ? 120 : 250
+      if (!allowShortcut(shortcut, delay)) return
+      const contextBuilding = contextMenuInstance.value
       closeContextMenu()
       closeCellContextMenu()
       switch (shortcut) {
-        case 'disable': applyBatch('disable'); break
-        case 'enable': applyBatch('enable'); break
-        case 'upgrade': batchUpgrade(); break
+        case 'togglePower': toggleBuildings(contextBuilding ? [contextBuilding] : selectedBuildings.value); break
+        case 'resetView': resetCanvas(); break
+        case 'zoomIn': zoomBy(4); break
+        case 'zoomOut': zoomBy(-4); break
+        case 'upgrade': upgradeBuildings(contextBuilding ? [contextBuilding] : selectedBuildings.value); break
         case 'clear': requestClearSelection(); break
-        case 'focus': focusBuildings(selectedBuildings.value.length ? selectedBuildings.value : buildings.value); break
+        case 'focus': focusBuildings(contextBuilding ? [contextBuilding] : selectedBuildings.value.length ? selectedBuildings.value : buildings.value); break
         case 'configure': toggleConfiguration(); break
         case 'copy':
           if (selectedBuildings.value.length === 1) copyConfig(selectedBuildings.value[0]!)
@@ -1629,12 +1687,12 @@
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
       event.preventDefault()
-      selectAll()
+      if (allowShortcut('selectAll', 250)) selectAll()
       return
     }
     if (!event.repeat && (event.key === 'Delete' || event.key === 'Backspace') && selectedIds.value.length > 0) {
       event.preventDefault()
-      requestDemolish()
+      if (allowShortcut('demolish', 500)) requestDemolish()
       return
     }
     const directions: Record<string, { x: number; y: number }> = {
@@ -1646,7 +1704,7 @@
     const direction = directions[event.key]
     if (direction && selectedIds.value.length > 0) {
       event.preventDefault()
-      moveSelection(direction.x, direction.y)
+      if (allowShortcut('move', 120)) moveSelection(direction.x, direction.y)
     }
   }
 

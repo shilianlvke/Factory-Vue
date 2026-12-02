@@ -88,6 +88,6 @@
     }
     const key = factoryShortcutKey(event)
     if (key) assign(recording.value, key)
-    else message.value = '请选择字母、数字，或搭配 Shift 使用。'
+    else message.value = '请选择字母、数字、=、+、-，或搭配 Shift 使用。'
   }
 </script>

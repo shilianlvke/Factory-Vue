@@ -1,0 +1,27 @@
+# 构建上下文瘦身
+
+# 依赖与构建产物（镜像内会重新生成）
+node_modules/
+**/node_modules/
+docs/
+server-dist/
+scripts/.smoke-out/
+
+# 游戏存档不进镜像
+data/
+
+# 版本库与工具
+.git/
+.gitignore
+.vscode/
+.idea/
+*.swp
+*.tmp
+*.temp
+.DS_Store
+Thumbs.db
+.github/
+
+# 本地文档（不影响构建）
+doc/
+*.log

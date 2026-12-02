@@ -1,5 +1,5 @@
 import type { FactoryAccount, PlanetFactory } from '@/types/factory'
-import { createFactoryState, normalizeFactoryState, storageCap, tickFactory, type TickReport } from './engine'
+import { createFactoryState, liveMaterialRates, normalizeFactoryState, storageCap, tickFactory, type TickReport } from './engine'
 import { productionWindowOf } from './diagnostics'
 import { applyDrops, baseDrops, isElite, rewardFactor, stepBattle } from './waves'
 import { tickOutpostCapped } from './outposts'
@@ -98,6 +98,10 @@ const contextOf = (account: FactoryAccount) => ({
   infinite: account.factory.infiniteResearch,
   satellitePower: solarSatellitePower(account.ships)
 })
+
+/** 当前工厂配置对应的单位游戏秒产耗。 */
+export const liveMaterialRatesOfAccount = (account: FactoryAccount) =>
+  liveMaterialRates(account.factory, contextOf(account))
 
 /** 读取派系声望 */
 export const repOfAccount = (account: FactoryAccount, id: FactionId): number => {

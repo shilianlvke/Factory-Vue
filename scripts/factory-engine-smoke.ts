@@ -784,11 +784,11 @@ console.log('工厂引擎冒烟通过：自举链路、电力满足率、研究�
   const account = createFactoryAccount('standard')
   const history = statsHistoryOf(account)
   history.record(60, 60, { powerRatio: 1, produced: { ironPlate: 60 }, consumed: { ironOre: 60 }, researched: [] }, account.factory.powerStats)
-  const summary = history.summarize('1m')
-  assert.equal(summary.seconds, 60, '统计窗口应累计 60 秒')
-  assert.equal(summary.produced.ironPlate, 60, '统计应记录产量')
+  const summary = history.summarize('30s')
+  assert.equal(summary.seconds, 30, '统计窗口应只累计最后 30 秒')
+  assert.equal(summary.produced.ironPlate, 30, '统计应按窗截取产量')
   assert.equal(Math.round((summary.produced.ironPlate / summary.seconds) * 60), 60, '每分钟产量应为 60')
-  assert.ok(history.series('1m', 'produced', 'ironPlate').length > 0, '统计曲线应有点')
+  assert.ok(history.series('30s', 'produced', 'ironPlate').length > 0, '统计曲线应有点')
 }
 
 console.log('工厂引擎冒烟通过：自举链路、电力满足率、研究推进、库存上限、波次结算、诊断面板、配给优先级、工程服装备、产线模板、生产统计')

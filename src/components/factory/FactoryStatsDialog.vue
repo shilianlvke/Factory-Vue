@@ -6,10 +6,10 @@
           <DialogTitle class="flex flex-wrap items-center gap-2 text-base">
             <ChartSpline class="h-4 w-4 text-primary" />生产统计
             <Badge variant="outline" class="text-[10px]">本次会话</Badge>
-            <span class="text-[11px] font-normal text-muted-foreground">{{ rangeLabel }} · 每分钟</span>
+            <span class="text-[11px] font-normal text-muted-foreground">{{ rangeLabel }}</span>
           </DialogTitle>
           <DialogDescription class="mt-0.5 text-[11px]">
-            生产、消耗与电力按游戏时间累计；页面重载后从本次会话重新开始。
+            按当前运行速度估算所选时长的产耗。缺料、供电或仓储变化后会更新。「全部」保留历史净速率。
           </DialogDescription>
         </div>
       </DialogHeader>
@@ -26,7 +26,7 @@
         >
           {{ item.label }}
         </Button>
-        <span class="ml-auto text-[10px] text-muted-foreground">样本 {{ sampleSeconds }} 秒</span>
+        <span class="ml-auto text-[10px] text-muted-foreground">{{ isLiveMaterialView ? '按当前速度估算' : sampleSeconds > 0 ? `统计样本 ${sampleSeconds} 秒` : '暂无生产样本' }}</span>
       </div>
 
       <!-- 分类 -->
@@ -54,8 +54,7 @@
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-emerald-500/5 px-3 py-2">
             <span class="flex items-center gap-1.5 text-xs font-medium"><TrendingUp class="h-3.5 w-3.5 text-emerald-500" />生产</span>
             <span class="text-[10px] text-muted-foreground">
-              现有量 · 净速率
-              <span class="ml-1 tabular-nums" :class="rateClass(totalNet)">{{ formatNetRate(totalNet) }}</span>
+              现有量 · {{ range === 'all' ? '净速率' : '预计净增减' }}
             </span>
           </div>
 
@@ -65,12 +64,12 @@
               :key="row.id"
               type="button"
               class="flex min-w-0 flex-col items-center gap-1 rounded-lg border bg-card px-1 py-2 transition-colors hover:border-primary/40 hover:bg-accent/40"
-              :title="`${row.name} · 现有 ${formatNumber(row.stock)} · ${formatNetRate(row.rate)}`"
+              :title="materialTitle(row)"
             >
               <FactoryIcon :id="row.id" size="lg" />
               <div class="flex max-w-full items-center gap-1 text-[10px] leading-none tabular-nums">
                 <span class="truncate text-muted-foreground">{{ formatNumber(row.stock) }}</span>
-                <span class="shrink-0 font-medium" :class="rateClass(row.rate)">{{ formatNetRate(row.rate) }}</span>
+                <span class="shrink-0 font-medium" :class="rateClass(row.change ?? 0)">{{ formatChange(row.change) }}</span>
               </div>
             </button>
             <div v-if="productionRows.length === 0" class="col-span-full p-6 text-center text-[11px] text-muted-foreground">当前时间范围暂无生产或库存记录</div>
@@ -172,6 +171,8 @@
   import { Input } from '@/components/ui/input'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import StatChart from '@/components/factory/StatChart.vue'
+  import { useGameStore } from '@/stores/gameStore'
+  import { liveMaterialRatesOfAccount } from '@/logic/factory/account'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { MATERIALS } from '@/config/factory/materials'
   import { BUILDINGS } from '@/config/factory/buildings'
@@ -179,6 +180,7 @@
   import type { BuildingId, MaterialId, SlotStatus } from '@/types/factory'
 
   const store = useFactoryStore()
+  const gameStore = useGameStore()
   const open = defineModel<boolean>('open', { default: false })
 
   type Category = 'items' | 'fluids' | 'power' | 'buildings' | 'combat'
@@ -190,7 +192,7 @@
     { id: 'combat', label: '战斗', icon: Swords }
   ]
 
-  const range = ref<StatRangeId>('10m')
+  const range = ref<StatRangeId>('1h')
   const category = ref<Category>('items')
   const search = ref('')
   const tick = ref(0)
@@ -221,7 +223,13 @@
     return history.value.summarize(range.value)
   })
   const sampleSeconds = computed(() => Math.round(summary.value.seconds))
-  const rangeLabel = computed(() => STAT_RANGES.find(item => item.id === range.value)?.label ?? '')
+  const rangeDefinition = computed(() => STAT_RANGES.find(item => item.id === range.value)!)
+  const rangeLabel = computed(() => rangeDefinition.value.label)
+  const isLiveMaterialView = computed(() => range.value !== 'all' && (category.value === 'items' || category.value === 'fluids'))
+  const liveRates = computed(() => {
+    if (gameStore.isPaused || !store.running) return { produced: {}, consumed: {} }
+    return liveMaterialRatesOfAccount(store.account)
+  })
 
   const storeStock = (id: MaterialId): number => (MATERIALS[id].fluid ? (store.factory.fluids[id] ?? 0) : (store.factory.stock[id] ?? 0))
 
@@ -238,18 +246,14 @@
     return rateOf('produced', id) - rateOf('consumed', id)
   }
 
-  const totalNet = computed(() => {
-    let total = 0
-    for (const id of materialIds.value) total += netRateOf(id)
-    return total
-  })
-
   const materialIds = computed(() => (Object.keys(MATERIALS) as MaterialId[]).filter(id => Boolean(MATERIALS[id].fluid) === (category.value === 'fluids')))
 
   interface MaterialRow {
     id: MaterialId
     name: string
-    rate: number
+    change?: number
+    produced: number
+    consumed: number
     stock: number
   }
 
@@ -258,7 +262,11 @@
     const rows: MaterialRow[] = []
     for (const id of materialIds.value) {
       if (query && !MATERIALS[id].name.toLowerCase().includes(query) && !id.toLowerCase().includes(query)) continue
-      rows.push({ id, name: MATERIALS[id].name, rate: netRateOf(id), stock: storeStock(id) })
+      const seconds = range.value === 'all' ? 0 : rangeDefinition.value.seconds
+      const produced = (liveRates.value.produced[id] ?? 0) * seconds
+      const consumed = (liveRates.value.consumed[id] ?? 0) * seconds
+      const change = range.value === 'all' ? netRateOf(id) : produced - consumed
+      rows.push({ id, name: MATERIALS[id].name, change, produced, consumed, stock: storeStock(id) })
     }
     // 固定使用材料定义顺序；速率变化只更新数字，不移动卡片位置
     return rows
@@ -334,6 +342,19 @@
   const maxClearedWave = computed(() => clearRows.value[0]?.wave ?? 0)
 
   /* -------------------------------- 格式化 -------------------------------- */
+  function materialTitle(row: MaterialRow): string {
+    const stock = `${row.name} · 现有 ${formatNumber(row.stock)}`
+    if (range.value === 'all' || row.change === undefined) return `${stock} · ${formatChange(row.change)}`
+    return `${stock} · 预计产出 ${formatNumber(row.produced)} · 预计消耗 ${formatNumber(row.consumed)} · 净增减 ${formatChange(row.change)}`
+  }
+
+  function formatChange(value: number | undefined): string {
+    if (value === undefined) return '—'
+    if (range.value === 'all') return formatNetRate(value)
+    if (Math.abs(value) < 0.05) return '0'
+    return `${value > 0 ? '+' : '-'}${formatNumber(Math.abs(value))}`
+  }
+
   function formatNetRate(value: number): string {
     if (!Number.isFinite(value) || Math.abs(value) < 0.05) return '0/m'
     const abs = Math.abs(value)

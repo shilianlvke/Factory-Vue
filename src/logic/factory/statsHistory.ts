@@ -5,24 +5,22 @@ import type { TickReport } from './engine'
  * 生产/消耗统计历史。
  *
  * 只保存在内存里，按「秒 → 分钟 → 小时」三层归档：
- * - 最近 1 小时保留逐 tick 原始桶，供 5s/1m/10m/1h 使用；
- * - 最近 7 天保留分钟桶，供 10h/50h 使用；
+ * - 最近 1 小时保留每次推进的记录，供 30 秒、30 分钟和 1 小时使用。
+ * - 最近 7 天保留分钟桶，供 24 小时使用。
  * - 最近 30 天保留小时桶，供「全部」使用。
  *
  * 不落盘，重载页面后从空开始；统计界面会注明“本次会话”。
  */
 
-export type StatRangeId = '5s' | '1m' | '10m' | '1h' | '10h' | '50h' | 'all'
-
-export const STAT_RANGES: Array<{ id: StatRangeId; label: string; seconds: number }> = [
-  { id: '5s', label: '5秒', seconds: 5 },
-  { id: '1m', label: '1分', seconds: 60 },
-  { id: '10m', label: '10分', seconds: 600 },
-  { id: '1h', label: '1时', seconds: 3600 },
-  { id: '10h', label: '10时', seconds: 36_000 },
-  { id: '50h', label: '50时', seconds: 180_000 },
+export const STAT_RANGES = [
+  { id: '30s', label: '30秒', seconds: 30 },
+  { id: '30m', label: '30分钟', seconds: 1800 },
+  { id: '1h', label: '1小时', seconds: 3600 },
+  { id: '24h', label: '24小时', seconds: 86_400 },
   { id: 'all', label: '全部', seconds: Infinity }
-]
+] as const
+
+export type StatRangeId = typeof STAT_RANGES[number]['id']
 
 export interface StatBucket {
   /** 游戏时间（秒），桶结束时刻 */
@@ -57,9 +55,9 @@ const MINUTE_SPAN = 7 * 24 * 3600
 const HOUR_SPAN = 30 * 24 * 3600
 const MAX_GRAPH_POINTS = 72
 
-function addRecord(target: Record<string, number>, source: Record<string, number>): void {
+function addRecord(target: Record<string, number>, source: Record<string, number>, fraction = 1): void {
   for (const [id, amount] of Object.entries(source)) {
-    if (amount) target[id] = (target[id] ?? 0) + amount
+    if (amount) target[id] = (target[id] ?? 0) + amount * fraction
   }
 }
 
@@ -99,9 +97,6 @@ export class StatsHistory {
 
   record(at: number, seconds: number, report: TickReport, power?: PowerStats): void {
     if (seconds <= 0) return
-    this.latestAt = Math.max(this.latestAt, at)
-    this.totalSeconds += seconds
-
     const bucket = emptyBucket(at)
     bucket.seconds = seconds
     addRecord(bucket.produced, report.produced as Record<string, number>)
@@ -110,6 +105,8 @@ export class StatsHistory {
     bucket.powerSupplied = power?.supplied ?? 0
     bucket.powerInstalled = powerInstalledOf(power)
 
+    this.latestAt = Math.max(this.latestAt, at)
+    this.totalSeconds += seconds
     this.raw.push(bucket)
     while (this.raw.length > 0 && this.raw[0]!.at < at - RAW_SPAN) this.raw.shift()
 
@@ -138,11 +135,11 @@ export class StatsHistory {
       return [...source].sort((a, b) => a.at - b.at)
     }
     const since = this.latestAt - rangeDef.seconds
-    if (rangeDef.seconds <= 3600) return this.raw.filter(bucket => bucket.at >= since)
+    if (rangeDef.seconds <= 3600) return this.raw.filter(bucket => bucket.at > since)
     if (rangeDef.seconds <= 180_000) {
-      return [...this.minutes.values()].filter(bucket => bucket.at >= since).sort((a, b) => a.at - b.at)
+      return [...this.minutes.values()].filter(bucket => bucket.at > since).sort((a, b) => a.at - b.at)
     }
-    return [...this.hours.values()].filter(bucket => bucket.at >= since).sort((a, b) => a.at - b.at)
+    return [...this.hours.values()].filter(bucket => bucket.at > since).sort((a, b) => a.at - b.at)
   }
 
   summarize(range: StatRangeId): StatSummary {
@@ -156,13 +153,17 @@ export class StatsHistory {
       powerInstalled: 0,
       buckets
     }
+    const rangeSeconds = STAT_RANGES.find(item => item.id === range)!.seconds
+    const since = this.latestAt - rangeSeconds
     for (const bucket of buckets) {
-      addRecord(summary.produced, bucket.produced)
-      addRecord(summary.consumed, bucket.consumed)
-      summary.seconds += bucket.seconds
-      summary.powerDemand += bucket.powerDemand
-      summary.powerSupplied += bucket.powerSupplied
-      summary.powerInstalled += bucket.powerInstalled
+      const seconds = Math.min(bucket.seconds, bucket.at - since)
+      const fraction = seconds / bucket.seconds
+      addRecord(summary.produced, bucket.produced, fraction)
+      addRecord(summary.consumed, bucket.consumed, fraction)
+      summary.seconds += seconds
+      summary.powerDemand += bucket.powerDemand * fraction
+      summary.powerSupplied += bucket.powerSupplied * fraction
+      summary.powerInstalled += bucket.powerInstalled * fraction
     }
     return summary
   }

@@ -1,240 +1,217 @@
 <template>
-  <div :class="props.embedded ? 'space-y-3' : 'container mx-auto space-y-3 p-4 sm:p-6'">
-    <FactoryPageHeader
-      title="科技研发"
-      description="每座实验室提供 1 个研究槽位；优先完成前置科技，再用无限研究持续放大产能。"
-      :icon="FlaskConical"
-    >
-      <template #badges>
-        <Badge variant="outline" class="text-[10px]">实验槽 {{ boundSlots }} / {{ totalLabSlots }}</Badge>
-        <Badge variant="secondary" class="text-[10px]">完成 {{ doneCount }} / {{ TECHS.length }}</Badge>
-      </template>
-      <template #stats>
-        <FactoryMetric label="实验室槽位" :value="`${boundSlots} / ${totalLabSlots}`" :icon="FlaskConical" tone="primary" />
-        <FactoryMetric label="已完成科技" :value="`${doneCount} / ${TECHS.length}`" :icon="CheckCircle2" tone="emerald" />
-        <FactoryMetric label="研究中" :value="activeResearch.length" :icon="Activity" tone="amber" />
-        <FactoryMetric label="无限研究" :value="infiniteUnlocked ? '已解锁' : '未解锁'" :icon="Lock" tone="sky" />
-      </template>
-    </FactoryPageHeader>
+  <div ref="rootRef" class="relative h-full w-full overflow-hidden bg-[#070d17]">
+    <!-- 画布：整页就是科技树，不再有卡片、泳道或侧栏 -->
+    <div class="absolute inset-0">
+      <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_#14243d_0%,_#0a1220_48%,_#060b13_100%)]" />
+      <VueFlow
+        :id="FLOW_ID"
+        :nodes="FLOW_NODES"
+        :edges="FLOW_EDGES"
+        :min-zoom="0.18"
+        :max-zoom="1.5"
+        :nodes-draggable="false"
+        :nodes-connectable="false"
+        :nodes-focusable="false"
+        :edges-focusable="false"
+        :elements-selectable="false"
+        :edges-updatable="false"
+        :delete-key-code="null"
+        :zoom-on-double-click="false"
+        :pan-on-scroll="false"
+        :prevent-scrolling="true"
+        class="tech-flow"
+        @init="onFlowReady"
+        @pane-click="clearSelection"
+      >
+        <Background variant="dots" :gap="22" :size="1" color="rgba(148, 163, 184, 0.14)" />
 
-    <div v-if="totalLabSlots === 0" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed bg-card/60 p-3">
-      <div class="flex items-center gap-3">
-        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <FlaskConical class="h-5 w-5" />
-        </span>
-        <div>
-          <div class="text-sm font-medium">还没有可用的实验室</div>
-          <div class="text-xs text-muted-foreground">先在生产页建造实验室，研究才能开始。</div>
-        </div>
-      </div>
-      <Button size="sm" @click="goFactory">去建造实验室</Button>
+        <template #node-tech="nodeProps">
+          <TechTreeNode
+            variant="tech"
+            :title="nodeProps.data.tech.name"
+            :subtitle="`${branchLabelOf(nodeProps.data.branch)} · ${nodeStatusText(nodeProps.data.tech)}`"
+            :state="techState(nodeProps.data.tech)"
+            :percent="statusFor(nodeProps.data.tech.id).percent"
+            :badge="nodeProps.data.tech.index"
+            :researching="statusFor(nodeProps.data.tech.id).researching"
+            :selected="selectedKey === nodeProps.data.tech.id"
+            :dimmed="isDimmedKey(nodeProps.data.tech.id)"
+            :branch-color="branchColorOf(nodeProps.data.branch)"
+            :extra-prereqs="Math.max(0, nodeProps.data.tech.requires.length - 1)"
+            :title-attr="`${nodeProps.data.tech.name} · ${branchLabelOf(nodeProps.data.branch)}分支 · ${nodeStatusText(nodeProps.data.tech)}`"
+            @select="selectNode(nodeProps.data.tech.id)"
+            @hover="onNodeHover(nodeProps.data.tech.id, $event)"
+          />
+        </template>
+
+        <template #node-infinite="nodeProps">
+          <TechTreeNode
+            variant="infinite"
+            :title="nodeProps.data.meta.name"
+            :subtitle="`航天 · ${infiniteStatusText(nodeProps.data.meta)}`"
+            :state="infiniteUnlocked ? 'infinite' : 'infinite-locked'"
+            :percent="100"
+            :selected="selectedKey === `infinite:${nodeProps.data.meta.id}`"
+            :dimmed="isDimmedKey(`infinite:${nodeProps.data.meta.id}`)"
+            :branch-color="TECH_BRANCHES.space.color"
+            :title-attr="`${nodeProps.data.meta.name} · 航天分支 · ${infiniteStatusText(nodeProps.data.meta)}`"
+            @select="selectNode(`infinite:${nodeProps.data.meta.id}`)"
+            @hover="onNodeHover(`infinite:${nodeProps.data.meta.id}`, $event)"
+          />
+        </template>
+
+        <template #edge-tech="edgeProps">
+          <TechTreeEdge
+            :path="edgeProps.data.spec.path"
+            :state="edgeVisual(edgeProps.data.spec)"
+            :color="edgeColor(edgeProps.data.spec)"
+            :primary="edgeProps.data.spec.primary"
+          />
+        </template>
+      </VueFlow>
     </div>
 
-    <!-- 进行中的研究 -->
-    <div v-if="activeResearch.length" class="rounded-xl border bg-card/70 p-2.5">
-      <div class="mb-2 flex flex-wrap items-center justify-between gap-1">
-        <h3 class="flex items-center gap-1.5 text-sm font-semibold">
-          <span class="h-2 w-2 animate-pulse rounded-full bg-primary" />
-          正在研究
-        </h3>
-        <span class="text-[10px] text-muted-foreground">{{ activeResearch.length }} 项并行 · 点击定位节点</span>
-      </div>
-      <div class="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
-        <div v-for="row in activeResearch" :key="row.techId" class="rounded-lg border border-primary/25 bg-primary/[0.04] p-2">
-          <div class="flex items-center gap-1.5">
-            <button type="button" class="flex min-w-0 flex-1 items-center gap-1.5 text-left" @click="focusTech(row.techId)">
-              <span class="truncate text-xs font-medium">{{ row.name }}</span>
-              <span
-                v-if="row.state !== 'running'"
-                class="shrink-0 rounded border px-1 text-[9px] text-amber-600 dark:text-amber-400"
-              >
-                {{ row.stateLabel }}
-              </span>
-              <span class="ml-auto shrink-0 text-[10px] tabular-nums text-muted-foreground">{{ Math.floor(row.percent) }}%</span>
-            </button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              class="h-6 w-6 text-muted-foreground hover:text-destructive"
-              title="取消研究"
-              @click="cancel(row.techId)"
-            >
-              <X class="h-3.5 w-3.5" />
-            </Button>
-          </div>
-          <Progress :model-value="row.percent" class="mt-1 h-1" />
-          <div class="mt-1 flex items-center justify-between text-[9px] text-muted-foreground">
-            <span class="tabular-nums">{{ row.progress }} / {{ row.cost }}</span>
-            <span>{{ row.slots }} 槽 · {{ row.stateLabel }}</span>
+    <!-- 浮动 HUD：全部直接浮在画布上，没有独立面板或底板 -->
+    <div class="pointer-events-none absolute inset-0 z-20">
+      <div class="pointer-events-auto absolute left-3 top-3 sm:left-4 sm:top-4">
+        <div class="flex items-center gap-2">
+          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-primary">
+            <FlaskConical class="h-4 w-4" />
+          </span>
+          <div class="min-w-0">
+            <h1 class="text-[13px] font-semibold leading-tight tracking-wide text-[#e9eff9]">科技研发</h1>
+            <p class="mt-0.5 text-[10px] leading-none text-[#8b9bb4]">
+              完成 <span class="font-medium text-[#e9eff9]">{{ doneCount }}</span> / {{ TECHS.length }}
+              <span class="mx-1 text-white/15">·</span>
+              实验槽 {{ boundSlots }} / {{ totalLabSlots }}
+            </p>
           </div>
         </div>
-      </div>
-    </div>
 
-    <!-- 筛选与搜索 -->
-    <div class="rounded-xl border bg-card/70 p-2.5">
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="relative w-full sm:w-56">
-          <Search class="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input v-model="search" aria-label="搜索科技或解锁内容" placeholder="搜索科技或解锁内容…" class="h-8 pl-8 text-xs" />
-        </div>
-        <div class="flex flex-wrap items-center gap-1">
-          <Button
-            v-for="filter in statusFilters"
-            :key="filter.value"
-            size="sm"
-            :variant="statusFilter === filter.value ? 'secondary' : 'ghost'"
-            class="h-8 gap-1.5 text-xs"
-            :aria-pressed="statusFilter === filter.value"
-            @click="statusFilter = filter.value"
+        <button
+          v-if="totalLabSlots === 0"
+          type="button"
+          class="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 text-[10px] text-amber-300 transition-colors hover:border-amber-300/45 hover:bg-amber-400/15"
+          @click="goFactory"
+        >
+          <FlaskConical class="h-3 w-3" />
+          无可用实验室 · 去建造
+          <ArrowUpRight class="h-2.5 w-2.5" />
+        </button>
+
+        <p class="mt-1.5 text-[9.5px] text-[#6f8098] md:hidden">双指缩放 · 点击节点查看详情</p>
+      </div>
+
+      <div class="pointer-events-auto absolute right-3 top-3 flex max-w-[46%] flex-col items-end gap-1.5 sm:right-4 sm:top-4">
+        <div v-if="activeResearch.length" class="flex flex-wrap items-center justify-end gap-1">
+          <span class="mr-0.5 hidden items-center gap-1 text-[10px] text-[#8b9bb4] sm:flex">
+            <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
+            研究中
+          </span>
+          <button
+            v-for="row in visibleResearch"
+            :key="row.techId"
+            type="button"
+            class="flex items-center gap-1 rounded-full border border-primary/20 bg-primary/[0.07] px-2 py-0.5 text-[10px] text-[#e9eff9] transition-colors hover:border-primary/40 hover:bg-primary/[0.12]"
+            @click="focusTech(row.techId)"
           >
-            <span class="h-1.5 w-1.5 rounded-full" :class="FILTER_DOT[filter.value]" />
-            {{ filter.label }}
-          </Button>
+            <span class="hidden max-w-[82px] truncate sm:inline">{{ row.name }}</span>
+            <span class="tabular-nums text-primary">{{ Math.floor(row.percent) }}%</span>
+          </button>
+          <button
+            v-if="activeResearch.length > visibleResearch.length"
+            type="button"
+            class="rounded-full border border-white/10 px-1.5 py-0.5 text-[10px] text-[#8b9bb4] transition-colors hover:text-[#e9eff9]"
+            :title="activeResearch.slice(visibleResearch.length).map(row => row.name).join('、')"
+            @click="focusNextResearch"
+          >
+            +{{ activeResearch.length - visibleResearch.length }}
+          </button>
         </div>
-        <div class="ml-auto flex items-center gap-1.5 text-[10px] text-muted-foreground">
-          <span class="tabular-nums">{{ matchedTechCount }} / {{ TECHS.length }} 项</span>
-          <span class="hidden sm:inline">·</span>
-          <span class="hidden sm:inline">点击节点查看详情</span>
-          <Button v-if="hasNodeFilter" variant="ghost" size="sm" class="h-7 px-2 text-[10px]" @click="resetFilters">重置</Button>
-        </div>
+        <div v-else class="text-[10px] text-[#6f8098]">暂无进行中的研究</div>
       </div>
-      <div v-if="matchedNodeCount === 0" class="mt-2 rounded-md bg-muted/50 px-2 py-1 text-[10px] text-muted-foreground">
-        没有匹配的科技，节点已淡化显示。
+
+      <div class="pointer-events-auto absolute bottom-3 left-3 hidden max-w-[350px] flex-wrap items-center gap-x-3 gap-y-1 md:flex sm:bottom-4 sm:left-4">
+        <span v-for="branch in branches" :key="branch.id" class="flex items-center gap-1 text-[10px] text-[#8b9bb4]">
+          <span class="h-1.5 w-1.5 rounded-full" :style="{ background: branch.color }" />
+          {{ branch.label }}
+          <span class="tabular-nums text-[#5f7089]">{{ branch.count }}</span>
+        </span>
+        <span class="flex items-center gap-1 text-[9.5px] text-[#5f7089]">
+          <GitBranch class="h-3 w-3" />
+          实线主线 · 选中查看支线
+        </span>
+      </div>
+
+      <div class="pointer-events-auto absolute bottom-3 left-1/2 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[10px] sm:bottom-4">
+        <span class="flex items-center gap-1.5">
+          <Search class="h-3 w-3 shrink-0 text-[#7c8da5]" />
+          <input
+            v-model="search"
+            aria-label="搜索科技或解锁内容"
+            placeholder="搜索科技"
+            class="h-6 w-24 border-b border-white/10 bg-transparent text-[11px] text-[#e9eff9] placeholder:text-[#5f7089] focus:border-primary/55 focus:outline-none sm:w-36"
+          />
+        </span>
+        <span class="hidden h-3 w-px bg-white/10 sm:block" />
+        <button
+          v-for="filter in statusFilters"
+          :key="filter.value"
+          type="button"
+          class="flex items-center gap-1 transition-colors"
+          :class="statusFilter === filter.value ? 'text-[#e9eff9]' : 'text-[#7f90a8] hover:text-[#e9eff9]'"
+          :aria-pressed="statusFilter === filter.value"
+          @click="statusFilter = filter.value"
+        >
+          <span class="h-1 w-1 rounded-full" :class="FILTER_DOT[filter.value]" />
+          {{ filter.label }}
+        </button>
+        <span class="hidden tabular-nums text-[#5f7089] sm:inline">{{ matchedTechCount }}/{{ TECHS.length }}</span>
+        <button v-if="hasNodeFilter" type="button" class="text-[#7f90a8] transition-colors hover:text-[#e9eff9]" title="清除筛选" @click="resetFilters">
+          <X class="h-3 w-3" />
+        </button>
+      </div>
+
+      <div class="pointer-events-auto absolute bottom-3 right-3 hidden items-center gap-0.5 text-[#8b9bb4] sm:flex sm:bottom-4 sm:right-4">
+        <button type="button" class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-white/[0.06] hover:text-[#e9eff9]" title="缩小" @click="zoomStep(-1)">
+          <Minus class="h-3.5 w-3.5" />
+        </button>
+        <button type="button" class="min-w-8 rounded px-0.5 text-[10px] tabular-nums transition-colors hover:text-foreground" title="复位到 100%" @click="resetZoom">
+          {{ zoomPercent }}%
+        </button>
+        <button type="button" class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-white/[0.06] hover:text-[#e9eff9]" title="放大" @click="zoomStep(1)">
+          <Plus class="h-3.5 w-3.5" />
+        </button>
+        <span class="mx-0.5 h-3 w-px bg-white/10" />
+        <button type="button" class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-white/[0.06] hover:text-[#e9eff9]" title="适应视图" @click="fitBoard">
+          <Maximize2 class="h-3.5 w-3.5" />
+        </button>
       </div>
     </div>
 
-    <!-- 科技树 + 详情 -->
-    <div class="grid gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
-      <div class="min-w-0">
-        <div class="overflow-hidden rounded-xl border bg-card/60">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-2.5 py-1.5">
-            <div class="flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
-              <GitBranch class="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span class="font-medium text-foreground">科技树</span>
-              <span class="text-border">/</span>
-              <span class="hidden truncate sm:inline">拖动平移 · 滚轮缩放</span>
-              <span class="truncate sm:hidden">拖动平移 · 双指缩放</span>
-              <span class="text-border">/</span>
-              <span class="shrink-0 tabular-nums">{{ doneCount }} / {{ TECHS.length }} 已完成</span>
-            </div>
-            <div class="flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground">
-              <Button variant="ghost" size="icon-sm" class="h-6 w-6" title="缩小" @click="zoomStep(-1)">
-                <Minus class="h-3.5 w-3.5" />
-              </Button>
-              <button
-                type="button"
-                class="min-w-10 rounded px-1 tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                title="复位到 100%"
-                @click="resetZoom"
-              >
-                {{ zoomPercent }}%
-              </button>
-              <Button variant="ghost" size="icon-sm" class="h-6 w-6" title="放大" @click="zoomStep(1)">
-                <Plus class="h-3.5 w-3.5" />
-              </Button>
-              <span class="mx-0.5 h-3 w-px bg-border" />
-              <Button variant="ghost" size="icon-sm" class="h-6 w-6" title="适应视图" @click="fitBoard">
-                <Maximize2 class="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
-
-          <div class="relative h-[clamp(340px,62vh,680px)] w-full" role="region" aria-label="科技树">
-            <VueFlow
-              :id="FLOW_ID"
-              :nodes="FLOW_NODES"
-              :edges="FLOW_EDGES"
-              :default-viewport="initialViewport"
-              :min-zoom="0.35"
-              :max-zoom="1.6"
-              :nodes-draggable="false"
-              :nodes-connectable="false"
-              :nodes-focusable="false"
-              :edges-focusable="false"
-              :elements-selectable="false"
-              :edges-updatable="false"
-              :delete-key-code="null"
-              :zoom-on-double-click="false"
-              :pan-on-scroll="false"
-              :prevent-scrolling="true"
-              class="tech-flow"
-            >
-              <Background variant="dots" :gap="20" :size="1.1" color="var(--border)" />
-
-              <template #node-lane="nodeProps">
-                <TechTreeLane
-                  :label="nodeProps.data.lane.label"
-                  :count="nodeProps.data.lane.count"
-                  :packs="nodeProps.data.lane.packs"
-                  :infinite="nodeProps.data.lane.infinite"
-                />
-              </template>
-
-              <template #node-tech="nodeProps">
-                <TechTreeNode
-                  variant="tech"
-                  :title="nodeProps.data.tech.name"
-                  :subtitle="nodeStatusText(nodeProps.data.tech)"
-                  :state="techState(nodeProps.data.tech)"
-                  :percent="statusFor(nodeProps.data.tech.id).percent"
-                  :badge="nodeProps.data.tech.index"
-                  :researching="statusFor(nodeProps.data.tech.id).researching"
-                  :selected="selectedKey === nodeProps.data.tech.id"
-                  :dimmed="isDimmedKey(nodeProps.data.tech.id)"
-                  :title-attr="`${nodeProps.data.tech.name} · 第 ${nodeProps.data.tech.layer} 层 · ${nodeStatusText(nodeProps.data.tech)}`"
-                  @select="selectNode(nodeProps.data.tech.id)"
-                  @hover="onNodeHover(nodeProps.data.tech.id, $event)"
-                />
-              </template>
-
-              <template #node-infinite="nodeProps">
-                <TechTreeNode
-                  variant="infinite"
-                  :title="nodeProps.data.meta.name"
-                  :subtitle="infiniteStatusText(nodeProps.data.meta)"
-                  :state="infiniteUnlocked ? 'infinite' : 'infinite-locked'"
-                  :percent="100"
-                  :selected="selectedKey === `infinite:${nodeProps.data.meta.id}`"
-                  :dimmed="isDimmedKey(`infinite:${nodeProps.data.meta.id}`)"
-                  :title-attr="`${nodeProps.data.meta.name} · 无限研究 · ${infiniteStatusText(nodeProps.data.meta)}`"
-                  @select="selectNode(`infinite:${nodeProps.data.meta.id}`)"
-                  @hover="onNodeHover(`infinite:${nodeProps.data.meta.id}`, $event)"
-                />
-              </template>
-
-              <template #edge-tech="edgeProps">
-                <TechTreeEdge :path="edgeProps.data.spec.path" :state="edgeVisual(edgeProps.data.spec)" />
-              </template>
-            </VueFlow>
-
-            <div v-if="matchedNodeCount === 0" class="pointer-events-none absolute inset-0 z-20 grid place-items-center">
-              <div class="rounded-lg border bg-background/90 px-3 py-2 text-xs text-muted-foreground shadow-sm backdrop-blur">
-                没有匹配的科技
-              </div>
-            </div>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t bg-muted/10 px-2.5 py-1.5 text-[10px] text-muted-foreground">
-            <span class="flex items-center gap-1"><span class="h-1.5 w-1.5 rounded-full bg-emerald-500" />已完成</span>
-            <span class="flex items-center gap-1"><span class="h-1.5 w-1.5 rounded-full bg-primary" />研究中</span>
-            <span class="flex items-center gap-1"><span class="h-1.5 w-1.5 rounded-full bg-primary/35 ring-1 ring-primary/50" />可研究</span>
-            <span class="flex items-center gap-1"><span class="h-1.5 w-1.5 rounded-full bg-muted-foreground/35" />未解锁</span>
-            <span class="flex items-center gap-1"><InfinityIcon class="h-3 w-3 text-sky-500" />无限支线</span>
-            <span class="ml-auto hidden items-center gap-1 sm:flex"><GitBranch class="h-3 w-3" />连线 = 前置关系</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- 桌面端详情 -->
-      <aside class="hidden xl:block">
-        <div class="sticky top-3 rounded-xl border bg-card/80 p-3 backdrop-blur-sm">
-          <TechDetailPanel v-bind="detailProps" @start="start" @cancel="cancel" @buy="buy" />
-        </div>
-      </aside>
+    <div
+      v-if="matchedNodeCount === 0"
+      class="pointer-events-none absolute left-1/2 top-16 z-20 -translate-x-1/2 rounded-full border border-white/10 bg-[#0b1422]/90 px-3 py-1 text-[11px] text-[#a8b6c8] backdrop-blur"
+    >
+      没有匹配的科技，节点已淡化显示
     </div>
 
-    <!-- 移动端详情 -->
+    <!-- 桌面端详情：锚定在选中节点旁的浮层，不是固定侧栏 -->
+    <div v-if="selectedKey && isDesktop && popoverStyle" class="absolute z-30 w-[310px]" :style="popoverStyle">
+      <div class="max-h-[min(74vh,560px)] overflow-y-auto rounded-xl border border-border bg-card p-3 text-card-foreground shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)]">
+        <button
+          type="button"
+          class="absolute right-2 top-2 z-10 flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-[#e9eff9]"
+          title="关闭详情"
+          @click="clearSelection"
+        >
+          <X class="h-3.5 w-3.5" />
+        </button>
+        <TechDetailPanel v-bind="detailProps" @start="start" @cancel="cancel" @buy="buy" />
+      </div>
+    </div>
+
+    <!-- 移动端详情：底部模态，不是常驻面板 -->
     <Sheet v-model:open="mobileDetailOpen">
       <SheetContent side="bottom" class="max-h-[82vh] overflow-y-auto rounded-t-2xl px-4 pb-6 pt-4">
         <SheetHeader class="sr-only">
@@ -248,52 +225,31 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, watch } from 'vue'
+  import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { useMediaQuery } from '@vueuse/core'
   import { toast } from 'vue-sonner'
-  import {
-    Activity,
-    CheckCircle2,
-    FlaskConical,
-    GitBranch,
-    Infinity as InfinityIcon,
-    Lock,
-    Maximize2,
-    Minus,
-    Plus,
-    Search,
-    X
-  } from 'lucide-vue-next'
+  import { ArrowUpRight, FlaskConical, GitBranch, Maximize2, Minus, Plus, Search, X } from 'lucide-vue-next'
   import { VueFlow, useVueFlow, type Edge, type Node } from '@vue-flow/core'
   import { Background } from '@vue-flow/background'
   import '@vue-flow/core/dist/style.css'
-  import { Badge } from '@/components/ui/badge'
-  import { Button } from '@/components/ui/button'
-  import { Input } from '@/components/ui/input'
-  import { Progress } from '@/components/ui/progress'
   import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-  import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
-  import FactoryMetric from '@/components/factory/FactoryMetric.vue'
   import TechDetailPanel from '@/components/factory/TechDetailPanel.vue'
   import TechTreeEdge from '@/components/factory/tech-tree/TechTreeEdge.vue'
-  import TechTreeLane from '@/components/factory/tech-tree/TechTreeLane.vue'
   import TechTreeNode from '@/components/factory/tech-tree/TechTreeNode.vue'
   import {
-    TECH_BOARD_HEIGHT,
+    branchOfKey,
+    TECH_BRANCHES,
     TECH_EDGES,
-    TECH_LANE_INSET,
-    TECH_LANES,
-    TECH_LAYER_COUNT,
     TECH_NODE_HEIGHT,
     TECH_NODE_PLACEMENTS,
     TECH_NODE_POSITIONS,
     TECH_NODE_WIDTH,
     INFINITE_NODE_PLACEMENTS,
     type InfiniteNodePlacement,
+    type TechBranchId,
     type TechEdgeSpec,
     type TechEdgeVisual,
-    type TechLanePlacement,
     type TechNodePlacement
   } from '@/components/factory/tech-tree/techTreeLayout'
   import { useFactoryStore } from '@/stores/factoryStore'
@@ -302,11 +258,10 @@
   import { materialToastIcon } from '@/utils/toastIcons'
   import type { InfiniteResearchId, MaterialId, SlotStatus, TechDef, TechId } from '@/types/factory'
 
-  const props = defineProps<{ embedded?: boolean }>()
+  defineProps<{ embedded?: boolean }>()
   const store = useFactoryStore()
   const router = useRouter()
   const isDesktop = useMediaQuery('(min-width: 1280px)')
-  const isCompactViewport = useMediaQuery('(max-width: 767px)')
   const mobileDetailOpen = ref(false)
 
   const doneSet = computed(() => new Set(store.factory.techs))
@@ -391,56 +346,33 @@
   const FLOW_ID = 'factory-tech-tree'
   const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const viewportDuration = reduceMotion ? 0 : 200
-  const initialViewport = { x: 10, y: 10, zoom: isCompactViewport.value ? 0.78 : 1 }
 
   interface TechNodeData {
     kind: 'tech'
     tech: TechDef
+    branch: TechBranchId
   }
 
   interface InfiniteNodeData {
     kind: 'infinite'
     meta: (typeof INFINITE_RESEARCH)[number]
+    branch: 'space'
   }
 
-  interface LaneNodeData {
-    kind: 'lane'
-    lane: TechLanePlacement
-  }
-
-  type TechFlowNodeData = TechNodeData | InfiniteNodeData | LaneNodeData
-
-  function laneNode(lane: TechLanePlacement): Node<TechFlowNodeData> {
-    return {
-      id: lane.key,
-      type: 'lane',
-      position: { x: lane.x - TECH_LANE_INSET, y: 4 },
-      data: { kind: 'lane', lane },
-      draggable: false,
-      selectable: false,
-      connectable: false,
-      focusable: false,
-      deletable: false,
-      zIndex: -1,
-      style: {
-        width: `${TECH_NODE_WIDTH + TECH_LANE_INSET * 2}px`,
-        height: `${TECH_BOARD_HEIGHT - 8}px`,
-        pointerEvents: 'none'
-      }
-    }
-  }
+  type TechFlowNodeData = TechNodeData | InfiniteNodeData
 
   function techNode(placement: TechNodePlacement): Node<TechFlowNodeData> {
     return {
       id: placement.key,
       type: 'tech',
       position: { x: placement.x, y: placement.y },
-      data: { kind: 'tech', tech: placement.tech },
+      data: { kind: 'tech', tech: placement.tech, branch: placement.branch },
       draggable: false,
       selectable: false,
       connectable: false,
       focusable: false,
       deletable: false,
+      zIndex: 2,
       style: {
         width: `${TECH_NODE_WIDTH}px`,
         height: `${TECH_NODE_HEIGHT}px`,
@@ -454,12 +386,13 @@
       id: placement.key,
       type: 'infinite',
       position: { x: placement.x, y: placement.y },
-      data: { kind: 'infinite', meta: placement.meta },
+      data: { kind: 'infinite', meta: placement.meta, branch: 'space' },
       draggable: false,
       selectable: false,
       connectable: false,
       focusable: false,
       deletable: false,
+      zIndex: 2,
       style: {
         width: `${TECH_NODE_WIDTH}px`,
         height: `${TECH_NODE_HEIGHT}px`,
@@ -469,7 +402,6 @@
   }
 
   const FLOW_NODES: Node<TechFlowNodeData>[] = [
-    ...TECH_LANES.map(laneNode),
     ...TECH_NODE_PLACEMENTS.map(techNode),
     ...INFINITE_NODE_PLACEMENTS.map(infiniteNode)
   ]
@@ -482,11 +414,15 @@
     data: { spec },
     selectable: false,
     focusable: false,
-    updatable: false
+    updatable: false,
+    zIndex: 1
   }))
 
   const flow = useVueFlow(FLOW_ID)
   const { fitView, zoomIn, zoomOut, zoomTo, setCenter, viewport } = flow
+
+  const rootRef = ref<HTMLElement | null>(null)
+  const resizeTick = ref(0)
 
   const zoomPercent = computed(() => Math.round(viewport.value.zoom * 100))
 
@@ -500,7 +436,12 @@
   }
 
   function fitBoard() {
-    void fitView({ padding: 0.08, maxZoom: 1, duration: viewportDuration })
+    void fitView({ padding: 0.035, maxZoom: 1, duration: viewportDuration })
+  }
+
+  function onFlowReady() {
+    // 等节点完成测量再 fit，避免初始画面停在左上角
+    requestAnimationFrame(() => requestAnimationFrame(() => fitBoard()))
   }
 
   function techState(tech: TechDef): 'done' | 'researching' | 'available' | 'locked' {
@@ -514,15 +455,26 @@
   function nodeStatusText(tech: TechDef): string {
     const status = statusFor(tech.id)
     if (status.done) return '已完成'
-    if (status.researching) return `${status.stateLabel} · ${Math.floor(status.progress)}/${tech.cost}`
-    if (status.available) return `可研究 · ${tech.cost} 单位`
-    const missing = tech.requires.filter(required => !doneSet.value.has(required))
-    return missing.length ? `需前置 ${missing.length} 项` : `未解锁 · ${tech.cost} 单位`
+    if (status.researching) return `${status.stateLabel} ${Math.floor(status.percent)}%`
+    if (status.available) return `可研究 · ${tech.cost}`
+    return `研究 ${tech.cost}`
   }
 
   function infiniteStatusText(meta: (typeof INFINITE_RESEARCH)[number]): string {
-    if (!infiniteUnlocked.value) return '完成无限研究后解锁'
-    return `Lv.${levelOf(meta.id)} · ${costOf(meta)} 单位/包`
+    if (!infiniteUnlocked.value) return '未解锁'
+    return `Lv.${levelOf(meta.id)} · ${costOf(meta)}`
+  }
+
+  function edgeColor(edge: TechEdgeSpec): string {
+    return TECH_BRANCHES[edge.branch].color
+  }
+
+  function branchColorOf(branch: unknown): string {
+    return TECH_BRANCHES[branch as TechBranchId]?.color ?? TECH_BRANCHES.space.color
+  }
+
+  function branchLabelOf(branch: unknown): string {
+    return TECH_BRANCHES[branch as TechBranchId]?.label ?? '科技'
   }
 
   function edgeVisual(edge: TechEdgeSpec): TechEdgeVisual {
@@ -533,6 +485,7 @@
       hoveredKey.value === edge.from ||
       hoveredKey.value === edge.to
     if (highlighted) return 'active'
+    if (!edge.primary) return 'hidden'
     if (edge.kind === 'infinite') return infiniteUnlocked.value ? 'infinite' : 'idle'
     const target = statusFor(edge.to as TechId)
     if (target.done) return 'done'
@@ -560,6 +513,14 @@
     done: 'bg-emerald-500',
     locked: 'bg-muted-foreground/25'
   }
+
+  const branches = computed(() =>
+    (Object.keys(TECH_BRANCHES) as TechBranchId[]).map(id => ({
+      id,
+      ...TECH_BRANCHES[id],
+      count: TECHS.filter(tech => branchOfKey(tech.id) === id).length
+    }))
+  )
 
   function matchesTech(tech: TechDef): boolean {
     if (statusFilter.value !== 'all' && !statusFor(tech.id)[statusFilter.value]) return false
@@ -623,6 +584,8 @@
     return rows
   })
 
+  const visibleResearch = computed(() => activeResearch.value.slice(0, 2))
+
   const selectedKey = ref<string | null>(null)
   const hoveredKey = ref<string | null>(null)
 
@@ -632,6 +595,7 @@
     const id = selectedKey.value.slice('infinite:'.length)
     return INFINITE_RESEARCH.find(meta => meta.id === id) ?? null
   })
+  const selectedBranch = computed(() => (selectedKey.value ? TECH_BRANCHES[branchOfKey(selectedKey.value)] : null))
   const selectedTechStatus = computed(() => (selectedTech.value ? statusFor(selectedTech.value.id) : null))
   const selectedPacks = computed(() => (selectedTech.value ? packStatus(selectedTech.value.id) : []))
   const selectedPrerequisites = computed(() =>
@@ -648,9 +612,10 @@
   const selectedInfiniteCost = computed(() => (selectedInfinite.value ? costOf(selectedInfinite.value) : 0))
   const selectedInfiniteAffordable = computed(() => (selectedInfinite.value ? affordInfinite(selectedInfinite.value) : false))
 
+  const TECH_LAYER_COUNT = 6
+
   const detailProps = computed(() => ({
-    tech: selectedTech.value,
-    status: selectedTechStatus.value,
+    tech: selectedTech.value,    status: selectedTechStatus.value,
     packs: selectedPacks.value,
     prerequisites: selectedPrerequisites.value,
     labBound: boundSlots.value,
@@ -661,8 +626,33 @@
     infiniteCost: selectedInfiniteCost.value,
     infiniteUnlocked: infiniteUnlocked.value,
     infiniteAffordable: selectedInfiniteAffordable.value,
-    infinitePacks: layerPacks(TECH_LAYER_COUNT)
+    infinitePacks: layerPacks(TECH_LAYER_COUNT),
+    branchLabel: selectedBranch.value?.label ?? '',
+    branchColor: selectedBranch.value?.color ?? ''
   }))
+
+  const popoverStyle = computed(() => {
+    const key = selectedKey.value
+    if (!key || !isDesktop.value) return null
+    const placement = TECH_NODE_POSITIONS.get(key)
+    const root = rootRef.value
+    if (!placement || !root) return null
+    // 读取 resizeTick，让窗口尺寸变化时重新计算
+    void resizeTick.value
+    const rect = root.getBoundingClientRect()
+    const current = viewport.value
+    const nodeScreenX = placement.x * current.zoom + current.x
+    const nodeScreenY = placement.y * current.zoom + current.y
+    const nodeWidth = TECH_NODE_WIDTH * current.zoom
+    const width = 310
+    const estimatedHeight = 470
+    let left = nodeScreenX + nodeWidth + 14
+    if (left + width > rect.width - 10) left = nodeScreenX - width - 14
+    left = Math.max(10, Math.min(left, rect.width - width - 10))
+    let top = nodeScreenY - 18
+    top = Math.max(10, Math.min(top, Math.max(10, rect.height - estimatedHeight - 10)))
+    return { left: `${left}px`, top: `${top}px` }
+  })
 
   watch(isDesktop, value => {
     if (value) mobileDetailOpen.value = false
@@ -671,6 +661,10 @@
   function selectNode(key: string) {
     selectedKey.value = key
     if (!isDesktop.value) mobileDetailOpen.value = true
+  }
+
+  function clearSelection() {
+    selectedKey.value = null
   }
 
   function onNodeHover(key: string, active: boolean) {
@@ -682,11 +676,16 @@
     const position = TECH_NODE_POSITIONS.get(techId)
     if (position) {
       void setCenter(position.x + TECH_NODE_WIDTH / 2, position.y + TECH_NODE_HEIGHT / 2, {
-        zoom: isDesktop.value ? 1 : 0.85,
+        zoom: isDesktop.value ? Math.max(0.85, Math.min(1, viewport.value.zoom)) : 0.6,
         duration: viewportDuration
       })
     }
     if (!isDesktop.value) mobileDetailOpen.value = true
+  }
+
+  function focusNextResearch() {
+    const next = activeResearch.value[visibleResearch.value.length]
+    if (next) focusTech(next.techId)
   }
 
   function layerPacks(layer: number): MaterialId[] {
@@ -794,10 +793,43 @@
       toast.success(`无限研究已升级：${meta.name}`, { icon: materialToastIcon('productionPack') })
     }
   }
+
+  let resizeObserver: ResizeObserver | null = null
+
+  onMounted(() => {
+    if (rootRef.value) {
+      resizeObserver = new ResizeObserver(() => {
+        resizeTick.value += 1
+      })
+      resizeObserver.observe(rootRef.value)
+    }
+    void nextTick(() => requestAnimationFrame(() => fitBoard()))
+  })
+
+  onActivated(() => {
+    void nextTick(() => requestAnimationFrame(() => fitBoard()))
+  })
+
+  onBeforeUnmount(() => {
+    resizeObserver?.disconnect()
+    resizeObserver = null
+  })
 </script>
 
 <style scoped>
   .tech-flow {
-    background-color: color-mix(in oklab, var(--card) 55%, transparent);
+    background-color: transparent;
+  }
+
+  .tech-flow :deep(.vue-flow__pane) {
+    cursor: grab;
+  }
+
+  .tech-flow :deep(.vue-flow__pane.dragging) {
+    cursor: grabbing;
+  }
+
+  .tech-flow :deep(.vue-flow__edge-path) {
+    stroke-linecap: round;
   }
 </style>

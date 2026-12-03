@@ -31,7 +31,7 @@
 
     <div
       class="min-h-0 w-full flex-1 px-1"
-      :class="activeTab === 'factory' ? 'overflow-hidden pb-1' : 'overflow-y-auto pb-6'"
+      :class="activeTab === 'factory' || activeTab === 'tech' ? 'overflow-hidden pb-1' : 'overflow-y-auto pb-6'"
     >
       <KeepAlive>
         <component :is="activeComponent" :embedded="true" />

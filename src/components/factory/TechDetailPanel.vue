@@ -4,12 +4,19 @@
     <template v-if="tech && status">
       <div class="flex items-start justify-between gap-2 pr-6">
         <div class="flex min-w-0 items-center gap-2">
-          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary/10 text-[10px] font-semibold tabular-nums text-primary">
+          <span
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border text-[10px] font-semibold tabular-nums"
+            :style="{
+              borderColor: `color-mix(in oklab, ${branchColor || '#38bdf8'} 35%, transparent)`,
+              background: `color-mix(in oklab, ${branchColor || '#38bdf8'} 12%, transparent)`,
+              color: branchColor || '#38bdf8'
+            }"
+          >
             {{ tech.index }}
           </span>
           <div class="min-w-0">
             <h3 class="truncate text-sm font-semibold">{{ tech.name }}</h3>
-            <p class="text-[10px] text-muted-foreground">第 {{ tech.layer }} 层 · 研究需求 {{ tech.cost }} 单位</p>
+            <p class="text-[10px] text-muted-foreground">{{ branchLabel || '科技' }}分支 · 研究需求 {{ tech.cost }} 单位</p>
           </div>
         </div>
         <Badge variant="outline" class="shrink-0 text-[10px]" :class="badgeMeta.class">{{ badgeMeta.label }}</Badge>
@@ -167,7 +174,7 @@
         </div>
       </div>
       <p class="text-xs leading-relaxed text-muted-foreground">
-        连线表示前置关系，从左到右依次为第 1–6 层；完成「无限研究」后解锁 ∞ 支线。
+        连线表示前置关系；点击节点查看研究需求与解锁内容。
       </p>
       <div class="space-y-1.5">
         <div v-for="item in legend" :key="item.label" class="flex items-center gap-2 text-[11px]">
@@ -234,6 +241,8 @@
       infiniteUnlocked?: boolean
       infiniteAffordable?: boolean
       infinitePacks?: MaterialId[]
+      branchLabel?: string
+      branchColor?: string
     }>(),
     {
       packs: () => [],
@@ -245,7 +254,9 @@
       infiniteCost: 0,
       infiniteUnlocked: false,
       infiniteAffordable: false,
-      infinitePacks: () => []
+      infinitePacks: () => [],
+      branchLabel: '',
+      branchColor: ''
     }
   )
 

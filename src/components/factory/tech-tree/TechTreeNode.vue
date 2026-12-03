@@ -1,28 +1,48 @@
 <template>
   <button
     type="button"
-    class="tech-node flex h-full w-full items-center gap-2.5 rounded-xl border px-2.5 text-left backdrop-blur transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-    :class="rootClass"
+    class="tech-node group relative flex h-full w-full items-center gap-2 overflow-hidden rounded-lg border px-2 text-left transition-[border-color,background-color,box-shadow,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+    :class="dimmed ? 'opacity-25 saturate-0' : ''"
+    :style="rootStyle"
     :aria-pressed="selected"
     :title="titleAttr"
     @click="emit('select')"
     @mouseenter="emit('hover', true)"
     @mouseleave="emit('hover', false)"
   >
-    <span class="tech-hex shrink-0" :style="{ '--p': percent }">
-      <span class="tech-hex__inner">
-        <Check v-if="state === 'done'" class="h-4 w-4" />
-        <Lock v-else-if="state === 'locked' || state === 'infinite-locked'" class="h-3.5 w-3.5" />
-        <InfinityIcon v-else-if="variant === 'infinite'" class="h-4 w-4" />
-        <span v-else class="text-[10px] font-semibold tabular-nums">{{ badge }}</span>
-      </span>
+    <span
+      class="absolute inset-y-2 left-0 w-[3px] rounded-r-full transition-opacity"
+      :style="{ background: branchColor, opacity: state === 'locked' || state === 'infinite-locked' ? 0.45 : 0.95 }"
+    />
+
+    <span class="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-[9px] font-semibold tabular-nums" :style="iconStyle">
+      <Check v-if="state === 'done'" class="h-3.5 w-3.5" />
+      <Lock v-else-if="state === 'locked' || state === 'infinite-locked'" class="h-3 w-3" />
+      <InfinityIcon v-else-if="variant === 'infinite'" class="h-3.5 w-3.5" />
+      <span v-else>{{ badge }}</span>
     </span>
+
     <span class="min-w-0 flex-1">
       <span class="flex items-center gap-1">
-        <span class="truncate text-xs font-medium">{{ title }}</span>
+        <span
+          class="truncate text-[12px] font-medium leading-none"
+          :class="state === 'locked' || state === 'infinite-locked' ? 'text-[#b9c5d7]' : 'text-[#e9eff9]'"
+        >{{ title }}</span>
         <span v-if="researching" class="ml-auto h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary" />
       </span>
-      <span class="mt-0.5 block truncate text-[9.5px] text-muted-foreground">{{ subtitle }}</span>
+      <span class="mt-[4px] block truncate text-[9.5px] leading-none text-[#8494ad]">{{ subtitle }}</span>
+    </span>
+
+    <span
+      v-if="extraPrereqs"
+      class="absolute right-1.5 top-1.5 rounded-full border border-white/10 bg-black/20 px-1 text-[8px] font-medium leading-[12px] text-[#93a4bd]"
+      :title="`另有 ${extraPrereqs} 项前置科技`"
+    >
+      +{{ extraPrereqs }}
+    </span>
+
+    <span v-if="researching" class="absolute inset-x-0 bottom-0 h-[2px] bg-black/25">
+      <span class="block h-full bg-primary transition-[width] duration-500" :style="{ width: `${Math.max(2, Math.min(100, percent))}%` }" />
     </span>
   </button>
 </template>
@@ -45,12 +65,15 @@
       selected?: boolean
       dimmed?: boolean
       titleAttr?: string
+      branchColor: string
+      extraPrereqs?: number
     }>(),
     {
       badge: 0,
       researching: false,
       selected: false,
-      dimmed: false
+      dimmed: false,
+      extraPrereqs: 0
     }
   )
 
@@ -59,97 +82,49 @@
     hover: [value: boolean]
   }>()
 
-  const STATE_CLASS: Record<TechNodeState, string> = {
-    done: 'border-emerald-500/30 bg-emerald-500/[0.04] hover:border-emerald-500/55',
-    researching: 'border-primary/60 bg-primary/[0.07]',
-    available: 'border-primary/35 bg-card hover:border-primary/65 hover:bg-primary/[0.03]',
-    locked: 'border-border bg-card/75 hover:border-muted-foreground/40',
-    infinite: 'border-sky-500/30 bg-sky-500/[0.04] hover:border-sky-500/60 hover:bg-sky-500/[0.07]',
-    'infinite-locked': 'border-dashed border-border bg-card/60 hover:border-muted-foreground/40'
+  const STATE_BORDER: Record<TechNodeState, string> = {
+    done: 'color-mix(in oklab, #34d399 42%, transparent)',
+    researching: 'color-mix(in oklab, var(--branch) 72%, transparent)',
+    available: 'color-mix(in oklab, var(--branch) 38%, transparent)',
+    locked: 'rgba(148, 163, 184, 0.12)',
+    infinite: 'color-mix(in oklab, #22d3ee 45%, transparent)',
+    'infinite-locked': 'rgba(148, 163, 184, 0.1)'
   }
 
-  const SELECTED_CLASS = 'border-primary/70 bg-primary/[0.08] ring-1 ring-primary/50 shadow-lg shadow-primary/10'
+  const STATE_BACKGROUND: Record<TechNodeState, string> = {
+    done: 'color-mix(in oklab, #34d399 7%, #0b1422)',
+    researching: 'color-mix(in oklab, var(--branch) 12%, #0b1422)',
+    available: 'color-mix(in oklab, var(--branch) 7%, #0b1422)',
+    locked: 'rgba(11, 20, 34, 0.42)',
+    infinite: 'color-mix(in oklab, #22d3ee 8%, #0b1422)',
+    'infinite-locked': 'rgba(11, 20, 34, 0.3)'
+  }
 
-  /** 无限研究未解锁时沿用普通锁定节点的灰色六边形 */
-  const hexClass = computed(() => (props.state === 'infinite-locked' ? 'tech-node--locked' : `tech-node--${props.state}`))
+  const rootStyle = computed(() => ({
+    '--branch': props.branchColor,
+    borderColor: props.selected ? props.branchColor : STATE_BORDER[props.state],
+    borderStyle: props.state === 'infinite-locked' ? 'dashed' : 'solid',
+    background: STATE_BACKGROUND[props.state],
+    boxShadow: props.selected
+      ? `0 0 0 2px color-mix(in oklab, ${props.branchColor} 72%, transparent), 0 10px 26px rgba(0, 0, 0, 0.38)`
+      : 'none'
+  }))
 
-  const rootClass = computed(() => [
-    hexClass.value,
-    props.selected ? SELECTED_CLASS : STATE_CLASS[props.state],
-    props.dimmed ? 'opacity-30 saturate-0' : ''
-  ])
+  const iconStyle = computed(() => {
+    const locked = props.state === 'locked' || props.state === 'infinite-locked'
+    const done = props.state === 'done'
+    const color = done ? '#34d399' : locked ? '#94a3b8' : props.branchColor
+    return {
+      color,
+      borderColor: `color-mix(in oklab, ${color} 40%, transparent)`,
+      background: `color-mix(in oklab, ${color} 10%, transparent)`
+    }
+  })
 </script>
 
 <style scoped>
   .tech-node {
-    --tech-done: oklch(0.68 0.15 160);
-    --tech-sky: oklch(0.66 0.14 235);
-  }
-
-  .tech-hex {
-    display: grid;
-    place-items: center;
-    width: 38px;
-    height: 38px;
-    padding: 2px;
-    clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
-    background: conic-gradient(
-      from -90deg,
-      currentColor calc(var(--p, 0) * 1%),
-      color-mix(in oklab, currentColor 16%, transparent) 0
-    );
-  }
-
-  .tech-hex__inner {
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 100%;
-    clip-path: inherit;
-    background: var(--card);
-  }
-
-  .tech-node--done .tech-hex {
-    color: var(--tech-done);
-    background: var(--tech-done);
-  }
-
-  .tech-node--done .tech-hex__inner {
-    color: var(--tech-done);
-    background: color-mix(in oklab, var(--tech-done) 18%, var(--card));
-  }
-
-  .tech-node--researching .tech-hex {
-    color: var(--primary);
-  }
-
-  .tech-node--researching .tech-hex__inner {
-    background: color-mix(in oklab, var(--primary) 14%, var(--card));
-  }
-
-  .tech-node--available .tech-hex {
-    color: var(--primary);
-  }
-
-  .tech-node--available .tech-hex__inner {
-    background: color-mix(in oklab, var(--primary) 10%, var(--card));
-  }
-
-  .tech-node--locked .tech-hex {
-    color: var(--muted-foreground);
-  }
-
-  .tech-node--locked .tech-hex__inner {
-    background: color-mix(in oklab, var(--muted-foreground) 6%, var(--card));
-  }
-
-  .tech-node--infinite .tech-hex {
-    color: var(--tech-sky);
-  }
-
-  .tech-node--infinite .tech-hex__inner {
-    color: var(--tech-sky);
-    background: color-mix(in oklab, var(--tech-sky) 12%, var(--card));
+    font-family: inherit;
   }
 
   @media (prefers-reduced-motion: reduce) {

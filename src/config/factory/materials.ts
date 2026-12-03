@@ -1,7 +1,7 @@
 import type { MaterialDef, MaterialId, MaterialTier } from '@/types/factory'
 
 /**
- * 材料清单，共 62 种。
+ * 材料清单，共 63 种。
  * icon 取值见 config/factory/icons.ts 的 MATERIAL_ICONS。
  */
 

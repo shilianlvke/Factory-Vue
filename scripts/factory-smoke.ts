@@ -22,7 +22,7 @@ const hasIcon = (id: string): boolean =>
   [iconFileName(id), id].some(base =>
     ICON_EXTENSIONS.some(ext => existsSync(join('public/icons/factory', `${base}.${ext}`)))
   )
-check(MATERIAL_IDS.length === 62, `材料应为 62 种，实际 ${MATERIAL_IDS.length}`)
+check(MATERIAL_IDS.length === 63, `材料应为 63 种，实际 ${MATERIAL_IDS.length}`)
 for (const id of MATERIAL_IDS) {
   const def = MATERIALS[id]
   check(Boolean(def), `材料 ${id} 缺少定义`)

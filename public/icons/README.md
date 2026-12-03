@@ -2,18 +2,19 @@
 
 工厂图标支持混合格式：**png / svg / webp / jpg / jpeg / avif / gif**。同一 id 有多个格式时，按上面的顺序取第一个。
 
-> **素材声明**：本目录中的图标素材部分取自 **Factorio** 正版游戏，版权归 **Wube Software** 及其权利人所有，仅用于非商业的学习与技术演示。如有侵权，请联系维护者删除（**侵联删**）。
+> **素材说明**：本目录图标为 Factory Vue TS 项目定制素材，不含 **Factorio** 官方美术、图标或标识文件。生成与整理时已避免复刻任何现有游戏图标、商标与受保护元素；相关名称仅用于描述玩法参考。
+>
+> 当前 105 个 PNG 已统一为 **256×256、1:1、透明背景**，并已清除生成工具写入的 `AIGC` 元数据。如对素材有异议，请通过仓库 Issue 联系维护者处理。
 
 建议：
 
-- 位图先出一张 1024×1024 的母图，再缩放到 512×512；
-- 透明背景，不要带文字、边框或背景板；
-- SVG 不限尺寸，但请保持 1:1 画布和透明背景；
-- 文件名必须严格使用下表文件名（首字母大写、下划线分词）
+- 位图统一为 **256×256**，1:1 画布，透明背景，不要带文字、边框或背景板；
+- 新增图标请沿用现有风格：等距 3D、手绘厚涂、工业科幻、钢灰/黄铜/琥珀/青蓝点缀；
+- 文件名必须严格使用下表文件名（首字母大写、下划线分词）。
 
 ## 1. 应用图标（放在 `public/` 根目录）
 
-应用图标和 PWA 图标建议使用 PNG，便于浏览器和系统安装器识别：
+当前仓库使用 `Logo.svg`。如需更稳定的浏览器与系统安装器识别，建议补充以下 PNG：
 
 | 文件名 | 尺寸 | 用途 |
 |---|---|---|
@@ -24,13 +25,13 @@
 
 ## 2. 工厂图标（放在 `public/icons/factory/`）
 
-- 位图尺寸：**512×512**
+- 位图尺寸：**256×256**
 - 文件名必须与下表 id **完全一致**（区分大小写），扩展名可用 png/svg/webp/jpg/jpeg/avif/gif
 - 缺失的文件会回退到 `Placeholder.png`；Placeholder 也支持上述混合格式
 - 仍兼容旧的 camelCase 文件名（如 `ironOre.png`），但新文件统一使用上表命名
 - 同一个 id 不要同时放多种格式，避免不确定的优先级
 
-### 材料（62）
+### 材料（63）
 
 | 文件名 | 中文名 | | 文件名 | 中文名 |
 |---|---|---|---|---|
@@ -53,18 +54,19 @@
 | `Low_density_structure.png` | 低密度结构 | | `Rocket_fuel.png` | 火箭燃料 |
 | `Rocket_control_unit.png` | 火箭控制单元 | | `Rocket_part.png` | 火箭部件 |
 | `Solar_panel.png` | 太阳能板 | | `Accumulator.png` | 蓄电器 |
-| `Nuclear_fuel_cell.png` | 核燃料棒 | | `Uranium_ore.png` | 铀矿石 |
-| `Uranium238.png` | 铀-238 | | `Uranium235.png` | 铀-235 |
-| `Automation_pack.png` | 自动化包 | | `Logistic_pack.png` | 物流包 |
-| `Chemical_pack.png` | 化工包 | | `Military_pack.png` | 军事包 |
-| `Production_pack.png` | 生产包 | | `Utility_pack.png` | 效能包 |
-| `Magazine.png` | 机枪弹匣 | | `Piercing_magazine.png` | 穿甲弹匣 |
-| `Artillery_shell.png` | 炮弹 | | `Wall_segment.png` | 城墙段 |
-| `Hull_frame.png` | 舰体框架 | | `Thruster_assembly.png` | 推进器组件 |
-| `Weapon_assembly.png` | 武器组件 | | `Shield_assembly.png` | 护盾组件 |
-| `Rust_alloy.png` | 锈蚀合金 | | `Neural_cord.png` | 神经索 |
-| `Damaged_blueprint.png` | 破损蓝图 | | `Cycle_shard.png` | 循环残片 |
-| `Rust_core.png` | 锈群核心 | | `Rust_wreck.png` | 锈群残骸 |
+| `Nuclear_fuel_cell.png` | 核燃料棒 | | `Depleted_nuclear_fuel_cell.png` | 乏核燃料棒 |
+| `Uranium_ore.png` | 铀矿石 | | `Uranium238.png` | 铀-238 |
+| `Uranium235.png` | 铀-235 | | `Automation_pack.png` | 自动化包 |
+| `Logistic_pack.png` | 物流包 | | `Chemical_pack.png` | 化工包 |
+| `Military_pack.png` | 军事包 | | `Production_pack.png` | 生产包 |
+| `Utility_pack.png` | 效能包 | | `Magazine.png` | 机枪弹匣 |
+| `Piercing_magazine.png` | 穿甲弹匣 | | `Artillery_shell.png` | 炮弹 |
+| `Wall_segment.png` | 城墙段 | | `Hull_frame.png` | 舰体框架 |
+| `Thruster_assembly.png` | 推进器组件 | | `Weapon_assembly.png` | 武器组件 |
+| `Shield_assembly.png` | 护盾组件 | | `Rust_alloy.png` | 锈蚀合金 |
+| `Neural_cord.png` | 神经索 | | `Damaged_blueprint.png` | 破损蓝图 |
+| `Cycle_shard.png` | 循环残片 | | `Rust_core.png` | 锈群核心 |
+| `Rust_wreck.png` | 锈群残骸 | | | |
 
 ### 建筑（23）
 
@@ -76,12 +78,27 @@
 | `Chemical_plant.png` | 化工厂 | | `Oil_refinery.png` | 炼油厂 |
 | `Centrifuge.png` | 离心机 | | `Salvager.png` | 拆解机 |
 | `Boiler.png` | 火力发电厂 | | `Solar_array.png` | 太阳能阵列 |
-| `Accumulator_bank.png` | 蓄电器 | | `Nuclear_reactor.png` | 核反应堆 |
+| `Accumulator_bank.png` | 蓄电阵列 | | `Nuclear_reactor.png` | 核反应堆 |
 | `Lab.png` | 实验室 | | `Turret.png` | 炮塔 |
 | `Wall.png` | 城墙 | | `Radar.png` | 雷达 |
 | `Warehouse.png` | 仓库 | | `Logistics_tower.png` | 物流塔 |
 | `Rocket_silo.png` | 火箭发射井 | | `Vent_valve.png` | 排空阀 |
 | `Fluid_tank.png` | 流体储罐 | | | |
+
+### 电力机械（2）
+
+| 文件名 | 中文名 |
+|---|---|
+| `Steam_engine.png` | 蒸汽机 |
+| `Steam_turbine.png` | 汽轮机 |
+
+### 配方 / 工艺（3）
+
+| 文件名 | 中文名 |
+|---|---|
+| `Uranium_processing.png` | 铀处理 |
+| `Kovarex_enrichment_process.png` | 铀增殖处理 |
+| `Nuclear_fuel_reprocessing.png` | 乏燃料后处理 |
 
 ### 装备（5）
 
@@ -90,36 +107,38 @@
 | `Portable_solar_panel.png` | 太阳能板（个人） |
 | `Personal_battery.png` | 电池（个人） |
 | `Exoskeleton.png` | 外骨骼 |
-| `Personal_robot.png` | 个人机器人（待补） |
+| `Personal_robot.png` | 个人机器人 |
 | `Portable_fission_reactor.png` | 便携核反应堆 |
 
 ### 工程服等级（3）
 
-| 文件名 | 中文名 | 当前来源 |
-|---|---|---|
-| `Basic_suit.png` | 基础工程服 | 暂用 `Light_armor.png` |
-| `Reinforced_suit.png` | 强化工程服 | 暂用 `Power_armor_MK2.png` |
-| `Modular_suit.png` | 模块化工程服 | 暂用 `Modular_armor.png` |
+| 文件名 | 中文名 |
+|---|---|
+| `Basic_suit.png` | 基础工程服 |
+| `Reinforced_suit.png` | 强化工程服 |
+| `Modular_suit.png` | 模块化工程服 |
 
 ### 载荷（5）
 
-| 文件名 | 中文名 | 当前来源 |
-|---|---|---|
-| `Seed_pod.png` | 种子舱 | 暂用 `Tree_seed.png` |
-| `Data_core.png` | 数据核心 | 暂用 `Quantum_processor.png` |
-| `Industrial_seed.png` | 工业种子 | 暂用 `Space_platform_starter_pack.png` |
-| `Cargo_pod.png` | 物资舱 | 原素材 |
-| `Star_chart.png` | 星图阵列 | 暂用 `Satellite.png` |
+| 文件名 | 中文名 |
+|---|---|
+| `Seed_pod.png` | 种子舱 |
+| `Data_core.png` | 数据核心 |
+| `Industrial_seed.png` | 工业种子 |
+| `Cargo_pod.png` | 物资舱 |
+| `Star_chart.png` | 星图阵列 |
 
-### 精确命名仍缺与替代
+### 占位（1）
 
-- `Personal_robot.png`：个人机器人，无合适替代，仍显示 Placeholder。
-- 有主题替代但精确命名缺失：
-  - `Seed_pod.png`：原素材名为 `Tree_seed.png`。
-  - `Data_core.png`：原素材名为 `Quantum_processor.png`。
-  - `Industrial_seed.png`：原素材名为 `Space_platform_starter_pack.png`。
-  - `Star_chart.png`：原素材名为 `Satellite.png`。
-  - `Basic_suit.png`、`Reinforced_suit.png`、`Modular_suit.png`：原素材分别是三种 `*_armor.png`。
+| 文件名 | 中文名 |
+|---|---|
+| `Placeholder.png` | 未知物品占位图标 |
+
+### 命名与回退
+
+- 所有 id 均已有对应图标，不再借用其他游戏的原素材文件名；
+- 缺失或加载失败时，`FactoryIcon` 会按 `ICON_EXTENSIONS` 顺序回退到 `Placeholder`；
+- 文件名转换规则见 `src/config/factory/icons.ts` 的 `iconFileName()`。
 
 ## 3. 校验
 
@@ -129,4 +148,4 @@
 CHECK_ICON_FILES=1 pnpm run smoke:factory
 ```
 
-会检查 62 个材料图标、23 个建筑图标是否齐全。
+会检查 63 个材料图标、23 个建筑图标与 2 个电力机械图标是否齐全。

@@ -109,134 +109,108 @@
       <div class="min-w-0">
         <div class="overflow-hidden rounded-xl border bg-card/60">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-2.5 py-1.5">
-            <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <GitBranch class="h-3.5 w-3.5 text-primary" />
+            <div class="flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
+              <GitBranch class="h-3.5 w-3.5 shrink-0 text-primary" />
               <span class="font-medium text-foreground">科技树</span>
               <span class="text-border">/</span>
-              <span>从左向右推进</span>
+              <span class="hidden truncate sm:inline">拖动平移 · 滚轮缩放</span>
+              <span class="truncate sm:hidden">拖动平移 · 双指缩放</span>
+              <span class="text-border">/</span>
+              <span class="shrink-0 tabular-nums">{{ doneCount }} / {{ TECHS.length }} 已完成</span>
             </div>
-            <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <Button variant="ghost" size="icon-sm" class="h-6 w-6" title="向左滚动" @click="scrollBoard(-1)">
-                <ChevronLeft class="h-3.5 w-3.5" />
+            <div class="flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground">
+              <Button variant="ghost" size="icon-sm" class="h-6 w-6" title="缩小" @click="zoomStep(-1)">
+                <Minus class="h-3.5 w-3.5" />
               </Button>
-              <Button variant="ghost" size="icon-sm" class="h-6 w-6" title="向右滚动" @click="scrollBoard(1)">
-                <ChevronRight class="h-3.5 w-3.5" />
+              <button
+                type="button"
+                class="min-w-10 rounded px-1 tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                title="复位到 100%"
+                @click="resetZoom"
+              >
+                {{ zoomPercent }}%
+              </button>
+              <Button variant="ghost" size="icon-sm" class="h-6 w-6" title="放大" @click="zoomStep(1)">
+                <Plus class="h-3.5 w-3.5" />
               </Button>
-              <span class="hidden sm:inline">横向滚动查看完整树</span>
-              <span class="tabular-nums">{{ doneCount }} / {{ TECHS.length }} 已完成</span>
+              <span class="mx-0.5 h-3 w-px bg-border" />
+              <Button variant="ghost" size="icon-sm" class="h-6 w-6" title="适应视图" @click="fitBoard">
+                <Maximize2 class="h-3.5 w-3.5" />
+              </Button>
             </div>
           </div>
 
-          <div
-            ref="boardViewport"
-            class="tech-board relative overflow-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40"
-            role="region"
-            aria-label="科技树"
-            tabindex="0"
-          >
-            <div class="relative" :style="{ width: `${boardWidth}px`, height: `${boardHeight}px` }">
-              <!-- 层轨道 -->
-              <div
-                v-for="lane in lanes"
-                :key="lane.key"
-                class="absolute top-1 rounded-2xl bg-muted/15"
-                :style="{ left: `${lane.x - 10}px`, width: `${NODE_W + 20}px`, height: `${boardHeight - 8}px` }"
-              >
-                <div class="flex h-[52px] flex-col justify-center gap-1 px-2.5">
-                  <div class="flex items-center justify-between gap-1">
-                    <span class="flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
-                      <InfinityIcon v-if="lane.infinite" class="h-3 w-3 text-sky-500" />
-                      {{ lane.label }}
-                    </span>
-                    <span class="text-[9px] tabular-nums text-muted-foreground/70">{{ lane.count }} 项</span>
-                  </div>
-                  <div class="flex items-center gap-1">
-                    <FactoryIcon v-for="pack in lane.packs" :key="pack" :id="pack" size="xs" :title="MATERIALS[pack].name" />
-                  </div>
-                </div>
-              </div>
+          <div class="relative h-[clamp(340px,62vh,680px)] w-full" role="region" aria-label="科技树">
+            <VueFlow
+              :id="FLOW_ID"
+              :nodes="FLOW_NODES"
+              :edges="FLOW_EDGES"
+              :default-viewport="initialViewport"
+              :min-zoom="0.35"
+              :max-zoom="1.6"
+              :nodes-draggable="false"
+              :nodes-connectable="false"
+              :nodes-focusable="false"
+              :edges-focusable="false"
+              :elements-selectable="false"
+              :edges-updatable="false"
+              :delete-key-code="null"
+              :zoom-on-double-click="false"
+              :pan-on-scroll="false"
+              :prevent-scrolling="true"
+              class="tech-flow"
+            >
+              <Background variant="dots" :gap="20" :size="1.1" color="var(--border)" />
 
-              <!-- 前置连线 -->
-              <svg
-                class="pointer-events-none absolute inset-0 z-10"
-                :width="boardWidth"
-                :height="boardHeight"
-                :viewBox="`0 0 ${boardWidth} ${boardHeight}`"
-                aria-hidden="true"
-              >
-                <path v-for="edge in edges" :key="edge.id" :d="edge.path" :class="edgeClass(edge)" vector-effect="non-scaling-stroke" />
-              </svg>
+              <template #node-lane="nodeProps">
+                <TechTreeLane
+                  :label="nodeProps.data.lane.label"
+                  :count="nodeProps.data.lane.count"
+                  :packs="nodeProps.data.lane.packs"
+                  :infinite="nodeProps.data.lane.infinite"
+                />
+              </template>
 
-              <!-- 科技节点 -->
-              <button
-                v-for="node in techNodeList"
-                :key="node.tech.id"
-                type="button"
-                class="tech-node absolute z-20 flex items-center gap-2.5 rounded-xl border px-2.5 text-left backdrop-blur transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                :class="[
-                  `tech-node--${techState(node.tech)}`,
-                  techNodeClass(node.tech),
-                  isDimmedKey(node.tech.id) ? 'opacity-30 saturate-0' : ''
-                ]"
-                :style="{ left: `${node.x}px`, top: `${node.y}px`, width: `${NODE_W}px`, height: `${NODE_H}px` }"
-                :aria-pressed="selectedKey === node.tech.id"
-                :title="`${node.tech.name} · 第 ${node.tech.layer} 层 · ${nodeStatusText(node.tech)}`"
-                @click="selectNode(node.tech.id)"
-                @mouseenter="hoveredKey = node.tech.id"
-                @mouseleave="hoveredKey = null"
-              >
-                <span class="tech-hex shrink-0" :style="{ '--p': statusFor(node.tech.id).percent }">
-                  <span class="tech-hex__inner">
-                    <Check v-if="statusFor(node.tech.id).done" class="h-4 w-4" />
-                    <Lock v-else-if="statusFor(node.tech.id).locked" class="h-3.5 w-3.5" />
-                    <span v-else class="text-[10px] font-semibold tabular-nums">{{ node.tech.index }}</span>
-                  </span>
-                </span>
-                <span class="min-w-0 flex-1">
-                  <span class="flex items-center gap-1">
-                    <span class="truncate text-xs font-medium">{{ node.tech.name }}</span>
-                    <span
-                      v-if="statusFor(node.tech.id).researching"
-                      class="ml-auto h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary"
-                    />
-                  </span>
-                  <span class="mt-0.5 block truncate text-[9.5px] text-muted-foreground">{{ nodeStatusText(node.tech) }}</span>
-                </span>
-              </button>
+              <template #node-tech="nodeProps">
+                <TechTreeNode
+                  variant="tech"
+                  :title="nodeProps.data.tech.name"
+                  :subtitle="nodeStatusText(nodeProps.data.tech)"
+                  :state="techState(nodeProps.data.tech)"
+                  :percent="statusFor(nodeProps.data.tech.id).percent"
+                  :badge="nodeProps.data.tech.index"
+                  :researching="statusFor(nodeProps.data.tech.id).researching"
+                  :selected="selectedKey === nodeProps.data.tech.id"
+                  :dimmed="isDimmedKey(nodeProps.data.tech.id)"
+                  :title-attr="`${nodeProps.data.tech.name} · 第 ${nodeProps.data.tech.layer} 层 · ${nodeStatusText(nodeProps.data.tech)}`"
+                  @select="selectNode(nodeProps.data.tech.id)"
+                  @hover="onNodeHover(nodeProps.data.tech.id, $event)"
+                />
+              </template>
 
-              <!-- 无限研究支线 -->
-              <button
-                v-for="node in infiniteNodeList"
-                :key="node.key"
-                type="button"
-                class="tech-node absolute z-20 flex items-center gap-2.5 rounded-xl border px-2.5 text-left backdrop-blur transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-                :class="[
-                  `tech-node--${infiniteUnlocked ? 'infinite' : 'locked'}`,
-                  infiniteNodeClass(node.meta),
-                  isDimmedKey(node.key) ? 'opacity-30 saturate-0' : ''
-                ]"
-                :style="{ left: `${node.x}px`, top: `${node.y}px`, width: `${NODE_W}px`, height: `${NODE_H}px` }"
-                :aria-pressed="selectedKey === node.key"
-                :title="`${node.meta.name} · 无限研究 · ${infiniteStatusText(node.meta)}`"
-                @click="selectNode(node.key)"
-                @mouseenter="hoveredKey = node.key"
-                @mouseleave="hoveredKey = null"
-              >
-                <span class="tech-hex shrink-0" :class="infiniteUnlocked ? 'text-sky-600 dark:text-sky-400' : ''" :style="{ '--p': 100 }">
-                  <span class="tech-hex__inner">
-                    <InfinityIcon class="h-4 w-4" />
-                  </span>
-                </span>
-                <span class="min-w-0 flex-1">
-                  <span class="block truncate text-xs font-medium">{{ node.meta.name }}</span>
-                  <span class="mt-0.5 block truncate text-[9.5px] text-muted-foreground">{{ infiniteStatusText(node.meta) }}</span>
-                </span>
-              </button>
+              <template #node-infinite="nodeProps">
+                <TechTreeNode
+                  variant="infinite"
+                  :title="nodeProps.data.meta.name"
+                  :subtitle="infiniteStatusText(nodeProps.data.meta)"
+                  :state="infiniteUnlocked ? 'infinite' : 'infinite-locked'"
+                  :percent="100"
+                  :selected="selectedKey === `infinite:${nodeProps.data.meta.id}`"
+                  :dimmed="isDimmedKey(`infinite:${nodeProps.data.meta.id}`)"
+                  :title-attr="`${nodeProps.data.meta.name} · 无限研究 · ${infiniteStatusText(nodeProps.data.meta)}`"
+                  @select="selectNode(`infinite:${nodeProps.data.meta.id}`)"
+                  @hover="onNodeHover(`infinite:${nodeProps.data.meta.id}`, $event)"
+                />
+              </template>
 
-              <div v-if="matchedNodeCount === 0" class="pointer-events-none absolute inset-0 z-30 grid place-items-center">
-                <div class="rounded-lg border bg-background/90 px-3 py-2 text-xs text-muted-foreground shadow-sm backdrop-blur">
-                  没有匹配的科技
-                </div>
+              <template #edge-tech="edgeProps">
+                <TechTreeEdge :path="edgeProps.data.spec.path" :state="edgeVisual(edgeProps.data.spec)" />
+              </template>
+            </VueFlow>
+
+            <div v-if="matchedNodeCount === 0" class="pointer-events-none absolute inset-0 z-20 grid place-items-center">
+              <div class="rounded-lg border bg-background/90 px-3 py-2 text-xs text-muted-foreground shadow-sm backdrop-blur">
+                没有匹配的科技
               </div>
             </div>
           </div>
@@ -280,26 +254,48 @@
   import { toast } from 'vue-sonner'
   import {
     Activity,
-    Check,
     CheckCircle2,
-    ChevronLeft,
-    ChevronRight,
     FlaskConical,
     GitBranch,
     Infinity as InfinityIcon,
     Lock,
+    Maximize2,
+    Minus,
+    Plus,
     Search,
     X
   } from 'lucide-vue-next'
+  import { VueFlow, useVueFlow, type Edge, type Node } from '@vue-flow/core'
+  import { Background } from '@vue-flow/background'
+  import '@vue-flow/core/dist/style.css'
   import { Badge } from '@/components/ui/badge'
   import { Button } from '@/components/ui/button'
   import { Input } from '@/components/ui/input'
   import { Progress } from '@/components/ui/progress'
   import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-  import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
   import FactoryMetric from '@/components/factory/FactoryMetric.vue'
   import TechDetailPanel from '@/components/factory/TechDetailPanel.vue'
+  import TechTreeEdge from '@/components/factory/tech-tree/TechTreeEdge.vue'
+  import TechTreeLane from '@/components/factory/tech-tree/TechTreeLane.vue'
+  import TechTreeNode from '@/components/factory/tech-tree/TechTreeNode.vue'
+  import {
+    TECH_BOARD_HEIGHT,
+    TECH_EDGES,
+    TECH_LANE_INSET,
+    TECH_LANES,
+    TECH_LAYER_COUNT,
+    TECH_NODE_HEIGHT,
+    TECH_NODE_PLACEMENTS,
+    TECH_NODE_POSITIONS,
+    TECH_NODE_WIDTH,
+    INFINITE_NODE_PLACEMENTS,
+    type InfiniteNodePlacement,
+    type TechEdgeSpec,
+    type TechEdgeVisual,
+    type TechLanePlacement,
+    type TechNodePlacement
+  } from '@/components/factory/tech-tree/techTreeLayout'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { INFINITE_RESEARCH, LAYER_PACKS, TECH_MAP, TECHS } from '@/config/factory/techs'
   import { MATERIALS } from '@/config/factory/materials'
@@ -310,6 +306,7 @@
   const store = useFactoryStore()
   const router = useRouter()
   const isDesktop = useMediaQuery('(min-width: 1280px)')
+  const isCompactViewport = useMediaQuery('(max-width: 767px)')
   const mobileDetailOpen = ref(false)
 
   const doneSet = computed(() => new Set(store.factory.techs))
@@ -390,249 +387,120 @@
     return techStatusMap.value.get(techId) ?? computeStatus(TECH_MAP[techId])
   }
 
-  // ---------------------------------------------------------------- 科技树布局
-  const LAYER_COUNT = 6
-  const NODE_W = 184
-  const NODE_H = 58
-  const ROW_GAP = 18
-  const COL_GAP = 76
-  const PAD = 10
-  const HEADER_H = 52
-  const ROW_PITCH = NODE_H + ROW_GAP
-  const COL_PITCH = NODE_W + COL_GAP
+  // ---------------------------------------------------------------- 科技树画布
+  const FLOW_ID = 'factory-tech-tree'
+  const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const viewportDuration = reduceMotion ? 0 : 200
+  const initialViewport = { x: 10, y: 10, zoom: isCompactViewport.value ? 0.78 : 1 }
 
-  interface TechNodeLayout {
+  interface TechNodeData {
+    kind: 'tech'
     tech: TechDef
-    x: number
-    y: number
   }
 
-  interface InfiniteNodeLayout {
+  interface InfiniteNodeData {
+    kind: 'infinite'
     meta: (typeof INFINITE_RESEARCH)[number]
-    key: string
-    x: number
-    y: number
   }
 
-  const techNodeList: TechNodeLayout[] = (() => {
-    const rows = new Map<number, number>()
-    return TECHS.map(tech => {
-      const row = rows.get(tech.layer) ?? 0
-      rows.set(tech.layer, row + 1)
-      return {
-        tech,
-        x: PAD + (tech.layer - 1) * COL_PITCH,
-        y: PAD + HEADER_H + row * ROW_PITCH
-      }
-    })
-  })()
-
-  const techNodeMap = new Map<TechId, TechNodeLayout>(techNodeList.map(node => [node.tech.id, node]))
-
-  const infiniteNodeList: InfiniteNodeLayout[] = INFINITE_RESEARCH.map((meta, index) => ({
-    meta,
-    key: `infinite:${meta.id}`,
-    x: PAD + LAYER_COUNT * COL_PITCH,
-    y: PAD + HEADER_H + index * ROW_PITCH
-  }))
-
-  const MAX_ROWS = Math.max(
-    ...Array.from({ length: LAYER_COUNT }, (_, index) => TECHS.filter(tech => tech.layer === index + 1).length)
-  )
-  const boardWidth = PAD * 2 + LAYER_COUNT * COL_PITCH + NODE_W
-  const boardHeight = PAD * 2 + HEADER_H + (MAX_ROWS - 1) * ROW_PITCH + NODE_H
-
-  interface LaneLayout {
-    key: string
-    label: string
-    x: number
-    packs: MaterialId[]
-    count: number
-    infinite?: boolean
+  interface LaneNodeData {
+    kind: 'lane'
+    lane: TechLanePlacement
   }
 
-  const lanes: LaneLayout[] = [
-    ...Array.from({ length: LAYER_COUNT }, (_, index) => {
-      const layer = index + 1
-      return {
-        key: `layer-${layer}`,
-        label: `第 ${layer} 层`,
-        x: PAD + index * COL_PITCH,
-        packs: layerPacks(layer),
-        count: TECHS.filter(tech => tech.layer === layer).length
+  type TechFlowNodeData = TechNodeData | InfiniteNodeData | LaneNodeData
+
+  function laneNode(lane: TechLanePlacement): Node<TechFlowNodeData> {
+    return {
+      id: lane.key,
+      type: 'lane',
+      position: { x: lane.x - TECH_LANE_INSET, y: 4 },
+      data: { kind: 'lane', lane },
+      draggable: false,
+      selectable: false,
+      connectable: false,
+      focusable: false,
+      deletable: false,
+      zIndex: -1,
+      style: {
+        width: `${TECH_NODE_WIDTH + TECH_LANE_INSET * 2}px`,
+        height: `${TECH_BOARD_HEIGHT - 8}px`,
+        pointerEvents: 'none'
       }
-    }),
-    {
-      key: 'infinite',
-      label: '无限研究',
-      x: PAD + LAYER_COUNT * COL_PITCH,
-      packs: layerPacks(LAYER_COUNT),
-      count: INFINITE_RESEARCH.length,
-      infinite: true
     }
+  }
+
+  function techNode(placement: TechNodePlacement): Node<TechFlowNodeData> {
+    return {
+      id: placement.key,
+      type: 'tech',
+      position: { x: placement.x, y: placement.y },
+      data: { kind: 'tech', tech: placement.tech },
+      draggable: false,
+      selectable: false,
+      connectable: false,
+      focusable: false,
+      deletable: false,
+      style: {
+        width: `${TECH_NODE_WIDTH}px`,
+        height: `${TECH_NODE_HEIGHT}px`,
+        pointerEvents: 'all'
+      }
+    }
+  }
+
+  function infiniteNode(placement: InfiniteNodePlacement): Node<TechFlowNodeData> {
+    return {
+      id: placement.key,
+      type: 'infinite',
+      position: { x: placement.x, y: placement.y },
+      data: { kind: 'infinite', meta: placement.meta },
+      draggable: false,
+      selectable: false,
+      connectable: false,
+      focusable: false,
+      deletable: false,
+      style: {
+        width: `${TECH_NODE_WIDTH}px`,
+        height: `${TECH_NODE_HEIGHT}px`,
+        pointerEvents: 'all'
+      }
+    }
+  }
+
+  const FLOW_NODES: Node<TechFlowNodeData>[] = [
+    ...TECH_LANES.map(laneNode),
+    ...TECH_NODE_PLACEMENTS.map(techNode),
+    ...INFINITE_NODE_PLACEMENTS.map(infiniteNode)
   ]
 
-  interface Point {
-    x: number
-    y: number
-  }
-
-  interface TreeEdge {
-    id: string
-    from: string
-    to: string
-    path: string
-    kind: 'tech' | 'infinite'
-  }
-
-  interface RawEdge extends Omit<TreeEdge, 'path'> {
-    source: Point
-    target: Point
-  }
-
-  function roundedPolyline(points: Point[], radius = 8): string {
-    if (points.length < 2) return ''
-    const first = points[0]!
-    let d = `M ${first.x} ${first.y}`
-    for (let i = 1; i < points.length - 1; i += 1) {
-      const prev = points[i - 1]!
-      const curr = points[i]!
-      const next = points[i + 1]!
-      const inX = curr.x - prev.x
-      const inY = curr.y - prev.y
-      const outX = next.x - curr.x
-      const outY = next.y - curr.y
-      const inLen = Math.hypot(inX, inY)
-      const outLen = Math.hypot(outX, outY)
-      if (inLen === 0 || outLen === 0) {
-        d += ` L ${curr.x} ${curr.y}`
-        continue
-      }
-      const r = Math.min(radius, inLen / 2, outLen / 2)
-      const beforeX = curr.x - (inX / inLen) * r
-      const beforeY = curr.y - (inY / inLen) * r
-      const afterX = curr.x + (outX / outLen) * r
-      const afterY = curr.y + (outY / outLen) * r
-      d += ` L ${beforeX} ${beforeY} Q ${curr.x} ${curr.y} ${afterX} ${afterY}`
-    }
-    const last = points[points.length - 1]!
-    d += ` L ${last.x} ${last.y}`
-    return d
-  }
-
-  function edgePath(a: Point, b: Point, index: number): string {
-    const colA = Math.round((a.x - PAD) / COL_PITCH)
-    const colB = Math.round((b.x - PAD) / COL_PITCH)
-    const rowA = Math.round((a.y - PAD - HEADER_H) / ROW_PITCH)
-    const rowB = Math.round((b.y - PAD - HEADER_H) / ROW_PITCH)
-
-    // 同列前置：相邻行用柔和弧线，跨多行走右侧空档，避免压住中间节点
-    if (colA === colB) {
-      const centerX = a.x + NODE_W / 2
-      if (Math.abs(rowB - rowA) <= 1) {
-        const startY = a.y + NODE_H
-        const endY = b.y
-        const bow = NODE_W / 2 + 22
-        return `M ${centerX} ${startY} C ${centerX + bow} ${startY + 10}, ${centerX + bow} ${endY - 10}, ${centerX} ${endY}`
-      }
-      const trackX = a.x + NODE_W + COL_GAP / 2 + ((index % 4) - 1.5) * 8
-      const exitY = a.y + NODE_H + ROW_GAP / 2
-      const entryY = b.y - ROW_GAP / 2
-      return roundedPolyline(
-        [
-          { x: centerX, y: a.y + NODE_H },
-          { x: centerX, y: exitY },
-          { x: trackX, y: exitY },
-          { x: trackX, y: entryY },
-          { x: centerX, y: entryY },
-          { x: centerX, y: b.y }
-        ],
-        6
-      )
-    }
-
-    const xStart = a.x + NODE_W
-    const yStart = a.y + NODE_H / 2
-    const xEnd = b.x
-    const yEnd = b.y + NODE_H / 2
-
-    // 相邻列：贝塞尔控制在列间空档内
-    if (colB - colA === 1) {
-      const bend = Math.min(160, Math.max(44, (xEnd - xStart) * 0.42))
-      return `M ${xStart} ${yStart} C ${xStart + bend} ${yStart}, ${xEnd - bend} ${yEnd}, ${xEnd} ${yEnd}`
-    }
-
-    // 跨列：沿目标行的行间走廊横穿中间列，避免连线被中间节点遮住
-    const aboveY = b.y - ROW_GAP / 2
-    const belowY = b.y + NODE_H + ROW_GAP / 2
-    let corridorBase = aboveY
-    if (rowB <= 0) corridorBase = belowY
-    else if (rowB >= MAX_ROWS - 1) corridorBase = aboveY
-    else corridorBase = Math.abs(aboveY - yStart) <= Math.abs(belowY - yStart) ? aboveY : belowY
-
-    const corridorY = corridorBase + ((index % 5) - 2) * 2
-    const trackOffset = ((index % 4) - 1.5) * 8
-    const xTurn = xStart + COL_GAP / 2 + trackOffset
-    const xEntry = xEnd - COL_GAP / 2 + trackOffset
-
-    return roundedPolyline(
-      [
-        { x: xStart, y: yStart },
-        { x: xTurn, y: yStart },
-        { x: xTurn, y: corridorY },
-        { x: xEntry, y: corridorY },
-        { x: xEntry, y: yEnd },
-        { x: xEnd, y: yEnd }
-      ],
-      8
-    )
-  }
-
-  const rawEdges: RawEdge[] = []
-
-  for (const node of techNodeList) {
-    for (const required of node.tech.requires) {
-      const source = techNodeMap.get(required)
-      if (!source) continue
-      rawEdges.push({
-        id: `${required}->${node.tech.id}`,
-        from: required,
-        to: node.tech.id,
-        kind: 'tech',
-        source,
-        target: node
-      })
-    }
-  }
-
-  const infiniteSource = techNodeMap.get('infiniteResearch')
-  if (infiniteSource) {
-    for (const node of infiniteNodeList) {
-      rawEdges.push({
-        id: `infiniteResearch->${node.key}`,
-        from: 'infiniteResearch',
-        to: node.key,
-        kind: 'infinite',
-        source: infiniteSource,
-        target: node
-      })
-    }
-  }
-
-  const edges: TreeEdge[] = rawEdges.map((edge, index) => ({
-    id: edge.id,
-    from: edge.from,
-    to: edge.to,
-    kind: edge.kind,
-    path: edgePath(edge.source, edge.target, index)
+  const FLOW_EDGES: Edge<{ spec: TechEdgeSpec }>[] = TECH_EDGES.map(spec => ({
+    id: spec.id,
+    source: spec.from,
+    target: spec.to,
+    type: 'tech',
+    data: { spec },
+    selectable: false,
+    focusable: false,
+    updatable: false
   }))
 
-  const TECH_NODE_SELECTED_CLASS = 'border-primary/70 bg-primary/[0.08] ring-1 ring-primary/50 shadow-lg shadow-primary/10'
-  const TECH_NODE_STATE_CLASS: Record<'done' | 'researching' | 'available' | 'locked', string> = {
-    done: 'border-emerald-500/30 bg-emerald-500/[0.04] hover:border-emerald-500/55',
-    researching: 'border-primary/60 bg-primary/[0.07]',
-    available: 'border-primary/35 bg-card hover:border-primary/65 hover:bg-primary/[0.03]',
-    locked: 'border-border bg-card/75 hover:border-muted-foreground/40'
+  const flow = useVueFlow(FLOW_ID)
+  const { fitView, zoomIn, zoomOut, zoomTo, setCenter, viewport } = flow
+
+  const zoomPercent = computed(() => Math.round(viewport.value.zoom * 100))
+
+  function zoomStep(direction: -1 | 1) {
+    const options = { duration: viewportDuration }
+    void (direction > 0 ? zoomIn(options) : zoomOut(options))
+  }
+
+  function resetZoom() {
+    void zoomTo(1, { duration: viewportDuration })
+  }
+
+  function fitBoard() {
+    void fitView({ padding: 0.08, maxZoom: 1, duration: viewportDuration })
   }
 
   function techState(tech: TechDef): 'done' | 'researching' | 'available' | 'locked' {
@@ -641,17 +509,6 @@
     if (status.researching) return 'researching'
     if (status.available) return 'available'
     return 'locked'
-  }
-
-  function techNodeClass(tech: TechDef): string {
-    if (selectedKey.value === tech.id) return TECH_NODE_SELECTED_CLASS
-    return TECH_NODE_STATE_CLASS[techState(tech)]
-  }
-
-  function infiniteNodeClass(meta: (typeof INFINITE_RESEARCH)[number]): string {
-    if (selectedKey.value === `infinite:${meta.id}`) return TECH_NODE_SELECTED_CLASS
-    if (!infiniteUnlocked.value) return 'border-dashed border-border bg-card/60 hover:border-muted-foreground/40'
-    return 'border-sky-500/30 bg-sky-500/[0.04] hover:border-sky-500/60 hover:bg-sky-500/[0.07]'
   }
 
   function nodeStatusText(tech: TechDef): string {
@@ -668,20 +525,20 @@
     return `Lv.${levelOf(meta.id)} · ${costOf(meta)} 单位/包`
   }
 
-  function edgeClass(edge: TreeEdge): string[] {
-    if (isDimmedKey(edge.from) || isDimmedKey(edge.to)) return ['tech-edge', 'tech-edge--dim']
+  function edgeVisual(edge: TechEdgeSpec): TechEdgeVisual {
+    if (isDimmedKey(edge.from) || isDimmedKey(edge.to)) return 'dim'
     const highlighted =
       selectedKey.value === edge.from ||
       selectedKey.value === edge.to ||
       hoveredKey.value === edge.from ||
       hoveredKey.value === edge.to
-    if (highlighted) return ['tech-edge', 'tech-edge--active']
-    if (edge.kind === 'infinite') return ['tech-edge', infiniteUnlocked.value ? 'tech-edge--infinite' : 'tech-edge--idle']
+    if (highlighted) return 'active'
+    if (edge.kind === 'infinite') return infiniteUnlocked.value ? 'infinite' : 'idle'
     const target = statusFor(edge.to as TechId)
-    if (target.done) return ['tech-edge', 'tech-edge--done']
-    if (target.researching) return ['tech-edge', 'tech-edge--researching']
-    if (target.available) return ['tech-edge', 'tech-edge--available']
-    return ['tech-edge']
+    if (target.done) return 'done'
+    if (target.researching) return 'researching'
+    if (target.available) return 'available'
+    return 'idle'
   }
 
   // ---------------------------------------------------------------- 搜索与筛选
@@ -768,7 +625,6 @@
 
   const selectedKey = ref<string | null>(null)
   const hoveredKey = ref<string | null>(null)
-  const boardViewport = ref<HTMLElement | null>(null)
 
   const selectedTech = computed(() => (selectedKey.value ? TECHS.find(tech => tech.id === selectedKey.value) ?? null : null))
   const selectedInfinite = computed(() => {
@@ -805,7 +661,7 @@
     infiniteCost: selectedInfiniteCost.value,
     infiniteUnlocked: infiniteUnlocked.value,
     infiniteAffordable: selectedInfiniteAffordable.value,
-    infinitePacks: layerPacks(LAYER_COUNT)
+    infinitePacks: layerPacks(TECH_LAYER_COUNT)
   }))
 
   watch(isDesktop, value => {
@@ -817,19 +673,20 @@
     if (!isDesktop.value) mobileDetailOpen.value = true
   }
 
-  function focusTech(techId: TechId) {
-    selectedKey.value = techId
-    const node = techNodeMap.get(techId)
-    if (node && boardViewport.value) {
-      boardViewport.value.scrollTo({ left: Math.max(0, node.x - 32), behavior: 'smooth' })
-    }
-    if (!isDesktop.value) mobileDetailOpen.value = true
+  function onNodeHover(key: string, active: boolean) {
+    hoveredKey.value = active ? key : null
   }
 
-  function scrollBoard(direction: -1 | 1) {
-    const viewport = boardViewport.value
-    if (!viewport) return
-    viewport.scrollBy({ left: direction * Math.max(240, viewport.clientWidth * 0.7), behavior: 'smooth' })
+  function focusTech(techId: TechId) {
+    selectedKey.value = techId
+    const position = TECH_NODE_POSITIONS.get(techId)
+    if (position) {
+      void setCenter(position.x + TECH_NODE_WIDTH / 2, position.y + TECH_NODE_HEIGHT / 2, {
+        zoom: isDesktop.value ? 1 : 0.85,
+        duration: viewportDuration
+      })
+    }
+    if (!isDesktop.value) mobileDetailOpen.value = true
   }
 
   function layerPacks(layer: number): MaterialId[] {
@@ -940,132 +797,7 @@
 </script>
 
 <style scoped>
-  .tech-board {
-    background-image: radial-gradient(color-mix(in oklab, var(--border) 72%, transparent) 1px, transparent 1px);
-    background-size: 20px 20px;
-    background-position: 0 0;
-    --tech-done: oklch(0.68 0.15 160);
-    --tech-sky: oklch(0.66 0.14 235);
-  }
-
-  .tech-edge {
-    fill: none;
-    stroke: var(--border);
-    stroke-width: 1.25;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    transition:
-      stroke 0.2s ease,
-      opacity 0.2s ease;
-  }
-
-  .tech-edge--dim {
-    opacity: 0.16;
-  }
-
-  .tech-edge--active {
-    stroke: var(--primary);
-    stroke-width: 2;
-  }
-
-  .tech-edge--done {
-    stroke: color-mix(in oklab, var(--tech-done) 55%, transparent);
-  }
-
-  .tech-edge--researching {
-    stroke: var(--primary);
-    stroke-width: 1.75;
-    stroke-dasharray: 5 5;
-    animation: tech-edge-flow 1s linear infinite;
-  }
-
-  .tech-edge--available {
-    stroke: color-mix(in oklab, var(--primary) 38%, transparent);
-  }
-
-  .tech-edge--infinite {
-    stroke: color-mix(in oklab, var(--tech-sky) 55%, transparent);
-    stroke-dasharray: 4 4;
-  }
-
-  .tech-edge--idle {
-    stroke: var(--border);
-  }
-
-  .tech-hex {
-    display: grid;
-    place-items: center;
-    width: 38px;
-    height: 38px;
-    padding: 2px;
-    clip-path: polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%);
-    background: conic-gradient(
-      from -90deg,
-      currentColor calc(var(--p, 0) * 1%),
-      color-mix(in oklab, currentColor 16%, transparent) 0
-    );
-  }
-
-  .tech-hex__inner {
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 100%;
-    clip-path: inherit;
-    background: var(--card);
-  }
-
-  .tech-node--done .tech-hex {
-    color: var(--tech-done);
-    background: var(--tech-done);
-  }
-
-  .tech-node--done .tech-hex__inner {
-    color: var(--tech-done);
-    background: color-mix(in oklab, var(--tech-done) 18%, var(--card));
-  }
-
-  .tech-node--researching .tech-hex {
-    color: var(--primary);
-  }
-
-  .tech-node--researching .tech-hex__inner {
-    background: color-mix(in oklab, var(--primary) 14%, var(--card));
-  }
-
-  .tech-node--available .tech-hex {
-    color: var(--primary);
-  }
-
-  .tech-node--available .tech-hex__inner {
-    background: color-mix(in oklab, var(--primary) 10%, var(--card));
-  }
-
-  .tech-node--locked .tech-hex {
-    color: var(--muted-foreground);
-  }
-
-  .tech-node--locked .tech-hex__inner {
-    background: color-mix(in oklab, var(--muted-foreground) 6%, var(--card));
-  }
-
-  .tech-node--infinite .tech-hex__inner {
-    background: color-mix(in oklab, currentColor 12%, var(--card));
-  }
-
-  @keyframes tech-edge-flow {
-    to {
-      stroke-dashoffset: -10;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .tech-edge--researching {
-      animation: none;
-    }
-
-    .tech-node .animate-pulse {
-      animation: none !important;
-    }
+  .tech-flow {
+    background-color: color-mix(in oklab, var(--card) 55%, transparent);
   }
 </style>

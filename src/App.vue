@@ -645,6 +645,7 @@
       normalizeFactoryAccount(gameStore.player.factory)
       return
     }
+    gameStore.isUnstartedLocalGame = true
     gameStore.player = gameLogic.initializePlayer(gameStore.player.id, t('common.playerName'))
     const initialPlanet = planetLogic.createInitialPlanet(gameStore.player.id, t('planet.homePlanet'))
     gameStore.player.planets = [initialPlanet]

@@ -1,3 +1,4 @@
+import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import type {
   Planet,
@@ -12,9 +13,13 @@ import { APP_ID } from '@/config/brand'
 import { encryptData, decryptData } from '@/utils/crypto'
 import { saveStorage } from '@/services/saveStorage'
 
+// 首页在创建默认母星之前读取已恢复的单机进度。
+export const hasLocalSave = ref(false)
+
 export const useGameStore = defineStore('game', {
   state: () => ({
     gameTime: Date.now(),
+    isUnstartedLocalGame: false,
     isPaused: false,
     gameSpeed: 1,
     /** 昼夜动态主题（实验性） */

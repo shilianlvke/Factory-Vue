@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { VitePWA } from 'vite-plugin-pwa'
 import pkg from './package.json'
+import { moonbitCore } from './scripts/moonbitPlugin'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -43,6 +44,7 @@ const appVersionPlugin: Plugin = {
 // @ts-expect-error - Vite CSS transformer type
 export default defineConfig(async () => {
   const plugins = [
+    moonbitCore(),
     vue(),
     appVersionPlugin,
     tailwindcss(),

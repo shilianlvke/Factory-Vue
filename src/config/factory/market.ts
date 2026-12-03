@@ -1,4 +1,5 @@
 import type { MaterialId } from '@/types/factory'
+import * as mb from '@moonbit/core'
 import { MATERIALS } from './materials'
 import { RECIPES } from './recipes'
 
@@ -126,22 +127,19 @@ export const MARKET_REP_MAX = 1000
 
 /** 手续费率：随矿业公会声望由 3% 线性降至 1% */
 export function marketFeeRate(guildRep: number): number {
-  const rep = Math.max(0, Math.min(MARKET_REP_MAX, guildRep))
-  return MARKET_FEE_BASE - (rep / MARKET_REP_MAX) * (MARKET_FEE_BASE - MARKET_FEE_MIN)
+  return mb.market_fee_rate(guildRep)
 }
 
 /** 挂单价偏离上限校验：不得超出基础价 ±50% */
 export function withinPriceBand(id: MaterialId, price: number): boolean {
-  const base = basePrice(id)
-  if (base <= 0 || price <= 0) return false
-  return price >= base * (1 - MARKET_PRICE_DEVIATION) && price <= base * (1 + MARKET_PRICE_DEVIATION)
+  return mb.within_price_band(basePrice(id), price)
 }
 
 /** 派系常驻盘买价 / 卖价 */
 export function factionBuyPrice(id: MaterialId): number {
-  return round2(basePrice(id) * MARKET_FACTION_BUY_FACTOR)
+  return mb.faction_buy_price(basePrice(id))
 }
 
 export function factionSellPrice(id: MaterialId): number {
-  return round2(basePrice(id) * MARKET_FACTION_SELL_FACTOR)
+  return mb.faction_sell_price(basePrice(id))
 }

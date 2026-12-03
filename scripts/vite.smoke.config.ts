@@ -5,6 +5,7 @@
 import { defineConfig } from 'vite'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { moonbitCore } from './moonbitPlugin'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(__dirname, '..')
@@ -16,6 +17,7 @@ export default defineConfig({
   root,
   // 冒烟测试不需要拷贝 public 资源
   publicDir: false,
+  plugins: [moonbitCore()],
   resolve: {
     alias: {
       '@': path.resolve(root, 'src'),

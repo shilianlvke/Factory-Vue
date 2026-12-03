@@ -1,5 +1,5 @@
 /**
- * MoonBit 迁移对拍：TS 原实现 vs MoonBit JS / Wasm GC / Native 三后端。
+ * MoonBit 迁移对拍：冻结 TS 参考实现 vs MoonBit JS / Wasm GC / Native 三后端。
  * 运行：pnpm run smoke:moonbit
  */
 import assert from 'node:assert/strict'
@@ -7,8 +7,22 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import * as mb from '@moonbit/core'
-import { basePrice, factionBuyPrice, factionSellPrice, marketFeeRate, withinPriceBand } from '@/config/factory/market'
-import { disturbanceLevel, disturbanceValue, hpMultiplier, isElite, isFlood, maxWave, rewardFactor, waveHp, wreckMultiplier } from '@/logic/factory/waves'
+import { basePrice } from '@/config/factory/market'
+import {
+  referenceDisturbanceLevel,
+  referenceDisturbanceValue,
+  referenceFactionBuyPrice,
+  referenceFactionSellPrice,
+  referenceHpMultiplier,
+  referenceIsElite,
+  referenceIsFlood,
+  referenceMarketFeeRate,
+  referenceMaxWave,
+  referenceRewardFactor,
+  referenceWaveHp,
+  referenceWithinPriceBand,
+  referenceWreckMultiplier
+} from './moonbit-reference'
 import type { MaterialId, PlanetFactory } from '@/types/factory'
 
 const approx = (a: number, b: number) => Math.abs(a - b) < 1e-9
@@ -77,7 +91,7 @@ const main = async () => {
   for (let n = 1; n <= 40; n += 1) {
     for (let dist = 1; dist <= 8; dist += 1) {
       for (let cycle = 1; cycle <= 10; cycle += 1) {
-        const expected = waveHp(n, dist, cycle)
+        const expected = referenceWaveHp(n, dist, cycle)
         const key = `w,${n},${dist},${cycle}`
         expectInt(mb.wave_hp(n, dist, cycle), expected, `JS ${key}`)
         expectInt(wasm.wave_hp(n, dist, cycle), expected, `WASM ${key}`)
@@ -89,28 +103,28 @@ const main = async () => {
 
   // 精英 / 洪潮 / 倍率
   for (let n = 1; n <= 40; n += 1) {
-    expectBool(mb.is_elite(n), isElite(n), `JS is_elite ${n}`)
-    expectBool(wasm.is_elite(n), isElite(n), `WASM is_elite ${n}`)
-    expectBool(nativeValue(`e,${n}`), isElite(n), `Native is_elite ${n}`)
+    expectBool(mb.is_elite(n), referenceIsElite(n), `JS is_elite ${n}`)
+    expectBool(wasm.is_elite(n), referenceIsElite(n), `WASM is_elite ${n}`)
+    expectBool(nativeValue(`e,${n}`), referenceIsElite(n), `Native is_elite ${n}`)
 
-    expectBool(mb.is_flood(n), isFlood(n), `JS is_flood ${n}`)
-    expectBool(wasm.is_flood(n), isFlood(n), `WASM is_flood ${n}`)
-    expectBool(nativeValue(`f,${n}`), isFlood(n), `Native is_flood ${n}`)
+    expectBool(mb.is_flood(n), referenceIsFlood(n), `JS is_flood ${n}`)
+    expectBool(wasm.is_flood(n), referenceIsFlood(n), `WASM is_flood ${n}`)
+    expectBool(nativeValue(`f,${n}`), referenceIsFlood(n), `Native is_flood ${n}`)
 
-    expectNumber(mb.hp_multiplier(n), hpMultiplier(n), `JS hp_multiplier ${n}`)
-    expectNumber(wasm.hp_multiplier(n), hpMultiplier(n), `WASM hp_multiplier ${n}`)
-    expectNumber(nativeValue(`h,${n}`), hpMultiplier(n), `Native hp_multiplier ${n}`)
+    expectNumber(mb.hp_multiplier(n), referenceHpMultiplier(n), `JS hp_multiplier ${n}`)
+    expectNumber(wasm.hp_multiplier(n), referenceHpMultiplier(n), `WASM hp_multiplier ${n}`)
+    expectNumber(nativeValue(`h,${n}`), referenceHpMultiplier(n), `Native hp_multiplier ${n}`)
 
-    expectNumber(mb.wreck_multiplier(n), wreckMultiplier(n), `JS wreck_multiplier ${n}`)
-    expectNumber(wasm.wreck_multiplier(n), wreckMultiplier(n), `WASM wreck_multiplier ${n}`)
-    expectNumber(nativeValue(`k,${n}`), wreckMultiplier(n), `Native wreck_multiplier ${n}`)
+    expectNumber(mb.wreck_multiplier(n), referenceWreckMultiplier(n), `JS wreck_multiplier ${n}`)
+    expectNumber(wasm.wreck_multiplier(n), referenceWreckMultiplier(n), `WASM wreck_multiplier ${n}`)
+    expectNumber(nativeValue(`k,${n}`), referenceWreckMultiplier(n), `Native wreck_multiplier ${n}`)
     checks += 12
   }
 
   // 首通 / 重复奖励系数
   for (let clear = 0; clear <= 5; clear += 1) {
     for (const daily of [false, true]) {
-      const expected = rewardFactor(clear, daily)
+      const expected = referenceRewardFactor(clear, daily)
       const key = `r,${clear},${daily ? 1 : 0}`
       expectNumber(mb.reward_factor(clear, daily), expected, `JS ${key}`)
       expectNumber(wasm.reward_factor(clear, daily ? 1 : 0), expected, `WASM ${key}`)
@@ -121,7 +135,7 @@ const main = async () => {
 
   // 市场手续费
   for (let rep = 0; rep <= 1000; rep += 10) {
-    const expected = marketFeeRate(rep)
+    const expected = referenceMarketFeeRate(rep)
     const key = `m,${rep}`
     expectNumber(mb.market_fee_rate(rep), expected, `JS ${key}`)
     expectNumber(wasm.market_fee_rate(rep), expected, `WASM ${key}`)
@@ -142,8 +156,8 @@ const main = async () => {
   baseCases.forEach(({ id, base }, index) => {
     expectNumber(basePrice(id), base, `基础价锚点 ${id}`)
 
-    const buy = factionBuyPrice(id)
-    const sell = factionSellPrice(id)
+    const buy = referenceFactionBuyPrice(base)
+    const sell = referenceFactionSellPrice(base)
     expectNumber(mb.faction_buy_price(base), buy, `JS b,${index}`)
     expectNumber(wasm.faction_buy_price(base), buy, `WASM b,${index}`)
     expectNumber(nativeValue(`b,${index}`), buy, `Native b,${index}`)
@@ -154,7 +168,7 @@ const main = async () => {
 
     const prices = [base * 0.49, base * 0.5, base, base * 1.5, base * 1.51]
     prices.forEach((price, priceIndex) => {
-      const expected = withinPriceBand(id, price)
+      const expected = referenceWithinPriceBand(base, price)
       const key = `p,${index},${priceIndex}`
       expectBool(mb.within_price_band(base, price), expected, `JS ${key}`)
       expectBool(wasm.within_price_band(base, price), expected, `WASM ${key}`)
@@ -173,9 +187,9 @@ const main = async () => {
         buildings: levelSum > 0 ? [{ level: levelSum }] : []
       } as unknown as PlanetFactory
 
-      const value = disturbanceValue(state)
-      const level = disturbanceLevel(state)
-      const wave = maxWave(state)
+      const value = referenceDisturbanceValue(state)
+      const level = referenceDisturbanceLevel(state)
+      const wave = referenceMaxWave(state)
       expectNumber(mb.disturbance_value(0, lifetimeProduced, levelSum), value, `JS d,${l},${s}`)
       expectNumber(wasm.disturbance_value(0, lifetimeProduced, levelSum), value, `WASM d,${l},${s}`)
       expectNumber(nativeValue(`d,${l},${s}`), value, `Native d,${l},${s}`)
@@ -189,7 +203,7 @@ const main = async () => {
     })
   })
 
-  console.log(`MoonBit 三后端对拍通过：${checks} 项，波次 / 扰动 / 市场公式与 TS 一致`)
+  console.log(`MoonBit 三后端对拍通过：${checks} 项，波次 / 扰动 / 市场公式与冻结参考一致`)
 }
 
 main().catch(error => {

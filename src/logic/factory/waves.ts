@@ -1,51 +1,45 @@
 import type { MaterialId, PlanetFactory } from '@/types/factory'
-import { AMMO, DEFENSE_BASE_SECONDS, DISTURBANCE_ENERGY_WEIGHT, DISTURBANCE_LEVEL_WEIGHT, DISTURBANCE_MAX_LEVEL, DISTURBANCE_PRODUCTION_WEIGHT, DISTURBANCE_THRESHOLD, ORE_PRESETS, OVERLOAD_AMMO, OVERLOAD_DPS, TURRET_LEVEL_DAMAGE_BONUS, WALL_SECONDS_PER_LEVEL, WAVE_BASE_HP, WAVE_DISTURBANCE_FACTOR, WAVE_ELITE_EVERY, WAVE_ELITE_HP, WAVE_ELITE_WRECK, WAVE_EXPONENT, WAVE_FLOOD_EVERY, WAVE_FLOOD_HP, WAVE_FLOOD_WRECK, WAVE_MAX } from '@/config/factory/balance'
+import * as mb from '@moonbit/core'
+import { AMMO, DEFENSE_BASE_SECONDS, ORE_PRESETS, OVERLOAD_AMMO, OVERLOAD_DPS, TURRET_LEVEL_DAMAGE_BONUS, WALL_SECONDS_PER_LEVEL, WAVE_MAX } from '@/config/factory/balance'
 
 export type OrePresetKey = keyof typeof ORE_PRESETS
 
+function buildingLevelSum(state: PlanetFactory): number {
+  return state.buildings.reduce((a, b) => a + b.level, 0)
+}
+
 /** 扰动值：能耗(MW) × 0.6 + 累计产量(万) × 0.1 + 建筑总等级 × 0.05 */
 export function disturbanceValue(state: PlanetFactory): number {
-  const demandMW = 0
-  const energy = demandMW * DISTURBANCE_ENERGY_WEIGHT
-  const production = state.lifetimeProduced * DISTURBANCE_PRODUCTION_WEIGHT
-  const levelSum = state.buildings.reduce((a, b) => a + b.level, 0) * DISTURBANCE_LEVEL_WEIGHT
-  return energy + production + levelSum
+  return mb.disturbance_value(0, state.lifetimeProduced, buildingLevelSum(state))
 }
 
 export function disturbanceLevel(state: PlanetFactory): number {
-  const value = disturbanceValue(state)
-  return Math.max(1, Math.min(DISTURBANCE_MAX_LEVEL, Math.floor(value / DISTURBANCE_THRESHOLD) + 1))
+  return mb.disturbance_level(0, state.lifetimeProduced, buildingLevelSum(state))
 }
 
 export function maxWave(state: PlanetFactory): number {
-  return disturbanceLevel(state) * 5
+  return mb.max_wave(0, state.lifetimeProduced, buildingLevelSum(state))
 }
 
 export function isElite(n: number): boolean {
-  return n % WAVE_ELITE_EVERY === 0
+  return mb.is_elite(n)
 }
 
 export function isFlood(n: number): boolean {
-  return n % WAVE_FLOOD_EVERY === 0
+  return mb.is_flood(n)
 }
 
 export function hpMultiplier(n: number): number {
-  if (isFlood(n)) return WAVE_FLOOD_HP
-  if (isElite(n)) return WAVE_ELITE_HP
-  return 1
+  return mb.hp_multiplier(n)
 }
 
 export function wreckMultiplier(n: number): number {
-  if (isFlood(n)) return WAVE_FLOOD_WRECK
-  if (isElite(n)) return WAVE_ELITE_WRECK
-  return 1
+  return mb.wreck_multiplier(n)
 }
 
 /** 第 N 波 HP，含扰动与周目系数 */
 export function waveHp(n: number, distLevel: number, cycle = 1): number {
-  const cycleFactor = 1 + 0.15 * (cycle - 1)
-  const base = WAVE_BASE_HP * Math.pow(n, WAVE_EXPONENT) * (1 + WAVE_DISTURBANCE_FACTOR * distLevel) * cycleFactor
-  return Math.round(base * hpMultiplier(n))
+  return mb.wave_hp(n, distLevel, cycle)
 }
 
 /** 防线长度（秒） */
@@ -189,8 +183,7 @@ export function baseDrops(n: number, preset: OrePresetKey): WaveDrops {
 
 /** 首通与重复系数：首通 100%、第 2 次 50%、第 3 次 25%、第 4 次起 10%，每日首通额外 +50% */
 export function rewardFactor(clearCount: number, dailyBonus: boolean): number {
-  const base = clearCount === 0 ? 1 : clearCount === 1 ? 0.5 : clearCount === 2 ? 0.25 : 0.1
-  return base + (dailyBonus ? 0.5 : 0)
+  return mb.reward_factor(clearCount, dailyBonus)
 }
 
 export function applyDrops(state: PlanetFactory, drops: WaveDrops, factor: number): WaveDrops {

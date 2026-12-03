@@ -36,7 +36,7 @@
             <Button size="sm" variant="outline" class="h-6 gap-1 px-2 text-[10px]" :disabled="selectedCells.length === 0" @click="openBuildDialogForSelection">
               <Plus class="h-3 w-3" />新建
             </Button>
-            <Button size="sm" variant="outline" class="h-6 gap-1 px-2 text-[10px]" :disabled="selectedRegionCells.length === 0" @click="openZoneDialog">
+            <Button size="sm" variant="outline" class="h-6 gap-1 px-2 text-[10px]" @click="openZoneManager()">
               <MapPinned class="h-3 w-3" />区域
             </Button>
             <Button size="sm" :variant="tool === 'select' ? 'secondary' : 'ghost'" class="h-6 gap-1 px-2 text-[10px]" title="框选模式" @click="tool = 'select'">
@@ -202,6 +202,7 @@
 
     <InstancePanel v-model:open="panelOpen" :instance-id="activeId" />
     <BuildLibraryDialog v-model:open="buildDialogOpen" :cells="buildCells" @build="buildFromLibrary" />
+    <ZoneManager v-model:open="zoneManagerOpen" v-model:zone-id="managedZoneId" :zones="zones" :cells="selectedRegionCells" @create="createFromManager" @locate="locateZone" />
     <ZoneDialog v-model:open="zoneDialogOpen" :cells="zoneCells" :zones="zones" @create="createZoneFromDialog" />
     <BatchConfigDialog
       v-model:open="batchConfigOpen"
@@ -274,6 +275,9 @@
           >
             <MapPinned class="h-3.5 w-3.5" />创建区域（{{ selectedRegionCells.length }} 格）
           </button>
+          <button v-if="contextZone" type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="openZoneManager(contextZone)">
+            管理此区域
+          </button>
           <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="openContextInstance">
             <Settings2 class="h-3.5 w-3.5" />打开配置
           <kbd v-if="shortcutHint('configure')" class="ml-auto text-[10px] text-muted-foreground">{{ shortcutHint('configure') }}</kbd>
@@ -336,6 +340,9 @@
         <div class="fixed w-52 rounded-xl border bg-popover p-1 text-popover-foreground shadow-xl" :style="{ left: `${cellContextMenu.x}px`, top: `${cellContextMenu.y}px` }" @contextmenu.prevent>
           <div class="px-2 py-1.5 text-[11px] font-medium">空格 × {{ cellContextMenu.cells.length }}</div>
           <div class="my-1 h-px bg-border" />
+          <button v-if="cellContextMenu.zone" type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="openZoneManager(cellContextMenu.zone)">
+            管理此区域
+          </button>
           <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="openBuildFromCellMenu">
             <Plus class="h-3.5 w-3.5" />新建建筑
           </button>
@@ -429,6 +436,7 @@
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
   import BatchConfigDialog from '@/components/factory/BatchConfigDialog.vue'
   import BuildLibraryDialog from '@/components/factory/BuildLibraryDialog.vue'
+  import ZoneManager from '@/components/factory/ZoneManager.vue'
   import ZoneDialog from '@/components/factory/ZoneDialog.vue'
   import { allowShortcut } from '@/composables/useShortcutPace'
   import { FACTORY_SHORTCUTS, factoryShortcutKey, useFactoryShortcuts, type FactoryShortcut } from '@/composables/useFactoryShortcuts'
@@ -444,7 +452,7 @@
   import { RECIPE_MAP } from '@/config/factory/recipes'
   import { MATERIALS } from '@/config/factory/materials'
   import { isInsideGrid, storageCap, upgradeDeltaCost } from '@/logic/factory/engine'
-  import type { BuildingId, BuildingInstance, BuildingPasteOptions, MaterialId, ModuleType, PowerMachine, Slot } from '@/types/factory'
+  import type { BuildingId, BuildingInstance, BuildingPasteOptions, FactoryZone, MaterialId, ModuleType, PowerMachine, Slot } from '@/types/factory'
 
   const props = defineProps<{ embedded?: boolean }>()
   const store = useFactoryStore()
@@ -505,11 +513,14 @@
       .join(' ')
   })
   const zones = computed(() => store.factory.zones ?? [])
+  const zoneByCell = computed(() => new Map(zones.value.flatMap(zone => zone.cells.map(cell => [cell, zone] as const))))
+  const zoneManagerOpen = ref(false)
+  const managedZoneId = ref('')
   const zoneDialogOpen = ref(false)
   const zoneCells = ref<string[]>([])
   const buildDialogOpen = ref(false)
   const buildCells = ref<Array<{ x: number; y: number }>>([])
-  const cellContextMenu = ref<{ x: number; y: number; cells: Array<{ x: number; y: number }> } | null>(null)
+  const cellContextMenu = ref<{ x: number; y: number; cells: Array<{ x: number; y: number }>; zone?: FactoryZone } | null>(null)
   const lastEmptyClick = ref<{ key: string; time: number } | null>(null)
 
   watch(buildings, list => {
@@ -695,6 +706,26 @@
     return parts.join(' ')
   }
 
+  function openZoneManager(zone?: FactoryZone): void {
+    managedZoneId.value = zone?.id ?? zones.value[0]?.id ?? ''
+    closeContextMenu()
+    closeCellContextMenu()
+    zoneManagerOpen.value = true
+  }
+
+  function createFromManager(): void {
+    zoneManagerOpen.value = false
+    openZoneDialog()
+  }
+
+  function locateZone(zone: FactoryZone): void {
+    zoneManagerOpen.value = false
+    focusBuildings(zone.cells.map(cell => {
+      const [x, y] = cell.split(',').map(Number)
+      return { x: x!, y: y! }
+    }))
+  }
+
   function openZoneDialog(): void {
     const cells = selectedRegionCells.value
     if (cells.length === 0) {
@@ -801,6 +832,7 @@
     closeContextMenu()
     cellContextMenu.value = {
       cells,
+      zone: zoneByCell.value.get(key),
       x: Math.max(8, Math.min(event.clientX, window.innerWidth - 230)),
       y: Math.max(8, Math.min(event.clientY, window.innerHeight - 170))
     }
@@ -831,6 +863,10 @@
     return 'border-border/50 bg-muted/20'
   }
   const contextMenuInstance = computed(() => (contextMenu.value ? buildings.value.find(inst => inst.id === contextMenu.value!.instanceId) ?? null : null))
+  const contextZone = computed(() => {
+    const inst = contextMenuInstance.value
+    return inst ? zoneByCell.value.get(`${inst.x},${inst.y}`) : undefined
+  })
   const contextSelectionTargets = computed(() => {
     const data = clipboard.value
     if (!data) return []
@@ -1479,7 +1515,7 @@
     focusBuildings([inst])
   }
 
-  function focusBuildings(targets: BuildingInstance[]): void {
+  function focusBuildings(targets: Array<{ x: number; y: number }>): void {
     const el = gridScroll.value
     if (!el) return
     if (targets.length === 0) {
@@ -1525,8 +1561,11 @@
   const autoSortGroupOrder = ['采掘', '冶炼', '制造', '电力', '科研', '军事', '物流', '特殊']
 
   function autoSort(): void {
-    const list = [...buildings.value]
-    if (list.length === 0) return
+    const list = buildings.value.filter(inst => !zoneByCell.value.has(`${inst.x},${inst.y}`))
+    if (list.length === 0) {
+      toast.info('没有需要整理的未分区建筑')
+      return
+    }
     const groupIndex = new Map(autoSortGroupOrder.map((name, index) => [name, index]))
     const typeIndex = new Map(Object.keys(BUILDINGS).map((id, index) => [id, index]))
     list.sort((a, b) => {
@@ -1538,15 +1577,14 @@
       if (ta !== tb) return ta - tb
       return b.level - a.level
     })
-    const placements = list.map((inst, index) => ({
-      instanceId: inst.id,
-      x: index % gridSize,
-      y: Math.floor(index / gridSize)
-    }))
-    if (placements.length > gridSize * gridSize) {
-      toast.error('实体数量超过格子容量')
+    const available = Array.from({ length: gridSize * gridSize }, (_, index) => ({
+      x: index % gridSize, y: Math.floor(index / gridSize)
+    })).filter(cell => !zoneByCell.value.has(`${cell.x},${cell.y}`))
+    if (list.length > available.length) {
+      toast.error('未分区格子不足')
       return
     }
+    const placements = list.map((inst, index) => ({ instanceId: inst.id, ...available[index]! }))
     const result = store.layout(placements)
     if (result.ok) toast.success(`已按类别整理 ${placements.length} 座建筑`)
     else toast.error('自动整理失败', { description: '请检查是否有建筑位置冲突' })

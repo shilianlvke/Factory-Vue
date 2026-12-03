@@ -52,6 +52,7 @@ interface MoonBitWasmExports {
   wave_hp(n: number, dist_level: number, cycle: number): number
   reward_factor(clear_count: number, daily_bonus: number | boolean): number
   market_fee_rate(guild_rep: number): number
+  market_fee_rate_double(guild_rep: number): number
   faction_buy_price(base_price: number): number
   faction_sell_price(base_price: number): number
   within_price_band(base_price: number, price: number): number
@@ -141,6 +142,12 @@ const main = async () => {
     expectNumber(wasm.market_fee_rate(rep), expected, `WASM ${key}`)
     expectNumber(nativeValue(key), expected, `Native ${key}`)
     checks += 3
+  }
+  for (const rep of [0.5, 100.25, 500.5, 999.75]) {
+    const expected = referenceMarketFeeRate(rep)
+    expectNumber(mb.market_fee_rate_double(rep), expected, `JS fee double ${rep}`)
+    expectNumber(wasm.market_fee_rate_double(rep), expected, `WASM fee double ${rep}`)
+    checks += 2
   }
 
   // 派系常驻盘价格与挂单价区间

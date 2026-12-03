@@ -1,6 +1,7 @@
 import type { MaterialId } from '@/types/factory'
 import type { Player } from '@/types/game'
 import type { World } from '@/core/types'
+import * as mb from '@moonbit/core'
 import {
   MARKET_MATCH_INTERVAL,
   MARKET_ORDER_TTL_DAYS,
@@ -189,118 +190,90 @@ export function cancelAllGlobalOrders(world: World, player: Player): number {
   return mine.length
 }
 
-/** 过期撤单 */
-function expireGlobalOrders(world: World, now: number): void {
-  const market = world.globalMarket
-  if (!market) return
-  const expired = market.orders.filter(order => order.expiresAt <= now)
-  for (const order of expired) {
-    const player = findPlayer(world, order.ownerId)
-    if (player && !order.escrow) {
-      pushNotice(player, `${order.side === 'buy' ? '买入' : '卖出'} ${MATERIALS[order.material]?.name ?? order.material} 挂单已过期`, 'expired', now)
-    }
-    refund(world, order)
-  }
-  market.orders = market.orders.filter(order => order.expiresAt > now)
+interface MatchGlobalMarketOutput {
+  fills: number
+  players: Array<{ id: string; credit: number; rep: number; stock: Array<{ material: MaterialId; amount: number }> }>
+  orders: Array<{
+    id: string
+    ownerId: string
+    side: OrderSide
+    material: MaterialId
+    price: number
+    amount: number
+    createdAt: number
+    expiresAt: number
+    escrow: boolean
+  }>
+  logs: Array<{ playerId: string; material: MaterialId; side: OrderSide; units: number; price: number; fee: number }>
+  notices: Array<{ playerId: string; text: string; kind: MarketNotice['kind'] }>
 }
 
 /** 撮合一次全局订单簿，返回成交笔数（FIFO，无竞拍） */
 export function matchGlobalMarket(world: World, now: number): number {
   const market = world.globalMarket
   if (!market) return 0
-  expireGlobalOrders(world, now)
 
-  let fills = 0
-  for (const material of tradableMaterials()) {
-    const mine = market.orders.filter(order => order.material === material && !order.escrow)
-    const buys = mine.filter(order => order.side === 'buy').sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    const sells = mine.filter(order => order.side === 'sell').sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    let bi = 0
-    let si = 0
-    let filled = false
-    let lastPrice = 0
-    while (bi < buys.length && si < sells.length) {
-      const buy = buys[bi]!
-      const sell = sells[si]!
-      if (buy.amount <= 0) {
-        bi += 1
-        continue
-      }
-      if (sell.amount <= 0) {
-        si += 1
-        continue
-      }
-      if (buy.price < sell.price) break
+  const materials = tradableMaterials()
+  const materialNames = Object.fromEntries(Object.entries(MATERIALS).map(([id, def]) => [id, def.name]))
+  const players = accounts(world).map(player => ({
+    id: player.id,
+    credit: player.factory.market.credit,
+    minersGuildRep: player.factory.market.minersGuildRep,
+    stock: { ...player.factory.factory.stock }
+  }))
 
-      const buyer = findPlayer(world, buy.ownerId)
-      const seller = findPlayer(world, sell.ownerId)
-      if (!buyer) {
-        buy.amount = 0
-        bi += 1
-        continue
-      }
-      if (!seller) {
-        sell.amount = 0
-        si += 1
-        continue
-      }
+  const outputJson = mb.match_global_market(
+    JSON.stringify({
+      now,
+      tradableMaterials: materials,
+      materialNames,
+      players,
+      orders: market.orders.map(order => ({
+        id: order.id,
+        ownerId: order.ownerId,
+        side: order.side,
+        material: order.material,
+        price: order.price,
+        amount: order.amount,
+        createdAt: order.createdAt,
+        expiresAt: order.expiresAt,
+        escrow: order.escrow === true
+      }))
+    })
+  )
+  if (!outputJson) throw new Error('MoonBit 全局市场撮合失败')
+  const output = JSON.parse(outputJson) as MatchGlobalMarketOutput
 
-      const units = Math.min(buy.amount, sell.amount)
-      const maker = buy.createdAt <= sell.createdAt ? buy : sell
-      const tradePrice = maker.price
-      const gross = round2(tradePrice * units)
-      const fee = round2(gross * marketFeeRate(seller.factory.market.minersGuildRep))
-
-      if (buyer.factory.market.credit < gross) {
-        buy.amount = 0
-        pushNotice(buyer, `买入 ${MATERIALS[material]?.name ?? material} 失败：星币不足`, 'failed', now)
-        bi += 1
-        continue
-      }
-      if ((seller.factory.factory.stock[material] ?? 0) < units) {
-        sell.amount = 0
-        pushNotice(seller, `卖出 ${MATERIALS[material]?.name ?? material} 失败：库存不足`, 'failed', now)
-        si += 1
-        continue
-      }
-
-      buyer.factory.market.credit = round2(buyer.factory.market.credit - gross)
-      buyer.factory.factory.stock[material] = (buyer.factory.factory.stock[material] ?? 0) + units
-      seller.factory.factory.stock[material] = (seller.factory.factory.stock[material] ?? 0) - units
-      seller.factory.market.credit = round2(seller.factory.market.credit + gross - fee)
-      buyer.factory.market.minersGuildRep = Math.min(1000, buyer.factory.market.minersGuildRep + units / 10_000)
-      seller.factory.market.minersGuildRep = Math.min(1000, seller.factory.market.minersGuildRep + units / 10_000)
-
-      pushLog(buyer, { time: now, material, side: 'buy', units, price: tradePrice, fee: 0, counterparty: 'player' })
-      pushLog(seller, { time: now, material, side: 'sell', units, price: tradePrice, fee, counterparty: 'player' })
-      buy.amount -= units
-      sell.amount -= units
-      filled = true
-      lastPrice = tradePrice
-      fills += 1
-      if (buy.amount <= 0) bi += 1
-      if (sell.amount <= 0) si += 1
-    }
-
-    if (filled) {
-      for (const buy of buys) {
-        if (buy.amount <= 0 || buy.price < lastPrice) continue
-        const buyer = findPlayer(world, buy.ownerId)
-        if (buyer) pushNotice(buyer, `买入 ${MATERIALS[material]?.name ?? material} 失败：已被先到的买家买走`, 'failed', now)
-        buy.amount = 0
-      }
-      for (const sell of sells) {
-        if (sell.amount <= 0 || sell.price > lastPrice) continue
-        const seller = findPlayer(world, sell.ownerId)
-        if (seller) pushNotice(seller, `卖出 ${MATERIALS[material]?.name ?? material} 失败：已被先到的卖家卖出`, 'failed', now)
-        sell.amount = 0
-      }
-    }
+  for (const update of output.players) {
+    const player = findPlayer(world, update.id)
+    if (!player) continue
+    player.factory.market.credit = update.credit
+    player.factory.market.minersGuildRep = update.rep
+    for (const stock of update.stock) player.factory.factory.stock[stock.material] = stock.amount
   }
 
-  market.orders = market.orders.filter(order => order.amount > 0)
+  market.orders = output.orders.map(order => ({ ...order }))
+  for (const log of output.logs) {
+    const player = findPlayer(world, log.playerId)
+    if (!player) continue
+    pushLog(player, {
+      time: now,
+      material: log.material,
+      side: log.side,
+      units: log.units,
+      price: log.price,
+      fee: log.fee,
+      counterparty: 'player'
+    })
+  }
+  for (const notice of output.notices) {
+    const player = findPlayer(world, notice.playerId)
+    if (!player) continue
+    pushNotice(player, notice.text, notice.kind, now)
+  }
+
   syncGlobalMarketMirror(world)
-  return fills
+  return output.fills
 }
 
 /** 服务端每 tick 调用：到 60 秒撮合点才撮合 */

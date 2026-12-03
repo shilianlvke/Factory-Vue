@@ -14,6 +14,7 @@ declare module '@moonbit/core' {
   export function wave_hp(n: number, dist_level: number, cycle: number): number
   export function reward_factor(clear_count: number, daily_bonus: boolean): number
   export function market_fee_rate(guild_rep: number): number
+  export function market_fee_rate_double(guild_rep: number): number
   export function faction_buy_price(base_price: number): number
   export function faction_sell_price(base_price: number): number
   export function within_price_band(base_price: number, price: number): boolean
@@ -22,4 +23,5 @@ declare module '@moonbit/core' {
   export function campaign_goal_met(context_json: string, goal_json: string): boolean
   export function campaign_goal_current(context_json: string, goal_json: string): number
   export function match_market(input_json: string): string
+  export function match_global_market(input_json: string): string
 }

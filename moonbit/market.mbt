@@ -11,10 +11,16 @@ fn round2(value : Double) -> Double {
 }
 
 ///|
+#export_name("market_fee_rate_double")
+pub fn market_fee_rate_double(guild_rep : Double) -> Double {
+  let rep = guild_rep.max(0.0).min(MARKET_REP_MAX)
+  MARKET_FEE_BASE - rep / MARKET_REP_MAX * (MARKET_FEE_BASE - MARKET_FEE_MIN)
+}
+
+///|
 #export_name("market_fee_rate")
 pub fn market_fee_rate(guild_rep : Int) -> Double {
-  let rep = guild_rep.to_double().max(0.0).min(MARKET_REP_MAX)
-  MARKET_FEE_BASE - rep / MARKET_REP_MAX * (MARKET_FEE_BASE - MARKET_FEE_MIN)
+  market_fee_rate_double(guild_rep.to_double())
 }
 
 ///|

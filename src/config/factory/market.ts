@@ -127,7 +127,7 @@ export const MARKET_REP_MAX = 1000
 
 /** 手续费率：随矿业公会声望由 3% 线性降至 1% */
 export function marketFeeRate(guildRep: number): number {
-  return mb.market_fee_rate(guildRep)
+  return mb.market_fee_rate_double(guildRep)
 }
 
 /** 挂单价偏离上限校验：不得超出基础价 ±50% */

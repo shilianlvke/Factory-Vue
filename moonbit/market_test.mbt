@@ -8,6 +8,7 @@ test "market fee rate" {
   assert_true(approx_market(@core.market_fee_rate(1000), 0.010000000000000002))
   assert_true(approx_market(@core.market_fee_rate(-10), 0.03))
   assert_true(approx_market(@core.market_fee_rate(2000), 0.010000000000000002))
+  assert_true(approx_market(@core.market_fee_rate_double(500.5), 0.03 - 0.5005 * 0.02))
 }
 
 test "faction prices" {

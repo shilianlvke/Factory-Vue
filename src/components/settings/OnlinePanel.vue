@@ -121,7 +121,7 @@
   }
 
   const statusText = computed(() => describeNetStatus(net.status, t))
-  const errorText = computed(() => describeNetError(net.error, t))
+  const errorText = computed(() => describeNetError(net.error, t, net.serverUrl))
   const onlinePlayers = computed(() => net.players.filter(player => player.online))
 
   const statusVariant = computed<'default' | 'secondary' | 'destructive' | 'outline'>(() => {

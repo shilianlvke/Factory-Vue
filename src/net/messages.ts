@@ -6,7 +6,7 @@
 export type Translator = (key: string, params?: Record<string, string | number>) => string
 
 /** 服务端认证 / 连接错误码 → 可读文案 */
-export const describeNetError = (raw: string | undefined | null, t: Translator): string => {
+export const describeNetError = (raw: string | undefined | null, t: Translator, serverUrl = ''): string => {
   if (!raw) return ''
   switch (raw) {
     case 'auth:wrong_password':
@@ -17,6 +17,16 @@ export const describeNetError = (raw: string | undefined | null, t: Translator):
       return t('online.error.passwordRequired')
     case 'session:replaced':
       return t('online.error.replaced')
+    case 'connection_failed': {
+      let isLocal = false
+      try {
+        const { hostname } = new URL(serverUrl)
+        isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
+      } catch {
+        // 地址无法解析时使用通用连接提示。
+      }
+      return t(isLocal ? 'online.error.localConnectionFailed' : 'online.error.connectionFailed')
+    }
     case 'invalid_url':
       return t('online.error.invalidUrl')
     default:

@@ -127,8 +127,7 @@ export class OnlineClient {
     }
 
     socket.onerror = () => {
-      // 具体原因由 onclose 处理，这里只标记状态
-      this.options.onError('connection error')
+      this.options.onError('connection_failed')
     }
   }
 

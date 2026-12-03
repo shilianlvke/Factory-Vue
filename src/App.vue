@@ -413,6 +413,7 @@
   import { createEngineContext } from '@/core/types'
   import type { EngineEvent } from '@/core/types'
   import { dispatchCommand, setGameRuntime } from '@/core/runtime'
+  import { describeNetError } from '@/net/messages'
   import { saveStorage } from '@/services/saveStorage'
   import { APP_ID, APP_TITLE } from '@/config/brand'
   import { toast } from 'vue-sonner'
@@ -715,7 +716,7 @@
   netStore.setHandlers({
     onEvent: handleEngineEvent,
     onReject: reason => toast.error(t(reason ?? 'errors.unknown')),
-    onError: message => toast.error(message)
+    onError: message => toast.error(describeNetError(message, t, netStore.serverUrl))
   })
 
   // 防止一次 tick 未结束时重入（战斗结算为异步）

@@ -1,6 +1,6 @@
 import type { MaterialId, PlanetFactory } from '@/types/factory'
 import * as mb from '@moonbit/core'
-import { AMMO, DEFENSE_BASE_SECONDS, ORE_PRESETS, OVERLOAD_AMMO, OVERLOAD_DPS, TURRET_LEVEL_DAMAGE_BONUS, WALL_SECONDS_PER_LEVEL, WAVE_MAX } from '@/config/factory/balance'
+import { AMMO, DEFENSE_BASE_SECONDS, ORE_PRESETS, TURRET_LEVEL_DAMAGE_BONUS, WALL_SECONDS_PER_LEVEL, WAVE_MAX } from '@/config/factory/balance'
 
 export type OrePresetKey = keyof typeof ORE_PRESETS
 
@@ -109,52 +109,68 @@ export function createBattle(state: PlanetFactory, wave: number, cycle = 1, over
   }
 }
 
+interface StepBattleOutput {
+  battle: {
+    hp: number
+    progress: number
+    overload: boolean
+    silentSeconds: number
+    finished: boolean
+    won: boolean
+    ammoUsed: Record<string, number>
+  }
+  stock: Record<string, number>
+}
+
 /** 每 tick 推进战斗 */
 export function stepBattle(state: PlanetFactory, battle: ActiveBattle, dt = 1): void {
-  if (battle.finished) return
-  const loadout = turretLoadout(state)
-  const line = defenseLine(state)
+  const outputJson = mb.step_battle(
+    JSON.stringify({
+      dt,
+      battle: {
+        hp: battle.hp,
+        progress: battle.progress,
+        overload: battle.overload,
+        silentSeconds: battle.silentSeconds,
+        finished: battle.finished,
+        won: battle.won,
+        ammoUsed: {
+          magazine: battle.ammoUsed.magazine ?? 0,
+          piercingMagazine: battle.ammoUsed.piercingMagazine ?? 0,
+          artilleryShell: battle.ammoUsed.artilleryShell ?? 0
+        }
+      },
+      factory: {
+        buildings: state.buildings.map(building => ({
+          type: building.type,
+          level: building.level,
+          enabled: building.enabled
+        })),
+        stock: {
+          magazine: state.stock.magazine ?? 0,
+          piercingMagazine: state.stock.piercingMagazine ?? 0,
+          artilleryShell: state.stock.artilleryShell ?? 0
+        },
+        techs: state.techs,
+        infiniteResearch: { weapon: state.infiniteResearch?.weapon ?? 0 }
+      }
+    })
+  )
+  if (!outputJson) throw new Error('MoonBit 战斗推进失败')
+  const output = JSON.parse(outputJson) as StepBattleOutput
 
-  let dps = 0
-  let fired = false
-  const techBoost = 1 + 0.25 * (state.techs.includes('turretUpgrade') ? 1 : 0) + 0.1 * (state.infiniteResearch?.weapon ?? 0)
-
-  for (const ammo of AMMO) {
-    const level = loadout.levels[ammo.id] ?? 0
-    if (level <= 0) continue
-    const need = level * ammo.rate * dt
-    const have = state.stock[ammo.id] ?? 0
-    if (have <= 0) continue
-    const used = Math.min(need, have)
-    state.stock[ammo.id] = have - used
-    battle.ammoUsed[ammo.id] = (battle.ammoUsed[ammo.id] ?? 0) + used
-    const actualLevel = used / (ammo.rate * dt)
-    const boost = battle.overload ? OVERLOAD_DPS : 1
-    dps += actualLevel * ammo.dps * boost * techBoost * loadout.damageMultiplier
-    fired = true
+  battle.hp = output.battle.hp
+  battle.progress = output.battle.progress
+  battle.silentSeconds = output.battle.silentSeconds
+  battle.finished = output.battle.finished
+  battle.won = output.battle.won
+  battle.ammoUsed = {}
+  for (const [id, amount] of Object.entries(output.battle.ammoUsed)) {
+    if (amount > 0) battle.ammoUsed[id as MaterialId] = amount
   }
-
-  if (battle.overload) {
-    for (const k of Object.keys(battle.ammoUsed)) battle.ammoUsed[k as MaterialId] = (battle.ammoUsed[k as MaterialId] ?? 0) * OVERLOAD_AMMO
-  }
-
-  if (!fired) {
-    battle.silentSeconds += dt
-  } else {
-    battle.silentSeconds = 0
-  }
-
-  battle.hp -= dps * dt
-  battle.progress += dt / line
-
-  if (battle.hp <= 0) {
-    battle.hp = 0
-    battle.finished = true
-    battle.won = true
-  } else if (battle.progress >= 1 || battle.silentSeconds >= 10) {
-    battle.finished = true
-    battle.won = false
-  }
+  state.stock.magazine = output.stock.magazine
+  state.stock.piercingMagazine = output.stock.piercingMagazine
+  state.stock.artilleryShell = output.stock.artilleryShell
 }
 
 export interface WaveDrops {

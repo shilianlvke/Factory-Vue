@@ -24,4 +24,6 @@ declare module '@moonbit/core' {
   export function campaign_goal_current(context_json: string, goal_json: string): number
   export function match_market(input_json: string): string
   export function match_global_market(input_json: string): string
+  export function step_battle(input_json: string): string
+  export function tick_research(input_json: string): string
 }

@@ -16,6 +16,7 @@ import type {
   SuitTier,
   TechId
 } from '@/types/factory'
+import * as mb from '@moonbit/core'
 import {
   BUILDINGS,
   FLUID_CAPACITY,
@@ -1335,6 +1336,81 @@ export function liveMaterialRates(
   return { produced, consumed }
 }
 
+const TECH_PACK_IDS = ['automationPack', 'logisticPack', 'chemicalPack', 'militaryPack', 'productionPack', 'utilityPack'] as const
+
+/** 引擎 tick 的研究阶段，已迁到 MoonBit */
+export function tickResearchPhase(
+  state: PlanetFactory,
+  ratio: number,
+  dt: number,
+  consumed: Partial<Record<MaterialId, number>>,
+  researched: TechId[]
+): void {
+  const labs: Array<{
+    index: number
+    level: number
+    speedModules: number
+    slots: Array<{ slotIndex: number; techId: string }>
+  }> = []
+  for (let index = 0; index < state.buildings.length; index += 1) {
+    const inst = state.buildings[index]!
+    if (!inst.enabled || inst.type !== 'lab') continue
+    labs.push({
+      index,
+      level: inst.level,
+      speedModules: inst.modules.filter(module => module === 'speed').length,
+      slots: inst.slots.map((slot, slotIndex) => ({ slotIndex, techId: slot.techId ?? '' }))
+    })
+  }
+  if (labs.length === 0) return
+
+  const techCosts = Object.fromEntries(Object.values(TECH_MAP).map(tech => [tech.id, tech.cost]))
+  const techLayers = Object.fromEntries(Object.values(TECH_MAP).map(tech => [tech.id, tech.layer]))
+  const packsByLayer = Object.fromEntries([1, 2, 3, 4, 5, 6].map(layer => [String(layer), packsForLayer(layer)]))
+  const stock = Object.fromEntries(TECH_PACK_IDS.map(id => [id, state.stock[id] ?? 0]))
+
+  const outputJson = mb.tick_research(
+    JSON.stringify({
+      dt,
+      ratio,
+      techs: state.techs,
+      stock,
+      researchProgress: state.researchProgress,
+      labs,
+      techCosts,
+      techLayers,
+      packsByLayer
+    })
+  )
+  if (!outputJson) throw new Error('MoonBit 研究推进失败')
+  const output = JSON.parse(outputJson) as {
+    labs: Array<{ index: number; slots: Array<{ slotIndex: number; techId: string; status: string }> }>
+    stock: Array<{ material: MaterialId; amount: number }>
+    progress: Array<{ techId: TechId; progress: number }>
+    techs: TechId[]
+    researched: TechId[]
+    consumed: Array<{ material: MaterialId; amount: number }>
+  }
+
+  for (const entry of output.stock) state.stock[entry.material] = entry.amount
+  for (const entry of output.progress) state.researchProgress[entry.techId] = entry.progress
+  state.techs = output.techs
+  for (const lab of output.labs) {
+    const inst = state.buildings[lab.index]
+    if (!inst) continue
+    for (const slotOut of lab.slots) {
+      const slot = inst.slots[slotOut.slotIndex]
+      if (!slot) continue
+      slot.techId = slotOut.techId ? (slotOut.techId as TechId) : undefined
+      slot.status = slotOut.status as Slot['status']
+    }
+  }
+  for (const techId of output.researched) researched.push(techId)
+  for (const entry of output.consumed) {
+    consumed[entry.material] = (consumed[entry.material] ?? 0) + entry.amount
+  }
+}
+
 /** 结算一次 tick。dt 为秒，在线为 1，离线批量时可放大 */
 export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): TickReport {
   const produced: Partial<Record<MaterialId, number>> = {}
@@ -1537,51 +1613,7 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
   }
 
   // 5. 研究
-  for (const inst of state.buildings) {
-    if (!inst.enabled || inst.type !== 'lab') continue
-    for (const slot of inst.slots) {
-      const techId = slot.techId
-      if (!techId) {
-        slot.status = 'idle'
-        continue
-      }
-      const tech = TECH_MAP[techId]
-      if (!tech || state.techs.includes(techId)) {
-        slot.techId = undefined
-        slot.status = 'idle'
-        continue
-      }
-      const packs = packsForLayer(tech.layer)
-      const researchPower = state.techs.includes('power') ? ratio : 1
-      if (researchPower <= 0) {
-        slot.status = 'undervolt'
-        continue
-      }
-      const units = RESEARCH_UNITS_PER_SLOT * dt * labResearchSpeed(inst) * researchPower
-      // 科技包不足一个 tick 的需求时，按剩余量推进，避免研究永远卡在 0 进度
-      const available = Math.min(...packs.map(p => state.stock[p] ?? 0))
-      if (available <= 0) {
-        slot.status = 'starved'
-        continue
-      }
-      const consumedUnits = Math.min(units, available)
-      for (const pack of packs) {
-        state.stock[pack] = Math.max(0, (state.stock[pack] ?? 0) - consumedUnits)
-        consumed[pack] = (consumed[pack] ?? 0) + consumedUnits
-      }
-      const next = (state.researchProgress[techId] ?? 0) + consumedUnits
-      if (next >= tech.cost) {
-        state.researchProgress[techId] = 0
-        state.techs.push(techId)
-        researched.push(techId)
-        slot.techId = undefined
-        slot.status = 'idle'
-      } else {
-        state.researchProgress[techId] = next
-        slot.status = 'running'
-      }
-    }
-  }
+  tickResearchPhase(state, ratio, dt, consumed, researched)
 
   // 5.5 发射井：每个槽位并行装配火箭（火箭部件 ×100 → 火箭 ×1）
   for (const inst of state.buildings) {

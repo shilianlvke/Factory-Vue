@@ -75,4 +75,21 @@ fn main {
     }
     l = l + 1
   }
+
+  let campaign_context = "{\"buildingCounts\":{\"mine\":1},\"materials\":{\"ironOre\":60},\"techs\":[\"power\"],\"productionMaterialRates\":{\"ironPlate\":0.5}}"
+  let campaign_goals : Array[String] = [
+    "{\"type\":\"building\",\"target\":\"mine\",\"amount\":1}",
+    "{\"type\":\"material\",\"target\":\"ironOre\",\"amount\":50}",
+    "{\"type\":\"research\",\"target\":\"power\",\"amount\":1}",
+    "{\"type\":\"produce\",\"target\":\"ironPlate\",\"amount\":0.5}",
+    "{\"type\":\"produce\",\"target\":\"copperPlate\",\"amount\":1}",
+  ]
+  let mut gi = 0
+  while gi < campaign_goals.length() {
+    let goal = campaign_goals[gi]
+    let met = if @core.campaign_goal_met(campaign_context, goal) { 1 } else { 0 }
+    println("cm," + gi.to_string() + "," + met.to_string())
+    println("cc," + gi.to_string() + "," + @core.campaign_goal_current(campaign_context, goal).to_string())
+    gi = gi + 1
+  }
 }

@@ -7,7 +7,7 @@ import { createMarketState, expireOrders, matchMarket, type MarketState } from '
 import { MARKET_MATCH_INTERVAL } from '@/config/factory/market'
 import { createCycleState } from './cycle'
 import { createAchievementStats, evaluateAchievements, totalMaterials, type AchievementStats } from './achievements'
-import { applyReward, isQuestComplete, type CampaignContext } from './campaign'
+import { applyReward, completedQuestIds, type CampaignContext } from './campaign'
 import { CAMPAIGN_QUESTS } from '@/config/factory/campaign'
 import { ACHIEVEMENT_MAP } from '@/config/factory/achievements'
 import { SOLAR_SATELLITE_MAX_COUNT, WAVE_COOLDOWN_MINUTES } from '@/config/factory/balance'
@@ -220,9 +220,10 @@ export const syncCampaignReadyAccount = (account: FactoryAccount): void => {
     productionMaterialRates: account.productionMaterialRates,
     readyQuests: new Set(account.campaignReady)
   }
+  const completed = completedQuestIds(ctx)
   for (const quest of CAMPAIGN_QUESTS) {
     if (account.campaignClaimed.includes(quest.id)) continue
-    if (!account.campaignReady.includes(quest.id) && isQuestComplete(quest, ctx)) {
+    if (!account.campaignReady.includes(quest.id) && completed.has(quest.id)) {
       account.campaignReady.push(quest.id)
     }
   }

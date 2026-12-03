@@ -1,5 +1,6 @@
 import type { BuildingId, CampaignGoal, CampaignQuest, CampaignReward, EquipmentId, MaterialId, PayloadId, PlanetFactory, SuitTier, TechId } from '@/types/factory'
-import { instanceCount, totalLevel, grantBuilding, upgradeBuildingFree } from './engine'
+import * as mb from '@moonbit/core'
+import { grantBuilding, upgradeBuildingFree } from './engine'
 import type { ProductionWindow } from './diagnostics'
 import { CAMPAIGN_QUESTS } from '@/config/factory/campaign'
 import { BUILDINGS } from '@/config/factory/buildings'
@@ -49,63 +50,106 @@ export interface CampaignAccount {
 
 export type QuestStatus = 'locked' | 'active' | 'ready' | 'claimed'
 
-function materialAmount(factory: PlanetFactory, id: MaterialId): number {
-  return MATERIALS[id]?.fluid ? (factory.fluids[id] ?? 0) : (factory.stock[id] ?? 0)
+function normalizeGoal(goal: CampaignGoal): { type: string; target: string; amount: number } {
+  return { type: goal.type, target: String(goal.target ?? ''), amount: goal.amount }
 }
 
-function powerMachineCount(factory: PlanetFactory, target: string): number {
-  let count = 0
-  for (const building of factory.buildings) {
-    for (const slot of building.slots) if (slot.powerMachine === target) count += 1
+const CAMPAIGN_QUESTS_JSON = JSON.stringify(
+  CAMPAIGN_QUESTS.map(quest => ({
+    id: quest.id,
+    main: normalizeGoal(quest.main),
+    sub: quest.sub.map(normalizeGoal)
+  }))
+)
+
+/** 把战役上下文压成 JSON 快照，供 MoonBit 判定使用 */
+export function campaignContextJson(ctx: CampaignContext): string {
+  const buildingCounts: Record<string, number> = {}
+  const buildingLevels: Record<string, number> = {}
+  const powerMachines: Record<string, number> = {}
+  for (const building of ctx.factory.buildings) {
+    buildingCounts[building.type] = (buildingCounts[building.type] ?? 0) + 1
+    if (building.enabled) {
+      buildingLevels[building.type] = (buildingLevels[building.type] ?? 0) + building.level
+    }
+    for (const slot of building.slots) {
+      if (slot.powerMachine) {
+        powerMachines[slot.powerMachine] = (powerMachines[slot.powerMachine] ?? 0) + 1
+      }
+    }
   }
-  return count
+
+  const materials: Record<string, number> = { ...ctx.factory.stock }
+  for (const [id, amount] of Object.entries(ctx.factory.fluids ?? {})) {
+    materials[id] = amount as number
+  }
+
+  const productionMaterialRates: Record<string, number> = { ...(ctx.productionMaterialRates ?? {}) }
+  if (ctx.productionWindow) {
+    for (const id of Object.keys(MATERIALS)) {
+      if (productionMaterialRates[id] === undefined) {
+        productionMaterialRates[id] = ctx.productionWindow.materialRate(id as MaterialId)
+      }
+    }
+  }
+
+  return JSON.stringify({
+    buildingCounts,
+    buildingLevels,
+    buildingTotal: ctx.factory.buildings.length,
+    materials,
+    payloads: ctx.factory.payloads,
+    ships: ctx.ships,
+    techs: ctx.factory.techs,
+    clearCounts: ctx.clearCounts,
+    outposts: ctx.outposts,
+    routeCapacity: ctx.routeCapacity,
+    cycle: ctx.cycle,
+    launchCount: ctx.launchCount,
+    powerMachines,
+    productionRates: ctx.productionRates ?? {},
+    productionMaterialRates
+  })
+}
+
+interface GoalEval {
+  met: boolean
+  current: number
+  target: number
+}
+
+function evalGoals(goals: CampaignGoal[], ctx: CampaignContext): GoalEval[] {
+  const output = mb.campaign_eval_goals(campaignContextJson(ctx), JSON.stringify(goals.map(normalizeGoal)))
+  const lines = output.split('\n').filter(line => line.length > 0)
+  if (lines.length !== goals.length) {
+    throw new Error(`MoonBit 战役判定返回行数不匹配：期望 ${goals.length}，实际 ${lines.length}`)
+  }
+  return lines.map(line => {
+    const [met, current, target] = line.split(',')
+    return { met: met === '1', current: Number(current), target: Number(target) }
+  })
 }
 
 /** 单目标是否达成 */
 export function isGoalMet(goal: CampaignGoal, ctx: CampaignContext): boolean {
-  const target = String(goal.target)
-  switch (goal.type) {
-    case 'produce':
-      return (
-        ctx.productionMaterialRates?.[target] ??
-        ctx.productionWindow?.materialRate(target as MaterialId) ??
-        ctx.productionRates?.[target] ??
-        0
-      ) >= goal.amount
-    case 'building':
-      return instanceCount(ctx.factory, target as BuildingId) >= goal.amount
-    case 'buildingLevel':
-      return totalLevel(ctx.factory, target as BuildingId) >= goal.amount
-    case 'buildingTotal':
-      return ctx.factory.buildings.length >= goal.amount
-    case 'material':
-      return materialAmount(ctx.factory, target as MaterialId) >= goal.amount
-    case 'payload':
-      return (ctx.factory.payloads[target as PayloadId] ?? 0) >= goal.amount
-    case 'ship':
-      return (ctx.ships[target] ?? 0) >= goal.amount
-    case 'research':
-      return ctx.factory.techs.includes(target as TechId)
-    case 'wave':
-      return (ctx.clearCounts[Number(target)] ?? 0) >= goal.amount
-    case 'outpost':
-      return ctx.outposts >= goal.amount
-    case 'routeCapacity':
-      return ctx.routeCapacity >= goal.amount
-    case 'cycle':
-      return ctx.cycle >= goal.amount
-    case 'launch':
-      return ctx.launchCount >= goal.amount
-    case 'powerMachine':
-      return powerMachineCount(ctx.factory, target) >= goal.amount
-    default:
-      return false
-  }
+  return evalGoals([goal], ctx)[0]!.met
 }
 
 /** 目标是否达成 */
 export function isQuestComplete(quest: CampaignQuest, ctx: CampaignContext): boolean {
-  return isGoalMet(quest.main, ctx) && quest.sub.every(g => isGoalMet(g, ctx))
+  return evalGoals([quest.main, ...quest.sub], ctx).every(result => result.met)
+}
+
+/** 批量返回当前已完成的任务 id，供 tick 内锁存完成态使用 */
+export function completedQuestIds(ctx: CampaignContext): Set<string> {
+  const output = mb.campaign_complete_quests(campaignContextJson(ctx), CAMPAIGN_QUESTS_JSON)
+  const ids = new Set<string>()
+  for (const line of output.split('\n')) {
+    if (!line) continue
+    const separator = line.lastIndexOf(',')
+    if (separator > 0 && line.slice(separator + 1) === '1') ids.add(line.slice(0, separator))
+  }
+  return ids
 }
 
 /** 当前任务缺少的科技前置，用于任务面板引导玩家先去研究 */
@@ -148,57 +192,8 @@ export function questGuidance(quest: CampaignQuest, ctx: CampaignContext): { tec
 
 /** 目标当前进度与阈值，供进度条显示 */
 export function goalProgress(goal: CampaignGoal, ctx: CampaignContext): { current: number; target: number } {
-  const target = String(goal.target)
-  let current = 0
-  switch (goal.type) {
-    case 'produce':
-      current =
-        ctx.productionMaterialRates?.[target] ??
-        ctx.productionWindow?.materialRate(target as MaterialId) ??
-        ctx.productionRates?.[target] ??
-        0
-      break
-    case 'building':
-      current = instanceCount(ctx.factory, target as BuildingId)
-      break
-    case 'buildingLevel':
-      current = totalLevel(ctx.factory, target as BuildingId)
-      break
-    case 'buildingTotal':
-      current = ctx.factory.buildings.length
-      break
-    case 'material':
-      current = materialAmount(ctx.factory, target as MaterialId)
-      break
-    case 'payload':
-      current = ctx.factory.payloads[target as PayloadId] ?? 0
-      break
-    case 'ship':
-      current = ctx.ships[target] ?? 0
-      break
-    case 'research':
-      current = ctx.factory.techs.includes(target as TechId) ? 1 : 0
-      break
-    case 'wave':
-      current = ctx.clearCounts[Number(target)] ?? 0
-      break
-    case 'outpost':
-      current = ctx.outposts
-      break
-    case 'routeCapacity':
-      current = ctx.routeCapacity
-      break
-    case 'cycle':
-      current = ctx.cycle
-      break
-    case 'launch':
-      current = ctx.launchCount
-      break
-    case 'powerMachine':
-      current = powerMachineCount(ctx.factory, target)
-      break
-  }
-  return { current, target: goal.amount }
+  const result = evalGoals([goal], ctx)[0]!
+  return { current: result.current, target: result.target }
 }
 
 /** 章节是否解锁：前一章任务已完成（含已锁存的完成态） */

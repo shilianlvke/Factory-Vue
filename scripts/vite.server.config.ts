@@ -4,6 +4,7 @@
 import { defineConfig } from 'vite'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { moonbitCore } from './moonbitPlugin'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(__dirname, '..')
@@ -11,8 +12,12 @@ const root = path.resolve(__dirname, '..')
 export default defineConfig({
   root,
   publicDir: false,
+  plugins: [moonbitCore()],
   resolve: {
-    alias: { '@': path.resolve(root, 'src') }
+    alias: {
+      '@': path.resolve(root, 'src'),
+      '@moonbit/core': path.resolve(root, 'moonbit/_build/js/release/build/core.js')
+    }
   },
   build: {
     ssr: path.resolve(root, 'server/main.ts'),

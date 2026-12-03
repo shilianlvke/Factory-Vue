@@ -42,6 +42,8 @@
     "smoke:factory-progression": "cross-env SMOKE_ENTRY=scripts/factory-progression-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:factory-dependency": "cross-env SMOKE_ENTRY=scripts/factory-dependency-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:moonbit": "node scripts/build-moonbit.mjs && cross-env SMOKE_ENTRY=scripts/moonbit-parity-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:moonbit-campaign": "node scripts/build-moonbit.mjs && cross-env SMOKE_ENTRY=scripts/moonbit-campaign-parity-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:moonbit-market": "node scripts/build-moonbit.mjs --js-only && cross-env SMOKE_ENTRY=scripts/moonbit-market-parity-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "moon:build": "node scripts/build-moonbit.mjs",
     "moon:test": "node scripts/build-moonbit.mjs --test",
     "smoke:signal": "cross-env SMOKE_ENTRY=scripts/signal-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",

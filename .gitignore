@@ -30,6 +30,7 @@ scripts/.smoke-out
 
 # MoonBit 构建产物
 moonbit/_build
+moonbit/**/pkg.generated.mbti
 
 # 联机服务端产物与存档
 server-dist

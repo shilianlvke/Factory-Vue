@@ -17,4 +17,9 @@ declare module '@moonbit/core' {
   export function faction_buy_price(base_price: number): number
   export function faction_sell_price(base_price: number): number
   export function within_price_band(base_price: number, price: number): boolean
+  export function campaign_eval_goals(context_json: string, goals_json: string): string
+  export function campaign_complete_quests(context_json: string, quests_json: string): string
+  export function campaign_goal_met(context_json: string, goal_json: string): boolean
+  export function campaign_goal_current(context_json: string, goal_json: string): number
+  export function match_market(input_json: string): string
 }

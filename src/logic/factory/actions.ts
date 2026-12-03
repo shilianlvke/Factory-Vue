@@ -16,6 +16,7 @@ import type {
 import type { CampaignContext } from './campaign'
 import {
   addBuilding,
+  updateZone,
   applyConfigToBuildings,
   assignRecipe,
   batchBuildings,
@@ -287,6 +288,9 @@ export const createZoneAccount = (
   icon?: string,
   mergeInto?: string
 ) => createZone(account.factory, cells, name, color, icon, mergeInto)
+
+export const updateZoneAccount = (account: FactoryAccount, id: string, change: Parameters<typeof updateZone>[2]) =>
+  updateZone(account.factory, id, change)
 
 export const deleteZoneAccount = (account: FactoryAccount, zoneId: string) => deleteZone(account.factory, zoneId)
 

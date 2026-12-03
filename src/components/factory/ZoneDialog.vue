@@ -71,6 +71,7 @@
             <option value="">不合并，创建新区域</option>
             <option v-for="zone in zones" :key="zone.id" :value="zone.id">{{ zone.name }}（{{ zone.cells.length }} 格）</option>
           </select>
+          <p v-if="impact" class="mt-1 text-xs text-amber-600 dark:text-amber-400">{{ impact }}</p>
           <p v-if="mergeInto" class="mt-1 text-[10px] text-amber-600 dark:text-amber-400">合并后沿用目标区域的名称与颜色。</p>
         </div>
       </div>
@@ -105,6 +106,14 @@
   const name = ref('')
   const color = ref(DEFAULT_ZONE_COLOR)
   const mergeInto = ref('')
+  const impact = computed(() => {
+    const picked = new Set(props.cells)
+    return props.zones.flatMap(zone => {
+      if (zone.id === mergeInto.value) return []
+      const count = zone.cells.filter(cell => picked.has(cell)).length
+      return count ? [`「${zone.name}」移出 ${count} 格${count === zone.cells.length ? '并删除空区域' : ''}。`] : []
+    }).join('')
+  })
   const useIcon = ref(false)
   const icon = ref('')
   const iconSearch = ref('')

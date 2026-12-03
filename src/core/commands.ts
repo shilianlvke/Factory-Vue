@@ -69,6 +69,7 @@ export type GameCommand =
   | { type: 'factory.batchModule'; ids: string[]; moduleType: ModuleType; count: number }
   | { type: 'factory.swapGroups'; placements: Array<{ instanceId: string; x: number; y: number }> }
   | { type: 'factory.zone.create'; cells: string[]; name: string; color: string; icon?: string; mergeInto?: string }
+  | { type: 'factory.zone.update'; zoneId: string; change: { name: string; color: string; icon?: string } | { mode: 'add' | 'remove'; cells: string[] } }
   | { type: 'factory.zone.delete'; zoneId: string }
   | { type: 'factory.upgrade'; instanceId: string }
   | { type: 'factory.demolish'; instanceId: string }
@@ -473,6 +474,8 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       const zone = factoryActions.createZoneAccount(player.factory, command.cells, command.name, command.color, command.icon, command.mergeInto)
       return zone ? succeed({ zoneId: zone.id }) : fail('errors.requirementsNotMet')
     }
+    case 'factory.zone.update':
+      return factoryActions.updateZoneAccount(player.factory, command.zoneId, command.change) ? succeed() : fail('errors.requirementsNotMet')
     case 'factory.zone.delete': {
       return factoryActions.deleteZoneAccount(player.factory, command.zoneId) ? succeed() : fail('errors.requirementsNotMet')
     }

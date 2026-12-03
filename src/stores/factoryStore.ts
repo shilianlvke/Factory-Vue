@@ -192,6 +192,10 @@ export const useFactoryStore = defineStore('factory', {
       return dispatchCommand({ type: 'factory.zone.create', cells, name, color, icon, mergeInto })
     },
 
+    updateZone(zoneId: string, change: Extract<import('@/core/commands').GameCommand, { type: 'factory.zone.update' }>['change']) {
+      return dispatchCommand({ type: 'factory.zone.update', zoneId, change })
+    },
+
     deleteZone(zoneId: string) {
       return dispatchCommand({ type: 'factory.zone.delete', zoneId })
     },

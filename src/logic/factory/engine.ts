@@ -11,6 +11,7 @@ import type {
   PlanetFactory,
   PowerMachine,
   PowerSourceKey,
+  PowerStats,
   RecipeDef,
   Slot,
   SuitTier,
@@ -983,166 +984,6 @@ export function fluidThroughput(state: PlanetFactory): number {
   return throughput
 }
 
-/** 各电源实际消耗的资源，用于按调度比例返还备用部分 */
-interface SourceConsumption {
-  water: number
-  coal: number
-  solidFuel: number
-  petroleumGas: number
-  nuclearFuelCell: number
-  depletedNuclearFuelCell: number
-}
-
-const emptySourceConsumption = (): SourceConsumption => ({
-  water: 0,
-  coal: 0,
-  solidFuel: 0,
-  petroleumGas: 0,
-  nuclearFuelCell: 0,
-  depletedNuclearFuelCell: 0
-})
-
-/** 电力：按资源支持计算各来源装机/可用容量，实际燃料在调度后结算 */
-function powerSources(state: PlanetFactory, ctx: FactoryContext, dt: number) {
-  const stats = emptyPowerStats()
-  const consumed: Record<'thermal' | 'nuclear', SourceConsumption> = {
-    thermal: emptySourceConsumption(),
-    nuclear: emptySourceConsumption()
-  }
-  const satellitePower = Math.max(0, ctx.satellitePower ?? 0)
-  stats.solar.installed += satellitePower
-  // 太阳能卫星始终朝向恒星，不受星球昼夜影响
-  stats.solar.available += satellitePower
-  for (const b of state.buildings) {
-    if (!b.enabled) continue
-    const def = BUILDINGS[b.type]
-    if (b.type === 'solarArray') {
-      const installed = (def.powerPerLevel ?? 0) * b.level
-      stats.solar.installed += installed
-      const phase = ctx.now % DAY_SECONDS
-      if (phase < DAY_SECONDS - NIGHT_SECONDS) stats.solar.available += installed
-      continue
-    }
-    if (!def.powerSlots) continue
-    const source = b.type === 'boiler' ? 'thermal' : b.type === 'nuclearReactor' ? 'nuclear' : null
-    if (!source) continue
-    const machine = def.powerSlots
-    const perMachine = def.powerPerMachine ?? (source === 'thermal' ? STEAM_ENGINE_POWER : STEAM_TURBINE_POWER)
-    const waterPerMachine = def.waterPerMachine ?? (source === 'thermal' ? STEAM_ENGINE_WATER_PER_SECOND : STEAM_TURBINE_WATER_PER_SECOND)
-    for (const slot of b.slots) {
-      if (slot.powerMachine !== machine) {
-        slot.status = 'idle'
-        continue
-      }
-      stats[source].installed += perMachine
-      const waterNeed = waterPerMachine * dt
-      if ((state.fluids.water ?? 0) < waterNeed) {
-        slot.status = 'starved'
-        continue
-      }
-      if (b.type === 'boiler') {
-        const fuel = b.fuelType ?? 'coal'
-        const fuelNeed =
-          fuel === 'petroleumGas' ? BOILER_GAS_PER_SECOND * dt : fuel === 'solidFuel' ? BOILER_SOLID_FUEL_PER_SECOND * dt : BOILER_COAL_PER_SECOND * dt
-        const hasFuel = fuel === 'petroleumGas' ? (state.fluids.petroleumGas ?? 0) >= fuelNeed : (state.stock[fuel] ?? 0) >= fuelNeed
-        if (!hasFuel) {
-          slot.status = 'starved'
-          continue
-        }
-        state.fluids.water = (state.fluids.water ?? 0) - waterNeed
-        consumed.thermal.water += waterNeed
-        if (fuel === 'petroleumGas') {
-          state.fluids.petroleumGas = (state.fluids.petroleumGas ?? 0) - fuelNeed
-          consumed.thermal.petroleumGas += fuelNeed
-        } else if (fuel === 'solidFuel') {
-          state.stock.solidFuel = (state.stock.solidFuel ?? 0) - fuelNeed
-          consumed.thermal.solidFuel += fuelNeed
-        } else {
-          state.stock.coal = (state.stock.coal ?? 0) - fuelNeed
-          consumed.thermal.coal += fuelNeed
-        }
-      } else {
-        const fuelNeed = REACTOR_FUEL_PER_SECOND * dt
-        if ((state.stock.nuclearFuelCell ?? 0) < fuelNeed) {
-          slot.status = 'starved'
-          continue
-        }
-        state.fluids.water = (state.fluids.water ?? 0) - waterNeed
-        state.stock.nuclearFuelCell = (state.stock.nuclearFuelCell ?? 0) - fuelNeed
-        state.stock.depletedNuclearFuelCell = (state.stock.depletedNuclearFuelCell ?? 0) + fuelNeed
-        consumed.nuclear.water += waterNeed
-        consumed.nuclear.nuclearFuelCell += fuelNeed
-        consumed.nuclear.depletedNuclearFuelCell += fuelNeed
-      }
-      stats[source].available += perMachine
-      slot.status = 'running'
-    }
-  }
-  return { stats, consumed }
-}
-
-/** 按实际调度比例返还备用电站的燃料，并把未调度机械标为备用 */
-function settlePowerConsumption(
-  state: PlanetFactory,
-  power: ReturnType<typeof emptyPowerStats>,
-  consumed: Record<'thermal' | 'nuclear', SourceConsumption>,
-  unmet: number
-): void {
-  for (const source of ['thermal', 'nuclear'] as const) {
-    const stat = power[source]
-    const dispatched = stat.available > 0 ? Math.min(1, stat.used / stat.available) : 0
-    const unused = Math.max(0, 1 - dispatched)
-    const usedPercent = dispatched
-    const c = consumed[source]
-    if (unused > 0) {
-      state.fluids.water = (state.fluids.water ?? 0) + c.water * unused
-      if (source === 'thermal') {
-        state.stock.coal = (state.stock.coal ?? 0) + c.coal * unused
-        state.stock.solidFuel = (state.stock.solidFuel ?? 0) + c.solidFuel * unused
-        state.fluids.petroleumGas = (state.fluids.petroleumGas ?? 0) + c.petroleumGas * unused
-      } else {
-        state.stock.nuclearFuelCell = (state.stock.nuclearFuelCell ?? 0) + c.nuclearFuelCell * unused
-        state.stock.depletedNuclearFuelCell = Math.max(0, (state.stock.depletedNuclearFuelCell ?? 0) - c.depletedNuclearFuelCell * unused)
-      }
-    }
-    if (usedPercent >= 0.999) continue
-    for (const inst of state.buildings) {
-      const isThermal = inst.type === 'boiler'
-      const isNuclear = inst.type === 'nuclearReactor'
-      if ((source === 'thermal' && !isThermal) || (source === 'nuclear' && !isNuclear)) continue
-      for (const slot of inst.slots) {
-        if (!slot.powerMachine) continue
-        if (stat.used <= 0) {
-          // 高优先级电源已满足负载：这些机械只是备用，不是断料
-          slot.status = unmet > 0 ? 'starved' : 'standby'
-        } else if (slot.status === 'starved' && unmet <= 0) {
-          slot.status = 'standby'
-        }
-      }
-    }
-  }
-}
-
-/** 蓄电器容量，MJ */
-function accumulatorCapacity(state: PlanetFactory): number {
-  let cap = 0
-  for (const b of state.buildings) {
-    if (!b.enabled || b.type !== 'accumulatorBank') continue
-    cap += (BUILDINGS.accumulatorBank.capacityPerLevel ?? 5) * b.level
-  }
-  return cap
-}
-
-/** 蓄电阵列夜间最大放电功率，kW */
-function accumulatorOutput(state: PlanetFactory): number {
-  let output = 0
-  for (const b of state.buildings) {
-    if (!b.enabled || b.type !== 'accumulatorBank') continue
-    output += ACCUMULATOR_OUTPUT_PER_LEVEL * b.level
-  }
-  return output
-}
-
 /** 单个槽位的“有效电力需求”：断料/堵塞/停用不计入，空槽不计入 */
 export function slotPowerDemand(state: PlanetFactory, inst: BuildingInstance, slot: Slot): number {
   if (!inst.enabled) return 0
@@ -1225,20 +1066,7 @@ function miningRate(inst: BuildingInstance, ctx: FactoryContext, state: PlanetFa
   return rate
 }
 
-/** 产出写入库存，返回是否成功 */
-function pushStock(state: PlanetFactory, material: MaterialId, amount: number, cap: number): boolean {
-  const def = MATERIALS[material]
-  if (def.fluid) {
-    const cur = state.fluids[material] ?? 0
-    if (cur + amount > fluidCap(state)) return false
-    state.fluids[material] = cur + amount
-    return true
-  }
-  const cur = state.stock[material] ?? 0
-  if (cur + amount > cap) return false
-  state.stock[material] = cur + amount
-  return true
-}
+
 
 function hasInput(state: PlanetFactory, material: MaterialId, amount: number): boolean {
   const def = MATERIALS[material]
@@ -1338,6 +1166,195 @@ export function liveMaterialRates(
 
 const TECH_PACK_IDS = ['automationPack', 'logisticPack', 'chemicalPack', 'militaryPack', 'productionPack', 'utilityPack'] as const
 
+/** 引擎 tick 的电力阶段，已迁到 MoonBit */
+export function tickPowerPhase(
+  state: PlanetFactory,
+  demand: number,
+  dt: number,
+  ctx: FactoryContext,
+  consumed: Partial<Record<MaterialId, number>>
+): number {
+  const outputJson = mb.tick_power(
+    JSON.stringify({
+      now: ctx.now,
+      dt,
+      demand,
+      satellitePower: ctx.satellitePower ?? 0,
+      storedEnergy: state.storedEnergy ?? 0,
+      powerPriority: state.powerPriority ?? [],
+      fluids: {
+        water: state.fluids.water ?? 0,
+        petroleumGas: state.fluids.petroleumGas ?? 0
+      },
+      stock: {
+        coal: state.stock.coal ?? 0,
+        solidFuel: state.stock.solidFuel ?? 0,
+        nuclearFuelCell: state.stock.nuclearFuelCell ?? 0,
+        depletedNuclearFuelCell: state.stock.depletedNuclearFuelCell ?? 0
+      },
+      buildings: state.buildings.map((building, index) => ({
+        index,
+        type: building.type,
+        enabled: building.enabled,
+        level: building.level,
+        fuelType: building.fuelType ?? '',
+        slots: building.slots.map((slot, slotIndex) => ({
+          slotIndex,
+          powerMachine: slot.powerMachine ?? '',
+          status: slot.status
+        }))
+      })),
+      config: {
+        daySeconds: DAY_SECONDS,
+        nightSeconds: NIGHT_SECONDS,
+        solarPerLevel: BUILDINGS.solarArray.powerPerLevel ?? 60,
+        accumulatorCapacityPerLevel: BUILDINGS.accumulatorBank.capacityPerLevel ?? 5,
+        accumulatorOutputPerLevel: ACCUMULATOR_OUTPUT_PER_LEVEL,
+        steamEnginePower: STEAM_ENGINE_POWER,
+        steamEngineWater: STEAM_ENGINE_WATER_PER_SECOND,
+        steamTurbinePower: STEAM_TURBINE_POWER,
+        steamTurbineWater: STEAM_TURBINE_WATER_PER_SECOND,
+        boilerCoal: BOILER_COAL_PER_SECOND,
+        boilerSolid: BOILER_SOLID_FUEL_PER_SECOND,
+        boilerGas: BOILER_GAS_PER_SECOND,
+        reactorFuel: REACTOR_FUEL_PER_SECOND
+      }
+    })
+  )
+  if (!outputJson) throw new Error('MoonBit 电力结算失败')
+  const output = JSON.parse(outputJson) as {
+    ratio: number
+    storedEnergy: number
+    fluids: { water: number; petroleumGas: number }
+    stock: Record<string, number>
+    powerStats: PowerStats
+    slots: Array<{ index: number; slots: Array<{ slotIndex: number; status: string }> }>
+    consumed: Array<{ material: MaterialId; amount: number }>
+  }
+
+  state.fluids.water = output.fluids.water
+  state.fluids.petroleumGas = output.fluids.petroleumGas
+  state.stock.coal = output.stock.coal
+  state.stock.solidFuel = output.stock.solidFuel
+  state.stock.nuclearFuelCell = output.stock.nuclearFuelCell
+  state.stock.depletedNuclearFuelCell = output.stock.depletedNuclearFuelCell
+  state.storedEnergy = output.storedEnergy
+  state.powerRatio = output.ratio
+  state.powerStats = output.powerStats
+  for (const building of output.slots) {
+    const inst = state.buildings[building.index]
+    if (!inst) continue
+    for (const slotOut of building.slots) {
+      const slot = inst.slots[slotOut.slotIndex]
+      if (slot) slot.status = slotOut.status as Slot['status']
+    }
+  }
+  for (const entry of output.consumed) {
+    consumed[entry.material] = (consumed[entry.material] ?? 0) + entry.amount
+  }
+  return output.ratio
+}
+
+/** 引擎 tick 的采掘阶段，已迁到 MoonBit */
+export function tickMiningPhase(
+  state: PlanetFactory,
+  ratio: number,
+  dt: number,
+  ctx: FactoryContext,
+  produced: Partial<Record<MaterialId, number>>,
+  consumed: Partial<Record<MaterialId, number>>
+): void {
+  const buildings: Array<{
+    index: number
+    type: BuildingId
+    enabled: boolean
+    level: number
+    coalMode: boolean
+    yieldPerSlot: number
+    coalPerSlot: number
+    powerPerSlot: number
+    canElectrify: boolean
+    coalSpeedFactor: number
+    slots: Array<{ slotIndex: number; recipeId: string; progress: number; status: string }>
+  }> = []
+  for (let index = 0; index < state.buildings.length; index += 1) {
+    const inst = state.buildings[index]!
+    const def = BUILDINGS[inst.type]
+    if (!def.yieldPerSlot) continue
+    buildings.push({
+      index,
+      type: inst.type,
+      enabled: inst.enabled,
+      level: inst.level,
+      coalMode: inst.coalMode === true,
+      yieldPerSlot: def.yieldPerSlot,
+      coalPerSlot: def.coalPerSlot ?? 0,
+      powerPerSlot: def.powerPerSlot ?? 0,
+      canElectrify: def.canElectrify === true,
+      coalSpeedFactor: def.coalSpeedFactor ?? 0.5,
+      slots: inst.slots.map((slot, slotIndex) => ({
+        slotIndex,
+        recipeId: slot.recipeId ?? '',
+        progress: slot.progress,
+        status: slot.status
+      }))
+    })
+  }
+  if (buildings.length === 0) return
+
+  const materialIds = Object.keys(MATERIALS) as MaterialId[]
+  const fluidMaterials = materialIds.filter(id => MATERIALS[id].fluid)
+  const outputJson = mb.tick_mining(
+    JSON.stringify({
+      dt,
+      ratio,
+      techs: state.techs,
+      mineable: MINEABLE,
+      materialIds,
+      fluidMaterials,
+      infiniteMining: ctx.infinite.mining,
+      equipmentSpeedBonus: equipmentEffects(state).speedBonus,
+      solidCap: storageCap(state),
+      fluidCap: fluidCap(state),
+      stock: { ...state.stock },
+      fluids: { ...state.fluids },
+      oreReserve: { ...state.oreReserve },
+      oreReserveMax: { ...(state.oreReserveMax ?? {}) },
+      oilExtracted: state.oilExtracted,
+      config: { oilDecayFloor: OIL_DECAY_FLOOR },
+      buildings
+    })
+  )
+  if (!outputJson) throw new Error('MoonBit 采掘结算失败')
+  const output = JSON.parse(outputJson) as {
+    buildings: Array<{ index: number; slots: Array<{ slotIndex: number; recipeId: string; progress: number; status: string }> }>
+    stock: Array<{ material: MaterialId; amount: number }>
+    fluids: Array<{ material: MaterialId; amount: number }>
+    oreReserve: Array<{ material: MaterialId; amount: number }>
+    oilExtracted: number
+    produced: Array<{ material: MaterialId; amount: number }>
+    consumed: Array<{ material: MaterialId; amount: number }>
+  }
+
+  for (const item of output.stock) state.stock[item.material] = item.amount
+  for (const item of output.fluids) state.fluids[item.material] = item.amount
+  for (const item of output.oreReserve) state.oreReserve[item.material] = item.amount
+  state.oilExtracted = output.oilExtracted
+  for (const building of output.buildings) {
+    const inst = state.buildings[building.index]
+    if (!inst) continue
+    for (const slotOut of building.slots) {
+      const slot = inst.slots[slotOut.slotIndex]
+      if (!slot) continue
+      slot.recipeId = slotOut.recipeId ? (slotOut.recipeId as MaterialId) : null
+      slot.progress = slotOut.progress
+      slot.status = slotOut.status as Slot['status']
+    }
+  }
+  for (const item of output.produced) produced[item.material] = (produced[item.material] ?? 0) + item.amount
+  for (const item of output.consumed) consumed[item.material] = (consumed[item.material] ?? 0) + item.amount
+}
+
 /** 引擎 tick 的研究阶段，已迁到 MoonBit */
 export function tickResearchPhase(
   state: PlanetFactory,
@@ -1425,103 +1442,10 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
     // 只有真正需要运行的槽位才计入需求；断料/堵塞槽位不耗电
     demand += buildingPowerDemand(state, inst)
   }
-  const powerResult = powerSources(state, ctx, dt)
-  const power = powerResult.stats
-  const accCap = accumulatorCapacity(state)
-  // 蓄电阵列按“光电”归类，其放电功率计入光电装机能力
-  if (accCap > 0) power.solar.installed += accumulatorOutput(state)
-  const night = ctx.now % DAY_SECONDS >= DAY_SECONDS - NIGHT_SECONDS
-  const storagePower =
-    accCap > 0 && night
-      ? Math.min(accumulatorOutput(state), ((state.storedEnergy ?? 0) * 1000) / Math.max(dt, 0.001))
-      : 0
-  const priority = normalizePowerPriority(state.powerPriority)
-  let remaining = demand
-  let storageUsed = 0
-  for (const key of priority) {
-    let capacity = power[key].available
-    if (key === 'solar' && storagePower > 0) capacity += storagePower
-    const used = Math.min(remaining, capacity)
-    if (key === 'solar' && storagePower > 0) {
-      const panelUsed = Math.min(used, power[key].available)
-      storageUsed += Math.min(storagePower, used - panelUsed)
-    }
-    power[key].used = used
-    remaining -= used
-  }
-  // 未被调度的火电/核电不消耗燃料，只标记为备用
-  settlePowerConsumption(state, power, powerResult.consumed, remaining)
-  for (const source of ['thermal', 'nuclear'] as const) {
-    if (power[source].available <= 0 || power[source].used <= 0) continue
-    const fraction = Math.min(1, power[source].used / power[source].available)
-    for (const [id, amount] of Object.entries(powerResult.consumed[source])) {
-      if (amount <= 0 || id === 'depletedNuclearFuelCell') continue
-      const material = id as MaterialId
-      consumed[material] = (consumed[material] ?? 0) + amount * fraction
-    }
-  }
-  const supplied = demand - remaining
-  const ratio = demand > 0 ? Math.min(1, supplied / demand) : 1
-  state.powerRatio = ratio
-
-  // 只有光伏盈余进入蓄电阵列；火电/核电未调度不产生“免费盈余”
-  if (accCap > 0) {
-    const panelUsed = Math.max(0, power.solar.used - storageUsed)
-    const surplus = Math.max(0, power.solar.available - panelUsed)
-    const next = (state.storedEnergy ?? 0) + (surplus * dt) / 1000 - (storageUsed * dt) / 1000
-    state.storedEnergy = Math.max(0, Math.min(accCap, next))
-  }
-  power.demand = demand
-  power.supplied = supplied
-  state.powerStats = power
+  const ratio = tickPowerPhase(state, demand, dt, ctx, consumed)
 
   // 2. 采掘
-  for (const inst of state.buildings) {
-    if (!inst.enabled) continue
-    const def = BUILDINGS[inst.type]
-    if (!def.yieldPerSlot) continue
-    for (const slot of inst.slots) {
-      if (!slot.recipeId) continue
-      const ore = slot.recipeId as MaterialId
-      if (!MATERIALS[ore]) continue
-      if (!isOreAllowedForBuilding(state, inst.type, ore)) {
-        slot.recipeId = null
-        slot.progress = 0
-        slot.status = 'idle'
-        continue
-      }
-      if (inst.coalMode) {
-        const need = (def.coalPerSlot ?? 0) * dt
-        if ((state.stock.coal ?? 0) < need) {
-          slot.status = 'starved'
-          continue
-        }
-        state.stock.coal = (state.stock.coal ?? 0) - need
-        consumed.coal = (consumed.coal ?? 0) + need
-      } else if ((def.powerPerSlot ?? 0) > 0 && ratio <= 0) {
-        slot.status = 'undervolt'
-        continue
-      }
-      const rate = miningRate(inst, ctx, state, ore) * ((inst.coalMode || (def.powerPerSlot ?? 0) <= 0) ? 1 : ratio)
-      slot.progress += rate * dt
-      while (slot.progress >= 1) {
-        const infiniteWater = inst.type === 'waterPump' && ore === 'water'
-        if (!infiniteWater) {
-          const left = state.oreReserve[ore] ?? 0
-          if (left < 1) break
-        }
-        if (!pushStock(state, ore, 1, cap)) {
-          slot.status = 'blocked'
-          break
-        }
-        if (!infiniteWater) state.oreReserve[ore] = (state.oreReserve[ore] ?? 0) - 1
-        if (inst.type === 'oilWell') state.oilExtracted += 1
-        produced[ore] = (produced[ore] ?? 0) + 1
-        slot.progress -= 1
-        slot.status = 'running'
-      }
-    }
-  }
+  tickMiningPhase(state, ratio, dt, ctx, produced, consumed)
 
   // 3. 排空阀：按槽位指定的流体持续排放
   const ventMultiplier = fluidThroughput(state) / 100

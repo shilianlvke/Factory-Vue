@@ -26,4 +26,6 @@ declare module '@moonbit/core' {
   export function match_global_market(input_json: string): string
   export function step_battle(input_json: string): string
   export function tick_research(input_json: string): string
+  export function tick_power(input_json: string): string
+  export function tick_mining(input_json: string): string
 }

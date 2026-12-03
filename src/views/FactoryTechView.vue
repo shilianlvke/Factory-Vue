@@ -7,8 +7,8 @@
         :id="FLOW_ID"
         :nodes="FLOW_NODES"
         :edges="FLOW_EDGES"
-        :min-zoom="0.18"
-        :max-zoom="1.5"
+        :min-zoom="fitZoom"
+        :max-zoom="MAX_ZOOM"
         :nodes-draggable="false"
         :nodes-connectable="false"
         :nodes-focusable="false"
@@ -172,8 +172,15 @@
         </button>
       </div>
 
-      <div class="pointer-events-auto absolute bottom-3 right-3 hidden items-center gap-0.5 text-[var(--tech-text-muted)] sm:flex sm:bottom-4 sm:right-4">
-        <button type="button" class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--tech-hover-bg)] hover:text-[var(--tech-text)]" title="缩小" @click="zoomStep(-1)">
+      <div class="pointer-events-auto absolute bottom-3 right-3 hidden items-center gap-0.5 text-[var(--tech-text-muted)] sm:bottom-4 sm:right-16 sm:flex">
+        <button
+          type="button"
+          class="flex h-6 w-6 items-center justify-center rounded-md transition-colors"
+          :class="atMinZoom ? 'cursor-not-allowed opacity-35' : 'hover:bg-[var(--tech-hover-bg)] hover:text-[var(--tech-text)]'"
+          :disabled="atMinZoom"
+          :title="atMinZoom ? '已适应视图，无法继续缩小' : '缩小'"
+          @click="zoomStep(-1)"
+        >
           <Minus class="h-3.5 w-3.5" />
         </button>
         <button type="button" class="min-w-8 rounded px-0.5 text-[10px] tabular-nums transition-colors hover:text-[var(--tech-text)]" title="复位到 100%" @click="resetZoom">
@@ -230,7 +237,7 @@
   import { useMediaQuery } from '@vueuse/core'
   import { toast } from 'vue-sonner'
   import { ArrowUpRight, FlaskConical, GitBranch, Maximize2, Minus, Plus, Search, X } from 'lucide-vue-next'
-  import { VueFlow, useVueFlow, type Edge, type Node } from '@vue-flow/core'
+  import { VueFlow, useVueFlow, getTransformForBounds, type Edge, type Node } from '@vue-flow/core'
   import { Background } from '@vue-flow/background'
   import '@vue-flow/core/dist/style.css'
   import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -344,8 +351,22 @@
 
   // ---------------------------------------------------------------- 科技树画布
   const FLOW_ID = 'factory-tech-tree'
+  const FIT_PADDING = 0.035
+  const MIN_ZOOM = 0.18
+  // 放大不设产品上限，保留 Infinity 交给 d3 的 scaleExtent 处理
+  const MAX_ZOOM = Number.POSITIVE_INFINITY
   const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const viewportDuration = reduceMotion ? 0 : 200
+
+  /** 所有节点在画布坐标系里的实际包围盒，用于计算“适应视图”的缩放值 */
+  const TECH_TREE_BOUNDS = (() => {
+    const placements = [...TECH_NODE_PLACEMENTS, ...INFINITE_NODE_PLACEMENTS]
+    const left = Math.min(...placements.map(node => node.x))
+    const top = Math.min(...placements.map(node => node.y))
+    const right = Math.max(...placements.map(node => node.x + TECH_NODE_WIDTH))
+    const bottom = Math.max(...placements.map(node => node.y + TECH_NODE_HEIGHT))
+    return { x: left, y: top, width: right - left, height: bottom - top }
+  })()
 
   interface TechNodeData {
     kind: 'tech'
@@ -419,14 +440,23 @@
   }))
 
   const flow = useVueFlow(FLOW_ID)
-  const { fitView, zoomIn, zoomOut, zoomTo, setCenter, viewport } = flow
+  const { fitView, zoomIn, zoomOut, zoomTo, setCenter, viewport, dimensions } = flow
 
   const rootRef = ref<HTMLElement | null>(null)
   const resizeTick = ref(0)
 
+  /** 适应视图的缩放值：所有科技刚好完整显示，也是允许的最小缩放 */
+  const fitZoom = computed(() => {
+    const { width, height } = dimensions.value
+    if (!width || !height) return MIN_ZOOM
+    return getTransformForBounds(TECH_TREE_BOUNDS, width, height, MIN_ZOOM, 1, FIT_PADDING).zoom
+  })
+  const atMinZoom = computed(() => viewport.value.zoom <= fitZoom.value + 0.001)
+
   const zoomPercent = computed(() => Math.round(viewport.value.zoom * 100))
 
   function zoomStep(direction: -1 | 1) {
+    if (direction === -1 && atMinZoom.value) return
     const options = { duration: viewportDuration }
     void (direction > 0 ? zoomIn(options) : zoomOut(options))
   }
@@ -436,8 +466,17 @@
   }
 
   function fitBoard() {
-    void fitView({ padding: 0.035, maxZoom: 1, duration: viewportDuration })
+    // 显式传入 minZoom，避免容器缩小时被上一个较大的最小缩放值钳住
+    void fitView({ padding: FIT_PADDING, minZoom: MIN_ZOOM, maxZoom: 1, duration: viewportDuration })
   }
+
+  // 容器变大/变小时，如果当前正处于旧的最小缩放，就重新适应视图；
+  // 用户已经放大时保持当前视图，只更新可缩小的下限。
+  watch(fitZoom, (next, previous) => {
+    if (viewport.value.zoom < next - 0.001 || Math.abs(viewport.value.zoom - previous) <= 0.002) {
+      fitBoard()
+    }
+  })
 
   function onFlowReady() {
     // 等节点完成测量再 fit，避免初始画面停在左上角

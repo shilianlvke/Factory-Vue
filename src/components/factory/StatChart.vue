@@ -20,12 +20,12 @@
       />
       <path v-if="areaPath(points)" :d="areaPath(points)" :fill="`url(#${gradientId})`" stroke="none" />
       <polyline v-if="points.length" :points="linePoints(points)" fill="none" stroke="currentColor" stroke-width="2" />
-      <polyline v-if="secondary && secondary.length" :points="linePoints(secondary)" fill="none" :stroke="secondaryColor" stroke-width="1.6" />
+      <polyline v-if="secondary && secondary.length" :points="linePoints(secondary)" fill="none" :stroke="secondaryColor" stroke-width="2" stroke-dasharray="5 4" />
       <circle v-if="lastPoint" :cx="lastPoint.x" :cy="lastPoint.y" r="3" fill="currentColor" />
     </svg>
-    <div v-if="!points.length" class="absolute inset-0 flex items-center justify-center text-[11px] text-muted-foreground">等待采样…</div>
+    <div v-if="!points.length" class="absolute inset-0 flex items-center justify-center text-[11px] text-muted-foreground">{{ emptyText }}</div>
     <div class="pointer-events-none absolute inset-x-3 top-0 flex justify-between text-[9px] tabular-nums text-muted-foreground/80">
-      <span>{{ max.toFixed(1) }}</span>
+      <span>{{ max.toFixed(1) }} kW</span>
       <span>{{ rangeLabel }}</span>
     </div>
     <div class="mt-0.5 flex justify-between text-[9px] text-muted-foreground">
@@ -46,9 +46,10 @@
       tone?: 'emerald' | 'orange' | 'amber'
       rangeLabel: string
       secondary?: StatPoint[]
+      emptyText?: string
       secondaryTone?: 'emerald' | 'orange' | 'amber'
     }>(),
-    { tone: 'emerald', secondary: undefined, secondaryTone: 'emerald' }
+    { tone: 'emerald', emptyText: '等待采样…', secondary: undefined, secondaryTone: 'emerald' }
   )
 
   const colors: Record<string, string> = {

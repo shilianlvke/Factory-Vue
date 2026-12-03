@@ -32,6 +32,7 @@ export interface StatBucket {
   powerDemand: number
   powerSupplied: number
   powerInstalled: number
+  powerAvailable: number
 }
 
 export interface StatSummary {
@@ -69,7 +70,8 @@ function emptyBucket(at: number): StatBucket {
     consumed: {},
     powerDemand: 0,
     powerSupplied: 0,
-    powerInstalled: 0
+    powerInstalled: 0,
+    powerAvailable: 0
   }
 }
 
@@ -81,11 +83,18 @@ function mergeBucket(target: StatBucket, source: StatBucket): void {
   target.powerDemand += source.powerDemand
   target.powerSupplied += source.powerSupplied
   target.powerInstalled += source.powerInstalled
+  target.powerAvailable += source.powerAvailable
 }
 
 function powerInstalledOf(stats?: PowerStats): number {
   if (!stats) return 0
   return stats.thermal.installed + stats.solar.installed + stats.nuclear.installed
+}
+
+/** 统计当前可调度的发电和放电功率，单位为 kW。 */
+export function powerAvailableOf(stats?: PowerStats): number {
+  if (!stats) return 0
+  return stats.thermal.available + stats.solar.available + stats.nuclear.available + (stats.storageAvailable ?? 0)
 }
 
 export class StatsHistory {
@@ -101,9 +110,10 @@ export class StatsHistory {
     bucket.seconds = seconds
     addRecord(bucket.produced, report.produced as Record<string, number>)
     addRecord(bucket.consumed, report.consumed as Record<string, number>)
-    bucket.powerDemand = power?.demand ?? 0
-    bucket.powerSupplied = power?.supplied ?? 0
-    bucket.powerInstalled = powerInstalledOf(power)
+    bucket.powerDemand = (power?.demand ?? 0) * seconds
+    bucket.powerSupplied = (power?.supplied ?? 0) * seconds
+    bucket.powerInstalled = powerInstalledOf(power) * seconds
+    bucket.powerAvailable = powerAvailableOf(power) * seconds
 
     this.latestAt = Math.max(this.latestAt, at)
     this.totalSeconds += seconds
@@ -192,10 +202,16 @@ export class StatsHistory {
   }
 
   /** 电力曲线：按每分钟平均 kW 返回 */
-  powerSeries(range: StatRangeId, key: 'demand' | 'supplied' | 'installed'): StatPoint[] {
+  powerSeries(range: StatRangeId, key: 'demand' | 'supplied' | 'installed' | 'available'): StatPoint[] {
     const buckets = this.bucketsFor(range)
     if (buckets.length === 0) return []
-    const field = key === 'demand' ? 'powerDemand' : key === 'supplied' ? 'powerSupplied' : 'powerInstalled'
+    const fields = {
+      demand: 'powerDemand',
+      supplied: 'powerSupplied',
+      installed: 'powerInstalled',
+      available: 'powerAvailable'
+    } as const
+    const field = fields[key]
     const chunkSize = Math.max(1, Math.ceil(buckets.length / MAX_GRAPH_POINTS))
     const points: StatPoint[] = []
     for (let i = 0; i < buckets.length; i += chunkSize) {
@@ -235,4 +251,31 @@ export function statsHistoryOf(account: object): StatsHistory {
     accountHistories.set(account, history)
   }
   return history
+}
+
+const onlinePowerHistories = new WeakMap<object, { history: StatsHistory; lastAt: number }>()
+
+function onlinePowerSession(account: object) {
+  let session = onlinePowerHistories.get(account)
+  if (!session) {
+    session = { history: new StatsHistory(), lastAt: 0 }
+    onlinePowerHistories.set(account, session)
+  }
+  return session
+}
+
+export function onlinePowerHistoryOf(account: object): StatsHistory {
+  return onlinePowerSession(account).history
+}
+
+export function resetOnlinePowerHistory(account: object): void {
+  onlinePowerHistories.delete(account)
+}
+
+export function recordOnlinePower(account: object, at: number, power: PowerStats): void {
+  const session = onlinePowerSession(account)
+  if (session.lastAt && at <= session.lastAt) return
+  const seconds = session.lastAt ? Math.min(at - session.lastAt, 1) : 1
+  session.lastAt = at
+  session.history.record(at, seconds, { produced: {}, consumed: {}, researched: [], powerRatio: 1 }, power)
 }

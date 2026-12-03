@@ -20,17 +20,17 @@
           </CardTitle>
           <CardDescription>{{ t('home.modeSingleDesc') }}</CardDescription>
         </CardHeader>
-        <CardContent class="flex flex-1 flex-col justify-end gap-3">
+        <CardContent class="flex flex-1 flex-col gap-3">
           <p class="text-xs text-muted-foreground">
             {{ hasLocalSave ? t('home.modeSingleExisting') : t('home.modeSingleNew') }}
           </p>
-          <Button size="lg" class="w-full" :disabled="netStore.enabled" @click="enterSinglePlayer">
-            <Rocket class="mr-2 h-5 w-5" />
-            {{ hasLocalSave ? t('home.modeContinue') : t('home.startGame') }}
-          </Button>
           <p v-if="netStore.enabled" class="text-xs text-muted-foreground">
             {{ t('home.modeSingleLocked') }}
           </p>
+          <Button size="lg" class="mt-auto w-full" :disabled="netStore.enabled" @click="enterSinglePlayer">
+            <Rocket class="mr-2 h-5 w-5" />
+            {{ hasLocalSave ? t('home.modeContinue') : t('home.startGame') }}
+          </Button>
         </CardContent>
       </Card>
 
@@ -73,39 +73,39 @@
           </template>
 
           <!-- 未连接：登录表单 -->
-          <template v-else>
+          <form v-else class="flex flex-1 flex-col gap-3" @submit.prevent="handleConnect">
             <div class="grid gap-1.5">
               <Label for="home-server" class="text-xs">{{ t('online.server') }}</Label>
               <Input id="home-server" v-model="netStore.serverUrl" :placeholder="defaultUrl" />
-              <Button variant="link" size="sm" class="h-auto w-fit p-0 text-[11px]" @click="netStore.serverUrl = defaultUrl">
+              <Button type="button" variant="link" size="sm" class="h-auto w-fit p-0 text-[11px]" @click="netStore.serverUrl = defaultUrl">
                 {{ t('online.useCurrentAddress') }}
               </Button>
             </div>
-            <div class="grid gap-1.5">
-              <Label for="home-name" class="text-xs">{{ t('online.name') }}</Label>
-              <Input id="home-name" v-model="netStore.name" maxlength="24" placeholder="Commander" />
-            </div>
-            <div class="grid gap-1.5">
-              <Label for="home-password" class="text-xs">{{ t('online.password') }}</Label>
-              <Input
-                id="home-password"
-                v-model="netStore.password"
-                type="password"
-                autocomplete="current-password"
-                :placeholder="t('online.passwordHint')"
-              />
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div class="grid gap-1.5">
+                <Label for="home-name" class="text-xs">{{ t('online.name') }}</Label>
+                <Input id="home-name" v-model="netStore.name" maxlength="24" placeholder="Commander" />
+              </div>
+              <div class="grid gap-1.5">
+                <Label for="home-password" class="text-xs">{{ t('online.password') }}</Label>
+                <Input
+                  id="home-password"
+                  v-model="netStore.password"
+                  type="password"
+                  autocomplete="current-password"
+                  :placeholder="t('online.passwordHint')"
+                />
+              </div>
             </div>
 
             <p v-if="errorText" class="text-xs text-destructive">{{ errorText }}</p>
 
-            <div class="mt-auto flex flex-col gap-2">
-              <Button class="w-full" :disabled="netStore.status === 'connecting'" @click="handleConnect">
-                <Link2 class="mr-2 h-4 w-4" />
-                {{ netStore.status === 'connecting' ? t('online.connecting') : t('online.connect') }}
-              </Button>
-              <p class="text-[11px] leading-snug text-muted-foreground">{{ t('online.loginHint') }}</p>
-            </div>
-          </template>
+            <p class="text-[11px] leading-snug text-muted-foreground">{{ t('online.loginHint') }}</p>
+            <Button type="submit" size="lg" class="mt-auto w-full" :disabled="netStore.status === 'connecting'">
+              <Link2 class="mr-2 h-4 w-4" />
+              {{ netStore.status === 'connecting' ? t('online.connecting') : t('online.connect') }}
+            </Button>
+          </form>
         </CardContent>
       </Card>
     </div>
@@ -160,7 +160,7 @@
 <script setup lang="ts">
   import { computed, ref, watch } from 'vue'
   import { useRouter } from 'vue-router'
-  import { useGameStore } from '@/stores/gameStore'
+  import { hasLocalSave, useGameStore } from '@/stores/gameStore'
   import { defaultServerUrl, useNetStore } from '@/stores/netStore'
   import { useI18n } from '@/composables/useI18n'
   import { describeNetError, describeNetStatus } from '@/net/messages'
@@ -200,9 +200,8 @@
   /** 用户在本页发起了联机，登录成功后自动进入游戏 */
   const pendingOnlineEntry = ref(false)
 
-  const hasLocalSave = computed(() => !netStore.enabled && gameStore.player.planets.length > 0)
   const statusText = computed(() => describeNetStatus(netStore.status, t))
-  const errorText = computed(() => describeNetError(netStore.error, t))
+  const errorText = computed(() => describeNetError(netStore.error, t, netStore.serverUrl))
 
   const statusVariant = computed<'default' | 'secondary' | 'destructive' | 'outline'>(() => {
     if (netStore.status === 'online') return 'default'
@@ -225,6 +224,7 @@
     showAgreementDialog.value = false
     const action = pendingAction.value
     pendingAction.value = null
+    if (action === 'single') markLocalGameStarted()
     if (action === 'single' || action === 'enter') {
       router.push('/overview')
     } else if (action === 'online') {
@@ -233,13 +233,20 @@
     privacyAgreed.value = false
   }
 
+  const markLocalGameStarted = () => {
+    gameStore.isUnstartedLocalGame = false
+    hasLocalSave.value = true
+  }
+
   const enterSinglePlayer = () => {
     if (requireAgreement('single')) {
+      markLocalGameStarted()
       router.push('/overview')
     }
   }
 
   const handleConnect = () => {
+    if (netStore.status === 'connecting') return
     if (!netStore.serverUrl.trim()) {
       netStore.error = 'invalid_url'
       return

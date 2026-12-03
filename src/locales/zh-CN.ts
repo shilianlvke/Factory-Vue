@@ -1107,6 +1107,8 @@ export default {
       passwordRequired: '请输入密码（至少 4 位）',
       replaced: '该账号已在其它窗口/设备登录，本窗口已断开',
       invalidUrl: '服务器地址需要以 ws:// 或 wss:// 开头',
+      localConnectionFailed: '无法连接本机联机服务。请确认联机后端已启动，并核对服务器地址和端口。',
+      connectionFailed: '无法连接联机服务器。请核对服务器地址，或检查网络和服务器是否在线。',
     },
   },
   chat: {

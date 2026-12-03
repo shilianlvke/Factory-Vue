@@ -4,6 +4,7 @@ import piniaPluginPersistedstate from 'pinia-plugin-persistedstate'
 import './style.css'
 import App from './App.vue'
 import router from './router'
+import { hasLocalSave, useGameStore } from './stores/gameStore'
 import { initSaveStorage } from './services/saveStorage'
 import { initRouteModeFromEnv } from './config/routeMode'
 
@@ -25,5 +26,7 @@ void (async () => {
   } catch (error) {
     console.error('[save] 存档层初始化失败，回退到 localStorage', error)
   }
+  const gameStore = useGameStore(pinia)
+  hasLocalSave.value = !gameStore.isUnstartedLocalGame && gameStore.player.planets.length > 0
   app.mount('#app')
 })()

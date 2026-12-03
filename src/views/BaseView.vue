@@ -5,6 +5,7 @@
       class="relative mb-4 grid h-9 w-full shrink-0 grid-cols-6 rounded-lg bg-muted p-[3px] text-muted-foreground sm:mb-6"
       role="tablist"
       :aria-label="t('nav.base')"
+      data-tutorial="base-tabs"
     >
       <span
         class="pointer-events-none absolute inset-y-[3px] left-[3px] w-[calc((100%-6px)/6)] rounded-md border border-border bg-background shadow-md transition-transform duration-300 ease-out"

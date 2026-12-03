@@ -56,7 +56,7 @@
 
     <div class="grid gap-4 xl:grid-cols-3">
       <!-- 当前目标 -->
-      <Card class="xl:col-span-2">
+      <Card class="xl:col-span-2" data-tutorial="overview-quest">
         <CardHeader class="pb-2">
           <CardTitle class="flex items-center justify-between gap-2 text-base">
             <span class="flex items-center gap-2"><Target class="h-5 w-5 text-primary" />当前目标</span>

@@ -170,6 +170,14 @@
       <!-- 底部设置 -->
       <SidebarFooter class="border-t">
         <SidebarMenu>
+          <!-- 新手引导 / 继续引导 -->
+          <SidebarMenuItem>
+            <SidebarMenuButton :tooltip="guideEntryLabel" @click="handleGuideEntry">
+              <CircleHelp />
+              <span>{{ guideEntryLabel }}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+
           <!-- 夜间模式切换 -->
           <SidebarMenuItem>
             <SidebarMenuButton
@@ -235,7 +243,7 @@
     </div>
 
     <!-- 右下角固定通知按钮 -->
-    <div class="fixed bottom-4 right-4 z-50 flex flex-col gap-2">
+    <div class="fixed bottom-4 right-4 z-50 flex flex-col gap-2" data-tutorial="floating-tools">
       <TooltipProvider :delay-duration="650" :skip-delay-duration="0">
         <!-- 资源/生产统计：全站唯一入口 -->
         <FactoryStatsButton :title="panelKey('statistics') ? `生产统计 (${panelKey('statistics')})` : undefined" />
@@ -297,6 +305,7 @@
     </AlertDialog>
     <!-- 更新弹窗已移除：不再检测远端版本 -->
     <!-- 弱引导提示系统 -->
+    <GuideOverlay />
     <HintToast />
     <!-- Toast 通知 -->
     <Sonner position="top-center" />
@@ -365,6 +374,8 @@
     AlertDialogTitle
   } from '@/components/ui/alert-dialog'
   import HintToast from '@/components/notifications/HintToast.vue'
+  import GuideOverlay from '@/components/guide/GuideOverlay.vue'
+  import { useGuide } from '@/composables/useGuide'
   import BackToTop from '@/components/common/BackToTop.vue'
   import BrandLogo from '@/components/common/BrandLogo.vue'
   import FloatingPanel from '@/components/factory/FloatingPanel.vue'
@@ -403,7 +414,8 @@
     Settings,
     ChevronsLeft,
     ChevronsUpDown,
-    Pencil
+    Pencil,
+    CircleHelp
   } from 'lucide-vue-next'
   import * as gameLogic from '@/logic/gameLogic'
   import * as planetLogic from '@/logic/planetLogic'
@@ -436,6 +448,14 @@
   const { isDark } = useTheme()
   useDayNightTheme(isDark)
   const { t } = useI18n()
+  const { isGuideRunning, hasRunningRecord, startGuide, resumeGuide } = useGuide()
+  const guideEntryLabel = computed(() =>
+    isGuideRunning.value || hasRunningRecord.value ? t('guide.sidebarResume') : t('guide.sidebarEntry')
+  )
+  const handleGuideEntry = (): void => {
+    if (isGuideRunning.value || hasRunningRecord.value) void resumeGuide()
+    else void startGuide('restart')
+  }
   const { BUILDINGS, TECHNOLOGIES } = useGameConfig()
   // ConfirmDialog 状态
   const confirmDialogOpen = ref(false)

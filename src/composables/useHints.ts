@@ -5,6 +5,7 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useGameStore } from '@/stores/gameStore'
+import { guideActive } from '@/composables/guideActivity'
 
 // 提示定义 - 用户首次访问页面时显示一次
 export interface Hint {
@@ -62,6 +63,8 @@ let hintTimeout: ReturnType<typeof setTimeout> | null = null
 const HINT_STORAGE_PREFIX = 'factorio-hints-v1:'
 let lastAccountKey: string | null = null
 
+const accountKeyOf = (playerId: string): string => `${HINT_STORAGE_PREFIX}${playerId || 'local'}`
+
 interface HintStorage {
   read: (key: string) => string[]
   write: (key: string, ids: string[]) => void
@@ -110,7 +113,7 @@ export const useHints = () => {
     gameStore.player.hintsEnabled = true
   }
 
-  const accountKey = (): string => `${HINT_STORAGE_PREFIX}${gameStore.player.id || 'local'}`
+  const accountKey = (): string => accountKeyOf(gameStore.player.id)
 
   /**
    * 提示进度按账号存在 localStorage：
@@ -148,6 +151,17 @@ export const useHints = () => {
 
   syncAccountHints()
 
+  // 聚焦引导开始时清掉待显示/正在显示的页面提示，避免两套引导叠在一起
+  watch(guideActive, active => {
+    if (!active) return
+    if (hintTimeout) {
+      clearTimeout(hintTimeout)
+      hintTimeout = null
+    }
+    isHintVisible.value = false
+    currentHint.value = null
+  })
+
   // 检查提示是否已被关闭
   const isHintDismissed = (hintId: string): boolean => {
     return gameStore.player.dismissedHints?.includes(hintId) ?? false
@@ -156,6 +170,8 @@ export const useHints = () => {
   // 检查当前路由是否应该显示提示
   const checkForHint = (routePath: string) => {
     if (!gameStore.player.hintsEnabled) return
+    // 聚焦引导进行中时静默，避免两套引导同时弹出
+    if (guideActive.value) return
 
     // 清除任何待显示的提示
     if (hintTimeout) {
@@ -243,4 +259,17 @@ export const useHints = () => {
     setHintsEnabled,
     checkForHint
   }
+}
+
+/**
+ * 供聚焦引导在结束/跳过时批量标记提示已读，避免引导后重复弹出页面提示。
+ * 只写当前账号的 localStorage，与 useHints 内部的持久化格式保持一致。
+ */
+export const markHintsSeen = (hintIds: string[]): void => {
+  const gameStore = useGameStore()
+  if (!gameStore.player.dismissedHints) gameStore.player.dismissedHints = []
+  for (const id of hintIds) {
+    if (!gameStore.player.dismissedHints.includes(id)) gameStore.player.dismissedHints.push(id)
+  }
+  hintStorage.write(accountKeyOf(gameStore.player.id), gameStore.player.dismissedHints)
 }

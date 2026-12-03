@@ -109,6 +109,7 @@
         <div
           ref="gridScroll"
           class="relative min-h-0 flex-1 touch-none select-none overflow-hidden bg-muted/10"
+          data-tutorial="factory-canvas"
           style="background-image: radial-gradient(color-mix(in srgb, var(--border) 45%, transparent) 1px, transparent 1px); background-size: 24px 24px"
           :class="panMode ? (panning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'"
           @pointerdown="onCanvasPointerDown"

@@ -297,6 +297,18 @@
             {{ t('settings.reset') }}
           </Button>
         </div>
+
+        <!-- 新手引导 -->
+        <div class="flex items-center justify-between p-4 border rounded-lg">
+          <div class="space-y-1">
+            <h3 class="font-medium">{{ t('guide.settings.title') }}</h3>
+            <p class="text-sm text-muted-foreground">{{ t('guide.settings.desc') }}</p>
+          </div>
+          <Button @click="handleReplayGuide" variant="outline">
+            <Play class="mr-2 h-4 w-4" />
+            {{ t('guide.settings.replay') }}
+          </Button>
+        </div>
       </CardContent>
     </Card>
 
@@ -451,11 +463,13 @@
   import WebDAVFileListDialog from '@/components/settings/WebDAVFileListDialog.vue'
   import OnlinePanel from '@/components/settings/OnlinePanel.vue'
   import { useHints } from '@/composables/useHints'
+  import { useGuide } from '@/composables/useGuide'
   import { uploadToWebDAV, downloadFromWebDAV } from '@/services/webdavService'
 
   const { preferences: shortcutPreferences, reset: resetShortcuts } = useFactoryShortcuts()
   const { t } = useI18n()
   const { hintsEnabled, setHintsEnabled, resetHints } = useHints()
+  const { startGuide: startGuideTour } = useGuide()
   const gameStore = useGameStore()
   const netStore = useNetStore()
   const factoryStore = useFactoryStore()
@@ -773,6 +787,11 @@
   const handleResetHints = () => {
     resetHints()
     toast.success(t('hints.resetHints'))
+  }
+
+  // 重新观看新手引导
+  const handleReplayGuide = () => {
+    void startGuideTour('restart')
   }
 
   // 更新背景设置

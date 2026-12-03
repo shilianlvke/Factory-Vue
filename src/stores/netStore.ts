@@ -9,6 +9,7 @@
  * - 把 UI 的 dispatchCommand 接到 WebSocket 上。
  */
 import { defineStore } from 'pinia'
+import { recordOnlinePower, resetOnlinePowerHistory } from '@/logic/factory/statsHistory'
 import { APP_ID } from '@/config/brand'
 import { saveStorage } from '@/services/saveStorage'
 import { useGameStore } from './gameStore'
@@ -376,6 +377,9 @@ export const useNetStore = defineStore('net', {
 
       const { currentPlanetId } = applySnapshot(target, message.snapshot)
       Object.assign(gameStore.player, carryOver)
+      const account = gameStore.player.factory
+      resetOnlinePowerHistory(account)
+      if (account.factory.powerStats) recordOnlinePower(account, message.snapshot.serverTime / 1000, account.factory.powerStats)
 
       gameStore.currentPlanetId = currentPlanetId
       this.playerId = message.playerId
@@ -400,6 +404,10 @@ export const useNetStore = defineStore('net', {
       }
 
       const { currentPlanetId } = applyPatch(target, message, gameStore.currentPlanetId)
+      const account = gameStore.player.factory
+      if (account.factory.powerStats && message.factory) {
+        recordOnlinePower(account, message.serverTime / 1000, account.factory.powerStats)
+      }
       if (currentPlanetId) {
         gameStore.currentPlanetId = currentPlanetId
       }

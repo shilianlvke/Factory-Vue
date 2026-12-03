@@ -366,6 +366,8 @@ export interface PowerStats {
   nuclear: PowerSourceStats
   demand: number
   supplied: number
+  /** 当前蓄电阵列可补充的功率，kW */
+  storageAvailable?: number
 }
 
 /** 顶部资源栏可置顶项：材料或电力来源 */

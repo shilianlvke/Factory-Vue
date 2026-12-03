@@ -394,7 +394,7 @@
   const LAYER_COUNT = 6
   const NODE_W = 184
   const NODE_H = 58
-  const ROW_GAP = 14
+  const ROW_GAP = 18
   const COL_GAP = 76
   const PAD = 10
   const HEADER_H = 52
@@ -472,6 +472,11 @@
     }
   ]
 
+  interface Point {
+    x: number
+    y: number
+  }
+
   interface TreeEdge {
     id: string
     from: string
@@ -480,53 +485,147 @@
     kind: 'tech' | 'infinite'
   }
 
-  function edgePath(a: { x: number; y: number }, b: { x: number; y: number }): string {
-    if (Math.abs(a.x - b.x) < 1) {
-      // 同层前置：从底部绕到右侧空档，再进入目标顶部
-      const centerX = a.x + NODE_W / 2
-      const startY = a.y + NODE_H
-      const endY = b.y
-      const bow = NODE_W / 2 + 22
-      return `M ${centerX} ${startY} C ${centerX + bow} ${startY + 12}, ${centerX + bow} ${endY - 12}, ${centerX} ${endY}`
-    }
-    const x1 = a.x + NODE_W
-    const y1 = a.y + NODE_H / 2
-    const x2 = b.x
-    const y2 = b.y + NODE_H / 2
-    const bend = Math.min(160, Math.max(44, (x2 - x1) * 0.42))
-    return `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`
+  interface RawEdge extends Omit<TreeEdge, 'path'> {
+    source: Point
+    target: Point
   }
 
-  const edges: TreeEdge[] = [
-    ...techNodeList.flatMap(node =>
-      node.tech.requires.flatMap(required => {
-        const source = techNodeMap.get(required)
-        if (!source) return []
-        return [
-          {
-            id: `${required}->${node.tech.id}`,
-            from: required,
-            to: node.tech.id,
-            path: edgePath(source, node),
-            kind: 'tech' as const
-          }
-        ]
+  function roundedPolyline(points: Point[], radius = 8): string {
+    if (points.length < 2) return ''
+    const first = points[0]!
+    let d = `M ${first.x} ${first.y}`
+    for (let i = 1; i < points.length - 1; i += 1) {
+      const prev = points[i - 1]!
+      const curr = points[i]!
+      const next = points[i + 1]!
+      const inX = curr.x - prev.x
+      const inY = curr.y - prev.y
+      const outX = next.x - curr.x
+      const outY = next.y - curr.y
+      const inLen = Math.hypot(inX, inY)
+      const outLen = Math.hypot(outX, outY)
+      if (inLen === 0 || outLen === 0) {
+        d += ` L ${curr.x} ${curr.y}`
+        continue
+      }
+      const r = Math.min(radius, inLen / 2, outLen / 2)
+      const beforeX = curr.x - (inX / inLen) * r
+      const beforeY = curr.y - (inY / inLen) * r
+      const afterX = curr.x + (outX / outLen) * r
+      const afterY = curr.y + (outY / outLen) * r
+      d += ` L ${beforeX} ${beforeY} Q ${curr.x} ${curr.y} ${afterX} ${afterY}`
+    }
+    const last = points[points.length - 1]!
+    d += ` L ${last.x} ${last.y}`
+    return d
+  }
+
+  function edgePath(a: Point, b: Point, index: number): string {
+    const colA = Math.round((a.x - PAD) / COL_PITCH)
+    const colB = Math.round((b.x - PAD) / COL_PITCH)
+    const rowA = Math.round((a.y - PAD - HEADER_H) / ROW_PITCH)
+    const rowB = Math.round((b.y - PAD - HEADER_H) / ROW_PITCH)
+
+    // 同列前置：相邻行用柔和弧线，跨多行走右侧空档，避免压住中间节点
+    if (colA === colB) {
+      const centerX = a.x + NODE_W / 2
+      if (Math.abs(rowB - rowA) <= 1) {
+        const startY = a.y + NODE_H
+        const endY = b.y
+        const bow = NODE_W / 2 + 22
+        return `M ${centerX} ${startY} C ${centerX + bow} ${startY + 10}, ${centerX + bow} ${endY - 10}, ${centerX} ${endY}`
+      }
+      const trackX = a.x + NODE_W + COL_GAP / 2 + ((index % 4) - 1.5) * 8
+      const exitY = a.y + NODE_H + ROW_GAP / 2
+      const entryY = b.y - ROW_GAP / 2
+      return roundedPolyline(
+        [
+          { x: centerX, y: a.y + NODE_H },
+          { x: centerX, y: exitY },
+          { x: trackX, y: exitY },
+          { x: trackX, y: entryY },
+          { x: centerX, y: entryY },
+          { x: centerX, y: b.y }
+        ],
+        6
+      )
+    }
+
+    const xStart = a.x + NODE_W
+    const yStart = a.y + NODE_H / 2
+    const xEnd = b.x
+    const yEnd = b.y + NODE_H / 2
+
+    // 相邻列：贝塞尔控制在列间空档内
+    if (colB - colA === 1) {
+      const bend = Math.min(160, Math.max(44, (xEnd - xStart) * 0.42))
+      return `M ${xStart} ${yStart} C ${xStart + bend} ${yStart}, ${xEnd - bend} ${yEnd}, ${xEnd} ${yEnd}`
+    }
+
+    // 跨列：沿目标行的行间走廊横穿中间列，避免连线被中间节点遮住
+    const aboveY = b.y - ROW_GAP / 2
+    const belowY = b.y + NODE_H + ROW_GAP / 2
+    let corridorBase = aboveY
+    if (rowB <= 0) corridorBase = belowY
+    else if (rowB >= MAX_ROWS - 1) corridorBase = aboveY
+    else corridorBase = Math.abs(aboveY - yStart) <= Math.abs(belowY - yStart) ? aboveY : belowY
+
+    const corridorY = corridorBase + ((index % 5) - 2) * 2
+    const trackOffset = ((index % 4) - 1.5) * 8
+    const xTurn = xStart + COL_GAP / 2 + trackOffset
+    const xEntry = xEnd - COL_GAP / 2 + trackOffset
+
+    return roundedPolyline(
+      [
+        { x: xStart, y: yStart },
+        { x: xTurn, y: yStart },
+        { x: xTurn, y: corridorY },
+        { x: xEntry, y: corridorY },
+        { x: xEntry, y: yEnd },
+        { x: xEnd, y: yEnd }
+      ],
+      8
+    )
+  }
+
+  const rawEdges: RawEdge[] = []
+
+  for (const node of techNodeList) {
+    for (const required of node.tech.requires) {
+      const source = techNodeMap.get(required)
+      if (!source) continue
+      rawEdges.push({
+        id: `${required}->${node.tech.id}`,
+        from: required,
+        to: node.tech.id,
+        kind: 'tech',
+        source,
+        target: node
       })
-    ),
-    ...infiniteNodeList.flatMap(node => {
-      const source = techNodeMap.get('infiniteResearch')
-      if (!source) return []
-      return [
-        {
-          id: `infiniteResearch->${node.key}`,
-          from: 'infiniteResearch',
-          to: node.key,
-          path: edgePath(source, node),
-          kind: 'infinite' as const
-        }
-      ]
-    })
-  ]
+    }
+  }
+
+  const infiniteSource = techNodeMap.get('infiniteResearch')
+  if (infiniteSource) {
+    for (const node of infiniteNodeList) {
+      rawEdges.push({
+        id: `infiniteResearch->${node.key}`,
+        from: 'infiniteResearch',
+        to: node.key,
+        kind: 'infinite',
+        source: infiniteSource,
+        target: node
+      })
+    }
+  }
+
+  const edges: TreeEdge[] = rawEdges.map((edge, index) => ({
+    id: edge.id,
+    from: edge.from,
+    to: edge.to,
+    kind: edge.kind,
+    path: edgePath(edge.source, edge.target, index)
+  }))
 
   const TECH_NODE_SELECTED_CLASS = 'border-primary/70 bg-primary/[0.08] ring-1 ring-primary/50 shadow-lg shadow-primary/10'
   const TECH_NODE_STATE_CLASS: Record<'done' | 'researching' | 'available' | 'locked', string> = {
@@ -854,6 +953,7 @@
     stroke: var(--border);
     stroke-width: 1.25;
     stroke-linecap: round;
+    stroke-linejoin: round;
     transition:
       stroke 0.2s ease,
       opacity 0.2s ease;

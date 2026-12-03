@@ -152,6 +152,17 @@ export function normalizeFactoryState(state: PlanetFactory): PlanetFactory {
   const buildings = (state.buildings ?? []).map(instance => {
     const def = BUILDINGS[instance.type]
     if (!def) return instance
+    // 旧存档里被堵塞的采掘槽会把进度一直累加（线上出现过 1.8 亿），
+    // 一次 tick 要结算上百万单位会直接卡死主线程；进度只需要保留 [0, 1]。
+    if (Array.isArray(instance.slots)) {
+      instance = {
+        ...instance,
+        slots: instance.slots.map(slot => ({
+          ...slot,
+          progress: Number.isFinite(slot.progress) ? Math.min(Math.max(slot.progress, 0), 1) : 0
+        }))
+      }
+    }
     if (instance.type === 'lab' && instance.slots.length !== 1) {
       // 旧版实验室按等级生成多个槽位；新规则下一座实验室只有 1 个槽位
       const kept = instance.slots.find(slot => slot.techId) ?? instance.slots[0] ?? emptySlot()
@@ -1224,19 +1235,21 @@ function miningRate(inst: BuildingInstance, ctx: FactoryContext, state: PlanetFa
   return rate
 }
 
-/** 产出写入库存，返回是否成功 */
-function pushStock(state: PlanetFactory, material: MaterialId, amount: number, cap: number): boolean {
+/**
+ * 库存还能再放多少（整数）。
+ * `fluidLimit` 由调用方在 tick 开始时算一次：fluidCap 会遍历全部建筑，
+ * 若在逐单位循环里反复调用，产量一高就会把主线程卡死。
+ */
+function stockRoom(state: PlanetFactory, material: MaterialId, cap: number, fluidLimit: number): number {
   const def = MATERIALS[material]
-  if (def.fluid) {
-    const cur = state.fluids[material] ?? 0
-    if (cur + amount > fluidCap(state)) return false
-    state.fluids[material] = cur + amount
-    return true
-  }
-  const cur = state.stock[material] ?? 0
-  if (cur + amount > cap) return false
-  state.stock[material] = cur + amount
-  return true
+  if (def?.fluid) return Math.max(0, Math.floor(fluidLimit - (state.fluids[material] ?? 0)))
+  return Math.max(0, Math.floor(cap - (state.stock[material] ?? 0)))
+}
+
+/** 批量入库：调用前必须用 stockRoom 确认不会超过上限 */
+function addStockBulk(state: PlanetFactory, material: MaterialId, amount: number): void {
+  if (MATERIALS[material]?.fluid) state.fluids[material] = (state.fluids[material] ?? 0) + amount
+  else state.stock[material] = (state.stock[material] ?? 0) + amount
 }
 
 function hasInput(state: PlanetFactory, material: MaterialId, amount: number): boolean {
@@ -1341,6 +1354,8 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
   const consumed: Partial<Record<MaterialId, number>> = {}
   const researched: TechId[] = []
   const cap = storageCap(state)
+  // 流体上限在本 tick 内不变，只算一次；逐单位循环里重复计算会退化成 O(产量×建筑数)
+  const fluidLimit = fluidCap(state)
 
   // 1. 电力：先算需求，再算燃料受限的容量，最后由蓄电器补缺或吸收盈余
   let demand = 0
@@ -1428,21 +1443,25 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
       }
       const rate = miningRate(inst, ctx, state, ore) * ((inst.coalMode || (def.powerPerSlot ?? 0) <= 0) ? 1 : ratio)
       slot.progress += rate * dt
-      while (slot.progress >= 1) {
+      if (slot.progress >= 1) {
         const infiniteWater = inst.type === 'waterPump' && ore === 'water'
-        if (!infiniteWater) {
-          const left = state.oreReserve[ore] ?? 0
-          if (left < 1) break
+        // 一次性结算整批产量：逐单位循环在 dt=60 或高等级矿机下会跑上百万次
+        let units = Math.floor(slot.progress)
+        if (!infiniteWater) units = Math.min(units, Math.floor(state.oreReserve[ore] ?? 0))
+        units = Math.min(units, stockRoom(state, ore, cap, fluidLimit))
+        if (units > 0) {
+          addStockBulk(state, ore, units)
+          if (!infiniteWater) state.oreReserve[ore] = (state.oreReserve[ore] ?? 0) - units
+          if (inst.type === 'oilWell') state.oilExtracted += units
+          produced[ore] = (produced[ore] ?? 0) + units
+          slot.progress -= units
+          slot.status = 'running'
+        } else {
+          // 库存满 / 矿脉枯竭：进度必须封顶，否则堵塞越久积压越多，
+          // 一旦腾出空间就会在单个 tick 内结算掉全部积压（线上白屏的根因）
+          slot.progress = Math.min(slot.progress, 1)
+          slot.status = infiniteWater || (state.oreReserve[ore] ?? 0) >= 1 ? 'blocked' : 'starved'
         }
-        if (!pushStock(state, ore, 1, cap)) {
-          slot.status = 'blocked'
-          break
-        }
-        if (!infiniteWater) state.oreReserve[ore] = (state.oreReserve[ore] ?? 0) - 1
-        if (inst.type === 'oilWell') state.oilExtracted += 1
-        produced[ore] = (produced[ore] ?? 0) + 1
-        slot.progress -= 1
-        slot.status = 'running'
       }
     }
   }
@@ -1594,17 +1613,19 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
         continue
       }
       slot.progress += (speed * dt) / ROCKET_ASSEMBLY_SECONDS
-      while (slot.progress >= 1) {
+      if (slot.progress >= 1) {
         if ((state.stock.rocketPart ?? 0) < ROCKET_PARTS) {
           slot.progress = 0
           slot.status = 'starved'
-          break
+        } else {
+          // 同样按整批结算，避免大 dt 下逐枚循环
+          const count = Math.min(Math.floor(slot.progress), Math.floor((state.stock.rocketPart ?? 0) / ROCKET_PARTS))
+          state.stock.rocketPart = (state.stock.rocketPart ?? 0) - count * ROCKET_PARTS
+          state.rockets = (state.rockets ?? 0) + count
+          consumed.rocketPart = (consumed.rocketPart ?? 0) + count * ROCKET_PARTS
+          slot.progress -= count
+          slot.status = 'running'
         }
-        state.stock.rocketPart = (state.stock.rocketPart ?? 0) - ROCKET_PARTS
-        state.rockets = (state.rockets ?? 0) + 1
-        consumed.rocketPart = (consumed.rocketPart ?? 0) + ROCKET_PARTS
-        slot.progress -= 1
-        slot.status = 'running'
       }
     }
   }

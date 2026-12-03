@@ -443,6 +443,29 @@ export function createZone(
   return zone
 }
 
+/** 更新区域标记，建筑位置保持原样。 */
+export function updateZone(state: PlanetFactory, id: string, change:
+  { name: string; color: string; icon?: string } | { mode: 'add' | 'remove'; cells: string[] }
+): boolean {
+  const zone = state.zones?.find(item => item.id === id)
+  if (!zone || !change || typeof change !== 'object') return false
+  if ('mode' in change) {
+    if ((change.mode !== 'add' && change.mode !== 'remove') || !Array.isArray(change.cells) || change.cells.some(cell => typeof cell !== 'string')) return false
+    if (change.mode === 'add') return Boolean(createZone(state, change.cells, '', '', undefined, id))
+    const selected = new Set(change.cells)
+    const remaining = zone.cells.filter(cell => !selected.has(cell))
+    if (remaining.length === zone.cells.length) return false
+    if (!remaining.length) return deleteZone(state, id)
+    zone.cells = remaining
+    return true
+  }
+  const name = typeof change.name === 'string' ? change.name.trim().slice(0, 24) : ''
+  if (!name || !/^#[0-9a-f]{6}$/i.test(change.color)) return false
+  if (change.icon && !MATERIALS[change.icon as MaterialId] && !BUILDINGS[change.icon as BuildingId]) return false
+  Object.assign(zone, { name, color: change.color, icon: change.icon || undefined })
+  return true
+}
+
 /** 删除区域 */
 export function deleteZone(state: PlanetFactory, zoneId: string): boolean {
   if (!state.zones) return false

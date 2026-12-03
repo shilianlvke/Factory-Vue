@@ -8,8 +8,8 @@
     :aria-label="label"
     :data-instance-id="building.id"
   >
-    <FactoryIcon :id="building.type" :size="iconSize" />
-    <span v-if="cellSize >= 26" class="tabular-nums opacity-80">Lv{{ building.level }}</span>
+    <FactoryIcon :id="building.type" :size-px="iconPx" />
+    <span v-if="cellSize >= 30" class="tabular-nums opacity-80">Lv{{ building.level }}</span>
   </button>
 </template>
 
@@ -29,7 +29,11 @@
     { selected: false, dragTarget: false }
   )
 
-  const iconSize = computed(() => (props.cellSize >= 26 ? 'md' : props.cellSize >= 16 ? 'sm' : 'xs'))
+  const iconPx = computed(() => {
+    const size = props.cellSize
+    const ratio = size >= 40 ? 0.62 : size >= 30 ? 0.54 : 0.72
+    return Math.min(256, Math.max(12, Math.round(size * ratio)))
+  })
 
   const tileStyle = computed(() => {
     const gap = 1

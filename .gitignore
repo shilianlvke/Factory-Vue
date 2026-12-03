@@ -28,6 +28,9 @@ docs
 # 无头引擎冒烟测试产物
 scripts/.smoke-out
 
+# MoonBit 构建产物
+moonbit/_build
+
 # 联机服务端产物与存档
 server-dist
 data

@@ -17,7 +17,10 @@ export default defineConfig({
   // 冒烟测试不需要拷贝 public 资源
   publicDir: false,
   resolve: {
-    alias: { '@': path.resolve(root, 'src') }
+    alias: {
+      '@': path.resolve(root, 'src'),
+      '@moonbit/core': path.resolve(root, 'moonbit/_build/js/release/build/core.js')
+    }
   },
   build: {
     ssr: path.resolve(root, entry),

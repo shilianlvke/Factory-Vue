@@ -127,7 +127,12 @@ export default defineConfig(async () => {
       }
     },
     plugins,
-    resolve: { alias: { '@': path.resolve(__dirname, './src') } },
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, './src'),
+        '@moonbit/core': path.resolve(__dirname, './moonbit/_build/js/release/build/core.js')
+      }
+    },
     css: {
       // 使用 lightningcss 处理 CSS，自动转换 oklch 等新语法为兼容格式
       transformer: 'lightningcss',

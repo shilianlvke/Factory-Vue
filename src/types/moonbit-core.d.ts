@@ -28,4 +28,5 @@ declare module '@moonbit/core' {
   export function tick_research(input_json: string): string
   export function tick_power(input_json: string): string
   export function tick_mining(input_json: string): string
+  export function tick_recipe_speeds(input_json: string): string
 }

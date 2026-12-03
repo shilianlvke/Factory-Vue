@@ -1355,6 +1355,38 @@ export function tickMiningPhase(
   for (const item of output.consumed) consumed[item.material] = (consumed[item.material] ?? 0) + item.amount
 }
 
+/** 配方生产的槽位速度，已迁到 MoonBit */
+export function tickRecipeSpeeds(
+  recipeSlots: Array<{ inst: BuildingInstance; recipe: RecipeDef }>,
+  ctx: FactoryContext,
+  state: PlanetFactory
+): number[] {
+  if (recipeSlots.length === 0) return []
+  const outputJson = mb.tick_recipe_speeds(
+    JSON.stringify({
+      techs: ctx.techs,
+      infiniteSmelting: ctx.infinite.smelting,
+      equipmentSpeedBonus: equipmentEffects(state).speedBonus,
+      fluidThroughput: fluidThroughput(state),
+      recipeBonus: state.recipeBonus ?? {},
+      slots: recipeSlots.map(({ inst, recipe }) => ({
+        type: inst.type,
+        level: inst.level,
+        coalMode: inst.coalMode === true,
+        coalSpeedFactor: BUILDINGS[inst.type].coalSpeedFactor ?? 0.5,
+        speedModules: inst.modules.filter(module => module === 'speed').length,
+        buildingSpeed: BUILDINGS[inst.type].speed ?? 1,
+        recipeId: recipe.id,
+        category: recipe.category,
+        outputsFluid: Object.keys(recipe.outputs).some(id => MATERIALS[id as MaterialId]?.fluid)
+      }))
+    })
+  )
+  if (!outputJson) throw new Error('MoonBit 配方速度计算失败')
+  const output = JSON.parse(outputJson) as { speeds: number[] }
+  return output.speeds
+}
+
 /** 引擎 tick 的研究阶段，已迁到 MoonBit */
 export function tickResearchPhase(
   state: PlanetFactory,
@@ -1499,8 +1531,10 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
   recipeSlots.sort(
     (a, b) => recipePriorityScore(a.recipe, state.priority) - recipePriorityScore(b.recipe, state.priority) || a.order - b.order
   )
+  const recipeSpeeds = tickRecipeSpeeds(recipeSlots, ctx, state)
 
-  for (const { inst, slot, recipe } of recipeSlots) {
+  for (let index = 0; index < recipeSlots.length; index += 1) {
+    const { inst, slot, recipe } = recipeSlots[index]!
     const def = BUILDINGS[inst.type]
     const speedMult = inst.coalMode ? 1 : ratio
     if (!inst.coalMode && speedMult <= 0) {
@@ -1524,7 +1558,7 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
       }
       continue
     }
-    slot.progress += (slotSpeed(inst, recipe, ctx, state) * speedMult * dt) / recipe.time
+    slot.progress += (recipeSpeeds[index]! * speedMult * dt) / recipe.time
     if (slot.progress >= 1) {
       slot.progress = 1
       if (tryProduce(state, inst, slot, recipe, cap, produced, consumed)) {

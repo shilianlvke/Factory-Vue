@@ -49,6 +49,7 @@
     "smoke:moonbit-research": "node scripts/build-moonbit.mjs --js-only && cross-env SMOKE_ENTRY=scripts/moonbit-research-parity-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:moonbit-power": "node scripts/build-moonbit.mjs --js-only && cross-env SMOKE_ENTRY=scripts/moonbit-power-parity-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:moonbit-mining": "node scripts/build-moonbit.mjs --js-only && cross-env SMOKE_ENTRY=scripts/moonbit-mining-parity-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:moonbit-recipe-speed": "node scripts/build-moonbit.mjs --js-only && cross-env SMOKE_ENTRY=scripts/moonbit-recipe-speed-parity-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "moon:build": "node scripts/build-moonbit.mjs",
     "moon:test": "node scripts/build-moonbit.mjs --test",
     "smoke:signal": "cross-env SMOKE_ENTRY=scripts/signal-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",

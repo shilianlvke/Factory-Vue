@@ -7,9 +7,9 @@
           <span
             class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border text-[10px] font-semibold tabular-nums"
             :style="{
-              borderColor: `color-mix(in oklab, ${branchColor || '#38bdf8'} 35%, transparent)`,
-              background: `color-mix(in oklab, ${branchColor || '#38bdf8'} 12%, transparent)`,
-              color: branchColor || '#38bdf8'
+              borderColor: `color-mix(in oklab, ${branchColor || 'var(--tech-branch-space)'} 35%, transparent)`,
+              background: `color-mix(in oklab, ${branchColor || 'var(--tech-branch-space)'} 12%, transparent)`,
+              color: branchColor || 'var(--tech-branch-space)'
             }"
           >
             {{ tech.index }}

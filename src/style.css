@@ -40,6 +40,16 @@
   --sidebar-accent-foreground: oklch(0.3 0.02 85);
   --sidebar-border: oklch(0.86 0.012 85);
   --sidebar-ring: oklch(0.704 0.04 256.788);
+
+  /* 科技树分支色：全局定义，保证移动端 Sheet 被 teleport 后仍能解析 */
+  --tech-branch-energy: #b45309;
+  --tech-branch-logistics: #0369a1;
+  --tech-branch-materials: #047857;
+  --tech-branch-engineering: #6d28d9;
+  --tech-branch-military: #be123c;
+  --tech-branch-space: #0e7490;
+  --tech-state-done: #059669;
+  --tech-state-infinite: #0891b2;
 }
 
 .dark {
@@ -74,6 +84,15 @@
   --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
   --sidebar-border: oklch(0.25 0.025 260.031);
   --sidebar-ring: oklch(0.551 0.027 264.364);
+
+  --tech-branch-energy: #f59e0b;
+  --tech-branch-logistics: #38bdf8;
+  --tech-branch-materials: #34d399;
+  --tech-branch-engineering: #a78bfa;
+  --tech-branch-military: #fb7185;
+  --tech-branch-space: #22d3ee;
+  --tech-state-done: #34d399;
+  --tech-state-infinite: #22d3ee;
 }
 
 @theme inline {

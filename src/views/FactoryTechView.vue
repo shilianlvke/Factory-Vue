@@ -1,8 +1,8 @@
 <template>
-  <div ref="rootRef" class="relative h-full w-full overflow-hidden bg-[#070d17]">
+  <div ref="rootRef" class="tech-page relative h-full w-full overflow-hidden bg-[var(--tech-page-bg)]">
     <!-- 画布：整页就是科技树，不再有卡片、泳道或侧栏 -->
     <div class="absolute inset-0">
-      <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_#14243d_0%,_#0a1220_48%,_#060b13_100%)]" />
+      <div class="tech-canvas-gradient pointer-events-none absolute inset-0" />
       <VueFlow
         :id="FLOW_ID"
         :nodes="FLOW_NODES"
@@ -23,7 +23,7 @@
         @init="onFlowReady"
         @pane-click="clearSelection"
       >
-        <Background variant="dots" :gap="22" :size="1" color="rgba(148, 163, 184, 0.14)" />
+        <Background variant="dots" :gap="22" :size="1" color="var(--tech-grid-dot)" />
 
         <template #node-tech="nodeProps">
           <TechTreeNode
@@ -53,7 +53,7 @@
             :percent="100"
             :selected="selectedKey === `infinite:${nodeProps.data.meta.id}`"
             :dimmed="isDimmedKey(`infinite:${nodeProps.data.meta.id}`)"
-            :branch-color="TECH_BRANCHES.space.color"
+            :branch-color="branchColorOf('space')"
             :title-attr="`${nodeProps.data.meta.name} · 航天分支 · ${infiniteStatusText(nodeProps.data.meta)}`"
             @select="selectNode(`infinite:${nodeProps.data.meta.id}`)"
             @hover="onNodeHover(`infinite:${nodeProps.data.meta.id}`, $event)"
@@ -75,14 +75,14 @@
     <div class="pointer-events-none absolute inset-0 z-20">
       <div class="pointer-events-auto absolute left-3 top-3 sm:left-4 sm:top-4">
         <div class="flex items-center gap-2">
-          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-primary">
+          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--tech-hud-border)] bg-[var(--tech-hud-bg)] text-primary">
             <FlaskConical class="h-4 w-4" />
           </span>
           <div class="min-w-0">
-            <h1 class="text-[13px] font-semibold leading-tight tracking-wide text-[#e9eff9]">科技研发</h1>
-            <p class="mt-0.5 text-[10px] leading-none text-[#8b9bb4]">
-              完成 <span class="font-medium text-[#e9eff9]">{{ doneCount }}</span> / {{ TECHS.length }}
-              <span class="mx-1 text-white/15">·</span>
+            <h1 class="text-[13px] font-semibold leading-tight tracking-wide text-[var(--tech-text-strong)]">科技研发</h1>
+            <p class="mt-0.5 text-[10px] leading-none text-[var(--tech-text-muted)]">
+              完成 <span class="font-medium text-[var(--tech-text)]">{{ doneCount }}</span> / {{ TECHS.length }}
+              <span class="mx-1 text-[var(--tech-text-faint)] opacity-40">·</span>
               实验槽 {{ boundSlots }} / {{ totalLabSlots }}
             </p>
           </div>
@@ -91,7 +91,7 @@
         <button
           v-if="totalLabSlots === 0"
           type="button"
-          class="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 text-[10px] text-amber-300 transition-colors hover:border-amber-300/45 hover:bg-amber-400/15"
+          class="mt-2 inline-flex items-center gap-1 rounded-full border border-[var(--tech-warning-border)] bg-[var(--tech-warning-bg)] px-2 py-0.5 text-[10px] text-[var(--tech-warning-text)] transition-colors hover:bg-[var(--tech-warning-hover)]"
           @click="goFactory"
         >
           <FlaskConical class="h-3 w-3" />
@@ -99,12 +99,12 @@
           <ArrowUpRight class="h-2.5 w-2.5" />
         </button>
 
-        <p class="mt-1.5 text-[9.5px] text-[#6f8098] md:hidden">双指缩放 · 点击节点查看详情</p>
+        <p class="mt-1.5 text-[9.5px] text-[var(--tech-text-faint)] md:hidden">双指缩放 · 点击节点查看详情</p>
       </div>
 
       <div class="pointer-events-auto absolute right-3 top-3 flex max-w-[46%] flex-col items-end gap-1.5 sm:right-4 sm:top-4">
         <div v-if="activeResearch.length" class="flex flex-wrap items-center justify-end gap-1">
-          <span class="mr-0.5 hidden items-center gap-1 text-[10px] text-[#8b9bb4] sm:flex">
+          <span class="mr-0.5 hidden items-center gap-1 text-[10px] text-[var(--tech-text-muted)] sm:flex">
             <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
             研究中
           </span>
@@ -112,7 +112,7 @@
             v-for="row in visibleResearch"
             :key="row.techId"
             type="button"
-            class="flex items-center gap-1 rounded-full border border-primary/20 bg-primary/[0.07] px-2 py-0.5 text-[10px] text-[#e9eff9] transition-colors hover:border-primary/40 hover:bg-primary/[0.12]"
+            class="flex items-center gap-1 rounded-full border border-primary/20 bg-primary/[0.07] px-2 py-0.5 text-[10px] text-[var(--tech-text)] transition-colors hover:border-primary/40 hover:bg-primary/[0.12]"
             @click="focusTech(row.techId)"
           >
             <span class="hidden max-w-[82px] truncate sm:inline">{{ row.name }}</span>
@@ -121,23 +121,23 @@
           <button
             v-if="activeResearch.length > visibleResearch.length"
             type="button"
-            class="rounded-full border border-white/10 px-1.5 py-0.5 text-[10px] text-[#8b9bb4] transition-colors hover:text-[#e9eff9]"
+            class="rounded-full border border-[var(--tech-border)] px-1.5 py-0.5 text-[10px] text-[var(--tech-text-muted)] transition-colors hover:text-[var(--tech-text)]"
             :title="activeResearch.slice(visibleResearch.length).map(row => row.name).join('、')"
             @click="focusNextResearch"
           >
             +{{ activeResearch.length - visibleResearch.length }}
           </button>
         </div>
-        <div v-else class="text-[10px] text-[#6f8098]">暂无进行中的研究</div>
+        <div v-else class="text-[10px] text-[var(--tech-text-faint)]">暂无进行中的研究</div>
       </div>
 
       <div class="pointer-events-auto absolute bottom-3 left-3 hidden max-w-[350px] flex-wrap items-center gap-x-3 gap-y-1 md:flex sm:bottom-4 sm:left-4">
-        <span v-for="branch in branches" :key="branch.id" class="flex items-center gap-1 text-[10px] text-[#8b9bb4]">
+        <span v-for="branch in branches" :key="branch.id" class="flex items-center gap-1 text-[10px] text-[var(--tech-text-muted)]">
           <span class="h-1.5 w-1.5 rounded-full" :style="{ background: branch.color }" />
           {{ branch.label }}
-          <span class="tabular-nums text-[#5f7089]">{{ branch.count }}</span>
+          <span class="tabular-nums text-[var(--tech-text-faint)]">{{ branch.count }}</span>
         </span>
-        <span class="flex items-center gap-1 text-[9.5px] text-[#5f7089]">
+        <span class="flex items-center gap-1 text-[9.5px] text-[var(--tech-text-faint)]">
           <GitBranch class="h-3 w-3" />
           实线主线 · 选中查看支线
         </span>
@@ -145,45 +145,45 @@
 
       <div class="pointer-events-auto absolute bottom-3 left-1/2 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[10px] sm:bottom-4">
         <span class="flex items-center gap-1.5">
-          <Search class="h-3 w-3 shrink-0 text-[#7c8da5]" />
+          <Search class="h-3 w-3 shrink-0 text-[var(--tech-text-faint)]" />
           <input
             v-model="search"
             aria-label="搜索科技或解锁内容"
             placeholder="搜索科技"
-            class="h-6 w-24 border-b border-white/10 bg-transparent text-[11px] text-[#e9eff9] placeholder:text-[#5f7089] focus:border-primary/55 focus:outline-none sm:w-36"
+            class="h-6 w-24 border-b border-[var(--tech-border)] bg-transparent text-[11px] text-[var(--tech-text)] placeholder:text-[var(--tech-text-faint)] focus:border-primary/55 focus:outline-none sm:w-36"
           />
         </span>
-        <span class="hidden h-3 w-px bg-white/10 sm:block" />
+        <span class="hidden h-3 w-px bg-[var(--tech-border)] sm:block" />
         <button
           v-for="filter in statusFilters"
           :key="filter.value"
           type="button"
           class="flex items-center gap-1 transition-colors"
-          :class="statusFilter === filter.value ? 'text-[#e9eff9]' : 'text-[#7f90a8] hover:text-[#e9eff9]'"
+          :class="statusFilter === filter.value ? 'text-[var(--tech-text)]' : 'text-[var(--tech-text-muted)] hover:text-[var(--tech-text)]'"
           :aria-pressed="statusFilter === filter.value"
           @click="statusFilter = filter.value"
         >
           <span class="h-1 w-1 rounded-full" :class="FILTER_DOT[filter.value]" />
           {{ filter.label }}
         </button>
-        <span class="hidden tabular-nums text-[#5f7089] sm:inline">{{ matchedTechCount }}/{{ TECHS.length }}</span>
-        <button v-if="hasNodeFilter" type="button" class="text-[#7f90a8] transition-colors hover:text-[#e9eff9]" title="清除筛选" @click="resetFilters">
+        <span class="hidden tabular-nums text-[var(--tech-text-faint)] sm:inline">{{ matchedTechCount }}/{{ TECHS.length }}</span>
+        <button v-if="hasNodeFilter" type="button" class="text-[var(--tech-text-muted)] transition-colors hover:text-[var(--tech-text)]" title="清除筛选" @click="resetFilters">
           <X class="h-3 w-3" />
         </button>
       </div>
 
-      <div class="pointer-events-auto absolute bottom-3 right-3 hidden items-center gap-0.5 text-[#8b9bb4] sm:flex sm:bottom-4 sm:right-4">
-        <button type="button" class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-white/[0.06] hover:text-[#e9eff9]" title="缩小" @click="zoomStep(-1)">
+      <div class="pointer-events-auto absolute bottom-3 right-3 hidden items-center gap-0.5 text-[var(--tech-text-muted)] sm:flex sm:bottom-4 sm:right-4">
+        <button type="button" class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--tech-hover-bg)] hover:text-[var(--tech-text)]" title="缩小" @click="zoomStep(-1)">
           <Minus class="h-3.5 w-3.5" />
         </button>
-        <button type="button" class="min-w-8 rounded px-0.5 text-[10px] tabular-nums transition-colors hover:text-foreground" title="复位到 100%" @click="resetZoom">
+        <button type="button" class="min-w-8 rounded px-0.5 text-[10px] tabular-nums transition-colors hover:text-[var(--tech-text)]" title="复位到 100%" @click="resetZoom">
           {{ zoomPercent }}%
         </button>
-        <button type="button" class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-white/[0.06] hover:text-[#e9eff9]" title="放大" @click="zoomStep(1)">
+        <button type="button" class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--tech-hover-bg)] hover:text-[var(--tech-text)]" title="放大" @click="zoomStep(1)">
           <Plus class="h-3.5 w-3.5" />
         </button>
-        <span class="mx-0.5 h-3 w-px bg-white/10" />
-        <button type="button" class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-white/[0.06] hover:text-[#e9eff9]" title="适应视图" @click="fitBoard">
+        <span class="mx-0.5 h-3 w-px bg-[var(--tech-border)]" />
+        <button type="button" class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--tech-hover-bg)] hover:text-[var(--tech-text)]" title="适应视图" @click="fitBoard">
           <Maximize2 class="h-3.5 w-3.5" />
         </button>
       </div>
@@ -191,17 +191,17 @@
 
     <div
       v-if="matchedNodeCount === 0"
-      class="pointer-events-none absolute left-1/2 top-16 z-20 -translate-x-1/2 rounded-full border border-white/10 bg-[#0b1422]/90 px-3 py-1 text-[11px] text-[#a8b6c8] backdrop-blur"
+      class="pointer-events-none absolute left-1/2 top-16 z-20 -translate-x-1/2 rounded-full border border-[var(--tech-border)] bg-[var(--tech-tooltip-bg)] px-3 py-1 text-[11px] text-[var(--tech-text-muted)] backdrop-blur"
     >
       没有匹配的科技，节点已淡化显示
     </div>
 
     <!-- 桌面端详情：锚定在选中节点旁的浮层，不是固定侧栏 -->
     <div v-if="selectedKey && isDesktop && popoverStyle" class="absolute z-30 w-[310px]" :style="popoverStyle">
-      <div class="max-h-[min(74vh,560px)] overflow-y-auto rounded-xl border border-border bg-card p-3 text-card-foreground shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)]">
+      <div class="tech-popover max-h-[min(74vh,560px)] overflow-y-auto rounded-xl border border-border bg-card p-3 text-card-foreground">
         <button
           type="button"
-          class="absolute right-2 top-2 z-10 flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-[#e9eff9]"
+          class="absolute right-2 top-2 z-10 flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-[var(--tech-hover-bg)] hover:text-[var(--tech-text)]"
           title="关闭详情"
           @click="clearSelection"
         >
@@ -466,11 +466,12 @@
   }
 
   function edgeColor(edge: TechEdgeSpec): string {
-    return TECH_BRANCHES[edge.branch].color
+    return branchColorOf(edge.branch)
   }
 
   function branchColorOf(branch: unknown): string {
-    return TECH_BRANCHES[branch as TechBranchId]?.color ?? TECH_BRANCHES.space.color
+    const id = branch as TechBranchId
+    return id in TECH_BRANCHES ? `var(--tech-branch-${id})` : 'var(--tech-branch-space)'
   }
 
   function branchLabelOf(branch: unknown): string {
@@ -518,6 +519,7 @@
     (Object.keys(TECH_BRANCHES) as TechBranchId[]).map(id => ({
       id,
       ...TECH_BRANCHES[id],
+      color: branchColorOf(id),
       count: TECHS.filter(tech => branchOfKey(tech.id) === id).length
     }))
   )
@@ -595,7 +597,11 @@
     const id = selectedKey.value.slice('infinite:'.length)
     return INFINITE_RESEARCH.find(meta => meta.id === id) ?? null
   })
-  const selectedBranch = computed(() => (selectedKey.value ? TECH_BRANCHES[branchOfKey(selectedKey.value)] : null))
+  const selectedBranch = computed(() => {
+    if (!selectedKey.value) return null
+    const id = branchOfKey(selectedKey.value)
+    return { ...TECH_BRANCHES[id], color: branchColorOf(id) }
+  })
   const selectedTechStatus = computed(() => (selectedTech.value ? statusFor(selectedTech.value.id) : null))
   const selectedPacks = computed(() => (selectedTech.value ? packStatus(selectedTech.value.id) : []))
   const selectedPrerequisites = computed(() =>
@@ -817,6 +823,80 @@
 </script>
 
 <style scoped>
+  .tech-page {
+    --tech-page-bg: #f4efe5;
+    --tech-page-gradient: radial-gradient(ellipse at top, #fdfbf5 0%, #f5f0e6 46%, #e9e2d4 100%);
+    --tech-grid-dot: rgba(71, 85, 105, 0.18);
+    --tech-text: #263244;
+    --tech-text-strong: #182234;
+    --tech-text-muted: #5d6a7b;
+    --tech-text-faint: #606d80;
+    --tech-border: rgba(38, 50, 68, 0.14);
+    --tech-hud-bg: rgba(255, 255, 255, 0.6);
+    --tech-hud-border: rgba(38, 50, 68, 0.12);
+    --tech-hover-bg: rgba(38, 50, 68, 0.06);
+    --tech-tooltip-bg: rgba(255, 252, 246, 0.94);
+    --tech-warning-text: #92400e;
+    --tech-warning-bg: rgba(245, 158, 11, 0.12);
+    --tech-warning-border: rgba(180, 83, 9, 0.28);
+    --tech-warning-hover: rgba(245, 158, 11, 0.2);
+    --tech-node-base: #fbf8f1;
+    --tech-node-locked-bg: #f0ebe1;
+    --tech-node-border: rgba(38, 50, 68, 0.16);
+    --tech-node-title: #1f2937;
+    --tech-node-title-muted: #5f6b7d;
+    --tech-node-subtitle: #5c6a7c;
+    --tech-node-icon-locked: #7a8697;
+    --tech-node-badge-bg: rgba(38, 50, 68, 0.06);
+    --tech-node-badge-text: #64748b;
+    --tech-node-track: rgba(38, 50, 68, 0.1);
+    --tech-node-shadow: 0 1px 2px rgba(38, 50, 68, 0.07);
+    --tech-node-selected-shadow: 0 8px 22px rgba(38, 50, 68, 0.16);
+    --tech-popover-shadow: 0 24px 60px -18px rgba(38, 50, 68, 0.28);
+    --tech-edge-opacity: 0.72;
+  }
+
+  .dark .tech-page {
+    --tech-page-bg: #070d17;
+    --tech-page-gradient: radial-gradient(ellipse at top, #14243d 0%, #0a1220 48%, #060b13 100%);
+    --tech-grid-dot: rgba(148, 163, 184, 0.14);
+    --tech-text: #e9eff9;
+    --tech-text-strong: #e9eff9;
+    --tech-text-muted: #8b9bb4;
+    --tech-text-faint: #6f8098;
+    --tech-border: rgba(255, 255, 255, 0.1);
+    --tech-hud-bg: rgba(255, 255, 255, 0.04);
+    --tech-hud-border: rgba(255, 255, 255, 0.1);
+    --tech-hover-bg: rgba(255, 255, 255, 0.06);
+    --tech-tooltip-bg: rgba(11, 20, 34, 0.9);
+    --tech-warning-text: #fcd34d;
+    --tech-warning-bg: rgba(251, 191, 36, 0.1);
+    --tech-warning-border: rgba(251, 191, 36, 0.25);
+    --tech-warning-hover: rgba(251, 191, 36, 0.16);
+    --tech-node-base: #0b1422;
+    --tech-node-locked-bg: rgba(11, 20, 34, 0.42);
+    --tech-node-border: rgba(148, 163, 184, 0.12);
+    --tech-node-title: #e9eff9;
+    --tech-node-title-muted: #b9c5d7;
+    --tech-node-subtitle: #8494ad;
+    --tech-node-icon-locked: #94a3b8;
+    --tech-node-badge-bg: rgba(0, 0, 0, 0.2);
+    --tech-node-badge-text: #93a4bd;
+    --tech-node-track: rgba(0, 0, 0, 0.25);
+    --tech-node-shadow: none;
+    --tech-node-selected-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+    --tech-popover-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.85);
+    --tech-edge-opacity: 0.68;
+  }
+
+  .tech-canvas-gradient {
+    background: var(--tech-page-gradient);
+  }
+
+  .tech-popover {
+    box-shadow: var(--tech-popover-shadow);
+  }
+
   .tech-flow {
     background-color: transparent;
   }

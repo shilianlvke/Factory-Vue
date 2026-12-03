@@ -26,7 +26,7 @@
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
-    opacity: 0.68;
+    opacity: var(--tech-edge-opacity, 0.68);
     transition:
       stroke 0.2s ease,
       opacity 0.2s ease,
@@ -40,7 +40,7 @@
   }
 
   .tech-edge--idle {
-    opacity: 0.68;
+    opacity: var(--tech-edge-opacity, 0.68);
   }
 
   .tech-edge--secondary.tech-edge--idle {
@@ -48,7 +48,7 @@
   }
 
   .tech-edge--done {
-    stroke: #34d399;
+    stroke: var(--tech-state-done);
     opacity: 0.62;
   }
 
@@ -64,7 +64,7 @@
   }
 
   .tech-edge--infinite {
-    stroke: #22d3ee;
+    stroke: var(--tech-state-infinite);
     stroke-dasharray: 4 4;
     opacity: 0.45;
   }

@@ -26,22 +26,22 @@
       <span class="flex items-center gap-1">
         <span
           class="truncate text-[12px] font-medium leading-none"
-          :class="state === 'locked' || state === 'infinite-locked' ? 'text-[#b9c5d7]' : 'text-[#e9eff9]'"
+          :class="state === 'locked' || state === 'infinite-locked' ? 'text-[var(--tech-node-title-muted)]' : 'text-[var(--tech-node-title)]'"
         >{{ title }}</span>
         <span v-if="researching" class="ml-auto h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary" />
       </span>
-      <span class="mt-[4px] block truncate text-[9.5px] leading-none text-[#8494ad]">{{ subtitle }}</span>
+      <span class="mt-[4px] block truncate text-[9.5px] leading-none text-[var(--tech-node-subtitle)]">{{ subtitle }}</span>
     </span>
 
     <span
       v-if="extraPrereqs"
-      class="absolute right-1.5 top-1.5 rounded-full border border-white/10 bg-black/20 px-1 text-[8px] font-medium leading-[12px] text-[#93a4bd]"
+      class="absolute right-1.5 top-1.5 rounded-full border border-[var(--tech-node-border)] bg-[var(--tech-node-badge-bg)] px-1 text-[8px] font-medium leading-[12px] text-[var(--tech-node-badge-text)]"
       :title="`另有 ${extraPrereqs} 项前置科技`"
     >
       +{{ extraPrereqs }}
     </span>
 
-    <span v-if="researching" class="absolute inset-x-0 bottom-0 h-[2px] bg-black/25">
+    <span v-if="researching" class="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--tech-node-track)]">
       <span class="block h-full bg-primary transition-[width] duration-500" :style="{ width: `${Math.max(2, Math.min(100, percent))}%` }" />
     </span>
   </button>
@@ -83,21 +83,21 @@
   }>()
 
   const STATE_BORDER: Record<TechNodeState, string> = {
-    done: 'color-mix(in oklab, #34d399 42%, transparent)',
+    done: 'color-mix(in oklab, var(--tech-state-done) 45%, transparent)',
     researching: 'color-mix(in oklab, var(--branch) 72%, transparent)',
-    available: 'color-mix(in oklab, var(--branch) 38%, transparent)',
-    locked: 'rgba(148, 163, 184, 0.12)',
-    infinite: 'color-mix(in oklab, #22d3ee 45%, transparent)',
-    'infinite-locked': 'rgba(148, 163, 184, 0.1)'
+    available: 'color-mix(in oklab, var(--branch) 40%, transparent)',
+    locked: 'var(--tech-node-border)',
+    infinite: 'color-mix(in oklab, var(--tech-state-infinite) 45%, transparent)',
+    'infinite-locked': 'var(--tech-node-border)'
   }
 
   const STATE_BACKGROUND: Record<TechNodeState, string> = {
-    done: 'color-mix(in oklab, #34d399 7%, #0b1422)',
-    researching: 'color-mix(in oklab, var(--branch) 12%, #0b1422)',
-    available: 'color-mix(in oklab, var(--branch) 7%, #0b1422)',
-    locked: 'rgba(11, 20, 34, 0.42)',
-    infinite: 'color-mix(in oklab, #22d3ee 8%, #0b1422)',
-    'infinite-locked': 'rgba(11, 20, 34, 0.3)'
+    done: 'color-mix(in oklab, var(--tech-state-done) 8%, var(--tech-node-base))',
+    researching: 'color-mix(in oklab, var(--branch) 12%, var(--tech-node-base))',
+    available: 'color-mix(in oklab, var(--branch) 7%, var(--tech-node-base))',
+    locked: 'var(--tech-node-locked-bg)',
+    infinite: 'color-mix(in oklab, var(--tech-state-infinite) 9%, var(--tech-node-base))',
+    'infinite-locked': 'var(--tech-node-locked-bg)'
   }
 
   const rootStyle = computed(() => ({
@@ -106,14 +106,14 @@
     borderStyle: props.state === 'infinite-locked' ? 'dashed' : 'solid',
     background: STATE_BACKGROUND[props.state],
     boxShadow: props.selected
-      ? `0 0 0 2px color-mix(in oklab, ${props.branchColor} 72%, transparent), 0 10px 26px rgba(0, 0, 0, 0.38)`
-      : 'none'
+      ? `0 0 0 2px color-mix(in oklab, ${props.branchColor} 68%, transparent), var(--tech-node-selected-shadow)`
+      : 'var(--tech-node-shadow)'
   }))
 
   const iconStyle = computed(() => {
     const locked = props.state === 'locked' || props.state === 'infinite-locked'
     const done = props.state === 'done'
-    const color = done ? '#34d399' : locked ? '#94a3b8' : props.branchColor
+    const color = done ? 'var(--tech-state-done)' : locked ? 'var(--tech-node-icon-locked)' : props.branchColor
     return {
       color,
       borderColor: `color-mix(in oklab, ${color} 40%, transparent)`,

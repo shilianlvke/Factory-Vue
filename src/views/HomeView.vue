@@ -450,12 +450,12 @@
             <!-- 底部 -->
             <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                class="h-8 px-2 text-[10px] text-muted-foreground hover:text-foreground"
+                class="h-8 gap-1.5 border-primary/50 bg-primary/10 px-3 text-xs font-medium text-primary hover:border-primary/70 hover:bg-primary/15 dark:border-primary/50 dark:bg-primary/10 dark:text-primary dark:hover:bg-primary/15"
                 @click="showPrivacyDialog = true"
               >
-                <Shield class="mr-1.5 h-3.5 w-3.5" />
+                <Shield class="h-3.5 w-3.5 text-primary" />
                 {{ t('settings.privacyPolicy') }}
               </Button>
               <span class="font-mono text-[9px] uppercase tracking-[0.2em] text-muted-foreground/50">
@@ -484,6 +484,7 @@
         <div class="my-4 max-h-48 overflow-y-auto rounded-lg border p-3 text-sm text-muted-foreground">
           <p>{{ t('privacy.sections.introduction.content') }}</p>
           <p class="mt-2">{{ t('privacy.sections.dataCollection.content') }}</p>
+          <p class="mt-2">{{ t('privacy.sections.noServer.content') }}</p>
           <p class="mt-2">{{ t('privacy.sections.thirdParty.content') }}</p>
         </div>
         <div class="mb-4 flex flex-wrap items-center gap-2">
@@ -727,9 +728,9 @@
     void nextTick(() => document.getElementById(id)?.focus())
   }
 
-  /** 同意隐私协议后的统一入口 */
-  const requireAgreement = (action: 'single' | 'online' | 'enter'): boolean => {
-    if (gameStore.player.privacyAgreed) return true
+  /** 同意隐私协议后的统一入口；force 用于每次单机进入 / 无令牌密码登录时强制确认 */
+  const requireAgreement = (action: 'single' | 'online' | 'enter', force = false): boolean => {
+    if (!force && gameStore.player.privacyAgreed) return true
     pendingAction.value = action
     showAgreementDialog.value = true
     return false
@@ -760,7 +761,8 @@
   }
 
   const enterSinglePlayer = () => {
-    if (requireAgreement('single')) {
+    // 每次进入单机世界都重新确认隐私协议，不复用上一次的同意状态
+    if (requireAgreement('single', true)) {
       markLocalGameStarted()
       enterGameSession('single')
       router.push('/overview')
@@ -780,7 +782,8 @@
       focusField('home-password')
       return
     }
-    if (!requireAgreement('online')) return
+    // 没有可用令牌（需要昵称+密码登录）时，每次都重新确认隐私协议
+    if (!requireAgreement('online', !netStore.tokenUsable)) return
     startOnline()
   }
 

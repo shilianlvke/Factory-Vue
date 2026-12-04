@@ -1,31 +1,33 @@
 <template>
-  <div v-if="open" ref="root" class="app-account-menu" role="menu" aria-label="账户与基座菜单">
-    <div class="acc-head">
-      <span class="acc-avatar">{{ initial }}</span>
-      <div class="acc-main">
-        <b>{{ playerName }}</b>
-        <span>{{ netStore.enabled ? (netStore.isOnline ? '联机中' : '离线') : '本地存档' }}</span>
+  <Teleport to="body">
+    <div v-if="open" ref="root" class="app-account-menu" role="menu" aria-label="账户与基座菜单">
+      <div class="acc-head">
+        <span class="acc-avatar">{{ initial }}</span>
+        <div class="acc-main">
+          <b>{{ playerName }}</b>
+          <span>{{ netStore.enabled ? (netStore.isOnline ? '联机中' : '离线') : '本地存档' }}</span>
+        </div>
       </div>
+      <button type="button" class="acc-item" role="menuitem" @click="go('appearance')">
+        <Settings2 /> 设置
+      </button>
+      <button type="button" class="acc-item" role="menuitem" @click="cycleTheme">
+        <Sun /> 切换主题（{{ themeLabel }}）
+      </button>
+      <button type="button" class="acc-item" role="menuitem" @click="go('background')">
+        <ImageIcon /> 背景设置
+      </button>
+      <button type="button" class="acc-item" role="menuitem" @click="handleGuide">
+        <Compass /> {{ guideLabel }}
+      </button>
+      <button type="button" class="acc-item" role="menuitem" @click="go('about')">
+        <Info /> 关于
+      </button>
+      <button v-if="netStore.enabled" type="button" class="acc-item danger" role="menuitem" @click="disconnect">
+        <LogOut /> 断开联机
+      </button>
     </div>
-    <button type="button" class="acc-item" role="menuitem" @click="go('appearance')">
-      <Settings2 /> 设置
-    </button>
-    <button type="button" class="acc-item" role="menuitem" @click="cycleTheme">
-      <Sun /> 切换主题（{{ themeLabel }}）
-    </button>
-    <button type="button" class="acc-item" role="menuitem" @click="go('background')">
-      <ImageIcon /> 背景设置
-    </button>
-    <button type="button" class="acc-item" role="menuitem" @click="handleGuide">
-      <Compass /> {{ guideLabel }}
-    </button>
-    <button type="button" class="acc-item" role="menuitem" @click="go('about')">
-      <Info /> 关于
-    </button>
-    <button v-if="netStore.enabled" type="button" class="acc-item danger" role="menuitem" @click="disconnect">
-      <LogOut /> 断开联机
-    </button>
-  </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

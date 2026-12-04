@@ -1,124 +1,467 @@
 <template>
-  <div class="home-page min-h-screen flex flex-col items-center justify-center bg-gradient-to-b from-background to-muted/50 p-4">
-    <!-- Logo 和标题 -->
-    <div class="text-center mb-6 sm:mb-8 animate-fade-in">
-      <BrandLogo class="w-20 h-20 sm:w-24 sm:h-24 mx-auto mb-4" />
-      <h1 class="text-4xl sm:text-5xl font-bold bg-gradient-to-r from-primary to-primary/60 bg-clip-text text-transparent">
-        {{ APP_TITLE }}
-      </h1>
-      <p class="text-muted-foreground mt-2 text-sm sm:text-base">{{ t('home.subtitle') }}</p>
-    </div>
+  <div class="home-shell relative min-h-[100svh] overflow-x-hidden">
+    <!-- 氛围背景 -->
+    <div class="home-grid pointer-events-none absolute inset-0" aria-hidden="true" />
+    <div class="home-scanlines pointer-events-none absolute inset-0" aria-hidden="true" />
 
-    <!-- 模式选择 -->
-    <div class="w-full max-w-3xl grid gap-4 sm:grid-cols-2">
-      <!-- 单机模式 -->
-      <Card class="flex flex-col">
-        <CardHeader class="pb-3">
-          <CardTitle class="flex items-center gap-2 text-lg">
-            <Rocket class="h-5 w-5 text-primary" />
-            {{ t('home.modeSingle') }}
-          </CardTitle>
-          <CardDescription>{{ t('home.modeSingleDesc') }}</CardDescription>
-        </CardHeader>
-        <CardContent class="flex flex-1 flex-col gap-3">
-          <p class="text-xs text-muted-foreground">
-            {{ hasLocalSave ? t('home.modeSingleExisting') : t('home.modeSingleNew') }}
-          </p>
-          <p v-if="netStore.enabled" class="text-xs text-muted-foreground">
-            {{ t('home.modeSingleLocked') }}
-          </p>
-          <Button size="lg" class="mt-auto w-full" :disabled="netStore.enabled" @click="enterSinglePlayer">
-            <Rocket class="mr-2 h-5 w-5" />
-            {{ hasLocalSave ? t('home.modeContinue') : t('home.startGame') }}
-          </Button>
-        </CardContent>
-      </Card>
+    <main
+      class="relative z-10 mx-auto flex min-h-[100svh] w-full max-w-6xl flex-col justify-start gap-5 px-4 py-6 sm:gap-8 sm:px-6 sm:py-8 lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(400px,0.95fr)] lg:items-center lg:gap-14 lg:py-12"
+    >
+      <!-- 品牌 / 状态区 -->
+      <section class="reveal min-w-0 text-center sm:text-left">
+        <div
+          class="mb-4 flex items-center justify-center gap-3 text-[10px] font-medium uppercase tracking-[0.28em] text-muted-foreground sm:mb-5 sm:justify-start"
+        >
+          <span class="relative flex h-2 w-2">
+            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/40" />
+            <span class="relative inline-flex h-2 w-2 rounded-full bg-primary" />
+          </span>
+          <span>FACTORY / ORBITAL COMMAND</span>
+          <span class="hidden h-px w-10 bg-border sm:block" />
+          <span class="hidden font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 sm:inline">SECTOR 7G</span>
+        </div>
 
-      <!-- 联机模式 -->
-      <Card class="flex flex-col">
-        <CardHeader class="pb-3">
-          <CardTitle class="flex items-center gap-2 text-lg">
-            <Globe2 class="h-5 w-5 text-primary" />
-            {{ t('home.modeOnline') }}
-            <Badge :variant="statusVariant">{{ statusText }}</Badge>
-          </CardTitle>
-          <CardDescription>{{ t('home.modeOnlineDesc') }}</CardDescription>
-        </CardHeader>
-
-        <CardContent class="flex flex-1 flex-col gap-3">
-          <!-- 已连接 / 连接中 -->
-          <template v-if="netStore.enabled">
-            <div class="space-y-1 rounded-lg border bg-muted/30 p-3 text-sm">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-muted-foreground">{{ t('online.player') }}</span>
-                <span class="truncate font-medium">{{ netStore.name || netStore.playerId || '-' }}</span>
-              </div>
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-muted-foreground">{{ t('online.server') }}</span>
-                <span class="truncate font-mono text-xs">{{ netStore.serverUrl }}</span>
-              </div>
+        <div class="flex items-center gap-4 sm:gap-5">
+          <div class="brand-emblem relative shrink-0">
+            <span class="brand-ring" aria-hidden="true" />
+            <span class="brand-ring brand-ring--outer" aria-hidden="true" />
+            <div
+              class="relative grid h-16 w-16 place-items-center rounded-2xl border border-primary/15 bg-card/70 shadow-2xl shadow-primary/10 backdrop-blur sm:h-24 sm:w-24 sm:rounded-[1.6rem]"
+            >
+              <BrandLogo class="h-10 w-10 sm:h-[4.5rem] sm:w-[4.5rem]" />
             </div>
+          </div>
 
-            <p v-if="errorText" class="text-xs text-destructive">{{ errorText }}</p>
+          <div class="min-w-0">
+            <p class="mb-0.5 font-mono text-[9px] uppercase tracking-[0.32em] text-primary sm:mb-1 sm:text-[10px]">
+              {{ t('home.terminal') }}
+            </p>
+            <h1 class="text-balance text-3xl font-black leading-[0.95] tracking-[-0.04em] sm:text-5xl xl:text-6xl">
+              <span class="bg-gradient-to-br from-foreground via-foreground to-primary/60 bg-clip-text text-transparent">
+                {{ APP_TITLE }}
+              </span>
+            </h1>
+            <p class="mt-1.5 text-xs text-muted-foreground sm:mt-2 sm:text-base">{{ t('home.subtitle') }}</p>
+          </div>
+        </div>
 
-            <div class="mt-auto flex gap-2">
-              <Button class="flex-1" :disabled="!netStore.isOnline" @click="enterOnline">
-                <Play class="mr-2 h-4 w-4" />
-                {{ netStore.isOnline ? t('online.enterGame') : statusText }}
-              </Button>
-              <Button variant="outline" @click="handleDisconnect">
-                <Power class="h-4 w-4" />
-              </Button>
-            </div>
-          </template>
+        <p class="mx-auto mt-5 hidden max-w-xl text-sm leading-relaxed text-muted-foreground lg:mx-0 lg:block lg:text-[15px]">
+          {{ t('home.brandTagline') }}
+        </p>
 
-          <!-- 未连接：登录表单 -->
-          <form v-else class="flex flex-1 flex-col gap-3" @submit.prevent="handleConnect">
-            <div class="grid gap-1.5">
-              <Label for="home-server" class="text-xs">{{ t('online.server') }}</Label>
-              <Input id="home-server" v-model="netStore.serverUrl" :placeholder="defaultUrl" />
-              <Button type="button" variant="link" size="sm" class="h-auto w-fit p-0 text-[11px]" @click="netStore.serverUrl = defaultUrl">
-                {{ t('online.useCurrentAddress') }}
-              </Button>
-            </div>
-            <div class="grid gap-3 sm:grid-cols-2">
-              <div class="grid gap-1.5">
-                <Label for="home-name" class="text-xs">{{ t('online.name') }}</Label>
-                <Input id="home-name" v-model="netStore.name" maxlength="24" placeholder="Commander" />
-              </div>
-              <div class="grid gap-1.5">
-                <Label for="home-password" class="text-xs">{{ t('online.password') }}</Label>
-                <Input
-                  id="home-password"
-                  v-model="netStore.password"
-                  type="password"
-                  autocomplete="current-password"
-                  :placeholder="t('online.passwordHint')"
+        <dl class="mt-5 hidden max-w-xl grid-cols-3 gap-2 lg:grid">
+          <div class="telemetry-card">
+            <dt class="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+              <HardDrive class="h-3 w-3" />
+              {{ t('home.localArchive') }}
+            </dt>
+            <dd class="mt-1.5 truncate text-xs font-medium">
+              {{ hasLocalSave ? t('home.archiveDetected') : t('home.archiveNew') }}
+            </dd>
+          </div>
+          <div class="telemetry-card">
+            <dt class="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+              <Wifi class="h-3 w-3" />
+              {{ t('home.networkNode') }}
+            </dt>
+            <dd class="mt-1.5 truncate text-xs font-medium">
+              {{ netStore.enabled ? statusText : t('home.nodeIdle') }}
+            </dd>
+          </div>
+          <div class="telemetry-card">
+            <dt class="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+              <ShieldCheck class="h-3 w-3" />
+              {{ t('home.protocol') }}
+            </dt>
+            <dd class="mt-1.5 truncate text-xs font-medium">
+              {{ gameStore.player.privacyAgreed ? t('home.protocolAgreed') : t('home.protocolPending') }}
+            </dd>
+          </div>
+        </dl>
+
+        <div class="mt-4 flex flex-wrap items-center justify-center gap-2 text-[10px] text-muted-foreground sm:justify-start">
+          <span class="status-chip">
+            <span
+              class="h-1.5 w-1.5 rounded-full"
+              :class="netStore.isOnline ? 'bg-emerald-500' : netStore.isBusy ? 'animate-pulse bg-amber-400' : 'bg-muted-foreground/40'"
+            />
+            {{ netStore.isOnline ? t('online.status.online') : netStore.isBusy ? t('online.status.connecting') : t('online.status.idle') }}
+          </span>
+          <span class="status-chip">
+            <ShieldCheck
+              class="h-3 w-3"
+              :class="gameStore.player.privacyAgreed ? 'text-emerald-500' : 'text-amber-500'"
+            />
+            {{ gameStore.player.privacyAgreed ? t('home.protocolAgreed') : t('home.protocolPending') }}
+          </span>
+        </div>
+      </section>
+
+      <!-- 访问终端 -->
+      <section class="reveal reveal-delay-1 relative w-full">
+        <div class="console-card relative overflow-hidden rounded-2xl">
+          <div v-if="netStore.isBusy" class="absolute inset-x-0 top-0 h-0.5 overflow-hidden bg-primary/10">
+            <div class="console-progress h-full w-1/3 bg-primary" />
+          </div>
+
+          <div class="p-4 sm:p-6">
+            <div class="flex items-center justify-between gap-3">
+              <div
+                class="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.24em] text-muted-foreground"
+              >
+                <span
+                  class="h-1.5 w-1.5 rounded-full"
+                  :class="netStore.isBusy ? 'animate-pulse bg-amber-400' : netStore.isOnline ? 'bg-emerald-500' : 'bg-muted-foreground/40'"
                 />
+                ACCESS TERMINAL
               </div>
+              <Badge variant="outline" class="gap-1.5 px-2 text-[10px]" :class="statusBadgeClass">
+                <span
+                  class="h-1.5 w-1.5 rounded-full"
+                  :class="netStore.isOnline ? 'bg-emerald-500' : netStore.isBusy ? 'animate-pulse bg-amber-400' : netStore.status === 'error' ? 'bg-destructive' : 'bg-muted-foreground/40'"
+                />
+                {{ statusText }}
+              </Badge>
             </div>
 
-            <p v-if="errorText" class="text-xs text-destructive">{{ errorText }}</p>
+            <!-- 模式切换 -->
+            <div
+              class="relative mt-5 grid grid-cols-2 rounded-xl border border-border/70 bg-muted/40 p-1"
+              role="tablist"
+              :aria-label="t('home.accessMode')"
+            >
+              <span
+                class="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-lg bg-primary/10 shadow-sm ring-1 ring-primary/25 transition-transform duration-300 ease-out"
+                :class="mode === 'online' ? 'translate-x-full' : ''"
+                aria-hidden="true"
+              />
+              <button
+                v-for="tab in modeTabs"
+                :id="`mode-tab-${tab.value}`"
+                :key="tab.value"
+                type="button"
+                role="tab"
+                class="relative z-10 flex h-9 items-center justify-center gap-2 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                :class="mode === tab.value ? 'text-primary' : 'text-muted-foreground hover:text-foreground'"
+                :aria-selected="mode === tab.value"
+                :tabindex="mode === tab.value ? 0 : -1"
+                @click="setMode(tab.value)"
+                @keydown.left.prevent="setMode('single', true)"
+                @keydown.right.prevent="setMode('online', true)"
+              >
+                <component :is="tab.icon" class="h-3.5 w-3.5" />
+                {{ tab.label }}
+                <span class="h-1.5 w-1.5 rounded-full" :class="tab.dot" />
+              </button>
+            </div>
 
-            <p class="text-[11px] leading-snug text-muted-foreground">{{ t('online.loginHint') }}</p>
-            <Button type="submit" size="lg" class="mt-auto w-full" :disabled="netStore.status === 'connecting'">
-              <Link2 class="mr-2 h-4 w-4" />
-              {{ netStore.status === 'connecting' ? t('online.connecting') : t('online.connect') }}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+            <Transition name="console-panel" mode="out-in">
+              <!-- 单机 -->
+              <div v-if="mode === 'single'" key="single" role="tabpanel" aria-labelledby="mode-tab-single" class="mt-5">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <h2 class="text-lg font-semibold">{{ t('home.modeSingle') }}</h2>
+                    <p class="mt-1 text-xs leading-relaxed text-muted-foreground">{{ t('home.modeSingleDesc') }}</p>
+                  </div>
+                  <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                    <Rocket class="h-4 w-4" />
+                  </span>
+                </div>
 
-    <!-- 底部操作按钮 -->
-    <div class="mt-8 flex flex-wrap items-center justify-center gap-4">
+                <div class="mt-5 flex items-center gap-3 rounded-xl border border-border/70 bg-muted/25 p-3">
+                  <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-background text-muted-foreground shadow-sm">
+                    <HardDrive class="h-4 w-4" />
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
+                      {{ t('home.localArchive') }}
+                    </div>
+                    <div class="mt-0.5 truncate text-sm font-medium">
+                      {{ hasLocalSave ? t('home.archiveDetected') : t('home.archiveNew') }}
+                    </div>
+                  </div>
+                  <span class="rounded border px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
+                    {{ hasLocalSave ? 'SAVE' : 'NEW' }}
+                  </span>
+                </div>
 
-      <!-- 隐私协议按钮 -->
-      <Button variant="ghost" size="sm" @click="showPrivacyDialog = true">
-        <Shield class="mr-2 h-4 w-4" />
-        {{ t('settings.privacyPolicy') }}
-      </Button>
-    </div>
+                <div
+                  v-if="netStore.enabled"
+                  class="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300"
+                >
+                  <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{{ t('home.modeSingleLocked') }}</span>
+                </div>
+
+                <Button
+                  size="lg"
+                  class="group mt-5 h-11 w-full shadow-lg shadow-primary/10 dark:text-slate-950"
+                  :disabled="netStore.enabled"
+                  @click="enterSinglePlayer"
+                >
+                  <span class="flex w-full items-center gap-2">
+                    <Rocket class="h-4 w-4" />
+                    <span>{{ hasLocalSave ? t('home.modeContinue') : t('home.startGame') }}</span>
+                    <ArrowRight class="ml-auto h-4 w-4 opacity-60 transition-transform group-hover:translate-x-0.5" />
+                  </span>
+                </Button>
+              </div>
+
+              <!-- 联机 -->
+              <div v-else key="online" role="tabpanel" aria-labelledby="mode-tab-online" class="mt-5">
+                <template v-if="!netStore.enabled">
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                      <h2 class="text-lg font-semibold">{{ t('online.loginTitle') }}</h2>
+                      <p class="mt-1 text-xs leading-relaxed text-muted-foreground">{{ t('home.modeOnlineDesc') }}</p>
+                    </div>
+                    <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                      <Globe2 class="h-4 w-4" />
+                    </span>
+                  </div>
+
+                  <form class="mt-5 space-y-4" novalidate @submit.prevent="handleConnect">
+                    <!-- 服务器 -->
+                    <div class="space-y-1.5">
+                      <div class="flex items-center justify-between gap-2">
+                        <Label for="home-server" class="text-[11px]">{{ t('online.server') }}</Label>
+                        <button
+                          type="button"
+                          class="rounded text-[10px] font-medium text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                          @click="netStore.serverUrl = defaultUrl"
+                        >
+                          {{ t('online.useCurrentAddress') }}
+                        </button>
+                      </div>
+                      <div class="relative">
+                        <Server class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          id="home-server"
+                          v-model="netStore.serverUrl"
+                          class="h-10 pl-9 font-mono text-xs"
+                          :aria-invalid="serverInvalid"
+                          aria-describedby="home-server-hint"
+                          placeholder="ws://localhost:25122/ws"
+                          inputmode="url"
+                          spellcheck="false"
+                          autocapitalize="off"
+                        />
+                      </div>
+                      <p
+                        id="home-server-hint"
+                        class="text-[10px]"
+                        :class="serverInvalid ? 'text-destructive' : 'text-muted-foreground'"
+                      >
+                        {{ t('online.serverFormat') }}
+                      </p>
+                    </div>
+
+                    <!-- 呼号 -->
+                    <div class="space-y-1.5">
+                      <Label for="home-name" class="text-[11px]">{{ t('online.name') }}</Label>
+                      <div class="relative">
+                        <UserRound class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          id="home-name"
+                          v-model="netStore.name"
+                          class="h-10 pl-9"
+                          :aria-invalid="nameInvalid"
+                          aria-describedby="home-name-hint"
+                          maxlength="24"
+                          autocomplete="username"
+                          placeholder="Commander"
+                        />
+                      </div>
+                      <p id="home-name-hint" class="text-[10px] text-muted-foreground">{{ t('online.nameHint') }}</p>
+                    </div>
+
+                    <!-- 密码 -->
+                    <div class="space-y-1.5">
+                      <Label for="home-password" class="text-[11px]">{{ t('online.password') }}</Label>
+                      <div class="relative">
+                        <KeyRound class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          id="home-password"
+                          v-model="netStore.password"
+                          :type="showPassword ? 'text' : 'password'"
+                          class="h-10 pl-9 pr-10"
+                          :aria-invalid="passwordInvalid"
+                          aria-describedby="home-password-hint"
+                          autocomplete="current-password"
+                          :placeholder="t('online.passwordHint')"
+                        />
+                        <button
+                          type="button"
+                          class="absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                          :aria-label="showPassword ? t('online.hidePassword') : t('online.showPassword')"
+                          :title="showPassword ? t('online.hidePassword') : t('online.showPassword')"
+                          @click="showPassword = !showPassword"
+                        >
+                          <EyeOff v-if="showPassword" class="h-3.5 w-3.5" />
+                          <Eye v-else class="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <p
+                        id="home-password-hint"
+                        class="flex items-start gap-1.5 text-[10px] leading-relaxed"
+                        :class="passwordInvalid ? 'text-destructive' : 'text-muted-foreground'"
+                      >
+                        <ShieldCheck
+                          v-if="netStore.tokenUsable && !passwordInvalid"
+                          class="mt-0.5 h-3 w-3 shrink-0 text-emerald-500"
+                        />
+                        <KeyRound v-else class="mt-0.5 h-3 w-3 shrink-0" />
+                        <span>
+                          {{
+                            passwordInvalid
+                              ? t('online.passwordHint')
+                              : netStore.tokenUsable
+                                ? t('online.passwordKeep')
+                                : t('online.passwordNew')
+                          }}
+                        </span>
+                      </p>
+                    </div>
+
+                    <!-- 错误提示 -->
+                    <div
+                      v-if="errorText"
+                      :key="errorText"
+                      role="alert"
+                      class="error-banner flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] leading-relaxed text-destructive"
+                    >
+                      <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span class="min-w-0 break-words">{{ errorText }}</span>
+                    </div>
+
+                    <Button
+                      type="submit"
+                      size="lg"
+                      class="group h-11 w-full shadow-lg shadow-primary/10 dark:text-slate-950"
+                      :disabled="netStore.isBusy"
+                    >
+                      <span class="flex w-full items-center gap-2">
+                        <Loader2 v-if="netStore.isBusy" class="h-4 w-4 animate-spin" />
+                        <Link2 v-else class="h-4 w-4" />
+                        <span>{{ netStore.isBusy ? t('online.connecting') : t('online.connect') }}</span>
+                        <ArrowRight class="ml-auto h-4 w-4 opacity-60 transition-transform group-hover:translate-x-0.5" />
+                      </span>
+                    </Button>
+
+                    <div class="space-y-1.5 border-t border-border/60 pt-3 text-[10px] leading-relaxed text-muted-foreground">
+                      <p class="flex items-start gap-1.5">
+                        <Info class="mt-0.5 h-3 w-3 shrink-0" />
+                        <span>{{ t('online.loginHint') }}</span>
+                      </p>
+                      <p class="flex items-start gap-1.5">
+                        <HardDrive class="mt-0.5 h-3 w-3 shrink-0" />
+                        <span>{{ t('online.backupHint') }}</span>
+                      </p>
+                    </div>
+                  </form>
+                </template>
+
+                <!-- 已启用联机 -->
+                <template v-else>
+                  <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                      <h2 class="flex items-center gap-2 text-lg font-semibold">
+                        <Loader2 v-if="netStore.isBusy" class="h-4 w-4 animate-spin text-primary" />
+                        <Wifi v-else-if="netStore.isOnline" class="h-4 w-4 text-emerald-500" />
+                        <WifiOff v-else class="h-4 w-4 text-muted-foreground" />
+                        {{ statusText }}
+                      </h2>
+                      <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
+                        {{
+                          netStore.isBusy
+                            ? t('online.secureConnecting')
+                            : netStore.isOnline
+                              ? t('online.onlineHint')
+                              : t('online.sessionClosed')
+                        }}
+                      </p>
+                    </div>
+                    <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                      <Globe2 class="h-4 w-4" />
+                    </span>
+                  </div>
+
+                  <div class="mt-5 space-y-2 rounded-xl border border-border/70 bg-muted/25 p-3 text-xs">
+                    <div class="flex items-center justify-between gap-3">
+                      <span class="text-muted-foreground">{{ t('online.player') }}</span>
+                      <span class="truncate font-medium">{{ netStore.name || netStore.playerId || '-' }}</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-3">
+                      <span class="text-muted-foreground">{{ t('online.server') }}</span>
+                      <span class="truncate font-mono text-[10px]">{{ netStore.serverUrl }}</span>
+                    </div>
+                    <div v-if="netStore.players.length" class="flex items-center justify-between gap-3">
+                      <span class="text-muted-foreground">{{ t('online.players') }}</span>
+                      <span class="tabular-nums">{{ netStore.playerCount }} / {{ netStore.totalPlayerCount }}</span>
+                    </div>
+                  </div>
+
+                  <div
+                    v-if="errorText"
+                    :key="errorText"
+                    role="alert"
+                    class="error-banner mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] leading-relaxed text-destructive"
+                  >
+                    <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span class="min-w-0 break-words">{{ errorText }}</span>
+                  </div>
+
+                  <div class="mt-5 flex gap-2">
+                    <Button
+                      size="lg"
+                      class="group h-11 flex-1 shadow-lg shadow-primary/10 dark:text-slate-950"
+                      :disabled="!netStore.isOnline"
+                      @click="enterOnline"
+                    >
+                      <span class="flex w-full items-center gap-2">
+                        <Loader2 v-if="netStore.isBusy" class="h-4 w-4 animate-spin" />
+                        <Play v-else class="h-4 w-4" />
+                        <span>{{ netStore.isOnline ? t('online.enterGame') : statusText }}</span>
+                        <ArrowRight
+                          v-if="netStore.isOnline"
+                          class="ml-auto h-4 w-4 opacity-60 transition-transform group-hover:translate-x-0.5"
+                        />
+                      </span>
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      class="h-11 px-3"
+                      :title="t('online.disconnect')"
+                      :aria-label="t('online.disconnect')"
+                      @click="handleDisconnect"
+                    >
+                      <Power class="h-4 w-4" />
+                    </Button>
+                  </div>
+                </template>
+              </div>
+            </Transition>
+
+            <!-- 底部 -->
+            <div class="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-8 px-2 text-[10px] text-muted-foreground hover:text-foreground"
+                @click="showPrivacyDialog = true"
+              >
+                <Shield class="mr-1.5 h-3.5 w-3.5" />
+                {{ t('settings.privacyPolicy') }}
+              </Button>
+              <span class="font-mono text-[9px] uppercase tracking-[0.2em] text-muted-foreground/50">
+                LOCAL-FIRST / NO TELEMETRY
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
 
     <!-- 隐私协议弹窗 -->
     <PrivacyDialog v-model:open="showPrivacyDialog" />
@@ -132,23 +475,23 @@
             {{ t('home.privacyAgreementDesc') }}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <div class="my-4 max-h-48 overflow-y-auto text-sm text-muted-foreground border rounded-lg p-3">
+        <div class="my-4 max-h-48 overflow-y-auto rounded-lg border p-3 text-sm text-muted-foreground">
           <p>{{ t('privacy.sections.introduction.content') }}</p>
           <p class="mt-2">{{ t('privacy.sections.dataCollection.content') }}</p>
           <p class="mt-2">{{ t('privacy.sections.thirdParty.content') }}</p>
         </div>
-        <div class="flex items-center gap-2 mb-4">
+        <div class="mb-4 flex flex-wrap items-center gap-2">
           <Checkbox id="privacy-agree" v-model="privacyAgreed" />
-          <label for="privacy-agree" class="text-sm cursor-pointer">
+          <label for="privacy-agree" class="cursor-pointer text-sm">
             {{ t('home.agreeToPrivacy') }}
-            <Button variant="link" class="p-0 h-auto text-sm" @click.prevent="showPrivacyDialog = true">
-              {{ t('home.viewFullPolicy') }}
-            </Button>
           </label>
+          <Button variant="link" class="h-auto p-0 text-sm" @click.prevent="showPrivacyDialog = true">
+            {{ t('home.viewFullPolicy') }}
+          </Button>
         </div>
         <AlertDialogFooter>
           <AlertDialogCancel @click="privacyAgreed = false">{{ t('common.cancel') }}</AlertDialogCancel>
-          <AlertDialogAction :disabled="!privacyAgreed" @click="confirmAgreement">
+          <AlertDialogAction class="dark:text-slate-950" :disabled="!privacyAgreed" @click="confirmAgreement">
             {{ t('home.agreeAndStart') }}
           </AlertDialogAction>
         </AlertDialogFooter>
@@ -158,7 +501,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, watch } from 'vue'
+  import { computed, nextTick, ref, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { hasLocalSave, useGameStore } from '@/stores/gameStore'
   import { defaultServerUrl, useNetStore } from '@/stores/netStore'
@@ -166,7 +509,6 @@
   import { describeNetError, describeNetStatus } from '@/net/messages'
   import { Button } from '@/components/ui/button'
   import { Badge } from '@/components/ui/badge'
-  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
   import { Input } from '@/components/ui/input'
   import { Label } from '@/components/ui/label'
   import {
@@ -180,16 +522,41 @@
     AlertDialogTitle
   } from '@/components/ui/alert-dialog'
   import { Checkbox } from '@/components/ui/checkbox'
-  import { Rocket, Globe2, Shield, Link2, Play, Power } from 'lucide-vue-next'
+  import {
+    AlertTriangle,
+    ArrowRight,
+    Eye,
+    EyeOff,
+    Globe2,
+    HardDrive,
+    Info,
+    KeyRound,
+    Link2,
+    Loader2,
+    Play,
+    Power,
+    Rocket,
+    Server,
+    Shield,
+    ShieldCheck,
+    UserRound,
+    Wifi,
+    WifiOff
+  } from 'lucide-vue-next'
   import PrivacyDialog from '@/components/dialogs/PrivacyDialog.vue'
   import BrandLogo from '@/components/common/BrandLogo.vue'
   import { APP_TITLE } from '@/config/brand'
+
+  type AccessMode = 'single' | 'online'
 
   const router = useRouter()
   const gameStore = useGameStore()
   const netStore = useNetStore()
   const { t } = useI18n()
   const defaultUrl = defaultServerUrl()
+
+  const mode = ref<AccessMode>(netStore.enabled ? 'online' : 'single')
+  const showPassword = ref(false)
 
   const showPrivacyDialog = ref(false)
   const showAgreementDialog = ref(false)
@@ -203,12 +570,83 @@
   const statusText = computed(() => describeNetStatus(netStore.status, t))
   const errorText = computed(() => describeNetError(netStore.error, t, netStore.serverUrl))
 
-  const statusVariant = computed<'default' | 'secondary' | 'destructive' | 'outline'>(() => {
-    if (netStore.status === 'online') return 'default'
-    if (netStore.status === 'error') return 'destructive'
-    if (netStore.isBusy) return 'secondary'
-    return 'outline'
+  const statusBadgeClass = computed(() => {
+    if (netStore.status === 'online') return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+    if (netStore.status === 'error') return 'border-destructive/40 bg-destructive/10 text-destructive'
+    if (netStore.isBusy) return 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+    return 'text-muted-foreground'
   })
+
+  const serverInvalid = computed(
+    () => netStore.error === 'invalid_url' || netStore.error === 'connection_failed'
+  )
+  const nameInvalid = computed(() => netStore.error === 'auth:name_taken')
+  const passwordInvalid = computed(
+    () => netStore.error === 'auth:password_required' || netStore.error === 'auth:wrong_password'
+  )
+
+  const modeTabs = computed(() => [
+    {
+      value: 'single' as const,
+      label: t('home.modeSingle'),
+      icon: Rocket,
+      dot: hasLocalSave.value ? 'bg-emerald-500' : 'bg-amber-400'
+    },
+    {
+      value: 'online' as const,
+      label: t('home.modeOnline'),
+      icon: Globe2,
+      dot: netStore.isOnline
+        ? 'bg-emerald-500'
+        : netStore.isBusy
+          ? 'bg-amber-400 animate-pulse'
+          : netStore.status === 'error'
+            ? 'bg-destructive'
+            : 'bg-muted-foreground/40'
+    }
+  ])
+
+  watch(
+    () => netStore.enabled,
+    enabled => {
+      if (enabled) mode.value = 'online'
+    }
+  )
+
+  watch(mode, value => {
+    if (value === 'single') showPassword.value = false
+  })
+
+  // 用户修改输入时清掉对应的字段级错误，服务端错误保留到下次提交
+  watch(
+    () => netStore.serverUrl,
+    () => {
+      if (serverInvalid.value) netStore.error = ''
+    }
+  )
+  watch(
+    () => netStore.name,
+    () => {
+      if (nameInvalid.value) netStore.error = ''
+    }
+  )
+  watch(
+    () => netStore.password,
+    () => {
+      if (passwordInvalid.value) netStore.error = ''
+    }
+  )
+
+  function setMode(next: AccessMode, focus = false) {
+    mode.value = next
+    if (focus) {
+      void nextTick(() => document.getElementById(`mode-tab-${next}`)?.focus())
+    }
+  }
+
+  function focusField(id: string) {
+    void nextTick(() => document.getElementById(id)?.focus())
+  }
 
   /** 同意隐私协议后的统一入口 */
   const requireAgreement = (action: 'single' | 'online' | 'enter'): boolean => {
@@ -246,13 +684,16 @@
   }
 
   const handleConnect = () => {
-    if (netStore.status === 'connecting') return
-    if (!netStore.serverUrl.trim()) {
+    if (netStore.isBusy) return
+    const url = netStore.serverUrl.trim()
+    if (!url || !/^wss?:\/\//.test(url)) {
       netStore.error = 'invalid_url'
+      focusField('home-server')
       return
     }
     if (!netStore.tokenUsable && netStore.password.trim().length < 4) {
       netStore.error = 'auth:password_required'
+      focusField('home-password')
       return
     }
     if (!requireAgreement('online')) return
@@ -291,22 +732,204 @@
       }
     }
   )
-
 </script>
 
 <style scoped>
-  .animate-fade-in {
-    animation: fadeIn 0.5s ease-out;
+  .home-shell {
+    background:
+      radial-gradient(1100px 720px at 12% 6%, color-mix(in oklab, var(--primary) 11%, transparent), transparent 62%),
+      radial-gradient(900px 620px at 92% 92%, color-mix(in oklab, #f7bb83 13%, transparent), transparent 58%),
+      var(--background);
   }
 
-  @keyframes fadeIn {
+  .home-grid {
+    background-image:
+      linear-gradient(to right, color-mix(in oklab, var(--border) 60%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in oklab, var(--border) 60%, transparent) 1px, transparent 1px);
+    background-size: 52px 52px;
+    -webkit-mask-image: radial-gradient(ellipse 75% 70% at 50% 45%, #000 20%, transparent 78%);
+    mask-image: radial-gradient(ellipse 75% 70% at 50% 45%, #000 20%, transparent 78%);
+    opacity: 0.6;
+  }
+
+  .home-scanlines {
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0 3px,
+      color-mix(in oklab, var(--foreground) 4%, transparent) 3px 4px
+    );
+    -webkit-mask-image: radial-gradient(ellipse 70% 65% at 50% 50%, #000, transparent 80%);
+    mask-image: radial-gradient(ellipse 70% 65% at 50% 50%, #000, transparent 80%);
+    opacity: 0.35;
+  }
+
+  .telemetry-card {
+    min-width: 0;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--border) 75%, transparent);
+    border-radius: calc(var(--radius) + 2px);
+    background: color-mix(in oklab, var(--card) 55%, transparent);
+  }
+
+  .status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.625rem;
+    border: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+    border-radius: 9999px;
+    background: color-mix(in oklab, var(--card) 45%, transparent);
+  }
+
+  .console-card {
+    border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+    background:
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--card) 94%, white 6%),
+        color-mix(in oklab, var(--card) 86%, transparent)
+      );
+    box-shadow:
+      0 32px 80px -34px color-mix(in oklab, var(--primary) 38%, transparent),
+      inset 0 1px 0 color-mix(in oklab, var(--foreground) 5%, transparent);
+    backdrop-filter: blur(20px);
+  }
+
+  .console-card::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklab, var(--primary) 55%, transparent),
+      transparent
+    );
+    opacity: 0.7;
+  }
+
+  .brand-emblem::before {
+    content: '';
+    position: absolute;
+    inset: -14px;
+    border-radius: 9999px;
+    background: radial-gradient(circle, color-mix(in oklab, var(--primary) 22%, transparent), transparent 68%);
+    filter: blur(8px);
+  }
+
+  .brand-ring {
+    position: absolute;
+    inset: -8px;
+    border: 1px solid color-mix(in oklab, var(--primary) 20%, transparent);
+    border-radius: 9999px;
+    pointer-events: none;
+  }
+
+  .brand-ring--outer {
+    inset: -18px;
+    border-style: dashed;
+    border-color: color-mix(in oklab, var(--primary) 14%, transparent);
+    animation: orbit 48s linear infinite;
+  }
+
+  .brand-ring--outer::after {
+    content: '';
+    position: absolute;
+    top: -2px;
+    left: 50%;
+    width: 4px;
+    height: 4px;
+    border-radius: 9999px;
+    background: #f7bb83;
+    box-shadow: 0 0 10px #f7bb83;
+  }
+
+  .console-progress {
+    animation: console-progress 1.1s ease-in-out infinite;
+  }
+
+  .error-banner {
+    animation: error-in 0.24s ease-out both;
+  }
+
+  .reveal {
+    animation: reveal 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .reveal-delay-1 {
+    animation-delay: 0.1s;
+  }
+
+  .console-panel-enter-active,
+  .console-panel-leave-active {
+    transition:
+      opacity 0.18s ease,
+      transform 0.18s ease;
+  }
+
+  .console-panel-enter-from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  .console-panel-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  @keyframes reveal {
     from {
       opacity: 0;
-      transform: translate3d(0, -10px, 0);
+      transform: translateY(14px);
     }
+
     to {
       opacity: 1;
-      transform: translate3d(0, 0, 0);
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes orbit {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes console-progress {
+    0% {
+      transform: translateX(-120%);
+    }
+
+    100% {
+      transform: translateX(420%);
+    }
+  }
+
+  @keyframes error-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .reveal,
+    .reveal-delay-1,
+    .brand-ring--outer,
+    .console-progress,
+    .error-banner {
+      animation: none !important;
+    }
+
+    .console-panel-enter-active,
+    .console-panel-leave-active {
+      transition: none;
     }
   }
 </style>

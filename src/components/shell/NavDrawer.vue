@@ -10,7 +10,7 @@
       </button>
     </div>
 
-    <div class="app-drawer-body" data-tutorial="navigation">
+    <div class="app-drawer-body">
       <div v-if="isBase" class="app-drawer-group" data-tutorial="base-tabs">
         <div class="app-g-tt">基地页签</div>
         <button

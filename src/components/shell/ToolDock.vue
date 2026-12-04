@@ -1,5 +1,5 @@
 <template>
-  <div class="app-tool-dock" data-tutorial="floating-tools" aria-label="工具坞">
+  <div class="app-tool-dock" data-tutorial="tool-dock" aria-label="工具坞">
     <button
       v-for="tool in tools"
       :key="tool.id"

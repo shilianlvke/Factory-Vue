@@ -27,8 +27,8 @@ export interface GuideStep {
   radius?: number
   /** 是否允许点击高亮区（居中卡片恒为 false） */
   interactive?: boolean
-  /** 进入该步前展开桌面侧栏（导航步骤用） */
-  expandSidebar?: boolean
+  /** 进入该步前展开导航抽屉（抽屉内锚点用） */
+  expandDrawer?: boolean
   titleKey: string
   contentKey: string
   tipKey?: string
@@ -58,10 +58,8 @@ export const GUIDE_STEPS: GuideStep[] = [
     id: 'nav',
     route: '/overview',
     target: '[data-tutorial="navigation"]',
-    mobileTarget: '[data-tutorial="mobile-menu"]',
     placement: 'right',
     interactive: true,
-    expandSidebar: true,
     titleKey: 'guide.nav.title',
     contentKey: 'guide.nav.content'
   },
@@ -72,7 +70,7 @@ export const GUIDE_STEPS: GuideStep[] = [
     target: '[data-tutorial="base-tabs"]',
     placement: 'right',
     interactive: true,
-    expandSidebar: true,
+    expandDrawer: true,
     titleKey: 'guide.baseTabs.title',
     contentKey: 'guide.baseTabs.content'
   },
@@ -93,7 +91,7 @@ export const GUIDE_STEPS: GuideStep[] = [
     id: 'tools',
     route: '/base',
     tab: 'factory',
-    target: '[data-tutorial="floating-tools"]',
+    target: '[data-tutorial="tool-dock"]',
     placement: 'left',
     interactive: true,
     titleKey: 'guide.tools.title',

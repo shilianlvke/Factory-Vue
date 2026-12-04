@@ -1,5 +1,5 @@
 <template>
-  <nav class="app-rail" :inert="ui.sideOverlayOpen" aria-label="主导航">
+  <nav class="app-rail" :inert="ui.sideOverlayOpen" aria-label="主导航" data-tutorial="navigation">
     <button class="app-mark" type="button" title="启动台" aria-label="启动台" @click="router.push('/')">
       <Rocket />
     </button>

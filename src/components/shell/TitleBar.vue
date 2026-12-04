@@ -3,7 +3,6 @@
     <button
       type="button"
       class="app-tb-btn"
-      data-tutorial="mobile-menu"
       aria-label="切换导航抽屉"
       title="导航抽屉"
       :aria-expanded="ui.drawerOpen"

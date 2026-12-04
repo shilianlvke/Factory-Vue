@@ -484,9 +484,14 @@
   }
 
   async function prepareContext(current: GuideStep): Promise<void> {
-    if (current.expandSidebar && !ui.mqState.drawer && !ui.drawerOpen) {
-      ui.drawerOpen = true
-      await sleep(280)
+    if (current.expandDrawer) {
+      if (!ui.drawerOpen) {
+        ui.drawerOpen = true
+        await sleep(280)
+      }
+    } else if (ui.drawerOpen && ui.mqState.drawer) {
+      ui.drawerOpen = false
+      await sleep(200)
     }
   }
 

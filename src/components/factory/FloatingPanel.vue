@@ -1,27 +1,4 @@
 <template>
-  <Tooltip>
-    <TooltipTrigger as-child>
-      <Button
-        variant="outline"
-        size="icon"
-        class="relative"
-        :aria-label="label"
-        :aria-expanded="open"
-        @click="toggle(props.id)"
-      >
-        <component :is="icon" class="h-4 w-4" />
-        <Badge
-          v-if="badge"
-          variant="destructive"
-          class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center px-1 text-[10px] tabular-nums"
-        >
-          {{ badge }}
-        </Badge>
-      </Button>
-    </TooltipTrigger>
-    <TooltipContent side="left">{{ title }}<span v-if="shortcut"> ({{ shortcut }})</span></TooltipContent>
-  </Tooltip>
-
   <Teleport to="body">
     <Transition name="factory-float">
       <div
@@ -53,20 +30,15 @@
   import { computed, type Component } from 'vue'
   import { X } from 'lucide-vue-next'
   import { Button } from '@/components/ui/button'
-  import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-  import { Badge } from '@/components/ui/badge'
   import { useFloatingPanel } from '@/composables/useFloatingPanel'
 
   const props = defineProps<{
     id: string
-    label: string
     title: string
     icon: Component
-    badge?: string | number
-    shortcut?: string
   }>()
 
-  const { activeId, toggle, close } = useFloatingPanel()
+  const { activeId, close } = useFloatingPanel()
   const open = computed(() => activeId.value === props.id)
 </script>
 

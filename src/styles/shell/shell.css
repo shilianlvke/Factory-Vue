@@ -1340,6 +1340,24 @@ html[data-material="off"] .app-drawer {
   color: var(--text-3);
 }
 
+.app-main-card:not(.is-login) [data-slot="button"] {
+  border-radius: var(--r-ctl);
+}
+
+.app-main-card:not(.is-login) [data-slot="badge"] {
+  height: auto;
+  min-height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: var(--fs-11);
+  font-weight: 500;
+}
+
+.app-main-card:not(.is-login) :where([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {
+  border-radius: var(--r-ctl);
+  font-size: var(--fs-12);
+}
+
 [data-slot="dialog-overlay"] {
   background: var(--scrim);
 }

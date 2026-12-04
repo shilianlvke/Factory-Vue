@@ -8,7 +8,7 @@
         <TitleBar />
         <QuickActionsBar />
         <div class="app-content">
-          <section class="app-main-card" :inert="ui.rightOpen && ui.mqState.right">
+          <section class="app-main-card" :class="{ 'is-login': route.path === '/' }" :inert="ui.rightOpen && ui.mqState.right">
             <div :class="pageClass">
               <RouterView v-slot="{ Component }">
                 <Transition name="page" mode="out-in">

@@ -1,18 +1,11 @@
 <template>
   <FactoryStatsDialog v-model:open="statsOpen" />
 
-  <FloatingPanel id="equipment" label="工程服装备" title="工程服装备" :icon="Backpack">
+  <FloatingPanel id="equipment" title="工程服装备" :icon="Backpack">
     <FactoryEquipment bare />
   </FloatingPanel>
 
-  <FloatingPanel
-    id="progress"
-    :shortcut="panelKey('progress')"
-    label="进度"
-    title="进度"
-    :icon="ListChecks"
-    :badge="progressBadge || undefined"
-  >
+  <FloatingPanel id="progress" title="进度" :icon="ListChecks">
     <template #toolbar>
       <div class="progress-tabs">
         <button
@@ -34,7 +27,7 @@
     <FactoryLeaderboard v-else bare />
   </FloatingPanel>
 
-  <FloatingPanel id="recipes" :shortcut="panelKey('recipes')" label="配方" title="配方图鉴" :icon="BookOpen">
+  <FloatingPanel id="recipes" title="配方图鉴" :icon="BookOpen">
     <FactoryRecipeCatalog />
   </FloatingPanel>
 
@@ -48,7 +41,7 @@
   import { useGameStore } from '@/stores/gameStore'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { useNetStore } from '@/stores/netStore'
-  import { useFactoryShortcuts, PANEL_SHORTCUTS } from '@/composables/useFactoryShortcuts'
+
   import FloatingPanel from '@/components/factory/FloatingPanel.vue'
   import FactoryStatsDialog from '@/components/factory/FactoryStatsDialog.vue'
   import FactoryEquipment from '@/components/factory/FactoryEquipment.vue'
@@ -62,8 +55,6 @@
   const gameStore = useGameStore()
   const factoryStore = useFactoryStore()
   const netStore = useNetStore()
-  const { preferences } = useFactoryShortcuts()
-
   const progressTab = ref<'campaign' | 'achievements' | 'leaderboard'>('campaign')
   const chatRef = ref<{ setOpen: (value: boolean) => void } | null>(null)
 
@@ -74,17 +65,12 @@
 
   const campaignBadge = computed(() => factoryStore.campaignReady.filter(id => !factoryStore.campaignClaimed.includes(id)).length)
   const achievementBadge = computed(() => Math.max(0, factoryStore.achievements.length - (gameStore.achievementSeen ?? 0)))
-  const progressBadge = computed(() => campaignBadge.value + achievementBadge.value)
 
   const progressTabs = computed(() => [
     { id: 'campaign' as const, label: '任务', icon: ScrollText, badge: campaignBadge.value || undefined },
     { id: 'achievements' as const, label: '成就', icon: Award, badge: achievementBadge.value || undefined },
     { id: 'leaderboard' as const, label: '排行', icon: Trophy, badge: undefined }
   ])
-
-  function panelKey(id: typeof PANEL_SHORTCUTS[number]['id']): string {
-    return preferences.value.panelsEnabled ? preferences.value.keys[id] : ''
-  }
 
   watch(
     () => ui.activeTool,

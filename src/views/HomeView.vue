@@ -137,7 +137,7 @@
 
             <!-- 模式切换 -->
             <div
-              class="relative mt-5 grid grid-cols-2 rounded-xl border border-border/70 bg-muted/40 p-1"
+              class="relative mt-4 grid grid-cols-2 rounded-xl border border-border/70 bg-muted/40 p-1"
               role="tablist"
               :aria-label="t('home.accessMode')"
             >
@@ -169,7 +169,7 @@
             <Transition name="console-panel" mode="out-in">
               <!-- 单机 -->
               <div v-if="mode === 'single'" key="single" role="tabpanel" aria-labelledby="mode-tab-single" class="login-panel">
-                <div class="flex items-start justify-between gap-3">
+                <div class="login-panel-head flex items-start justify-between gap-3">
                   <div class="min-w-0">
                     <h2 class="text-lg font-semibold">{{ t('home.modeSingle') }}</h2>
                     <p class="mt-1 text-xs leading-relaxed text-muted-foreground">{{ t('home.modeSingleDesc') }}</p>
@@ -179,49 +179,51 @@
                   </span>
                 </div>
 
-                <div class="mt-5 flex items-center gap-3 rounded-xl border border-border/70 bg-muted/25 p-3">
-                  <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-background text-muted-foreground shadow-sm">
-                    <HardDrive class="h-4 w-4" />
-                  </span>
-                  <div class="min-w-0 flex-1">
-                    <div class="font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
-                      {{ t('home.localArchive') }}
+                <div class="login-panel-main">
+                  <div class="mt-5 flex items-center gap-3 rounded-xl border border-border/70 bg-muted/25 p-3">
+                    <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-background text-muted-foreground shadow-sm">
+                      <HardDrive class="h-4 w-4" />
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <div class="font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
+                        {{ t('home.localArchive') }}
+                      </div>
+                      <div class="mt-0.5 truncate text-sm font-medium">
+                        {{ hasLocalSave ? t('home.archiveDetected') : t('home.archiveNew') }}
+                      </div>
                     </div>
-                    <div class="mt-0.5 truncate text-sm font-medium">
-                      {{ hasLocalSave ? t('home.archiveDetected') : t('home.archiveNew') }}
-                    </div>
+                    <span class="rounded border px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
+                      {{ hasLocalSave ? 'SAVE' : 'NEW' }}
+                    </span>
                   </div>
-                  <span class="rounded border px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
-                    {{ hasLocalSave ? 'SAVE' : 'NEW' }}
-                  </span>
-                </div>
 
-                <div
-                  v-if="netStore.enabled"
-                  class="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300"
-                >
-                  <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{{ t('home.modeSingleLocked') }}</span>
-                </div>
+                  <div
+                    v-if="netStore.enabled"
+                    class="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300"
+                  >
+                    <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>{{ t('home.modeSingleLocked') }}</span>
+                  </div>
 
-                <Button
-                  size="lg"
-                  class="primary-action group mt-5 h-11 w-full shadow-lg shadow-primary/10"
-                  :disabled="netStore.enabled"
-                  @click="enterSinglePlayer"
-                >
-                  <span class="flex w-full items-center gap-2">
-                    <Rocket class="h-4 w-4" />
-                    <span>{{ hasLocalSave ? t('home.modeContinue') : t('home.startGame') }}</span>
-                    <ArrowRight class="ml-auto h-4 w-4 opacity-60 transition-transform group-hover:translate-x-0.5" />
-                  </span>
-                </Button>
+                  <Button
+                    size="lg"
+                    class="primary-action group mt-5 h-11 w-full shadow-lg shadow-primary/10"
+                    :disabled="netStore.enabled"
+                    @click="enterSinglePlayer"
+                  >
+                    <span class="flex w-full items-center gap-2">
+                      <Rocket class="h-4 w-4" />
+                      <span>{{ hasLocalSave ? t('home.modeContinue') : t('home.startGame') }}</span>
+                      <ArrowRight class="ml-auto h-4 w-4 opacity-60 transition-transform group-hover:translate-x-0.5" />
+                    </span>
+                  </Button>
+                </div>
               </div>
 
               <!-- 联机 -->
               <div v-else key="online" role="tabpanel" aria-labelledby="mode-tab-online" class="login-panel">
                 <template v-if="!netStore.enabled">
-                  <div class="flex items-start justify-between gap-3">
+                  <div class="login-panel-head flex items-start justify-between gap-3">
                     <div class="min-w-0">
                       <h2 class="text-lg font-semibold">{{ t('online.loginTitle') }}</h2>
                       <p class="mt-1 text-xs leading-relaxed text-muted-foreground">{{ t('home.modeOnlineDesc') }}</p>
@@ -231,87 +233,85 @@
                     </span>
                   </div>
 
-                  <form class="mt-5 space-y-4" novalidate @submit.prevent="handleConnect">
-                    <!-- 服务器 -->
-                    <div class="space-y-1.5">
-                      <div class="flex items-center justify-between gap-2">
-                        <Label for="home-server" class="text-[11px]">{{ t('online.server') }}</Label>
-                        <button
-                          type="button"
-                          class="rounded text-[10px] font-medium text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                          @click="netStore.serverUrl = defaultUrl"
-                        >
-                          {{ t('online.useCurrentAddress') }}
-                        </button>
+                  <div class="login-panel-main">
+                    <form class="mt-4 space-y-3" novalidate @submit.prevent="handleConnect">
+                      <!-- 服务器 -->
+                      <div class="space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                          <Label for="home-server" class="text-[11px]">{{ t('online.server') }}</Label>
+                          <button
+                            type="button"
+                            class="rounded text-[10px] font-medium text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                            @click="netStore.serverUrl = defaultUrl"
+                          >
+                            {{ t('online.useCurrentAddress') }}
+                          </button>
+                        </div>
+                        <div class="relative">
+                          <Server class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                          <Input
+                            id="home-server"
+                            v-model="netStore.serverUrl"
+                            class="h-9 pl-9 font-mono text-xs"
+                            :aria-invalid="serverInvalid"
+                            :aria-describedby="serverInvalid ? 'home-server-hint' : undefined"
+                            placeholder="ws://localhost:25122/ws"
+                            inputmode="url"
+                            spellcheck="false"
+                            autocapitalize="off"
+                          />
+                        </div>
+                        <p v-if="serverInvalid" id="home-server-hint" class="text-[10px] text-destructive">
+                          {{ t('online.serverFormat') }}
+                        </p>
                       </div>
-                      <div class="relative">
-                        <Server class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                        <Input
-                          id="home-server"
-                          v-model="netStore.serverUrl"
-                          class="h-10 pl-9 font-mono text-xs"
-                          :aria-invalid="serverInvalid"
-                          aria-describedby="home-server-hint"
-                          placeholder="ws://localhost:25122/ws"
-                          inputmode="url"
-                          spellcheck="false"
-                          autocapitalize="off"
-                        />
-                      </div>
-                      <p
-                        id="home-server-hint"
-                        class="text-[10px]"
-                        :class="serverInvalid ? 'text-destructive' : 'text-muted-foreground'"
-                      >
-                        {{ t('online.serverFormat') }}
-                      </p>
-                    </div>
 
-                    <!-- 呼号 -->
-                    <div class="space-y-1.5">
-                      <Label for="home-name" class="text-[11px]">{{ t('online.name') }}</Label>
-                      <div class="relative">
-                        <UserRound class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                        <Input
-                          id="home-name"
-                          v-model="netStore.name"
-                          class="h-10 pl-9"
-                          :aria-invalid="nameInvalid"
-                          aria-describedby="home-name-hint"
-                          maxlength="24"
-                          autocomplete="username"
-                          placeholder="Commander"
-                        />
+                      <!-- 呼号 / 密码 -->
+                      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div class="space-y-1.5">
+                          <Label for="home-name" class="text-[11px]">{{ t('online.name') }}</Label>
+                          <div class="relative">
+                            <UserRound class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                            <Input
+                              id="home-name"
+                              v-model="netStore.name"
+                              class="h-9 pl-9"
+                              :aria-invalid="nameInvalid"
+                              maxlength="24"
+                              autocomplete="username"
+                              placeholder="Commander"
+                            />
+                          </div>
+                        </div>
+                        <div class="space-y-1.5">
+                          <Label for="home-password" class="text-[11px]">{{ t('online.password') }}</Label>
+                          <div class="relative">
+                            <KeyRound class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                            <Input
+                              id="home-password"
+                              v-model="netStore.password"
+                              :type="showPassword ? 'text' : 'password'"
+                              class="h-9 pl-9 pr-9"
+                              :aria-invalid="passwordInvalid"
+                              aria-describedby="home-password-hint"
+                              autocomplete="current-password"
+                              :placeholder="t('online.passwordHint')"
+                            />
+                            <button
+                              type="button"
+                              class="absolute right-1 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                              :aria-label="showPassword ? t('online.hidePassword') : t('online.showPassword')"
+                              :title="showPassword ? t('online.hidePassword') : t('online.showPassword')"
+                              @click="showPassword = !showPassword"
+                            >
+                              <EyeOff v-if="showPassword" class="h-3.5 w-3.5" />
+                              <Eye v-else class="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                      <p id="home-name-hint" class="text-[10px] text-muted-foreground">{{ t('online.nameHint') }}</p>
-                    </div>
 
-                    <!-- 密码 -->
-                    <div class="space-y-1.5">
-                      <Label for="home-password" class="text-[11px]">{{ t('online.password') }}</Label>
-                      <div class="relative">
-                        <KeyRound class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                        <Input
-                          id="home-password"
-                          v-model="netStore.password"
-                          :type="showPassword ? 'text' : 'password'"
-                          class="h-10 pl-9 pr-10"
-                          :aria-invalid="passwordInvalid"
-                          aria-describedby="home-password-hint"
-                          autocomplete="current-password"
-                          :placeholder="t('online.passwordHint')"
-                        />
-                        <button
-                          type="button"
-                          class="absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                          :aria-label="showPassword ? t('online.hidePassword') : t('online.showPassword')"
-                          :title="showPassword ? t('online.hidePassword') : t('online.showPassword')"
-                          @click="showPassword = !showPassword"
-                        >
-                          <EyeOff v-if="showPassword" class="h-3.5 w-3.5" />
-                          <Eye v-else class="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                      <!-- 密码提示 -->
                       <p
                         id="home-password-hint"
                         class="flex items-start gap-1.5 text-[10px] leading-relaxed"
@@ -332,49 +332,38 @@
                           }}
                         </span>
                       </p>
-                    </div>
 
-                    <!-- 错误提示 -->
-                    <div
-                      v-if="errorText"
-                      :key="errorText"
-                      role="alert"
-                      class="error-banner flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] leading-relaxed text-destructive"
-                    >
-                      <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      <span class="min-w-0 break-words">{{ errorText }}</span>
-                    </div>
+                      <!-- 错误提示 -->
+                      <div
+                        v-if="errorText"
+                        :key="errorText"
+                        role="alert"
+                        class="error-banner flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] leading-relaxed text-destructive"
+                      >
+                        <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <span class="min-w-0 break-words">{{ errorText }}</span>
+                      </div>
 
-                    <Button
-                      type="submit"
-                      size="lg"
-                      class="primary-action group h-11 w-full shadow-lg shadow-primary/10"
-                      :disabled="netStore.isBusy"
-                    >
-                      <span class="flex w-full items-center gap-2">
-                        <Loader2 v-if="netStore.isBusy" class="h-4 w-4 animate-spin" />
-                        <Link2 v-else class="h-4 w-4" />
-                        <span>{{ netStore.isBusy ? t('online.connecting') : t('online.connect') }}</span>
-                        <ArrowRight class="ml-auto h-4 w-4 opacity-60 transition-transform group-hover:translate-x-0.5" />
-                      </span>
-                    </Button>
-
-                    <div class="space-y-1.5 border-t border-border/60 pt-3 text-[10px] leading-relaxed text-muted-foreground">
-                      <p class="flex items-start gap-1.5">
-                        <Info class="mt-0.5 h-3 w-3 shrink-0" />
-                        <span>{{ t('online.loginHint') }}</span>
-                      </p>
-                      <p class="flex items-start gap-1.5">
-                        <HardDrive class="mt-0.5 h-3 w-3 shrink-0" />
-                        <span>{{ t('online.backupHint') }}</span>
-                      </p>
-                    </div>
-                  </form>
+                      <Button
+                        type="submit"
+                        size="lg"
+                        class="primary-action group h-11 w-full shadow-lg shadow-primary/10"
+                        :disabled="netStore.isBusy"
+                      >
+                        <span class="flex w-full items-center gap-2">
+                          <Loader2 v-if="netStore.isBusy" class="h-4 w-4 animate-spin" />
+                          <Link2 v-else class="h-4 w-4" />
+                          <span>{{ netStore.isBusy ? t('online.connecting') : t('online.connect') }}</span>
+                          <ArrowRight class="ml-auto h-4 w-4 opacity-60 transition-transform group-hover:translate-x-0.5" />
+                        </span>
+                      </Button>
+                    </form>
+                  </div>
                 </template>
 
                 <!-- 已启用联机 -->
                 <template v-else>
-                  <div class="flex items-start justify-between gap-3">
+                  <div class="login-panel-head flex items-start justify-between gap-3">
                     <div class="min-w-0">
                       <h2 class="flex items-center gap-2 text-lg font-semibold">
                         <Loader2 v-if="netStore.isBusy" class="h-4 w-4 animate-spin text-primary" />
@@ -397,65 +386,67 @@
                     </span>
                   </div>
 
-                  <div class="mt-5 space-y-2 rounded-xl border border-border/70 bg-muted/25 p-3 text-xs">
-                    <div class="flex items-center justify-between gap-3">
-                      <span class="text-muted-foreground">{{ t('online.player') }}</span>
-                      <span class="truncate font-medium">{{ netStore.name || netStore.playerId || '-' }}</span>
+                  <div class="login-panel-main">
+                    <div class="mt-5 space-y-2 rounded-xl border border-border/70 bg-muted/25 p-3 text-xs">
+                      <div class="flex items-center justify-between gap-3">
+                        <span class="text-muted-foreground">{{ t('online.player') }}</span>
+                        <span class="truncate font-medium">{{ netStore.name || netStore.playerId || '-' }}</span>
+                      </div>
+                      <div class="flex items-center justify-between gap-3">
+                        <span class="text-muted-foreground">{{ t('online.server') }}</span>
+                        <span class="truncate font-mono text-[10px]">{{ netStore.serverUrl }}</span>
+                      </div>
+                      <div v-if="netStore.players.length" class="flex items-center justify-between gap-3">
+                        <span class="text-muted-foreground">{{ t('online.players') }}</span>
+                        <span class="tabular-nums">{{ netStore.playerCount }} / {{ netStore.totalPlayerCount }}</span>
+                      </div>
                     </div>
-                    <div class="flex items-center justify-between gap-3">
-                      <span class="text-muted-foreground">{{ t('online.server') }}</span>
-                      <span class="truncate font-mono text-[10px]">{{ netStore.serverUrl }}</span>
-                    </div>
-                    <div v-if="netStore.players.length" class="flex items-center justify-between gap-3">
-                      <span class="text-muted-foreground">{{ t('online.players') }}</span>
-                      <span class="tabular-nums">{{ netStore.playerCount }} / {{ netStore.totalPlayerCount }}</span>
-                    </div>
-                  </div>
 
-                  <div
-                    v-if="errorText"
-                    :key="errorText"
-                    role="alert"
-                    class="error-banner mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] leading-relaxed text-destructive"
-                  >
-                    <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <span class="min-w-0 break-words">{{ errorText }}</span>
-                  </div>
+                    <div
+                      v-if="errorText"
+                      :key="errorText"
+                      role="alert"
+                      class="error-banner mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] leading-relaxed text-destructive"
+                    >
+                      <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span class="min-w-0 break-words">{{ errorText }}</span>
+                    </div>
 
-                  <div class="mt-5 flex gap-2">
-                    <Button
-                      size="lg"
-                      class="primary-action group h-11 flex-1 shadow-lg shadow-primary/10"
-                      :disabled="!netStore.isOnline"
-                      @click="enterOnline"
-                    >
-                      <span class="flex w-full items-center gap-2">
-                        <Loader2 v-if="netStore.isBusy" class="h-4 w-4 animate-spin" />
-                        <Play v-else class="h-4 w-4" />
-                        <span>{{ netStore.isOnline ? t('online.enterGame') : statusText }}</span>
-                        <ArrowRight
-                          v-if="netStore.isOnline"
-                          class="ml-auto h-4 w-4 opacity-60 transition-transform group-hover:translate-x-0.5"
-                        />
-                      </span>
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="lg"
-                      class="h-11 px-3"
-                      :title="t('online.disconnect')"
-                      :aria-label="t('online.disconnect')"
-                      @click="handleDisconnect"
-                    >
-                      <Power class="h-4 w-4" />
-                    </Button>
+                    <div class="mt-5 flex gap-2">
+                      <Button
+                        size="lg"
+                        class="primary-action group h-11 flex-1 shadow-lg shadow-primary/10"
+                        :disabled="!netStore.isOnline"
+                        @click="enterOnline"
+                      >
+                        <span class="flex w-full items-center gap-2">
+                          <Loader2 v-if="netStore.isBusy" class="h-4 w-4 animate-spin" />
+                          <Play v-else class="h-4 w-4" />
+                          <span>{{ netStore.isOnline ? t('online.enterGame') : statusText }}</span>
+                          <ArrowRight
+                            v-if="netStore.isOnline"
+                            class="ml-auto h-4 w-4 opacity-60 transition-transform group-hover:translate-x-0.5"
+                          />
+                        </span>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="lg"
+                        class="h-11 px-3"
+                        :title="t('online.disconnect')"
+                        :aria-label="t('online.disconnect')"
+                        @click="handleDisconnect"
+                      >
+                        <Power class="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
                 </template>
               </div>
             </Transition>
 
             <!-- 底部 -->
-            <div class="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+            <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
               <Button
                 variant="ghost"
                 size="sm"
@@ -542,7 +533,6 @@
     EyeOff,
     Globe2,
     HardDrive,
-    Info,
     KeyRound,
     Link2,
     Loader2,
@@ -962,14 +952,28 @@
     min-height: 0;
   }
 
+  /* 面板标题固定在标签栏下方，主体在剩余空间内垂直居中，避免内容少的形态底部留白 */
   .login-panel {
-    margin-bottom: auto;
-    padding-top: 1.25rem;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    padding-top: 1rem;
+  }
+
+  .login-panel-head {
+    flex: 0 0 auto;
+  }
+
+  .login-panel-main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: center;
   }
 
   @media (min-width: 1024px) {
     .login-console {
-      min-height: min(720px, calc(100dvh - 3rem));
+      min-height: min(485px, calc(100dvh - 3rem));
     }
   }
 

@@ -401,7 +401,9 @@
   import { useNetStore } from '@/stores/netStore'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { useUiStore } from '@/stores/uiStore'
-  import { usePrefsStore } from '@/stores/prefsStore'
+  import { PREFS_KEY, normalizePrefs, usePrefsStore, type Prefs } from '@/stores/prefsStore'
+  import { normalizeBackgroundPrefs, backgroundToPrefs } from '@/features/background/schema'
+  import { getImageUrl } from '@/features/background/imageStore'
   import type { PowerSourceKey } from '@/types/factory'
   import { useI18n } from '@/composables/useI18n'
   import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -538,7 +540,33 @@
     showPrivacyDialog.value = true
   }
 
-  // 导出数据（包含游戏数据和地图数据）
+  // 导出偏好：只带引用 ID 与名称，不嵌入背景原图/缩略图
+  const prefsForExport = () => ({
+    ...prefs.saved,
+    'background.recent': prefs.saved['background.recent'].map(({ id, name }) => ({ id, name, thumb: '' }))
+  })
+
+  // 导入偏好：校验背景图片引用，IndexedDB 中不存在的 ID 直接清除
+  const applyImportedPrefs = async (raw: unknown): Promise<void> => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return
+    const sanitized = normalizePrefs(raw as Partial<Prefs>)
+    const background = normalizeBackgroundPrefs(sanitized as unknown as Record<string, unknown>)
+    const exists = async (id: string): Promise<boolean> => !!id && !!(await getImageUrl(id))
+    if (background.image && !(await exists(background.image))) background.image = ''
+    const recent: typeof background.recent = []
+    for (const item of background.recent) {
+      if (await exists(item.id)) recent.push(item)
+    }
+    background.recent = recent
+    const images: string[] = []
+    for (const id of background.slideshow.images) {
+      if (await exists(id)) images.push(id)
+    }
+    background.slideshow.images = images
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...sanitized, ...backgroundToPrefs(background) }))
+  }
+
+  // 导出数据（包含游戏数据、地图数据与偏好）
   const handleExport = async () => {
     try {
       isExporting.value = true
@@ -556,7 +584,8 @@
       // 合并数据
       const exportData = {
         game: gameData,
-        universe: universeData || null
+        universe: universeData || null,
+        prefs: prefsForExport()
       }
 
       const fileName = `${APP_ID}-${new Date().toISOString().slice(0, 10)}-${Date.now()}.json`
@@ -592,7 +621,7 @@
   const importData = async (file: File) => {
     try {
       const reader = new FileReader()
-      reader.onload = e => {
+      reader.onload = async e => {
         try {
           const result = e.target?.result
           if (typeof result === 'string') {
@@ -622,6 +651,8 @@
             if (importData.universe) {
               saveStorage.setItem(`${APP_ID}-universe`, importData.universe)
             }
+
+            await applyImportedPrefs(importData.prefs)
 
             toast.success(t('settings.importSuccess'))
             // 延迟刷新页面以让toast显示
@@ -767,7 +798,8 @@
       // 合并数据
       const exportData = {
         game: gameData,
-        universe: universeData || null
+        universe: universeData || null,
+        prefs: prefsForExport()
       }
 
       const jsonString = JSON.stringify(exportData, null, 2)
@@ -804,7 +836,7 @@
       showConfirmDialog.value = true
       gameStore.isPaused = true
 
-      confirmCallback = () => {
+      confirmCallback = async () => {
         try {
           const importData = JSON.parse(result.data!)
 
@@ -818,6 +850,7 @@
             if (importData.universe) {
               saveStorage.setItem(`${APP_ID}-universe`, importData.universe)
             }
+            await applyImportedPrefs(importData.prefs)
           }
 
           toast.success(t('settings.importSuccess'))

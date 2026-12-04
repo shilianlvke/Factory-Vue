@@ -89,7 +89,7 @@ function defaultPrefs(): Prefs {
   }
 }
 
-function normalizePrefs(raw: Partial<Prefs> = {}): Prefs {
+export function normalizePrefs(raw: Partial<Prefs> = {}): Prefs {
   const base = defaultPrefs()
   const next: Prefs = { ...base, ...raw }
   if (!['light', 'dark', 'auto'].includes(next.theme)) next.theme = base.theme

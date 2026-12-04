@@ -507,7 +507,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { hasLocalSave, useGameStore } from '@/stores/gameStore'
   import { defaultServerUrl, useNetStore } from '@/stores/netStore'
@@ -625,6 +625,12 @@
 
   onBeforeUnmount(() => {
     if (pointerRaf) cancelAnimationFrame(pointerRaf)
+  })
+
+  onMounted(() => {
+    // 从游戏内点「主菜单」回来时仍保持联机（暂停菜单），但清掉本机持久化令牌：
+    // 当前页面还能直接「进入游戏」，刷新网页后必须重新输入密码。
+    if (netStore.isOnline) netStore.forgetToken()
   })
 
   // 启动时不再自动联机；有上次登录过的账号则默认停在联机页，方便一键重连

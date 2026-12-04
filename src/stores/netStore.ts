@@ -151,6 +151,8 @@ const restoreLocalSave = (): boolean => {
 /* ------------------------- 模块级（非响应式）资源 ------------------------- */
 
 let client: OnlineClient | null = null
+/** 回到主菜单后抑制令牌回写：保留当前连接，但刷新后必须重新输密码 */
+let suppressTokenPersist = false
 let eventHandler: ((event: EngineEvent) => void) | null = null
 let rejectHandler: ((reason?: string) => void) | null = null
 let errorHandler: ((message: string) => void) | null = null
@@ -248,6 +250,7 @@ export const useNetStore = defineStore('net', {
     /** 连接服务器 */
     connect(): void {
       if (client) return
+      suppressTokenPersist = false
       const url = this.serverUrl.trim()
       if (!/^wss?:\/\//.test(url)) {
         this.error = 'invalid_url'
@@ -330,6 +333,17 @@ export const useNetStore = defineStore('net', {
       client.connect()
     },
 
+    /**
+     * 回到主菜单但不断开当前联机：清掉本机令牌，刷新后必须重新输入密码。
+     * 当前 WebSocket 连接仍保留，页面内点「进入游戏」不会中断。
+     */
+    forgetToken(): void {
+      suppressTokenPersist = true
+      this.token = ''
+      this.password = ''
+      this.persist()
+    },
+
     /** 断开连接（可选择恢复单机存档并刷新页面） */
     disconnect(options: { restoreLocal?: boolean } = {}): void {
       const { restoreLocal = false } = options
@@ -361,7 +375,7 @@ export const useNetStore = defineStore('net', {
     },
 
     persist(): void {
-      const token = client?.currentToken ?? this.token
+      const token = suppressTokenPersist ? this.token : (client?.currentToken ?? this.token)
       if (token) this.token = token
       writeSettings({
         enabled: this.enabled,

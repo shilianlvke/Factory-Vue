@@ -154,6 +154,13 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
   cursor: pointer;
 }
 
+.app-rail-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 .app-rail-dot {
   position: absolute;
   right: 0;

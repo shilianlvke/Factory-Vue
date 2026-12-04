@@ -57,7 +57,7 @@
                 <component :is="currentPage" />
               </div>
 
-              <footer class="sw-foot">
+              <footer v-if="currentMeta.id !== 'profile'" class="sw-foot">
                 <div class="sw-dirty" :class="{ 'is-dirty': prefs.hasDirty }">
                   <span class="sw-dot" aria-hidden="true" />
                   <span>{{ dirtyText }}</span>
@@ -83,6 +83,24 @@
                   保存
                 </SettingsButton>
               </footer>
+
+              <footer v-else class="sw-foot sw-profile-foot">
+                <div class="sw-dirty" :class="{ 'is-dirty': profile.dirty }">
+                  <span class="sw-dot" aria-hidden="true" />
+                  <span>{{ profile.dirty ? '资料有未保存的更改' : '资料已保存' }}</span>
+                </div>
+
+                <Transition name="sw-fade">
+                  <span v-if="savedFlash" class="sw-saved" role="status">已保存</span>
+                </Transition>
+
+                <SettingsButton size="sm" variant="ghost" :disabled="!profile.dirty" @click="profile.resetDraft">
+                  恢复
+                </SettingsButton>
+                <SettingsButton size="sm" variant="primary" :disabled="!profile.dirty" @click="saveProfile">
+                  保存资料
+                </SettingsButton>
+              </footer>
             </div>
           </div>
         </section>
@@ -93,7 +111,7 @@
   <SettingsDialog
     v-model:open="confirmClose"
     title="放弃未保存的更改？"
-    description="关闭设置后，外观、背景与通知的改动将不会保留。"
+    description="关闭设置后，未保存的外观、背景、通知与个人资料改动将不会保留。"
     size="sm"
   >
     <template #footer>
@@ -108,6 +126,8 @@
   import { Search, X } from 'lucide-vue-next'
   import { useUiStore } from '@/stores/uiStore'
   import { NOTIFICATION_KEYS, usePrefsStore } from '@/stores/prefsStore'
+  import { useProfileStore } from '@/stores/profileStore'
+  import ProfilePage from '@/components/settings/pages/ProfilePage.vue'
   import AppearanceSettings from '@/components/settings/AppearanceSettings.vue'
   import BackgroundSettings from '@/features/background/BackgroundSettings.vue'
   import ShortcutsPage from '@/components/settings/pages/ShortcutsPage.vue'
@@ -126,8 +146,10 @@
 
   const ui = useUiStore()
   const prefs = usePrefsStore()
+  const profile = useProfileStore()
 
   const PAGES: Record<SettingsSectionId, Component> = {
+    profile: ProfilePage,
     appearance: AppearanceSettings,
     background: BackgroundSettings,
     display: DisplayPage,
@@ -195,6 +217,7 @@
   })
 
   function isSectionDirty(id: SettingsSectionId): boolean {
+    if (id === 'profile') return profile.dirty
     if (id === 'appearance') return prefs.appearanceDirty
     if (id === 'background') return prefs.backgroundDirty
     if (id === 'notifications') {
@@ -228,6 +251,20 @@
     }, 1800)
   }
 
+  function saveProfile(): void {
+    if (!profile.dirty) return
+    if (!profile.save()) return
+    savedFlash.value = true
+    if (flashTimer) window.clearTimeout(flashTimer)
+    flashTimer = window.setTimeout(() => {
+      savedFlash.value = false
+    }, 1800)
+  }
+
+  watch([() => prefs.hasDirty, () => profile.dirty], ([prefsDirty, profileDirty]) => {
+    if (prefsDirty || profileDirty) savedFlash.value = false
+  })
+
   function discardEdits(): void {
     prefs.discard()
     savedFlash.value = false
@@ -239,7 +276,7 @@
   }
 
   function requestClose(): void {
-    if (prefs.hasDirty) {
+    if (prefs.hasDirty || profile.dirty) {
       confirmClose.value = true
       return
     }
@@ -286,11 +323,13 @@
     if (open) {
       lastFocus = document.activeElement as HTMLElement | null
       prefs.beginEdit()
+      profile.init()
+      profile.beginEdit()
       query.value = ''
       confirmClose.value = false
       savedFlash.value = false
       if (!SETTINGS_SECTIONS.some(section => section.id === ui.settingsSection)) {
-        ui.settingsSection = 'appearance'
+        ui.settingsSection = 'profile'
       }
       await nextTick()
       if (scrollRef.value) scrollRef.value.scrollTop = 0
@@ -301,6 +340,7 @@
     if (wasOpen) {
       setAppInert(false)
       prefs.discard()
+      profile.discard()
       confirmClose.value = false
       savedFlash.value = false
       if (flashTimer) window.clearTimeout(flashTimer)

@@ -9,10 +9,12 @@ import {
   Lightbulb,
   Monitor,
   Palette,
-  Plug
+  Plug,
+  UserRound
 } from 'lucide-vue-next'
 
 export type SettingsSectionId =
+  | 'profile'
   | 'appearance'
   | 'background'
   | 'display'
@@ -34,6 +36,14 @@ export interface SettingsSection {
 }
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
+  {
+    id: 'profile',
+    label: '个人资料',
+    hint: '本机身份、昵称、头像与简介。',
+    group: '账户',
+    icon: UserRound,
+    keywords: '个人 资料 账户 本机 身份 昵称 头像 简介 用户 id 创建时间'
+  },
   {
     id: 'appearance',
     label: '外观',

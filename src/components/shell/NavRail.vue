@@ -26,10 +26,13 @@
       data-account-avatar
       :aria-label="'账户与基座菜单'"
       :aria-expanded="accountOpen"
+      aria-haspopup="menu"
+      aria-controls="account-menu"
       title="账户与基座菜单"
       @click="accountOpen = !accountOpen"
     >
-      {{ initial }}
+      <img v-if="profile.avatarUrl" :src="profile.avatarUrl" alt="" />
+      <template v-else>{{ initial }}</template>
       <span v-if="hasLocalSave" class="app-rail-dot" aria-hidden="true" />
     </button>
     <AccountMenu :open="accountOpen" @close="accountOpen = false" />
@@ -44,21 +47,18 @@
   import { SHELL_NAV } from '@/config/nav'
   import { useUiStore } from '@/stores/uiStore'
   import { useGameStore, hasLocalSave } from '@/stores/gameStore'
-  import { useNetStore } from '@/stores/netStore'
+  import { useProfileStore } from '@/stores/profileStore'
   import AccountMenu from './AccountMenu.vue'
 
   const ui = useUiStore()
   const gameStore = useGameStore()
-  const netStore = useNetStore()
+  const profile = useProfileStore()
   const route = useRoute()
   const router = useRouter()
   const accountOpen = ref(false)
   const navItems = SHELL_NAV
 
-  const initial = computed(() => {
-    const name = netStore.name || gameStore.player.name || 'A'
-    return Array.from(name.trim())[0]?.toUpperCase() || 'A'
-  })
+  const initial = computed(() => profile.initial)
 
   function isActive(path: string): boolean {
     if (path === '/base') return route.path === '/base'

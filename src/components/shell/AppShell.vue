@@ -55,6 +55,7 @@
   import { useUiStore } from '@/stores/uiStore'
   import { useGameRuntime } from '@/composables/useGameRuntime'
   import { useShellShortcuts } from '@/composables/useShellShortcuts'
+  import { useProfileStore } from '@/stores/profileStore'
 
   const ui = useUiStore()
   const route = useRoute()
@@ -65,6 +66,7 @@
 
   useGameRuntime()
   useShellShortcuts()
+  useProfileStore().init()
   ui.initMedia()
 
   const pageClass = computed(() => {

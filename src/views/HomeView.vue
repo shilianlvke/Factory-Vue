@@ -1,12 +1,23 @@
 <template>
   <div class="home-shell relative min-h-[100svh] overflow-x-hidden">
+    <OrbitalBackdrop :dark="isDark" />
+
     <!-- 氛围背景 -->
     <div class="home-grid pointer-events-none absolute inset-0" aria-hidden="true" />
     <div class="home-scanlines pointer-events-none absolute inset-0" aria-hidden="true" />
 
-    <main
-      class="relative z-10 mx-auto flex min-h-[100svh] w-full max-w-6xl flex-col justify-start gap-5 px-4 py-6 sm:gap-8 sm:px-6 sm:py-8 lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(400px,0.95fr)] lg:items-center lg:gap-14 lg:py-12"
+    <div
+      ref="heroRef"
+      class="hero-zone relative"
+      @pointermove="handleHeroPointerMove"
+      @pointerleave="resetHeroPointer"
     >
+      <div class="home-aurora home-aurora--primary" aria-hidden="true" />
+      <div class="home-aurora home-aurora--amber" aria-hidden="true" />
+
+      <main
+        class="hero-main relative z-10 mx-auto flex min-h-[100svh] w-full max-w-6xl flex-col justify-start gap-5 px-4 pt-6 pb-16 sm:gap-8 sm:px-6 sm:pt-8 sm:pb-20 lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(400px,0.95fr)] lg:items-center lg:gap-14 lg:pt-12 lg:pb-24"
+      >
       <!-- 品牌 / 状态区 -->
       <section class="reveal min-w-0 text-center sm:text-left">
         <div
@@ -22,17 +33,9 @@
         </div>
 
         <div class="flex items-center gap-4 sm:gap-5">
-          <div class="brand-emblem relative shrink-0">
-            <span class="brand-ring" aria-hidden="true" />
-            <span class="brand-ring brand-ring--outer" aria-hidden="true" />
-            <div
-              class="relative grid h-16 w-16 place-items-center rounded-2xl border border-primary/15 bg-card/70 shadow-2xl shadow-primary/10 backdrop-blur sm:h-24 sm:w-24 sm:rounded-[1.6rem]"
-            >
-              <BrandLogo class="h-10 w-10 sm:h-[4.5rem] sm:w-[4.5rem]" />
-            </div>
-          </div>
+          <HeroOrbitScene />
 
-          <div class="min-w-0">
+          <div class="hero-copy min-w-0">
             <p class="mb-0.5 font-mono text-[9px] uppercase tracking-[0.32em] text-primary sm:mb-1 sm:text-[10px]">
               {{ t('home.terminal') }}
             </p>
@@ -99,12 +102,20 @@
 
       <!-- 访问终端 -->
       <section class="reveal reveal-delay-1 relative w-full">
-        <div class="console-card relative overflow-hidden rounded-2xl">
-          <div v-if="netStore.isBusy" class="absolute inset-x-0 top-0 h-0.5 overflow-hidden bg-primary/10">
-            <div class="console-progress h-full w-1/3 bg-primary" />
-          </div>
+        <div class="console-frame relative rounded-2xl">
+          <div
+            ref="cardRef"
+            class="console-card relative overflow-hidden rounded-[15px]"
+            @pointermove="handleCardPointerMove"
+            @pointerleave="handleCardPointerLeave"
+          >
+            <div class="console-spotlight" aria-hidden="true" />
 
-          <div class="p-4 sm:p-6">
+            <div v-if="netStore.isBusy" class="absolute inset-x-0 top-0 z-30 h-0.5 overflow-hidden bg-primary/10">
+              <div class="console-progress h-full w-1/3 bg-primary" />
+            </div>
+
+            <div class="relative z-10 p-4 sm:p-6">
             <div class="flex items-center justify-between gap-3">
               <div
                 class="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.24em] text-muted-foreground"
@@ -195,7 +206,7 @@
 
                 <Button
                   size="lg"
-                  class="group mt-5 h-11 w-full shadow-lg shadow-primary/10 dark:text-slate-950"
+                  class="primary-action group mt-5 h-11 w-full shadow-lg shadow-primary/10"
                   :disabled="netStore.enabled"
                   @click="enterSinglePlayer"
                 >
@@ -337,7 +348,7 @@
                     <Button
                       type="submit"
                       size="lg"
-                      class="group h-11 w-full shadow-lg shadow-primary/10 dark:text-slate-950"
+                      class="primary-action group h-11 w-full shadow-lg shadow-primary/10"
                       :disabled="netStore.isBusy"
                     >
                       <span class="flex w-full items-center gap-2">
@@ -414,7 +425,7 @@
                   <div class="mt-5 flex gap-2">
                     <Button
                       size="lg"
-                      class="group h-11 flex-1 shadow-lg shadow-primary/10 dark:text-slate-950"
+                      class="primary-action group h-11 flex-1 shadow-lg shadow-primary/10"
                       :disabled="!netStore.isOnline"
                       @click="enterOnline"
                     >
@@ -458,10 +469,24 @@
                 LOCAL-FIRST / NO TELEMETRY
               </span>
             </div>
+            </div>
           </div>
         </div>
       </section>
-    </main>
+      </main>
+
+      <button
+        type="button"
+        class="scroll-cue absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border/60 bg-card/60 px-3 py-1.5 text-[10px] text-muted-foreground backdrop-blur transition-colors hover:border-primary/40 hover:text-foreground"
+        @click="scrollToBriefing"
+      >
+        <span class="scroll-cue__mouse" aria-hidden="true" />
+        <span>{{ t('home.scrollHint') }}</span>
+        <ChevronDown class="scroll-cue__chevron h-3.5 w-3.5" />
+      </button>
+    </div>
+
+    <HomeBriefing />
 
     <!-- 隐私协议弹窗 -->
     <PrivacyDialog v-model:open="showPrivacyDialog" />
@@ -491,7 +516,7 @@
         </div>
         <AlertDialogFooter>
           <AlertDialogCancel @click="privacyAgreed = false">{{ t('common.cancel') }}</AlertDialogCancel>
-          <AlertDialogAction class="dark:text-slate-950" :disabled="!privacyAgreed" @click="confirmAgreement">
+          <AlertDialogAction class="dialog-primary" :disabled="!privacyAgreed" @click="confirmAgreement">
             {{ t('home.agreeAndStart') }}
           </AlertDialogAction>
         </AlertDialogFooter>
@@ -501,7 +526,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, nextTick, ref, watch } from 'vue'
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { hasLocalSave, useGameStore } from '@/stores/gameStore'
   import { defaultServerUrl, useNetStore } from '@/stores/netStore'
@@ -525,6 +550,7 @@
   import {
     AlertTriangle,
     ArrowRight,
+    ChevronDown,
     Eye,
     EyeOff,
     Globe2,
@@ -544,7 +570,9 @@
     WifiOff
   } from 'lucide-vue-next'
   import PrivacyDialog from '@/components/dialogs/PrivacyDialog.vue'
-  import BrandLogo from '@/components/common/BrandLogo.vue'
+  import OrbitalBackdrop from '@/components/home/OrbitalBackdrop.vue'
+  import HeroOrbitScene from '@/components/home/HeroOrbitScene.vue'
+  import HomeBriefing from '@/components/home/HomeBriefing.vue'
   import { APP_TITLE } from '@/config/brand'
 
   type AccessMode = 'single' | 'online'
@@ -554,6 +582,96 @@
   const netStore = useNetStore()
   const { t } = useI18n()
   const defaultUrl = defaultServerUrl()
+  const isDark = computed(() => gameStore.isDark === 'dark')
+
+  // ------------------------------------------------------------ 3D / 视差 / 光效
+  const heroRef = ref<HTMLElement | null>(null)
+  const cardRef = ref<HTMLElement | null>(null)
+  const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const hoverCapable =
+    typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches
+  let pointerRaf = 0
+  let scrollRaf = 0
+  let tiltRx = 0
+  let tiltRy = 0
+  let shiftX = 0
+  let shiftY = 0
+
+  function handleHeroPointerMove(event: PointerEvent) {
+    if (!hoverCapable || reduceMotion || !heroRef.value) return
+    const rect = heroRef.value.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return
+    const nx = (event.clientX - rect.left) / rect.width - 0.5
+    const ny = (event.clientY - rect.top) / rect.height - 0.5
+    tiltRx = ny * -7
+    tiltRy = nx * 9
+    shiftX = nx * 10
+    shiftY = ny * 8
+    if (pointerRaf) return
+    pointerRaf = requestAnimationFrame(() => {
+      pointerRaf = 0
+      const el = heroRef.value
+      if (!el) return
+      el.style.setProperty('--hero-rx', `${tiltRx.toFixed(2)}deg`)
+      el.style.setProperty('--hero-ry', `${tiltRy.toFixed(2)}deg`)
+      el.style.setProperty('--hero-shift-x', `${shiftX.toFixed(2)}px`)
+      el.style.setProperty('--hero-shift-y', `${shiftY.toFixed(2)}px`)
+    })
+  }
+
+  function resetHeroPointer() {
+    tiltRx = 0
+    tiltRy = 0
+    shiftX = 0
+    shiftY = 0
+    const el = heroRef.value
+    if (!el) return
+    el.style.setProperty('--hero-rx', '0deg')
+    el.style.setProperty('--hero-ry', '0deg')
+    el.style.setProperty('--hero-shift-x', '0px')
+    el.style.setProperty('--hero-shift-y', '0px')
+  }
+
+  function handleCardPointerMove(event: PointerEvent) {
+    if (!hoverCapable || reduceMotion || !cardRef.value) return
+    const rect = cardRef.value.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return
+    cardRef.value.style.setProperty('--spot-x', `${event.clientX - rect.left}px`)
+    cardRef.value.style.setProperty('--spot-y', `${event.clientY - rect.top}px`)
+    cardRef.value.style.setProperty('--spot-opacity', '1')
+  }
+
+  function handleCardPointerLeave() {
+    cardRef.value?.style.setProperty('--spot-opacity', '0')
+  }
+
+  function handleScroll() {
+    if (scrollRaf) return
+    scrollRaf = requestAnimationFrame(() => {
+      scrollRaf = 0
+      heroRef.value?.style.setProperty('--scroll-shift', `${window.scrollY}px`)
+    })
+  }
+
+  function scrollToBriefing() {
+    document.getElementById('briefing')?.scrollIntoView({
+      behavior: reduceMotion ? 'auto' : 'smooth',
+      block: 'start'
+    })
+  }
+
+  onMounted(() => {
+    if (!reduceMotion) {
+      window.addEventListener('scroll', handleScroll, { passive: true })
+      handleScroll()
+    }
+  })
+
+  onBeforeUnmount(() => {
+    window.removeEventListener('scroll', handleScroll)
+    if (pointerRaf) cancelAnimationFrame(pointerRaf)
+    if (scrollRaf) cancelAnimationFrame(scrollRaf)
+  })
 
   const mode = ref<AccessMode>(netStore.enabled ? 'online' : 'single')
   const showPassword = ref(false)
@@ -781,17 +899,116 @@
     background: color-mix(in oklab, var(--card) 45%, transparent);
   }
 
+  .hero-zone {
+    isolation: isolate;
+  }
+
+  .home-aurora {
+    position: absolute;
+    border-radius: 9999px;
+    pointer-events: none;
+    filter: blur(70px);
+    opacity: 0.55;
+    will-change: transform;
+  }
+
+  .home-aurora--primary {
+    top: -18%;
+    left: -12%;
+    width: 34rem;
+    height: 34rem;
+    background: color-mix(in oklab, var(--primary) 20%, transparent);
+    animation: aurora-drift 18s ease-in-out infinite alternate;
+  }
+
+  .home-aurora--amber {
+    right: -10%;
+    bottom: 2%;
+    width: 26rem;
+    height: 26rem;
+    background: color-mix(in oklab, #f7bb83 16%, transparent);
+    animation: aurora-drift 24s ease-in-out -6s infinite alternate-reverse;
+  }
+
+  .hero-copy {
+    transform: translate3d(var(--hero-shift-x, 0px), var(--hero-shift-y, 0px), 0);
+    transition: transform 0.3s ease-out;
+  }
+
+  .scroll-cue {
+    box-shadow: 0 12px 30px -22px color-mix(in oklab, var(--primary) 55%, transparent);
+  }
+
+  .scroll-cue__mouse {
+    position: relative;
+    display: inline-block;
+    width: 14px;
+    height: 22px;
+    border: 1px solid color-mix(in oklab, var(--muted-foreground) 55%, transparent);
+    border-radius: 9999px;
+  }
+
+  .scroll-cue__mouse::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 4px;
+    width: 2px;
+    height: 4px;
+    margin-left: -1px;
+    border-radius: 9999px;
+    background: currentColor;
+    animation: cue-wheel 1.8s ease-in-out infinite;
+  }
+
+  .scroll-cue__chevron {
+    animation: cue-chevron 2.4s ease-in-out infinite;
+  }
+
+  .console-frame {
+    position: relative;
+    padding: 1px;
+    overflow: hidden;
+    border-radius: 1rem;
+    background: var(--card);
+    box-shadow:
+      0 38px 90px -38px color-mix(in oklab, var(--primary) 45%, transparent),
+      0 2px 0 0 color-mix(in oklab, var(--foreground) 3%, transparent);
+    isolation: isolate;
+  }
+
+  .console-frame::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 160%;
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    background: conic-gradient(
+      from 0deg,
+      transparent 0deg 250deg,
+      color-mix(in oklab, var(--primary) 55%, transparent) 292deg,
+      color-mix(in oklab, #f7bb83 42%, transparent) 316deg,
+      transparent 340deg 360deg
+    );
+    animation: frame-spin 16s linear infinite;
+    opacity: 0.75;
+    pointer-events: none;
+  }
+
   .console-card {
+    position: relative;
+    z-index: 1;
     border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+    border-radius: 15px;
     background:
       linear-gradient(
         180deg,
-        color-mix(in oklab, var(--card) 94%, white 6%),
-        color-mix(in oklab, var(--card) 86%, transparent)
+        color-mix(in oklab, var(--card) 96%, white 4%),
+        color-mix(in oklab, var(--card) 92%, transparent)
       );
-    box-shadow:
-      0 32px 80px -34px color-mix(in oklab, var(--primary) 38%, transparent),
-      inset 0 1px 0 color-mix(in oklab, var(--foreground) 5%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in oklab, var(--foreground) 5%, transparent);
     backdrop-filter: blur(20px);
   }
 
@@ -809,40 +1026,30 @@
     opacity: 0.7;
   }
 
-  .brand-emblem::before {
-    content: '';
+  .console-spotlight {
     position: absolute;
-    inset: -14px;
-    border-radius: 9999px;
-    background: radial-gradient(circle, color-mix(in oklab, var(--primary) 22%, transparent), transparent 68%);
-    filter: blur(8px);
-  }
-
-  .brand-ring {
-    position: absolute;
-    inset: -8px;
-    border: 1px solid color-mix(in oklab, var(--primary) 20%, transparent);
-    border-radius: 9999px;
+    inset: 0;
+    z-index: 0;
     pointer-events: none;
+    opacity: var(--spot-opacity, 0);
+    background: radial-gradient(
+      420px circle at var(--spot-x, 50%) var(--spot-y, 0%),
+      color-mix(in oklab, var(--primary) 14%, transparent),
+      transparent 46%
+    );
+    transition: opacity 0.3s ease;
   }
 
-  .brand-ring--outer {
-    inset: -18px;
-    border-style: dashed;
-    border-color: color-mix(in oklab, var(--primary) 14%, transparent);
-    animation: orbit 48s linear infinite;
+  .console-card .primary-action {
+    color: var(--primary-foreground);
   }
 
-  .brand-ring--outer::after {
-    content: '';
-    position: absolute;
-    top: -2px;
-    left: 50%;
-    width: 4px;
-    height: 4px;
-    border-radius: 9999px;
-    background: #f7bb83;
-    box-shadow: 0 0 10px #f7bb83;
+  :global(.dark .console-card .primary-action) {
+    color: #0b1220;
+  }
+
+  :global(.dark .dialog-primary) {
+    color: #0b1220;
   }
 
   .console-progress {
@@ -890,9 +1097,45 @@
     }
   }
 
-  @keyframes orbit {
+  @keyframes frame-spin {
     to {
-      transform: rotate(360deg);
+      transform: translate(-50%, -50%) rotate(360deg);
+    }
+  }
+
+  @keyframes aurora-drift {
+    from {
+      transform: translate3d(-3%, -2%, 0) scale(1);
+    }
+
+    to {
+      transform: translate3d(4%, 3%, 0) scale(1.12);
+    }
+  }
+
+  @keyframes cue-wheel {
+    0%,
+    100% {
+      opacity: 0.35;
+      transform: translateY(0);
+    }
+
+    50% {
+      opacity: 1;
+      transform: translateY(5px);
+    }
+  }
+
+  @keyframes cue-chevron {
+    0%,
+    100% {
+      opacity: 0.55;
+      transform: translateY(0);
+    }
+
+    50% {
+      opacity: 1;
+      transform: translateY(3px);
     }
   }
 
@@ -918,13 +1161,43 @@
     }
   }
 
+  @media (max-width: 639px) {
+    .home-aurora {
+      filter: blur(48px);
+      opacity: 0.42;
+    }
+
+    .home-aurora--primary {
+      top: -10%;
+      left: -28%;
+      width: 22rem;
+      height: 22rem;
+    }
+
+    .home-aurora--amber {
+      right: -22%;
+      width: 18rem;
+      height: 18rem;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .reveal,
     .reveal-delay-1,
-    .brand-ring--outer,
+    .home-aurora,
+    .scroll-cue__chevron,
+    .scroll-cue__mouse::after,
     .console-progress,
     .error-banner {
       animation: none !important;
+    }
+
+    .console-frame::before {
+      animation: none;
+    }
+
+    .hero-copy {
+      transition: none;
     }
 
     .console-panel-enter-active,

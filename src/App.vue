@@ -346,6 +346,7 @@
   import { useGameConfig } from '@/composables/useGameConfig'
   import { TooltipProvider } from '@/components/ui/tooltip'
   import { Button } from '@/components/ui/button'
+  import { Badge } from '@/components/ui/badge'
   import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
   import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
   import { Input } from '@/components/ui/input'

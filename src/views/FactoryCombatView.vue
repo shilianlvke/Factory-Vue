@@ -9,12 +9,6 @@
         <Badge variant="outline" class="text-[10px]">最高可挑战第 {{ cap }} 波</Badge>
         <Badge :variant="battle ? 'default' : 'secondary'" class="text-[10px]">{{ battle ? '战斗中' : '待命' }}</Badge>
       </template>
-      <template #stats>
-        <FactoryMetric label="扰动等级" :value="`${distLevel} / 8`" :icon="Activity" tone="amber" />
-        <FactoryMetric label="可挑战最高波" :value="`第 ${cap} 波`" :icon="Swords" tone="primary" />
-        <FactoryMetric label="防线长度" :value="`${line} 秒`" :icon="Shield" tone="sky" />
-        <FactoryMetric label="累计清波" :value="totalClears" :icon="Trophy" tone="emerald" />
-      </template>
     </FactoryPageHeader>
 
     <div class="grid gap-3 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -132,16 +126,15 @@
 <script setup lang="ts">
   import { computed } from 'vue'
   import { toast } from 'vue-sonner'
-  import { Activity, ListOrdered, Shield, Swords, Trophy } from 'lucide-vue-next'
+  import { ListOrdered, Shield, Swords } from 'lucide-vue-next'
   import { Badge } from '@/components/ui/badge'
   import { Button } from '@/components/ui/button'
   import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
   import { Progress } from '@/components/ui/progress'
   import MaterialToken from '@/components/factory/MaterialToken.vue'
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
-  import FactoryMetric from '@/components/factory/FactoryMetric.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { defenseLine, disturbanceLevel, isElite, isFlood, waveHp } from '@/logic/factory/waves'
+  import { disturbanceLevel, isElite, isFlood, waveHp } from '@/logic/factory/waves'
   import type { MaterialId } from '@/types/factory'
 
   const props = defineProps<{ embedded?: boolean }>()
@@ -149,11 +142,11 @@
 
   const distLevel = computed(() => disturbanceLevel(store.factory))
   const cap = computed(() => store.waveCap())
-  const line = computed(() => defenseLine(store.factory))
+
   const battle = computed(() => store.wave.battle)
   const lastResult = computed(() => store.wave.lastResult)
   const clearCounts = computed(() => store.wave.clearCounts)
-  const totalClears = computed(() => Object.values(clearCounts.value).reduce((sum, n) => sum + (n ?? 0), 0))
+
 
   const hpPercent = computed(() => {
     const b = battle.value

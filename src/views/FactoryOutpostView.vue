@@ -8,12 +8,6 @@
       <template #badges>
         <Badge variant="outline" class="text-[10px]">前哨 {{ store.outposts.length }} / {{ MAX_OUTPOSTS }}</Badge>
       </template>
-      <template #stats>
-        <FactoryMetric label="总运输容量" :value="formatNumber(totalCargo)" :icon="Route" tone="primary" />
-        <FactoryMetric label="前哨总产出" :value="`${totalYield.toFixed(1)}/s`" :icon="Pickaxe" tone="emerald" />
-        <FactoryMetric label="太阳能卫星供电" :value="formatPower(solarPower)" :hint="solarHint" :icon="Sun" tone="amber" />
-        <FactoryMetric label="舰队战斗力" :value="formatNumber(combatPower)" :icon="Swords" tone="sky" />
-      </template>
     </FactoryPageHeader>
 
     <Card>
@@ -212,7 +206,7 @@
 <script setup lang="ts">
   import { computed, ref, type Component } from 'vue'
   import { toast } from 'vue-sonner'
-  import { Crosshair, Eye, Flag, Globe2, Orbit, Package, Pickaxe, Plus, Route, Satellite, Sparkles, Sun, Swords, Trash2, Zap } from 'lucide-vue-next'
+  import { Crosshair, Eye, Flag, Globe2, Orbit, Package, Plus, Route, Satellite, Sparkles, Sun, Swords, Trash2, Zap } from 'lucide-vue-next'
   import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
   import { Badge } from '@/components/ui/badge'
   import { Button } from '@/components/ui/button'
@@ -223,7 +217,6 @@
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import MaterialToken from '@/components/factory/MaterialToken.vue'
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
-  import FactoryMetric from '@/components/factory/FactoryMetric.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { MATERIALS } from '@/config/factory/materials'
   import { MAX_OUTPOSTS, SHIP_COSTS, SOLAR_SATELLITE_MAX_COUNT, type ShipCostDef } from '@/config/factory/balance'
@@ -251,15 +244,8 @@
   const totalCargo = computed(() => store.totalCargo())
   const colonyShips = computed(() => store.ships['殖民船'] ?? 0)
   const canColonize = computed(() => colonyShips.value > 0 && store.outposts.length < MAX_OUTPOSTS)
-  const totalYield = computed(() => store.outposts.reduce((sum, op) => sum + outpostYieldRate(op), 0))
   const solarPower = computed(() => solarSatellitePower(store.ships))
   const solarMultiplier = computed(() => solarSatelliteMultiplier(store.ships))
-  const solarSatellites = computed(() => store.ships['太阳能卫星'] ?? 0)
-  const solarHint = computed(() =>
-    solarSatellites.value >= SOLAR_SATELLITE_MAX_COUNT
-      ? `卫星组 ×${solarMultiplier.value.toFixed(2)} · ${SOLAR_SATELLITE_MAX_COUNT} 颗封顶`
-      : `卫星组 ×${solarMultiplier.value.toFixed(2)}`
-  )
   const darkMatterRate = computed(() => darkMatterRatePerHour(store.ships))
   const spyCooldown = computed(() => spyScanCooldownMultiplier(store.ships))
   const combatPower = computed(() => fleetCombatPower(store.ships))

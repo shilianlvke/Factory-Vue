@@ -893,6 +893,11 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
   white-space: nowrap;
 }
 
+.app-badge svg {
+  width: 12px;
+  height: 12px;
+}
+
 .app-badge.ok {
   background: var(--success-soft);
   color: var(--success);
@@ -962,6 +967,430 @@ html[data-material="off"] .app-drawer {
   background: var(--nav-solid);
 }
 
+/* ===== Content page skin ===== */
+.app-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.app-page-head .ph-ic {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-ctl);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.app-page-head .ph-ic svg {
+  width: 16px;
+  height: 16px;
+}
+
+.app-page-head .ph-tt {
+  min-width: 0;
+}
+
+.app-page-head h1 {
+  font-size: var(--fs-16);
+  font-weight: 650;
+  color: var(--text-1);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-page-head .ph-sub {
+  margin-top: 1px;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-page-head .ph-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.app-page-head .ph-acts {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.app-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.app-stat {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+}
+
+.app-stat .lb {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.app-stat .lb svg {
+  width: 13px;
+  height: 13px;
+}
+
+.app-stat .val {
+  margin-top: 4px;
+  font-size: var(--fs-20);
+  font-weight: 650;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.app-stat .val small {
+  font-size: var(--fs-11);
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.app-stat .sub {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.app-section {
+  margin-top: 18px;
+}
+
+.app-sec-tt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+  font-size: var(--fs-12);
+  font-weight: 650;
+  color: var(--text-2);
+}
+
+.app-sec-tt svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent-ink);
+}
+
+.app-sec-tt .sp {
+  flex: 1;
+}
+
+.app-panel {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.app-panel-hd {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.app-panel-hd svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent-ink);
+}
+
+.app-panel-hd .sp {
+  flex: 1;
+}
+
+.app-panel-bd {
+  padding: 10px 12px;
+}
+
+.app-ledger {
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.app-ledger-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 12px;
+  border-bottom: 1px dashed var(--line);
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+
+.app-ledger-row:last-child {
+  border-bottom: 0;
+}
+
+.app-panel .app-ledger {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.app-ledger-row .k {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-ledger-row .k svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--text-3);
+}
+
+.app-ledger-row .v {
+  margin-left: auto;
+  flex: none;
+  font-weight: 600;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.app-ledger-row .v.muted {
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.app-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.app-kv {
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--r-ctl);
+  background: var(--surface-3);
+}
+
+.app-kv .k {
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.app-kv .v {
+  margin-top: 2px;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.app-quick-tile {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--surface-2);
+  text-align: left;
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.app-quick-tile:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+
+.app-quick-tile > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--accent-ink);
+}
+
+.app-quick-tile span {
+  min-width: 0;
+  display: block;
+}
+
+.app-quick-tile .t {
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+.app-quick-tile .d {
+  font-size: 10px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: var(--r-ctl);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--fs-11);
+}
+
+.app-note svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  margin-top: 1px;
+}
+
+.app-progress {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.app-progress > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+/* shadcn 内容组件向 AG 收敛：仅改视觉，保留 reka-ui 行为 */
+.app-main-card [data-slot="card"] {
+  gap: 0;
+  padding: 0;
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  box-shadow: none;
+}
+
+.app-main-card [data-slot="card-header"] {
+  padding: 11px 13px 8px;
+}
+
+.app-main-card [data-slot="card-content"] {
+  padding: 0 13px 13px;
+}
+
+.app-main-card [data-slot="card-footer"] {
+  padding: 0 13px 12px;
+}
+
+.app-main-card [data-slot="card-title"] {
+  font-size: var(--fs-14);
+  font-weight: 650;
+}
+
+.dark .app-main-card [data-slot="card-title"] {
+  color: var(--text-1);
+}
+
+.app-main-card [data-slot="card-description"] {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+[data-slot="dialog-overlay"] {
+  background: var(--scrim);
+}
+
+[data-slot="dialog-content"] {
+  border-radius: calc(var(--r-card) + 2px);
+  border-color: var(--line-strong);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-pop);
+}
+
+[data-slot="popover-content"],
+[data-slot="dropdown-menu-content"],
+[data-slot="select-content"] {
+  border-radius: var(--r-card);
+  border-color: var(--line);
+  background: var(--pop-bg);
+  -webkit-backdrop-filter: var(--pop-blur);
+  backdrop-filter: var(--pop-blur);
+  box-shadow: var(--shadow-pop);
+}
+
+[data-slot="tooltip-content"] {
+  border-radius: var(--r-ctl);
+  background: var(--surface-solid);
+  color: var(--text-1);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-11);
+}
+
+@media (max-width: 1100px) {
+  .app-stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .app-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-page-head {
+    padding-bottom: 10px;
+  }
+}
+
 /* ===== Responsive ===== */
 @media (max-width: 1360px) {
   .app-right-card {
@@ -1004,6 +1433,10 @@ html[data-material="off"] .app-drawer {
     --drawer-w: 224px;
     --status-h: 40px;
     --tb-h: 52px;
+  }
+
+  .app-window {
+    flex-direction: column;
   }
 
   .app-main {

@@ -205,11 +205,15 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         return
       }
 
-      // 已登录：命令 / 心跳
+      // 已登录：命令 / 心跳 / 菜单暂停
       if (message.t === 'cmd') {
         room.enqueueCommandFor(playerId, message.seq, message.command)
       } else if (message.t === 'ping') {
         connection.send({ t: 'pong', time: message.time })
+      } else if (message.t === 'pause') {
+        room.pause(playerId)
+      } else if (message.t === 'resume') {
+        room.resume(playerId)
       } else if (message.t === 'hello') {
         sendError('already joined')
       }

@@ -363,14 +363,20 @@ export function useGameRuntime(): void {
     }
   )
 
-  // 回到主菜单（登录页）时暂停本地 tick；再进游戏自动恢复。
+  // 回到主菜单（登录页）时暂停本地 tick 和服务端增量补丁；
+  // 再进游戏自动恢复，并向服务端要一份新快照。
   // 世界、联机连接和当前存档都保留，属于“暂停菜单”而不是退出。
   watch(
     () => route.path,
     path => {
       if (!started) return
-      if (path === '/') stopGameLoop()
-      else startGameLoop()
+      if (path === '/') {
+        stopGameLoop()
+        netStore.pausePatches()
+      } else {
+        netStore.resumePatches()
+        startGameLoop()
+      }
     }
   )
 

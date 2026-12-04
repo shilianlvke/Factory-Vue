@@ -19,6 +19,7 @@ export interface OnlineClientOptions {
   token?: string
   onWelcome: (message: Extract<ServerMessage, { t: 'welcome' }>) => void
   onPatch: (message: Extract<ServerMessage, { t: 'patch' }>) => void
+  onSnapshot?: (message: Extract<ServerMessage, { t: 'snapshot' }>) => void
   onReject: (message: Extract<ServerMessage, { t: 'reject' }>) => void
   onScan?: (message: Extract<ServerMessage, { t: 'scan' }>) => void
   onError: (message: string) => void
@@ -38,6 +39,8 @@ export class OnlineClient {
   private manuallyClosed = false
   private seq = 0
   private token: string | undefined
+  /** 主菜单期间暂停补丁；重连后需要重新告诉服务端 */
+  private paused = false
 
   constructor(options: OnlineClientOptions) {
     this.options = options
@@ -88,6 +91,11 @@ export class OnlineClient {
           this.token = message.token
           this.options.onStatus('online')
           this.options.onWelcome(message)
+          // 如果重连发生在主菜单，握手完成后立刻恢复暂停状态
+          if (this.paused) this.send({ t: 'pause' })
+          break
+        case 'snapshot':
+          this.options.onSnapshot?.(message)
           break
         case 'patch':
           this.options.onPatch(message)
@@ -151,6 +159,16 @@ export class OnlineClient {
   sendCommand(command: GameCommand): CommandResult {
     const sent = this.send({ t: 'cmd', seq: ++this.seq, command })
     return sent ? { ok: true } : { ok: false }
+  }
+
+  /**
+   * 暂停/恢复服务端增量补丁。
+   * 未连接时只记录状态，握手成功后再补发 pause。
+   */
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return
+    this.paused = paused
+    this.send({ t: paused ? 'pause' : 'resume' })
   }
 
   get isOpen(): boolean {

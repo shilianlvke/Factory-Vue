@@ -21,7 +21,7 @@ import { setOnlineTransport } from '@/core/runtime'
 import { enterGameSession, leaveGameSession } from '@/core/gameSession'
 import type { EngineEvent } from '@/core/types'
 import type { CommandResult, GameCommand } from '@/core/commands'
-import type { PlayerPublicProfile, ScanMessage, ServerPatch, WelcomeMessage } from '@/core/protocol'
+import type { PlayerPublicProfile, ScanMessage, ServerPatch, SnapshotMessage, WelcomeMessage } from '@/core/protocol'
 import type { FleetMission, Player } from '@/types/game'
 
 /** 联机配置的独立存储键（与单机存档完全分开） */
@@ -289,6 +289,7 @@ export const useNetStore = defineStore('net', {
           if (status === 'error' && detail) this.error = detail
         },
         onWelcome: message => this.handleWelcome(message),
+        onSnapshot: message => this.handleSnapshot(message),
         onPatch: message => this.handlePatch(message),
         onScan: message => this.handleScan(message),
         onReject: message => {
@@ -342,6 +343,21 @@ export const useNetStore = defineStore('net', {
       this.token = ''
       this.password = ''
       this.persist()
+    },
+
+    /**
+     * 主菜单期间暂停服务端补丁。
+     * 登录页不需要工厂/星球数据，继续每秒应用大补丁会拖慢输入和动画。
+     */
+    pausePatches(): void {
+      if (!this.enabled) return
+      client?.setPaused(true)
+    },
+
+    /** 回到游戏：恢复补丁，服务端会先回一份全量快照 */
+    resumePatches(): void {
+      if (!this.enabled) return
+      client?.setPaused(false)
     },
 
     /** 断开连接（可选择恢复单机存档并刷新页面） */
@@ -425,6 +441,40 @@ export const useNetStore = defineStore('net', {
 
       // 服务端确认登录成功、快照已落地，才算真正进入游戏
       enterGameSession('online')
+    },
+
+    /**
+     * 从主菜单恢复：服务端在 `resume` 后下发全量快照。
+     * 和 welcome 的区别是这里不重新认证、不换令牌，也不再次进入游戏会话。
+     */
+    handleSnapshot(message: SnapshotMessage): void {
+      const gameStore = useGameStore()
+      const universeStore = useUniverseStore()
+
+      const carryOver: Partial<Player> = {}
+      for (const field of LOCAL_PLAYER_FIELDS) {
+        if (field in gameStore.player) {
+          ;(carryOver as Record<string, unknown>)[field] = (gameStore.player as unknown as Record<string, unknown>)[field]
+        }
+      }
+
+      const target = {
+        player: gameStore.player,
+        planets: universeStore.planets,
+        debrisFields: universeStore.debrisFields
+      }
+
+      const { currentPlanetId } = applySnapshot(target, message.snapshot)
+      Object.assign(gameStore.player, carryOver)
+      const account = gameStore.player.factory
+      resetOnlinePowerHistory(account)
+      if (account.factory.powerStats) {
+        recordOnlinePower(account, message.serverTime / 1000, account.factory.powerStats)
+      }
+
+      gameStore.currentPlanetId = currentPlanetId
+      this.players = message.snapshot.players
+      this.lastPatchAt = Date.now()
     },
 
     handlePatch(message: ServerPatch): void {

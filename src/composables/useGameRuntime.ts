@@ -1,6 +1,7 @@
 /* 游戏运行时：登录页只读取存档做展示，真正进入游戏后才创建世界、启动引擎与循环。 */
 
 import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { useGameStore } from '@/stores/gameStore'
 import { useUniverseStore } from '@/stores/universeStore'
@@ -36,6 +37,7 @@ export function useGameRuntime(): void {
   const { t } = useI18n()
   const { BUILDINGS, TECHNOLOGIES } = useGameConfig()
   const appUpdate = useAppUpdate()
+  const route = useRoute()
 
   const gameLoop = ref<ReturnType<typeof setInterval> | null>(null)
   const konamiCleanup = ref<(() => void) | null>(null)
@@ -206,6 +208,9 @@ export function useGameRuntime(): void {
 
   const updateGame = async (): Promise<void> => {
     if (!world || !engineContext) return
+    // 登录页是主菜单/暂停菜单：世界留在内存里，但不再跑 tick，
+    // 避免后台工厂模拟和登录页的 60fps 星空动画抢主线程造成卡顿。
+    if (route.path === '/') return
     maybeAutoWave()
     if (netStore.enabled) {
       gameStore.gameTime = Date.now()
@@ -225,7 +230,7 @@ export function useGameRuntime(): void {
   }
 
   const startGameLoop = (): void => {
-    if (!gameSessionActive.value || gameStore.isPaused) return
+    if (!gameSessionActive.value || gameStore.isPaused || route.path === '/') return
     if (gameLoop.value) clearInterval(gameLoop.value)
     gameLoop.value = setInterval(() => { void updateGame() }, 1000)
   }
@@ -279,6 +284,7 @@ export function useGameRuntime(): void {
 
   const handleVisibilityChange = (): void => {
     if (!gameSessionActive.value) return
+    if (route.path === '/') return
     if (document.visibilityState === 'visible' && !netStore.enabled) factoryStore.checkOffline()
   }
 
@@ -353,6 +359,17 @@ export function useGameRuntime(): void {
     paused => {
       if (!gameSessionActive.value) return
       if (paused) stopGameLoop()
+      else startGameLoop()
+    }
+  )
+
+  // 回到主菜单（登录页）时暂停本地 tick；再进游戏自动恢复。
+  // 世界、联机连接和当前存档都保留，属于“暂停菜单”而不是退出。
+  watch(
+    () => route.path,
+    path => {
+      if (!started) return
+      if (path === '/') stopGameLoop()
       else startGameLoop()
     }
   )

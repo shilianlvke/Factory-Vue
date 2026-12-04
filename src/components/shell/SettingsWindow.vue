@@ -1,158 +1,241 @@
 <template>
   <Teleport to="body">
-    <Transition name="sw">
-      <section v-if="ui.settingsOpen" class="app-settings" role="dialog" aria-modal="true" aria-label="设置">
-        <header class="app-sw-titlebar">
-          <span class="app-sw-title">设置</span>
-          <span class="sp" />
-          <button type="button" class="app-tb-btn" aria-label="关闭设置" title="关闭设置" @click="requestClose">
-            <X />
-          </button>
-        </header>
+    <Transition name="sw-win">
+      <div v-if="ui.settingsOpen" class="sw">
+        <div class="sw-scrim" @click="requestClose" />
 
-        <div class="app-sw-body">
-          <nav class="app-sw-nav" aria-label="设置分组">
-            <button
-              v-for="section in sections"
-              :key="section.id"
-              type="button"
-              class="app-sw-nav-item"
-              :class="{ active: ui.settingsSection === section.id }"
-              @click="go(section.id)"
-            >
-              <component :is="section.icon" />
-              {{ section.label }}
-              <span v-if="section.id === 'appearance' && prefs.appearanceDirty" class="dirty-dot" />
-              <span v-if="section.id === 'background' && prefs.backgroundDirty" class="dirty-dot" />
+        <section ref="windowRef" class="sw-window" role="dialog" aria-modal="true" aria-labelledby="sw-title">
+          <header class="sw-titlebar">
+            <span id="sw-title" class="sw-title">设置</span>
+            <span class="sw-spacer" />
+            <button ref="closeBtn" type="button" class="sw-close" aria-label="关闭设置" title="关闭设置" @click="requestClose">
+              <X />
             </button>
-          </nav>
+          </header>
 
-          <div class="app-sw-main">
-            <div ref="scrollRef" class="app-sw-scroll">
-              <section id="settings-appearance" class="app-sw-section">
-                <h2>外观</h2>
-                <p>主题、平台、强调色、材质与动效。</p>
-                <AppearanceSettings />
-              </section>
-
-              <section id="settings-background" class="app-sw-section">
-                <h2>背景</h2>
-                <p>为整个应用窗口设置图片、纯色或幻灯片背景。</p>
-                <BackgroundSettings />
-              </section>
-
-              <section class="app-sw-section app-sw-legacy">
-                <SettingsView embedded />
-              </section>
-            </div>
-
-            <footer class="app-sw-foot">
-              <div class="dirty-info" :class="{ dirty: prefs.hasDirty }">
-                <span class="dirty-dot" />
-                <span>{{ prefs.hasDirty ? `${prefs.dirtyKeys.length} 项未保存` : '没有未保存的更改' }}</span>
+          <div class="sw-body">
+            <nav class="sw-nav" aria-label="设置分组">
+              <div class="sw-search">
+                <Search class="sw-search-ic" aria-hidden="true" />
+                <input
+                  v-model="query"
+                  class="sw-field"
+                  type="search"
+                  placeholder="搜索设置"
+                  aria-label="搜索设置"
+                />
               </div>
-              <button
-                type="button"
-                class="app-btn ghost sm"
-                :disabled="!currentGroupDirty"
-                @click="resetCurrent"
-              >
-                恢复本页默认
-              </button>
-              <button type="button" class="app-btn sm" :disabled="!prefs.hasDirty" @click="discard">
-                放弃更改
-              </button>
-              <button type="button" class="app-btn primary sm" :disabled="!prefs.hasDirty" @click="save">
-                保存
-              </button>
-            </footer>
+
+              <div class="sw-nav-list">
+                <template v-for="group in navGroups" :key="group.label">
+                  <div class="sw-nav-group">{{ group.label }}</div>
+                  <button
+                    v-for="section in group.items"
+                    :key="section.id"
+                    type="button"
+                    class="sw-nav-item"
+                    :class="{ 'is-dirty': isSectionDirty(section.id) }"
+                    :aria-current="ui.settingsSection === section.id ? 'page' : 'false'"
+                    @click="go(section.id)"
+                  >
+                    <component :is="section.icon" aria-hidden="true" />
+                    <span class="sw-nav-label">{{ section.label }}</span>
+                    <span class="sw-dot" aria-hidden="true" />
+                  </button>
+                </template>
+                <p v-if="!visibleSections.length" class="sw-nav-empty">没有匹配的设置</p>
+              </div>
+            </nav>
+
+            <div class="sw-main">
+              <div class="sw-head">
+                <h2 id="sw-page-title" ref="titleRef" tabindex="-1">{{ currentMeta.label }}</h2>
+                <p>{{ currentMeta.hint }}</p>
+              </div>
+
+              <div ref="scrollRef" class="sw-scroll">
+                <component :is="currentPage" />
+              </div>
+
+              <footer class="sw-foot">
+                <div class="sw-dirty" :class="{ 'is-dirty': prefs.hasDirty }">
+                  <span class="sw-dot" aria-hidden="true" />
+                  <span>{{ dirtyText }}</span>
+                </div>
+
+                <Transition name="sw-fade">
+                  <span v-if="savedFlash" class="sw-saved" role="status">已保存</span>
+                </Transition>
+
+                <SettingsButton
+                  size="sm"
+                  variant="ghost"
+                  :disabled="!currentGroupDirty"
+                  :title="currentGroup ? '把当前页恢复到默认值' : '此页设置即时生效'"
+                  @click="resetCurrent"
+                >
+                  恢复本页默认
+                </SettingsButton>
+                <SettingsButton size="sm" :disabled="!prefs.hasDirty" @click="discardEdits">
+                  放弃更改
+                </SettingsButton>
+                <SettingsButton size="sm" variant="primary" :disabled="!prefs.hasDirty" @click="save">
+                  保存
+                </SettingsButton>
+              </footer>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </Transition>
   </Teleport>
 
-  <AlertDialog v-model:open="confirmClose">
-    <AlertDialogContent>
-      <AlertDialogHeader>
-        <AlertDialogTitle>放弃未保存的更改？</AlertDialogTitle>
-        <AlertDialogDescription>关闭设置后，外观与背景的改动将不会保留。</AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>继续编辑</AlertDialogCancel>
-        <AlertDialogAction @click="finishClose">放弃并关闭</AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <SettingsDialog
+    v-model:open="confirmClose"
+    title="放弃未保存的更改？"
+    description="关闭设置后，外观、背景与通知的改动将不会保留。"
+    size="sm"
+  >
+    <template #footer>
+      <SettingsButton variant="ghost" @click="confirmClose = false">继续编辑</SettingsButton>
+      <SettingsButton variant="danger" @click="finishClose">放弃并关闭</SettingsButton>
+    </template>
+  </SettingsDialog>
 </template>
 
 <script setup lang="ts">
-  import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-  import {
-    Image as ImageIcon, Info, Keyboard, LayoutGrid, MonitorCog, Palette, Plug, SlidersHorizontal, Sun, X
-  } from 'lucide-vue-next'
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
+  import { Search, X } from 'lucide-vue-next'
   import { useUiStore } from '@/stores/uiStore'
-  import { usePrefsStore } from '@/stores/prefsStore'
+  import { NOTIFICATION_KEYS, usePrefsStore } from '@/stores/prefsStore'
   import AppearanceSettings from '@/components/settings/AppearanceSettings.vue'
   import BackgroundSettings from '@/features/background/BackgroundSettings.vue'
-  import SettingsView from '@/views/SettingsView.vue'
-  import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
+  import ShortcutsPage from '@/components/settings/pages/ShortcutsPage.vue'
+  import NotificationsPage from '@/components/settings/pages/NotificationsPage.vue'
+  import HintsPage from '@/components/settings/pages/HintsPage.vue'
+  import GamePage from '@/components/settings/pages/GamePage.vue'
+  import DataPage from '@/components/settings/pages/DataPage.vue'
+  import OnlinePanel from '@/components/settings/OnlinePanel.vue'
+  import DisplayPage from '@/components/settings/pages/DisplayPage.vue'
+  import AboutPage from '@/components/settings/pages/AboutPage.vue'
+  import SettingsButton from '@/components/settings/ui/SettingsButton.vue'
+  import SettingsDialog from '@/components/settings/ui/SettingsDialog.vue'
+  import { settingsOverlayCount } from '@/components/settings/ui/settingsLayers'
+  import { SETTINGS_SECTIONS, findSettingsSection, type SettingsSection, type SettingsSectionId } from '@/components/settings/settingsSections'
+  import '@/styles/settings.css'
 
   const ui = useUiStore()
   const prefs = usePrefsStore()
-  const scrollRef = ref<HTMLElement | null>(null)
+
+  const PAGES: Record<SettingsSectionId, Component> = {
+    appearance: AppearanceSettings,
+    background: BackgroundSettings,
+    display: DisplayPage,
+    shortcuts: ShortcutsPage,
+    notifications: NotificationsPage,
+    hints: HintsPage,
+    game: GamePage,
+    data: DataPage,
+    online: OnlinePanel,
+    about: AboutPage
+  }
+
+  const query = ref('')
   const confirmClose = ref(false)
+  const savedFlash = ref(false)
+  const scrollRef = ref<HTMLElement | null>(null)
+  const titleRef = ref<HTMLElement | null>(null)
+  const closeBtn = ref<HTMLButtonElement | null>(null)
+  const windowRef = ref<HTMLElement | null>(null)
 
-  const sections = [
-    { id: 'appearance', label: '外观', icon: Palette },
-    { id: 'background', label: '背景', icon: ImageIcon },
-    { id: 'shortcuts', label: '快捷键', icon: Keyboard },
-    { id: 'data', label: '数据管理', icon: LayoutGrid },
-    { id: 'online', label: '联机', icon: Plug },
-    { id: 'game', label: '游戏设置', icon: MonitorCog },
-    { id: 'notifications', label: '通知', icon: SlidersHorizontal },
-    { id: 'hints', label: '提示与引导', icon: Info },
-    { id: 'display', label: '显示', icon: Sun },
-    { id: 'about', label: '关于', icon: Info }
-  ]
+  let lastFocus: HTMLElement | null = null
+  let flashTimer: number | undefined
 
-  const groupOf = computed<'appearance' | 'background' | 'notification' | null>(() => {
-    if (ui.settingsSection === 'appearance') return 'appearance'
-    if (ui.settingsSection === 'background') return 'background'
-    if (ui.settingsSection === 'notifications') return 'notification'
+  const currentMeta = computed(() => findSettingsSection(ui.settingsSection))
+  const currentPage = computed(() => PAGES[currentMeta.value.id])
+
+  const visibleSections = computed(() => {
+    const keyword = query.value.trim().toLowerCase()
+    if (!keyword) return SETTINGS_SECTIONS
+    return SETTINGS_SECTIONS.filter(section => (
+      `${section.label} ${section.hint} ${section.group} ${section.keywords ?? ''}`.toLowerCase().includes(keyword)
+    ))
+  })
+
+  const navGroups = computed(() => {
+    const groups: Array<{ label: string; items: SettingsSection[] }> = []
+    for (const section of visibleSections.value) {
+      let group = groups.find(item => item.label === section.group)
+      if (!group) {
+        group = { label: section.group, items: [] }
+        groups.push(group)
+      }
+      group.items.push(section)
+    }
+    return groups
+  })
+
+  const dirtyCount = computed(() => prefs.dirtyKeys.length)
+  const dirtyText = computed(() => (dirtyCount.value ? `${dirtyCount.value} 项未保存` : '没有未保存的更改'))
+
+  const currentGroup = computed<'appearance' | 'background' | 'notification' | null>(() => {
+    if (currentMeta.value.id === 'appearance') return 'appearance'
+    if (currentMeta.value.id === 'background') return 'background'
+    if (currentMeta.value.id === 'notifications') return 'notification'
     return null
   })
 
   const currentGroupDirty = computed(() => {
-    const group = groupOf.value
-    if (group === 'appearance') return prefs.appearanceDirty
-    if (group === 'background') return prefs.backgroundDirty
-    if (group === 'notification') {
-      return ['notification.browser', 'notification.inApp', 'notification.suppressInFocus',
-        'notification.types.construction', 'notification.types.research', 'notification.types.unlock'
-      ].some(key => JSON.stringify((prefs.draft as unknown as Record<string, unknown>)[key])
-        !== JSON.stringify((prefs.saved as unknown as Record<string, unknown>)[key]))
+    if (currentGroup.value === 'appearance') return prefs.appearanceDirty
+    if (currentGroup.value === 'background') return prefs.backgroundDirty
+    if (currentGroup.value === 'notification') {
+      return NOTIFICATION_KEYS.some(key => JSON.stringify(prefs.draft[key]) !== JSON.stringify(prefs.saved[key]))
     }
     return false
   })
 
-  function go(id: string): void {
-    ui.settingsSection = id
-    const target = document.getElementById(`settings-${id}`)
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  function isSectionDirty(id: SettingsSectionId): boolean {
+    if (id === 'appearance') return prefs.appearanceDirty
+    if (id === 'background') return prefs.backgroundDirty
+    if (id === 'notifications') {
+      return NOTIFICATION_KEYS.some(key => JSON.stringify(prefs.draft[key]) !== JSON.stringify(prefs.saved[key]))
+    }
+    return false
   }
 
-  function resetCurrent(): void {
-    const group = groupOf.value
-    if (group) prefs.resetGroup(group)
+  function setAppInert(inert: boolean): void {
+    const root = document.querySelector('.app-desktop')
+    if (!root) return
+    if (inert) root.setAttribute('inert', '')
+    else root.removeAttribute('inert')
+  }
+
+  function go(id: SettingsSectionId): void {
+    ui.settingsSection = id
+    void nextTick(() => {
+      if (scrollRef.value) scrollRef.value.scrollTop = 0
+      titleRef.value?.focus()
+    })
   }
 
   function save(): void {
+    if (!prefs.hasDirty) return
     prefs.save()
+    savedFlash.value = true
+    if (flashTimer) window.clearTimeout(flashTimer)
+    flashTimer = window.setTimeout(() => {
+      savedFlash.value = false
+    }, 1800)
   }
 
-  function discard(): void {
+  function discardEdits(): void {
     prefs.discard()
+    savedFlash.value = false
+  }
+
+  function resetCurrent(): void {
+    if (!currentGroup.value) return
+    prefs.resetGroup(currentGroup.value)
   }
 
   function requestClose(): void {
@@ -165,226 +248,74 @@
 
   function finishClose(): void {
     confirmClose.value = false
-    prefs.discard()
     ui.closeSettings()
   }
 
   function onKeydown(event: KeyboardEvent): void {
     if (!ui.settingsOpen) return
+    if (settingsOverlayCount.value > 0) return
+    if (document.querySelector('.sw-dlg, [data-slot="dialog-content"]')) return
+
     if (event.key === 'Escape') {
       event.preventDefault()
-      if (confirmClose.value) confirmClose.value = false
-      else requestClose()
+      requestClose()
+      return
+    }
+    if (event.key !== 'Tab') return
+
+    const root = windowRef.value
+    if (!root) return
+    const list = Array.from(root.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+    )).filter(el => el.offsetParent !== null)
+    if (!list.length) return
+    const first = list[0]!
+    const last = list[list.length - 1]!
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === root)) {
+      event.preventDefault()
+      last.focus()
+      return
+    }
+    if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault()
+      first.focus()
     }
   }
 
-  watch(() => ui.settingsOpen, async open => {
-    if (!open) return
-    prefs.beginEdit()
-    await nextTick()
-    const first = document.getElementById(`settings-${ui.settingsSection}`)
-    if (first && scrollRef.value) {
-      scrollRef.value.scrollTop = 0
+  watch(() => ui.settingsOpen, async (open, wasOpen) => {
+    if (open) {
+      lastFocus = document.activeElement as HTMLElement | null
+      prefs.beginEdit()
+      query.value = ''
+      confirmClose.value = false
+      savedFlash.value = false
+      if (!SETTINGS_SECTIONS.some(section => section.id === ui.settingsSection)) {
+        ui.settingsSection = 'appearance'
+      }
+      await nextTick()
+      if (scrollRef.value) scrollRef.value.scrollTop = 0
+      closeBtn.value?.focus()
+      setAppInert(true)
+      return
     }
+    if (wasOpen) {
+      setAppInert(false)
+      prefs.discard()
+      confirmClose.value = false
+      savedFlash.value = false
+      if (flashTimer) window.clearTimeout(flashTimer)
+      lastFocus?.focus?.()
+      lastFocus = null
+    }
+  }, { immediate: true })
+
+  onMounted(() => {
+    window.addEventListener('keydown', onKeydown, true)
   })
 
-  onMounted(() => window.addEventListener('keydown', onKeydown, true))
-  onUnmounted(() => window.removeEventListener('keydown', onKeydown, true))
+  onBeforeUnmount(() => {
+    window.removeEventListener('keydown', onKeydown, true)
+    setAppInert(false)
+    if (flashTimer) window.clearTimeout(flashTimer)
+  })
 </script>
-
-<style scoped>
-  .app-settings {
-    position: fixed;
-    inset: 0;
-    z-index: 220;
-    display: flex;
-    flex-direction: column;
-    background: color-mix(in srgb, var(--window-solid) 92%, transparent);
-    backdrop-filter: blur(18px) saturate(1.08);
-    color: var(--text-1);
-  }
-
-  .app-sw-titlebar {
-    flex: none;
-    height: 42px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 14px;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .app-sw-titlebar .sp {
-    flex: 1;
-  }
-
-  .app-sw-title {
-    font-size: var(--fs-13);
-    font-weight: 650;
-  }
-
-  .app-sw-body {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-  }
-
-  .app-sw-nav {
-    flex: none;
-    width: 200px;
-    padding: 10px 8px;
-    border-right: 1px solid var(--line);
-    overflow-y: auto;
-  }
-
-  .app-sw-nav-item {
-    width: 100%;
-    min-height: 34px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 9px;
-    border-radius: var(--r-nav);
-    color: var(--text-2);
-    font-size: var(--fs-12);
-    text-align: left;
-    position: relative;
-    cursor: pointer;
-  }
-
-  .app-sw-nav-item:hover {
-    background: var(--hover);
-    color: var(--text-1);
-  }
-
-  .app-sw-nav-item.active {
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-    font-weight: 600;
-  }
-
-  .app-sw-nav-item svg {
-    width: 15px;
-    height: 15px;
-  }
-
-  .app-sw-main {
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .app-sw-scroll {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 18px 22px 26px;
-    scrollbar-gutter: stable;
-  }
-
-  .app-sw-section {
-    max-width: 980px;
-    margin: 0 auto 22px;
-    scroll-margin-top: 12px;
-  }
-
-  .app-sw-section h2 {
-    font-size: var(--fs-16);
-    font-weight: 680;
-    letter-spacing: -0.01em;
-  }
-
-  .app-sw-section > p {
-    margin: 3px 0 12px;
-    color: var(--text-3);
-    font-size: var(--fs-11);
-  }
-
-  .app-sw-legacy :deep(.container) {
-    padding: 0;
-  }
-
-  .app-sw-foot {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 9px 14px;
-    border-top: 1px solid var(--line);
-    background: var(--chrome-solid);
-  }
-
-  .dirty-info {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--text-3);
-    font-size: var(--fs-11);
-  }
-
-  .dirty-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--text-3);
-    opacity: 0.4;
-  }
-
-  .dirty-info.dirty .dirty-dot,
-  .app-sw-nav-item .dirty-dot {
-    background: var(--accent);
-    opacity: 1;
-  }
-
-  .app-sw-nav-item .dirty-dot {
-    margin-left: auto;
-  }
-
-  .sw-enter-active,
-  .sw-leave-active {
-    transition: opacity 0.18s ease, transform 0.18s ease;
-  }
-
-  .sw-enter-from,
-  .sw-leave-to {
-    opacity: 0;
-    transform: scale(0.99);
-  }
-
-  @media (max-width: 680px) {
-    .app-sw-body {
-      flex-direction: column;
-    }
-
-    .app-sw-nav {
-      width: 100%;
-      display: flex;
-      gap: 4px;
-      overflow-x: auto;
-      border-right: 0;
-      border-bottom: 1px solid var(--line);
-      padding: 7px 8px;
-    }
-
-    .app-sw-nav-item {
-      width: auto;
-      flex: none;
-      white-space: nowrap;
-    }
-
-    .app-sw-scroll {
-      padding: 14px 12px 20px;
-    }
-
-    .app-sw-foot {
-      flex-wrap: wrap;
-    }
-
-    .dirty-info {
-      flex-basis: 100%;
-    }
-  }
-</style>

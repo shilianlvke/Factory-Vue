@@ -1,180 +1,169 @@
 <template>
-  <Dialog v-model:open="isOpen">
-    <DialogContent class="max-w-lg">
-      <DialogHeader>
-        <DialogTitle>{{ t('settings.webdav.selectFile') }}</DialogTitle>
-        <DialogDescription>
-          {{ t('settings.webdav.selectFileDesc') }}
-        </DialogDescription>
-      </DialogHeader>
+  <SettingsDialog
+    v-model:open="isOpen"
+    :title="t('settings.webdav.selectFile')"
+    :description="t('settings.webdav.selectFileDesc')"
+    size="lg"
+  >
+    <div v-if="isLoading" class="sw-dlg-status">
+      <Loader2 class="sw-spin" />
+      正在读取云端存档…
+    </div>
 
-      <div class="py-4">
-        <!-- 加载状态 -->
-        <div v-if="isLoading" class="flex items-center justify-center py-8">
-          <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
+    <div v-else-if="error" class="sw-dlg-status sw-dlg-status-col">
+      <p class="sw-test err">{{ error }}</p>
+      <SettingsButton size="sm" @click="loadFiles">
+        <RefreshCw />
+        {{ t('common.retry') }}
+      </SettingsButton>
+    </div>
 
-        <!-- 错误状态 -->
-        <div v-else-if="error" class="text-center py-8">
-          <p class="text-red-500 mb-4">{{ error }}</p>
-          <Button variant="outline" @click="loadFiles">
-            {{ t('common.retry') }}
-          </Button>
-        </div>
+    <div v-else-if="files.length === 0" class="sw-dlg-status">
+      {{ t('settings.webdav.noFiles') }}
+    </div>
 
-        <!-- 空列表 -->
-        <div v-else-if="files.length === 0" class="text-center py-8 text-muted-foreground">
-          {{ t('settings.webdav.noFiles') }}
-        </div>
-
-        <!-- 文件列表 -->
-        <ScrollArea v-else class="h-[300px]">
-          <div class="space-y-2">
-            <div
-              v-for="file in files"
-              :key="file.name"
-              :class="[
-                'flex items-center justify-between p-3 rounded-md cursor-pointer transition-colors',
-                selectedFile === file.name ? 'bg-primary/10 border border-primary' : 'hover:bg-muted'
-              ]"
-              @click="selectedFile = file.name"
-            >
-              <div class="flex-1 min-w-0">
-                <p class="font-medium truncate">{{ file.name }}</p>
-                <p class="text-xs text-muted-foreground">
-                  {{ formatFileSize(file.size) }} · {{ formatDate(file.lastModified) }}
-                </p>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                class="shrink-0 ml-2"
-                @click.stop="handleDelete(file.name)"
-              >
-                <Trash2 class="h-4 w-4 text-red-500" />
-              </Button>
-            </div>
+    <div v-else class="sw-file-list">
+      <div
+        v-for="file in files"
+        :key="file.name"
+        class="sw-file"
+        :class="{ selected: selectedFile === file.name }"
+      >
+        <button type="button" class="sw-file-main" @click="selectedFile = file.name">
+          <div class="sw-file-name">{{ file.name }}</div>
+          <div class="sw-file-meta">
+            {{ formatFileSize(file.size) }} · {{ formatDate(file.lastModified) }}
           </div>
-        </ScrollArea>
+        </button>
+        <button
+          type="button"
+          class="sw-icon-btn"
+          :aria-label="`删除 ${file.name}`"
+          :disabled="isDeleting"
+          @click.stop="pendingDelete = file.name"
+        >
+          <Trash2 />
+        </button>
       </div>
+    </div>
 
-      <DialogFooter>
-        <Button variant="outline" @click="isOpen = false">
-          {{ t('common.cancel') }}
-        </Button>
-        <Button @click="handleSelect" :disabled="!selectedFile">
-          {{ t('settings.webdav.download') }}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+    <div v-if="pendingDelete" class="sw-note danger">
+      <span class="sw-note-main">{{ t('settings.webdav.confirmDelete', { name: pendingDelete }) }}</span>
+      <SettingsButton size="sm" variant="danger" :disabled="isDeleting" @click="confirmDelete">
+        <Loader2 v-if="isDeleting" class="sw-spin" />
+        {{ t('common.confirm') }}
+      </SettingsButton>
+      <SettingsButton size="sm" variant="ghost" :disabled="isDeleting" @click="pendingDelete = null">
+        {{ t('common.cancel') }}
+      </SettingsButton>
+    </div>
+
+    <template #footer>
+      <SettingsButton variant="ghost" @click="isOpen = false">
+        {{ t('common.cancel') }}
+      </SettingsButton>
+      <SettingsButton variant="primary" :disabled="!selectedFile || isLoading" @click="handleSelect">
+        {{ t('settings.webdav.download') }}
+      </SettingsButton>
+    </template>
+  </SettingsDialog>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { useI18n } from '@/composables/useI18n'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle
-} from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Loader2, Trash2 } from 'lucide-vue-next'
-import {
-  type WebDAVConfig,
-  type WebDAVFile,
-  listWebDAVFiles,
-  deleteFromWebDAV
-} from '@/services/webdavService'
-import { toast } from 'vue-sonner'
+  import { ref, watch } from 'vue'
+  import { Loader2, RefreshCw, Trash2 } from 'lucide-vue-next'
+  import { toast } from 'vue-sonner'
+  import { useI18n } from '@/composables/useI18n'
+  import {
+    type WebDAVConfig,
+    type WebDAVFile,
+    listWebDAVFiles,
+    deleteFromWebDAV
+  } from '@/services/webdavService'
+  import SettingsDialog from './ui/SettingsDialog.vue'
+  import SettingsButton from './ui/SettingsButton.vue'
 
-const { t } = useI18n()
+  const { t } = useI18n()
 
-const props = defineProps<{
-  config: WebDAVConfig | null
-}>()
+  const props = defineProps<{
+    config: WebDAVConfig | null
+  }>()
 
-const isOpen = defineModel<boolean>('open', { default: false })
+  const isOpen = defineModel<boolean>('open', { default: false })
 
-const emit = defineEmits<{
-  select: [fileName: string]
-}>()
+  const emit = defineEmits<{
+    select: [fileName: string]
+  }>()
 
-const files = ref<WebDAVFile[]>([])
-const isLoading = ref(false)
-const error = ref<string | null>(null)
-const selectedFile = ref<string | null>(null)
+  const files = ref<WebDAVFile[]>([])
+  const isLoading = ref(false)
+  const isDeleting = ref(false)
+  const error = ref<string | null>(null)
+  const selectedFile = ref<string | null>(null)
+  const pendingDelete = ref<string | null>(null)
 
-const loadFiles = async () => {
-  if (!props.config) return
-
-  isLoading.value = true
-  error.value = null
-  selectedFile.value = null
-
-  try {
-    const result = await listWebDAVFiles(props.config)
-    if (result.success && result.files) {
-      files.value = result.files
-    } else {
-      error.value = t(result.messageKey) || t('settings.webdav.loadFailed')
+  async function loadFiles(): Promise<void> {
+    if (!props.config) return
+    isLoading.value = true
+    error.value = null
+    selectedFile.value = null
+    pendingDelete.value = null
+    try {
+      const result = await listWebDAVFiles(props.config)
+      if (result.success && result.files) {
+        files.value = result.files
+      } else {
+        error.value = t(result.messageKey) || t('settings.webdav.loadFailed')
+      }
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+    } finally {
+      isLoading.value = false
     }
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    isLoading.value = false
-  }
-}
-
-watch(isOpen, (open) => {
-  if (open && props.config) {
-    loadFiles()
-  }
-})
-
-const formatFileSize = (bytes: number): string => {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-const formatDate = (date: Date): string => {
-  return new Intl.DateTimeFormat(undefined, {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  }).format(date)
-}
-
-const handleSelect = () => {
-  if (selectedFile.value) {
-    emit('select', selectedFile.value)
-    isOpen.value = false
-  }
-}
-
-const handleDelete = async (fileName: string) => {
-  if (!props.config) return
-
-  if (!confirm(t('settings.webdav.confirmDelete', { name: fileName }))) {
-    return
   }
 
-  const result = await deleteFromWebDAV(props.config, fileName)
-  if (result.success) {
-    toast.success(t('settings.webdav.deleteSuccess'))
-    files.value = files.value.filter(f => f.name !== fileName)
-    if (selectedFile.value === fileName) {
-      selectedFile.value = null
+  watch(isOpen, (open) => {
+    if (open && props.config) {
+      void loadFiles()
     }
-  } else {
+  })
+
+  function formatFileSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  }
+
+  function formatDate(date: Date): string {
+    return new Intl.DateTimeFormat(undefined, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit'
+    }).format(date)
+  }
+
+  function handleSelect(): void {
+    if (selectedFile.value) {
+      emit('select', selectedFile.value)
+      isOpen.value = false
+    }
+  }
+
+  async function confirmDelete(): Promise<void> {
+    if (!props.config || !pendingDelete.value || isDeleting.value) return
+    const fileName = pendingDelete.value
+    isDeleting.value = true
+    const result = await deleteFromWebDAV(props.config, fileName)
+    isDeleting.value = false
+    if (result.success) {
+      toast.success(t('settings.webdav.deleteSuccess'))
+      files.value = files.value.filter(file => file.name !== fileName)
+      if (selectedFile.value === fileName) selectedFile.value = null
+      pendingDelete.value = null
+      return
+    }
     toast.error(t(result.messageKey) || t('settings.webdav.deleteFailed'))
   }
-}
 </script>

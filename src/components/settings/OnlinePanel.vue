@@ -1,150 +1,167 @@
 <template>
-  <Card>
-    <CardHeader>
-      <CardTitle class="flex items-center gap-2">
-        <Globe2 class="h-4 w-4 text-primary" />
-        {{ t('home.modeOnline') }}
-        <Badge :variant="statusVariant">{{ statusText }}</Badge>
-      </CardTitle>
-      <CardDescription>{{ t('home.modeOnlineDesc') }}</CardDescription>
-    </CardHeader>
-
-    <CardContent class="space-y-4">
-      <!-- 未启用联机：填写连接参数 -->
-      <template v-if="!net.enabled">
-        <div class="grid gap-2">
-          <Label for="online-server">{{ t('online.server') }}</Label>
-          <Input id="online-server" v-model="net.serverUrl" :placeholder="defaultUrl" />
-          <Button variant="link" size="sm" class="h-auto w-fit p-0 text-xs" @click="useCurrentAddress">
-            {{ t('online.useCurrentAddress') }}
-          </Button>
+  <div class="sw-page-body">
+    <SettingsCard
+      v-if="!net.enabled"
+      :title="t('home.modeOnline')"
+      :hint="t('home.modeOnlineDesc')"
+    >
+      <div class="sw-form-grid">
+        <div class="sw-field-group span-2">
+          <label class="sw-field-label" for="online-server">{{ t('online.server') }}</label>
+          <input
+            id="online-server"
+            v-model="net.serverUrl"
+            class="sw-field"
+            :placeholder="defaultUrl"
+          />
+          <div>
+            <SettingsButton size="sm" variant="ghost" @click="useCurrentAddress">
+              {{ t('online.useCurrentAddress') }}
+            </SettingsButton>
+          </div>
         </div>
 
-        <div class="grid gap-2">
-          <Label for="online-name">{{ t('online.name') }}</Label>
-          <Input id="online-name" v-model="net.name" maxlength="24" placeholder="Commander" />
+        <div class="sw-field-group">
+          <label class="sw-field-label" for="online-name">{{ t('online.name') }}</label>
+          <input
+            id="online-name"
+            v-model="net.name"
+            class="sw-field"
+            maxlength="24"
+            placeholder="Commander"
+          />
         </div>
 
-        <div class="grid gap-2">
-          <Label for="online-password">{{ t('online.password') }}</Label>
-          <Input
+        <div class="sw-field-group">
+          <label class="sw-field-label" for="online-password">{{ t('online.password') }}</label>
+          <input
             id="online-password"
             v-model="net.password"
+            class="sw-field"
             type="password"
             autocomplete="current-password"
             :placeholder="t('online.passwordHint')"
           />
-          <p class="text-xs text-muted-foreground">
-            {{
-              net.tokenUsable
-                ? t('online.passwordKeep')
-                : net.accountKnown
-                  ? t('online.passwordKnown')
-                  : t('online.passwordNew')
-            }}
-          </p>
         </div>
 
-        <p class="text-xs text-muted-foreground">{{ t('online.backupHint') }}</p>
+        <p class="sw-field-hint span-2">
+          {{
+            net.tokenUsable
+              ? t('online.passwordKeep')
+              : net.accountKnown
+                ? t('online.passwordKnown')
+                : t('online.passwordNew')
+          }}
+        </p>
 
-        <p v-if="errorText" class="text-xs text-destructive">{{ errorText }}</p>
+        <p class="sw-note span-2">{{ t('online.backupHint') }}</p>
 
-        <Button class="w-full" :disabled="net.status === 'connecting'" @click="handleConnect">
-          <Link2 class="mr-2 h-4 w-4" />
-          {{ net.status === 'connecting' ? t('online.connecting') : t('online.connect') }}
-        </Button>
+        <p v-if="errorText" class="sw-error span-2" role="alert">{{ errorText }}</p>
 
-        <p class="text-xs text-muted-foreground">{{ t('online.multiWindowHint') }}</p>
+        <div class="span-2">
+          <SettingsButton
+            variant="primary"
+            class="wide"
+            :disabled="net.status === 'connecting'"
+            @click="handleConnect"
+          >
+            <Loader2 v-if="net.status === 'connecting'" class="sw-spin" />
+            <Link2 v-else />
+            {{ net.status === 'connecting' ? t('online.connecting') : t('online.connect') }}
+          </SettingsButton>
+        </div>
+
+        <p class="sw-field-hint span-2">{{ t('online.multiWindowHint') }}</p>
+      </div>
+    </SettingsCard>
+
+    <SettingsCard v-else :title="t('home.modeOnline')" :hint="t('home.modeOnlineDesc')">
+      <template #action>
+        <span class="sw-badge" :class="statusVariant">{{ statusText }}</span>
       </template>
 
-      <!-- 已启用联机：显示状态与断开操作 -->
-      <template v-else>
-        <div class="space-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
-          <div class="flex items-center justify-between">
-            <span class="text-muted-foreground">{{ t('online.server') }}</span>
-            <span class="font-mono text-xs">{{ net.serverUrl }}</span>
-          </div>
-          <div class="flex items-center justify-between">
-            <span class="text-muted-foreground">{{ t('online.player') }}</span>
-            <span class="font-medium">{{ net.name || net.playerId || '-' }}</span>
-          </div>
-          <div class="flex items-center justify-between">
-            <span class="text-muted-foreground">{{ t('online.players') }}</span>
-            <span class="font-medium">{{ net.playerCount }} / {{ net.totalPlayerCount }}</span>
-          </div>
-          <div v-if="onlinePlayers.length > 0" class="flex flex-wrap gap-1 pt-1">
-            <Badge v-for="player in onlinePlayers" :key="player.id" variant="secondary" class="text-xs">
-              {{ player.name }} · {{ player.points }}
-            </Badge>
-          </div>
-        </div>
+      <div class="sw-info-row">
+        <span>{{ t('online.server') }}</span>
+        <b>{{ net.serverUrl }}</b>
+      </div>
+      <div class="sw-info-row">
+        <span>{{ t('online.player') }}</span>
+        <b>{{ net.name || net.playerId || '-' }}</b>
+      </div>
+      <div class="sw-info-row">
+        <span>{{ t('online.players') }}</span>
+        <b>{{ net.playerCount }} / {{ net.totalPlayerCount }}</b>
+      </div>
 
-        <p v-if="errorText" class="text-xs text-destructive">{{ errorText }}</p>
-        <p v-if="net.status === 'online'" class="text-xs text-muted-foreground">{{ t('online.onlineHint') }}</p>
-        <p v-else-if="net.isBusy" class="text-xs text-muted-foreground">{{ t('online.reconnectHint') }}</p>
-
-        <div class="flex flex-col gap-2 sm:flex-row">
-          <Button variant="outline" class="flex-1" @click="confirmRestore = true">
-            <RotateCcw class="mr-2 h-4 w-4" />
-            {{ t('online.restoreLocal') }}
-          </Button>
+      <div v-if="onlinePlayers.length" class="sw-block">
+        <div class="sw-block-label">{{ t('online.players') }}</div>
+        <div class="sw-badge-row">
+          <span v-for="player in onlinePlayers" :key="player.id" class="sw-badge">
+            {{ player.name }} · {{ player.points }}
+          </span>
         </div>
+      </div>
 
-        <div v-if="confirmRestore" class="space-y-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
-          <p class="text-sm">{{ t('online.restoreConfirm') }}</p>
-          <div class="flex gap-2">
-            <Button variant="destructive" size="sm" class="flex-1" @click="doRestoreLocal">
-              {{ t('online.confirm') }}
-            </Button>
-            <Button variant="outline" size="sm" class="flex-1" @click="confirmRestore = false">
-              {{ t('online.cancel') }}
-            </Button>
-          </div>
-        </div>
-      </template>
-    </CardContent>
-  </Card>
+      <p v-if="errorText" class="sw-error" role="alert">{{ errorText }}</p>
+      <p v-if="net.status === 'online'" class="sw-hint">{{ t('online.onlineHint') }}</p>
+      <p v-else-if="net.isBusy" class="sw-hint">{{ t('online.reconnectHint') }}</p>
+
+      <SettingRow :title="t('online.restoreLocal')" :desc="t('online.backupHint')">
+        <SettingsButton :disabled="net.isBusy" @click="confirmRestore = true">
+          <RotateCcw />
+          {{ t('online.restoreLocal') }}
+        </SettingsButton>
+      </SettingRow>
+
+      <div v-if="confirmRestore" class="sw-note danger">
+        <span class="sw-note-main">{{ t('online.restoreConfirm') }}</span>
+        <SettingsButton size="sm" variant="danger" @click="doRestoreLocal">
+          {{ t('online.confirm') }}
+        </SettingsButton>
+        <SettingsButton size="sm" variant="ghost" @click="confirmRestore = false">
+          {{ t('online.cancel') }}
+        </SettingsButton>
+      </div>
+    </SettingsCard>
+  </div>
 </template>
 
 <script setup lang="ts">
   import { computed, ref } from 'vue'
-  import { Badge } from '@/components/ui/badge'
-  import { Button } from '@/components/ui/button'
-  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-  import { Input } from '@/components/ui/input'
-  import { Label } from '@/components/ui/label'
-  import { Globe2, Link2, RotateCcw } from 'lucide-vue-next'
+  import { Link2, Loader2, RotateCcw } from 'lucide-vue-next'
+  import { toast } from 'vue-sonner'
   import { defaultServerUrl, useNetStore } from '@/stores/netStore'
   import { useI18n } from '@/composables/useI18n'
   import { describeNetError, describeNetStatus } from '@/net/messages'
-  import { toast } from 'vue-sonner'
+  import SettingsCard from './ui/SettingsCard.vue'
+  import SettingRow from './ui/SettingRow.vue'
+  import SettingsButton from './ui/SettingsButton.vue'
 
   const net = useNetStore()
   const { t } = useI18n()
   const confirmRestore = ref(false)
   const defaultUrl = defaultServerUrl()
 
-  const useCurrentAddress = () => {
-    net.serverUrl = defaultUrl
-  }
-
   const statusText = computed(() => describeNetStatus(net.status, t))
   const errorText = computed(() => describeNetError(net.error, t, net.serverUrl))
   const onlinePlayers = computed(() => net.players.filter(player => player.online))
 
-  const statusVariant = computed<'default' | 'secondary' | 'destructive' | 'outline'>(() => {
-    if (net.status === 'online') return 'default'
-    if (net.status === 'error') return 'destructive'
-    if (net.isBusy) return 'secondary'
-    return 'outline'
+  const statusVariant = computed(() => {
+    if (net.status === 'online') return 'ok'
+    if (net.status === 'error') return 'err'
+    if (net.isBusy) return 'busy'
+    return 'off'
   })
 
-  const handleConnect = () => {
+  function useCurrentAddress(): void {
+    net.serverUrl = defaultUrl
+  }
+
+  function handleConnect(): void {
     if (!net.serverUrl.trim()) {
       toast.error(t('online.error.invalidUrl'))
       return
     }
-    // 没有可用令牌时需要密码：新账号注册或换设备登录
     if (!net.tokenUsable && net.password.trim().length < 4) {
       toast.error(t('online.error.passwordRequired'))
       return
@@ -152,7 +169,7 @@
     net.connect()
   }
 
-  const doRestoreLocal = () => {
+  function doRestoreLocal(): void {
     confirmRestore.value = false
     net.disconnect({ restoreLocal: true })
   }

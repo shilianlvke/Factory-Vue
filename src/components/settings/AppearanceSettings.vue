@@ -1,116 +1,135 @@
 <template>
-  <section class="apx">
-    <div class="apx-group">
-      <div class="apx-head">
-        <h3>主题</h3>
-        <p>浅色、深色或跟随系统。</p>
-      </div>
-      <div class="apx-theme-grid" role="radiogroup" aria-label="主题">
+  <div class="sw-page-body">
+    <SettingsCard title="主题" hint="浅色、深色或跟随系统；切换后会立即预览。">
+      <div class="sw-theme-grid" role="radiogroup" aria-label="主题">
         <button
           v-for="item in themes"
           :key="item.value"
           type="button"
           role="radio"
-          class="apx-theme"
+          class="sw-theme"
           :class="{ selected: prefs.theme === item.value }"
           :aria-checked="prefs.theme === item.value"
+          :aria-label="`${item.label}：${item.desc}`"
           @click="set('theme', item.value)"
         >
-          <span class="apx-theme-preview" :data-preview="item.value" />
-          <span class="apx-theme-name">{{ item.label }}</span>
-          <span class="apx-theme-desc">{{ item.desc }}</span>
+          <span class="sw-theme-preview" :data-preview="item.value" aria-hidden="true" />
+          <span class="sw-theme-name">{{ item.label }}</span>
+          <span class="sw-theme-desc">{{ item.desc }}</span>
         </button>
       </div>
-    </div>
 
-    <div class="apx-group">
-      <div class="apx-row">
-        <span>平台风格</span>
-        <div class="apx-seg" role="group" aria-label="平台风格">
-          <button type="button" :class="{ on: prefs.platform === 'win' }" @click="set('platform', 'win')">Windows 11</button>
-          <button type="button" :class="{ on: prefs.platform === 'mac' }" @click="set('platform', 'mac')">macOS</button>
-        </div>
-      </div>
-      <div class="apx-row">
-        <span>强调色</span>
-        <div class="apx-accents" role="radiogroup" aria-label="强调色">
+      <SettingRow
+        title="平台风格"
+        desc="窗口圆角、标题栏高度与控件密度会随平台切换。"
+        :dirty="dirty('platform')"
+      >
+        <SettingSeg
+          :model-value="prefs.platform"
+          :options="platformOptions"
+          label="平台风格"
+          @update:model-value="setPlatform"
+        />
+      </SettingRow>
+    </SettingsCard>
+
+    <SettingsCard title="强调色" hint="用于选中态、开关、主按钮与焦点提示。">
+      <SettingRow title="强调色" desc="选择一种主色，界面中的交互元素会同步变化。" :dirty="dirty('accent')">
+        <div class="sw-accent-row" role="radiogroup" aria-label="强调色">
           <button
             v-for="color in accents"
             :key="color.value"
             type="button"
             role="radio"
-            class="apx-accent"
+            class="sw-accent"
             :class="{ selected: prefs.accent === color.value }"
             :aria-checked="prefs.accent === color.value"
             :aria-label="color.label"
-            :style="{ background: color.hex }"
+            :style="{ '--choice': swatch(color.value) }"
             @click="set('accent', color.value)"
-          />
+          >
+            <span class="sw-accent-swatch">
+              <Check />
+            </span>
+          </button>
         </div>
-      </div>
-    </div>
+      </SettingRow>
+    </SettingsCard>
 
-    <div class="apx-group">
-      <div class="apx-row">
-        <span>界面材质</span>
-        <label class="apx-switch">
-          <input type="checkbox" :checked="prefs.material" @change="set('material', ($event.target as HTMLInputElement).checked)" />
-          <span>{{ prefs.material ? '开' : '关' }}</span>
-        </label>
-      </div>
-      <div class="apx-row" :class="{ disabled: !prefs.material }">
-        <span>不透明度</span>
-        <div class="apx-range">
-          <input
-            type="range"
-            min="60"
-            max="100"
-            step="1"
-            :value="prefs.opacity"
-            :disabled="!prefs.material"
-            @input="set('opacity', Number(($event.target as HTMLInputElement).value))"
-          />
-          <b>{{ prefs.opacity }}%</b>
-        </div>
-      </div>
-      <div class="apx-row" :class="{ disabled: !prefs.material }">
-        <span>背景模糊</span>
-        <div class="apx-range">
-          <input
-            type="range"
-            min="0"
-            max="40"
-            step="1"
-            :value="prefs.blur"
-            :disabled="!prefs.material"
-            @input="set('blur', Number(($event.target as HTMLInputElement).value))"
-          />
-          <b>{{ prefs.blur }}px</b>
-        </div>
-      </div>
-      <div class="apx-row">
-        <span>动效时长</span>
-        <div class="apx-range">
-          <input
-            type="range"
-            min="0"
-            max="500"
-            step="10"
-            :value="prefs.motionDuration"
-            @input="set('motionDuration', Number(($event.target as HTMLInputElement).value))"
-          />
-          <b>{{ prefs.motionDuration }}ms</b>
-        </div>
-      </div>
-    </div>
+    <SettingsCard title="界面材质与动效" hint="材质开启时面板会虚化背景；关闭后回到不透明底色。">
+      <SettingRow
+        title="界面材质"
+        desc="半透明面板、弹出层与背景虚化。"
+        :dirty="dirty('material')"
+      >
+        <SettingSwitch
+          :model-value="prefs.material"
+          label="界面材质"
+          @update:model-value="set('material', $event)"
+        />
+      </SettingRow>
+      <SettingRow
+        title="不透明度"
+        desc="窗口与侧栏的透明程度，仅在材质开启时生效。"
+        :dirty="dirty('opacity')"
+        :disabled="!prefs.material"
+      >
+        <SettingRange
+          :model-value="prefs.opacity"
+          :min="60"
+          :max="100"
+          suffix="%"
+          label="界面不透明度"
+          :disabled="!prefs.material"
+          @update:model-value="set('opacity', $event)"
+        />
+      </SettingRow>
+      <SettingRow
+        title="背景模糊"
+        desc="面板背后壁纸的虚化半径。"
+        :dirty="dirty('blur')"
+        :disabled="!prefs.material"
+      >
+        <SettingRange
+          :model-value="prefs.blur"
+          :min="0"
+          :max="40"
+          suffix="px"
+          label="背景模糊"
+          :disabled="!prefs.material"
+          @update:model-value="set('blur', $event)"
+        />
+      </SettingRow>
+      <SettingRow
+        title="动效时长"
+        desc="界面切换、悬停与开关动画的持续时间。"
+        :dirty="dirty('motionDuration')"
+      >
+        <SettingRange
+          :model-value="prefs.motionDuration"
+          :min="0"
+          :max="500"
+          :step="10"
+          suffix="ms"
+          label="动效时长"
+          @update:model-value="set('motionDuration', $event)"
+        />
+      </SettingRow>
+    </SettingsCard>
 
-    <p class="apx-hint">外观修改会实时预览；点击设置窗口底部的“保存”后持久化。</p>
-  </section>
+    <p class="sw-footnote">外观修改会实时预览；点击设置窗口底部的“保存”后持久化。</p>
+  </div>
 </template>
 
 <script setup lang="ts">
   import { computed } from 'vue'
-  import { usePrefsStore, type AccentMode, type ThemeMode } from '@/stores/prefsStore'
+  import { Check } from 'lucide-vue-next'
+  import { usePrefsStore, type AccentMode, type PlatformMode, type Prefs, type ThemeMode } from '@/stores/prefsStore'
+  import SettingsCard from './ui/SettingsCard.vue'
+  import SettingRow from './ui/SettingRow.vue'
+  import SettingSwitch from './ui/SettingSwitch.vue'
+  import SettingSeg from './ui/SettingSeg.vue'
+  import SettingRange from './ui/SettingRange.vue'
 
   const prefsStore = usePrefsStore()
   const prefs = computed(() => prefsStore.draft)
@@ -121,185 +140,51 @@
     { value: 'auto', label: '自动', desc: '跟随系统' }
   ]
 
-  const accents: Array<{ value: AccentMode; label: string; hex: string }> = [
-    { value: 'blue', label: '蓝色', hex: '#2f5fc4' },
-    { value: 'teal', label: '青色', hex: '#0f766e' },
-    { value: 'green', label: '绿色', hex: '#287a42' },
-    { value: 'orange', label: '橙色', hex: '#a85108' },
-    { value: 'pink', label: '粉色', hex: '#a93670' }
+  const platformOptions = [
+    { value: 'win', label: 'Windows 11' },
+    { value: 'mac', label: 'macOS' }
   ]
 
-  function set<K extends keyof typeof prefsStore.draft>(key: K, value: (typeof prefsStore.draft)[K]): void {
+  const accents: Array<{ value: AccentMode; label: string }> = [
+    { value: 'blue', label: '蓝色' },
+    { value: 'teal', label: '青色' },
+    { value: 'green', label: '绿色' },
+    { value: 'orange', label: '橙色' },
+    { value: 'pink', label: '粉色' }
+  ]
+
+  const SWATCH_LIGHT: Record<AccentMode, string> = {
+    blue: '#2f5fc4',
+    teal: '#0f766e',
+    green: '#287a42',
+    orange: '#a85108',
+    pink: '#a93670'
+  }
+
+  const SWATCH_DARK: Record<AccentMode, string> = {
+    blue: '#9ab6ff',
+    teal: '#75d5cb',
+    green: '#8bd5a0',
+    orange: '#efba7d',
+    pink: '#eca0c2'
+  }
+
+  const resolvedDark = computed(() => (prefs.value.theme === 'auto' ? prefsStore.systemDark : prefs.value.theme === 'dark'))
+
+  function swatch(value: AccentMode): string {
+    return (resolvedDark.value ? SWATCH_DARK : SWATCH_LIGHT)[value]
+  }
+
+  function dirty<K extends keyof Prefs>(key: K): boolean {
+    return JSON.stringify(prefs.value[key]) !== JSON.stringify(prefsStore.saved[key])
+  }
+
+  function set<K extends keyof Prefs>(key: K, value: Prefs[K]): void {
     prefsStore.setDraft(key, value)
     prefsStore.applyAppearance(prefsStore.draft)
   }
+
+  function setPlatform(value: string): void {
+    set('platform', value as PlatformMode)
+  }
 </script>
-
-<style scoped>
-  .apx {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  .apx-group {
-    border: 1px solid var(--line);
-    border-radius: var(--r-card);
-    background: var(--surface-solid);
-    overflow: hidden;
-  }
-
-  .apx-head {
-    padding: 12px 14px 4px;
-  }
-
-  .apx-head h3 {
-    font-size: var(--fs-13);
-    font-weight: 650;
-  }
-
-  .apx-head p {
-    margin-top: 2px;
-    color: var(--text-3);
-    font-size: var(--fs-11);
-  }
-
-  .apx-theme-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-    padding: 10px 14px 14px;
-  }
-
-  .apx-theme {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 8px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    background: var(--surface-2);
-    text-align: left;
-  }
-
-  .apx-theme.selected {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent-softer);
-  }
-
-  .apx-theme-preview {
-    display: block;
-    height: 54px;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-  }
-
-  .apx-theme-preview[data-preview="light"] {
-    background: linear-gradient(160deg, #f7f9fc 55%, #dfe6ef);
-  }
-
-  .apx-theme-preview[data-preview="dark"] {
-    background: linear-gradient(160deg, #1b222c 55%, #0f141b);
-  }
-
-  .apx-theme-preview[data-preview="auto"] {
-    background: linear-gradient(90deg, #f7f9fc 50%, #1b222c 50%);
-  }
-
-  .apx-theme-name {
-    font-size: var(--fs-12);
-    font-weight: 600;
-  }
-
-  .apx-theme-desc {
-    font-size: 10px;
-    color: var(--text-3);
-  }
-
-  .apx-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 10px 14px;
-    border-top: 1px solid var(--line);
-    font-size: var(--fs-12);
-    color: var(--text-2);
-  }
-
-  .apx-row:first-child {
-    border-top: 0;
-  }
-
-  .apx-row.disabled {
-    opacity: 0.45;
-  }
-
-  .apx-seg {
-    display: inline-flex;
-    padding: 2px;
-    border: 1px solid var(--line);
-    border-radius: calc(var(--r-ctl) + 2px);
-    background: var(--surface-3);
-  }
-
-  .apx-seg button {
-    min-height: 24px;
-    padding: 0 9px;
-    border-radius: var(--r-ctl);
-    color: var(--text-2);
-    font-size: var(--fs-11);
-  }
-
-  .apx-seg button.on {
-    background: var(--surface-solid);
-    color: var(--text-1);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-  }
-
-  .apx-accents {
-    display: inline-flex;
-    gap: 7px;
-  }
-
-  .apx-accent {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    border: 1px solid rgba(0, 0, 0, 0.2);
-  }
-
-  .apx-accent.selected {
-    box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px var(--accent);
-  }
-
-  .apx-switch {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-size: var(--fs-11);
-  }
-
-  .apx-range {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .apx-range input {
-    width: 150px;
-  }
-
-  .apx-range b {
-    min-width: 42px;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-    font-weight: 550;
-  }
-
-  .apx-hint {
-    margin: 0;
-    color: var(--text-3);
-    font-size: var(--fs-11);
-  }
-</style>

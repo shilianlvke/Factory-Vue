@@ -1,85 +1,79 @@
 <template>
-  <section class="bgx-card">
-    <header class="bgx-head">
-      <span class="bgx-ic" aria-hidden="true">
-        <ImageIcon class="h-5 w-5" />
-      </span>
-      <div class="bgx-title">
-        <h3>背景图片设置</h3>
-        <p>为整个应用窗口设置图片、纯色或幻灯片背景。</p>
-      </div>
-      <label class="bgx-enable">
-        <input
-          type="checkbox"
-          :checked="prefs.enabled"
-          @change="set('background.enabled', ($event.target as HTMLInputElement).checked)"
+  <div class="sw-page-body">
+    <SettingsCard title="背景" hint="为整个应用窗口设置图片、纯色或幻灯片背景。">
+      <SettingRow title="启用背景" desc="关闭后使用主题默认底色。">
+        <SettingSwitch
+          :model-value="prefs.enabled"
+          label="启用背景"
+          @update:model-value="set('background.enabled', $event)"
         />
-        <span>启用背景</span>
-      </label>
-    </header>
+      </SettingRow>
 
-    <div class="bgx-preview" aria-hidden="true">
-      <div
-        class="bgx-preview-layer"
-        :class="{ 'is-empty': !previewStyle.backgroundImage && !previewStyle.backgroundColor }"
-        :style="previewStyle"
-      />
-      <div class="bgx-preview-label">
-        {{ previewLabel }}
+      <div class="sw-preview" aria-hidden="true">
+        <div
+          class="sw-preview-layer"
+          :class="{ 'is-empty': !previewStyle.backgroundImage && !previewStyle.backgroundColor }"
+          :style="previewStyle"
+        />
+        <div class="sw-preview-label">{{ previewLabel }}</div>
       </div>
-    </div>
 
-    <div class="bgx-row">
-      <span>背景方式</span>
-      <select :value="prefs.mode" @change="setMode(($event.target as HTMLSelectElement).value as BackgroundMode)">
-        <option value="image">图片</option>
-        <option value="solid">纯色</option>
-        <option value="slideshow">幻灯片放映</option>
-      </select>
-    </div>
+      <SettingRow title="背景方式" desc="图片、纯色或按间隔切换的幻灯片。">
+        <SettingSeg
+          :model-value="prefs.mode"
+          :options="modeOptions"
+          label="背景方式"
+          @update:model-value="setModeFromEvent"
+        />
+      </SettingRow>
+    </SettingsCard>
 
-    <template v-if="prefs.mode === 'image'">
-      <div class="bgx-section">
-        <div class="bgx-label">最近使用的图像</div>
-        <div v-if="prefs.recent.length" class="bgx-recents">
-          <button
-            v-for="item in prefs.recent"
-            :key="item.id"
-            type="button"
-            class="bgx-thumb"
-            :class="{ selected: prefs.image === item.id }"
-            :title="item.name"
-            @click="chooseRecent(item.id)"
-          >
-            <img v-if="item.thumb" :src="item.thumb" :alt="item.name" loading="lazy" />
-          </button>
-        </div>
-        <div v-else class="bgx-empty">还没有最近使用的图像</div>
-        <div class="bgx-inline-actions">
-          <button type="button" class="bgx-btn" @click="openImagePicker">浏览照片</button>
-          <button type="button" class="bgx-btn ghost" :disabled="!prefs.recent.length" @click="clearRecent">
-            清空最近
-          </button>
-        </div>
-      </div>
-      <div class="bgx-row">
-        <span>为桌面图像选择适应模式</span>
-        <select :value="prefs.fit" @change="set('background.fit', ($event.target as HTMLSelectElement).value as BackgroundFit)">
-          <option v-for="option in fitOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-        </select>
-      </div>
-    </template>
+    <SettingsCard v-if="prefs.mode === 'image'" title="图片" hint="从本地选择图片，或使用最近使用过的图像。">
+      <SettingRow title="最近使用的图像" desc="最多保留 5 张，点击缩略图立即应用。">
+        <template #below>
+          <div v-if="prefs.recent.length" class="sw-thumbs">
+            <button
+              v-for="item in prefs.recent"
+              :key="item.id"
+              type="button"
+              class="sw-thumb"
+              :class="{ selected: prefs.image === item.id }"
+              :title="item.name"
+              :aria-label="item.name"
+              @click="chooseRecent(item.id)"
+            >
+              <img v-if="item.thumb" :src="item.thumb" :alt="item.name" loading="lazy" />
+            </button>
+          </div>
+          <p v-else class="sw-empty">还没有最近使用的图像</p>
+        </template>
+        <SettingsButton size="sm" @click="openImagePicker">浏览照片</SettingsButton>
+        <SettingsButton size="sm" variant="ghost" :disabled="!prefs.recent.length" @click="clearRecent">
+          清空最近
+        </SettingsButton>
+      </SettingRow>
 
-    <template v-else-if="prefs.mode === 'solid'">
-      <div class="bgx-section">
-        <div class="bgx-label">选择你的背景色</div>
-        <div class="bgx-colors" role="radiogroup" aria-label="选择你的背景色">
+      <SettingRow title="适应模式" desc="图像铺满、适应、拉伸、平铺或居中。">
+        <SettingSelect
+          :model-value="prefs.fit"
+          :options="fitOptions"
+          label="桌面图像适应模式"
+          :min-width="132"
+          @update:model-value="setFit"
+        />
+      </SettingRow>
+    </SettingsCard>
+
+    <SettingsCard v-else-if="prefs.mode === 'solid'" title="纯色" hint="选择背景色，或使用取色器自定义。">
+      <div class="sw-block">
+        <div class="sw-block-label">选择你的背景色</div>
+        <div class="sw-colors" role="radiogroup" aria-label="选择你的背景色">
           <button
             v-for="color in colors"
             :key="color"
             type="button"
             role="radio"
-            class="bgx-color"
+            class="sw-color"
             :class="{ selected: sameColor(color) }"
             :aria-checked="sameColor(color)"
             :aria-label="color"
@@ -87,100 +81,94 @@
             @click="applyColor(color)"
           />
         </div>
-        <div class="bgx-inline-actions">
-          <label class="bgx-btn">
+        <div class="sw-inline-actions">
+          <label class="sw-btn sm">
             自定义颜色
-            <input type="color" class="sr-only" :value="prefs.solid" @input="applyColor(($event.target as HTMLInputElement).value)" />
+            <input
+              type="color"
+              class="sr-only"
+              :value="prefs.solid"
+              @input="applyColor(($event.target as HTMLInputElement).value)"
+            />
           </label>
         </div>
       </div>
-    </template>
+    </SettingsCard>
 
-    <template v-else>
-      <div class="bgx-row">
-        <span>为幻灯片选择相册</span>
-        <button type="button" class="bgx-btn" @click="openAlbumPicker">浏览</button>
-      </div>
-      <div class="bgx-album">
-        <span v-if="prefs.slideshow.images.length">{{ prefs.slideshow.name || '图片' }} · {{ prefs.slideshow.images.length }} 张</span>
-        <span v-else class="bgx-empty">尚未选择相册</span>
-        <button
-          type="button"
-          class="bgx-btn ghost"
+    <SettingsCard v-else title="幻灯片" hint="选择相册并按间隔轮换壁纸。">
+      <SettingRow title="相册" :desc="albumDescription">
+        <SettingsButton size="sm" @click="openAlbumPicker">浏览</SettingsButton>
+        <SettingsButton
+          size="sm"
+          variant="ghost"
           :disabled="!prefs.slideshow.images.length"
           @click="clearAlbum"
         >
           清空相册
-        </button>
-      </div>
-      <div class="bgx-row">
-        <span>图片切换频率</span>
-        <select
-          :value="prefs.slideshow.interval"
-          @change="setSlideshow({ interval: ($event.target as HTMLSelectElement).value })"
-        >
-          <option v-for="option in intervalOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-        </select>
-      </div>
-      <div class="bgx-row">
-        <span>随机播放图片</span>
-        <label class="bgx-switch">
-          <input
-            type="checkbox"
-            :checked="prefs.slideshow.shuffle"
-            @change="setSlideshow({ shuffle: ($event.target as HTMLInputElement).checked })"
-          />
-          <span>{{ prefs.slideshow.shuffle ? '开' : '关' }}</span>
-        </label>
-      </div>
-      <div class="bgx-row">
-        <span>电池供电时仍允许幻灯片</span>
-        <label class="bgx-switch">
-          <input
-            type="checkbox"
-            :checked="prefs.slideshow.battery"
-            @change="setSlideshow({ battery: ($event.target as HTMLInputElement).checked })"
-          />
-          <span>{{ prefs.slideshow.battery ? '开' : '关' }}</span>
-        </label>
-      </div>
-      <div class="bgx-row">
-        <span>为桌面图像选择适应模式</span>
-        <select :value="prefs.fit" @change="set('background.fit', ($event.target as HTMLSelectElement).value as BackgroundFit)">
-          <option v-for="option in fitOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-        </select>
-      </div>
-    </template>
+        </SettingsButton>
+      </SettingRow>
 
-    <div class="bgx-row">
-      <span>背景模糊</span>
-      <div class="bgx-range">
-        <input
-          type="range"
-          min="0"
-          max="40"
-          step="1"
-          :value="prefs.blur"
-          @input="set('background.blur', Number(($event.target as HTMLInputElement).value))"
+      <SettingRow title="图片切换频率" desc="每张图片停留的时间。">
+        <SettingSelect
+          :model-value="prefs.slideshow.interval"
+          :options="intervalOptions"
+          label="图片切换频率"
+          :min-width="132"
+          @update:model-value="setInterval"
         />
-        <b>{{ prefs.blur }}px</b>
-      </div>
-    </div>
+      </SettingRow>
 
-    <p v-if="prefs.enabled && !material" class="bgx-hint">
-      当前材质已关闭：图片/幻灯片壁纸不会显示，只保留纯色窗口底。可在“外观”中开启材质。
-    </p>
+      <SettingRow title="随机播放图片" desc="按随机顺序轮换相册中的图片。">
+        <SettingSwitch
+          :model-value="prefs.slideshow.shuffle"
+          label="随机播放图片"
+          @update:model-value="setSlideshow({ shuffle: $event })"
+        />
+      </SettingRow>
 
-    <p v-if="error" class="bgx-error" role="alert">{{ error }}</p>
+      <SettingRow title="电池供电时仍允许幻灯片" desc="关闭后仅在接通电源时轮换壁纸。">
+        <SettingSwitch
+          :model-value="prefs.slideshow.battery"
+          label="电池供电时仍允许幻灯片"
+          @update:model-value="setSlideshow({ battery: $event })"
+        />
+      </SettingRow>
+
+      <SettingRow title="适应模式" desc="图像铺满、适应、拉伸、平铺或居中。">
+        <SettingSelect
+          :model-value="prefs.fit"
+          :options="fitOptions"
+          label="桌面图像适应模式"
+          :min-width="132"
+          @update:model-value="setFit"
+        />
+      </SettingRow>
+    </SettingsCard>
+
+    <SettingsCard title="效果" hint="背景模糊与材质提示。">
+      <SettingRow title="背景模糊" desc="对图片或幻灯片壁纸进行柔化，纯色背景不受影响。" :dirty="blurDirty">
+        <SettingRange
+          :model-value="prefs.blur"
+          :min="0"
+          :max="40"
+          suffix="px"
+          label="背景模糊"
+          @update:model-value="set('background.blur', $event)"
+        />
+      </SettingRow>
+      <p v-if="prefs.enabled && !material" class="sw-hint">
+        当前材质已关闭：图片/幻灯片壁纸不会显示，只保留纯色窗口底。可在“外观”中开启材质。
+      </p>
+      <p v-if="error" class="sw-error" role="alert">{{ error }}</p>
+    </SettingsCard>
 
     <input ref="imageInput" class="sr-only" type="file" accept="image/*" @change="onImagePicked" />
     <input ref="albumInput" class="sr-only" type="file" accept="image/*" multiple @change="onAlbumPicked" />
-  </section>
+  </div>
 </template>
 
 <script setup lang="ts">
   import { computed, ref, type CSSProperties } from 'vue'
-  import { Image as ImageIcon } from 'lucide-vue-next'
   import { usePrefsStore } from '@/stores/prefsStore'
   import { wallpaperState } from '@/features/background/runtime'
   import {
@@ -190,6 +178,13 @@
     type BackgroundMode
   } from '@/features/background/schema'
   import { deleteImage, garbageCollectImages, storeImageFile } from '@/features/background/imageStore'
+  import SettingsCard from '@/components/settings/ui/SettingsCard.vue'
+  import SettingRow from '@/components/settings/ui/SettingRow.vue'
+  import SettingSwitch from '@/components/settings/ui/SettingSwitch.vue'
+  import SettingSeg from '@/components/settings/ui/SettingSeg.vue'
+  import SettingSelect from '@/components/settings/ui/SettingSelect.vue'
+  import SettingRange from '@/components/settings/ui/SettingRange.vue'
+  import SettingsButton from '@/components/settings/ui/SettingsButton.vue'
 
   const prefsStore = usePrefsStore()
   const imageInput = ref<HTMLInputElement | null>(null)
@@ -199,6 +194,12 @@
   const prefs = computed(() => normalizeBackgroundPrefs(prefsStore.draft as unknown as Record<string, unknown>))
   const colors = FALLBACK_COLORS
   const material = computed(() => prefsStore.draft.material)
+
+  const modeOptions = [
+    { value: 'image', label: '图片' },
+    { value: 'solid', label: '纯色' },
+    { value: 'slideshow', label: '幻灯片' }
+  ]
 
   const fitOptions = [
     { value: 'fill', label: '填充' },
@@ -218,6 +219,13 @@
     { value: '360', label: '6 小时' },
     { value: '1440', label: '1 天' }
   ]
+
+  const blurDirty = computed(() => prefsStore.draft['background.blur'] !== prefsStore.saved['background.blur'])
+
+  const albumDescription = computed(() => {
+    if (!prefs.value.slideshow.images.length) return '尚未选择相册。'
+    return `${prefs.value.slideshow.name || '图片'} · ${prefs.value.slideshow.images.length} 张`
+  })
 
   const previewStyle = computed<CSSProperties>(() => {
     const state = wallpaperState
@@ -260,6 +268,18 @@
 
   function setMode(mode: BackgroundMode): void {
     set('background.mode', mode)
+  }
+
+  function setModeFromEvent(value: string): void {
+    setMode(value as BackgroundMode)
+  }
+
+  function setFit(value: string): void {
+    set('background.fit', value as BackgroundFit)
+  }
+
+  function setInterval(value: string): void {
+    setSlideshow({ interval: value })
   }
 
   function setSlideshow(patch: Partial<{ interval: string; shuffle: boolean; battery: boolean }>): void {
@@ -357,285 +377,3 @@
     await garbageCollectImages([...keep])
   }
 </script>
-
-<style scoped>
-  .bgx-card {
-    border: 1px solid var(--line);
-    border-radius: var(--r-card);
-    background: var(--surface-solid);
-    color: var(--text-1);
-    overflow: hidden;
-  }
-
-  .bgx-head {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .bgx-ic {
-    width: 34px;
-    height: 34px;
-    flex: none;
-    border-radius: 7px;
-    display: grid;
-    place-items: center;
-    background: var(--surface-3);
-    color: var(--text-2);
-  }
-
-  .bgx-title {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .bgx-title h3 {
-    font-size: var(--fs-13);
-    font-weight: 650;
-  }
-
-  .bgx-title p {
-    margin-top: 2px;
-    color: var(--text-3);
-    font-size: var(--fs-11);
-    line-height: 1.45;
-  }
-
-  .bgx-enable {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    flex: none;
-    font-size: var(--fs-12);
-    color: var(--text-2);
-  }
-
-  .bgx-preview {
-    position: relative;
-    margin: 12px 14px;
-    aspect-ratio: 16 / 9;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--surface-3);
-  }
-
-  .bgx-preview-layer {
-    position: absolute;
-    inset: 0;
-    background-color: var(--window-solid);
-  }
-
-  .bgx-preview-layer.is-empty {
-    background-image: linear-gradient(45deg, var(--surface-3) 25%, transparent 25%, transparent 75%, var(--surface-3) 75%),
-      linear-gradient(45deg, var(--surface-3) 25%, transparent 25%, transparent 75%, var(--surface-3) 75%);
-    background-size: 16px 16px;
-    background-position: 0 0, 8px 8px;
-  }
-
-  .bgx-preview-label {
-    position: absolute;
-    left: 8px;
-    bottom: 8px;
-    padding: 2px 7px;
-    border-radius: 4px;
-    background: rgba(0, 0, 0, 0.55);
-    color: #fff;
-    font-size: 10px;
-  }
-
-  .bgx-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 10px 14px;
-    border-top: 1px solid var(--line);
-    font-size: var(--fs-12);
-    color: var(--text-2);
-  }
-
-  .bgx-row select {
-    min-width: 132px;
-    height: 30px;
-    padding: 0 8px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-ctl);
-    background: var(--surface-solid);
-    color: var(--text-1);
-  }
-
-  .bgx-section {
-    padding: 10px 14px 12px;
-    border-top: 1px solid var(--line);
-  }
-
-  .bgx-label {
-    font-size: var(--fs-12);
-    color: var(--text-2);
-    margin-bottom: 8px;
-  }
-
-  .bgx-recents {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 6px;
-    max-width: 560px;
-  }
-
-  .bgx-thumb {
-    aspect-ratio: 16 / 9;
-    min-width: 0;
-    padding: 0;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    overflow: hidden;
-    background: var(--surface-3);
-  }
-
-  .bgx-thumb img {
-    width: 100%;
-    height: 100%;
-    display: block;
-    object-fit: cover;
-  }
-
-  .bgx-thumb.selected {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent-softer);
-  }
-
-  .bgx-empty {
-    color: var(--text-3);
-    font-size: var(--fs-11);
-  }
-
-  .bgx-inline-actions {
-    display: flex;
-    gap: 8px;
-    margin-top: 10px;
-  }
-
-  .bgx-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 28px;
-    padding: 0 10px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-ctl);
-    background: var(--surface-3);
-    color: var(--text-1);
-    font-size: var(--fs-11);
-    cursor: pointer;
-  }
-
-  .bgx-btn:hover {
-    border-color: var(--line-strong);
-  }
-
-  .bgx-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  .bgx-btn.ghost {
-    background: transparent;
-  }
-
-  .bgx-colors {
-    display: grid;
-    grid-template-columns: repeat(8, 36px);
-    gap: 6px;
-  }
-
-  .bgx-color {
-    width: 36px;
-    height: 34px;
-    border: 1px solid rgba(0, 0, 0, 0.24);
-    border-radius: 4px;
-    cursor: pointer;
-  }
-
-  .bgx-color.selected {
-    box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px var(--accent);
-  }
-
-  .bgx-album {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 0 14px 10px;
-    font-size: var(--fs-12);
-    color: var(--text-2);
-  }
-
-  .bgx-switch {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--text-2);
-    font-size: var(--fs-11);
-  }
-
-  .bgx-range {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .bgx-range input {
-    width: 140px;
-  }
-
-  .bgx-range b {
-    min-width: 38px;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-    font-weight: 550;
-  }
-
-  .bgx-hint {
-    margin: 0 14px 12px;
-    padding: 7px 9px;
-    border-radius: 5px;
-    background: var(--warn-soft);
-    color: var(--warn);
-    font-size: var(--fs-11);
-  }
-
-  .bgx-error {
-    margin: 0 14px 12px;
-    color: var(--danger);
-    font-size: var(--fs-11);
-  }
-
-  @media (max-width: 680px) {
-    .bgx-head {
-      align-items: flex-start;
-      flex-wrap: wrap;
-    }
-
-    .bgx-enable {
-      margin-left: auto;
-    }
-
-    .bgx-colors {
-      grid-template-columns: repeat(6, 1fr);
-    }
-
-    .bgx-color {
-      width: auto;
-      height: auto;
-      aspect-ratio: 1.05;
-    }
-
-    .bgx-row {
-      align-items: flex-start;
-      flex-wrap: wrap;
-    }
-  }
-</style>

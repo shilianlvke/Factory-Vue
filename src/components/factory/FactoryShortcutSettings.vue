@@ -1,40 +1,113 @@
 <template>
-  <div class="space-y-4" @keydown.capture="handleKey">
-    <div class="space-y-2 text-sm">
-      <label class="flex gap-2"><input v-model="preferences.enabled" type="checkbox" />启用生产快捷键</label>
-      <label class="flex gap-2"><input v-model="preferences.emptyOnly" type="checkbox" />粘贴仅填空槽</label>
-      <label class="flex gap-2"><input v-model="preferences.confirmPaste" type="checkbox" />批量粘贴前确认</label>
-      <label class="flex gap-2"><input v-model="preferences.fitOnFocus" type="checkbox" />居中时自动缩小以显示全部目标</label>
+  <div class="sw-key-settings" @keydown.capture="handleKey">
+    <SettingRow title="启用生产快捷键" desc="使用键盘完成建造、复制、粘贴与拆除。">
+      <SettingSwitch v-model="preferences.enabled" label="启用生产快捷键" />
+    </SettingRow>
+
+    <SettingRow
+      title="粘贴仅填空槽"
+      desc="批量粘贴时跳过已有建筑，只填充空位。"
+      :disabled="!preferences.enabled"
+    >
+      <SettingSwitch
+        v-model="preferences.emptyOnly"
+        label="粘贴仅填空槽"
+        :disabled="!preferences.enabled"
+      />
+    </SettingRow>
+
+    <SettingRow
+      title="批量粘贴前确认"
+      desc="粘贴多个槽位前先显示确认提示。"
+      :disabled="!preferences.enabled"
+    >
+      <SettingSwitch
+        v-model="preferences.confirmPaste"
+        label="批量粘贴前确认"
+        :disabled="!preferences.enabled"
+      />
+    </SettingRow>
+
+    <SettingRow
+      title="居中时自动缩小以显示全部目标"
+      desc="跳转到目标区域时自动调整缩放。"
+      :disabled="!preferences.enabled"
+    >
+      <SettingSwitch
+        v-model="preferences.fitOnFocus"
+        label="居中时自动缩小以显示全部目标"
+        :disabled="!preferences.enabled"
+      />
+    </SettingRow>
+
+    <div v-for="group in groups" :key="group.label">
+      <div class="sw-group-label">{{ group.label }}</div>
+
+      <SettingRow
+        v-if="group.items === PANEL_SHORTCUTS"
+        title="启用右下角面板快捷键"
+        desc="用单个按键打开配方、进度或统计面板。"
+        :disabled="!preferences.enabled"
+      >
+        <SettingSwitch
+          v-model="preferences.panelsEnabled"
+          label="启用右下角面板快捷键"
+          :disabled="!preferences.enabled"
+        />
+      </SettingRow>
+
+      <SettingRow
+        v-for="item in group.items"
+        :key="item.id"
+        :title="item.label"
+        :desc="`默认键位：${item.key || '未绑定'}`"
+      >
+        <SettingsButton
+          size="sm"
+          class="sw-key"
+          :class="{ 'is-recording': recording === item.id }"
+          :aria-label="`设置「${item.label}」快捷键`"
+          @click="startRecording(item.id)"
+        >
+          <span :class="{ 'sw-key-empty': !preferences.keys[item.id] && recording !== item.id }">
+            {{ recording === item.id ? '按新键…' : preferences.keys[item.id] || '未绑定' }}
+          </span>
+        </SettingsButton>
+        <SettingsButton size="sm" variant="ghost" @click="assign(item.id, '')">清除</SettingsButton>
+        <SettingsButton size="sm" variant="ghost" @click="assign(item.id, item.key)">恢复默认</SettingsButton>
+      </SettingRow>
     </div>
-    <div v-for="group in groups" :key="group.label" class="divide-y">
-      <h3 class="pb-2 text-sm font-medium">{{ group.label }}</h3>
-      <label v-if="group.items === PANEL_SHORTCUTS" class="flex gap-2 py-2 text-sm">
-        <input v-model="preferences.panelsEnabled" type="checkbox" />启用右下角面板快捷键
-      </label>
-      <div v-for="item in group.items" :key="item.id" class="flex flex-wrap items-center gap-2 py-2 text-sm">
-        <span class="mr-auto">{{ item.label }}</span>
-        <Button size="sm" variant="outline" @click="startRecording(item.id)">
-          {{ recording === item.id ? '按新键…' : preferences.keys[item.id] || '未绑定' }}
-        </Button>
-        <Button size="sm" variant="ghost" @click="assign(item.id, '')">清除</Button>
-        <Button size="sm" variant="ghost" @click="assign(item.id, item.key)">恢复默认</Button>
+
+    <div v-if="conflict" class="sw-note danger" role="status">
+      <span class="sw-note-main">{{ conflict.key }} 已用于「{{ conflictLabel }}」。</span>
+      <SettingsButton size="sm" @click="swap">交换键位</SettingsButton>
+      <SettingsButton size="sm" variant="ghost" @click="startRecording(conflict.id)">重新输入</SettingsButton>
+    </div>
+
+    <p v-else-if="message" class="sw-note" role="status">{{ message }}</p>
+
+    <div class="sw-block">
+      <p class="sw-field-hint">方向键移动 · 空格拖动平移 · Esc 取消 · Ctrl/⌘ + A 全选 · Delete / Backspace 拆除确认</p>
+      <div class="sw-inline-actions">
+        <SettingsButton size="sm" @click="restoreAll">恢复全部默认</SettingsButton>
       </div>
     </div>
-    <div v-if="conflict" class="space-y-2 text-sm" role="status">
-      <p>{{ conflict.key }} 已用于「{{ conflictLabel }}」。</p>
-      <Button size="sm" variant="outline" @click="swap">交换键位</Button>
-      <Button size="sm" variant="ghost" @click="startRecording(conflict.id)">重新输入</Button>
-    </div>
-    <p v-else-if="message" class="text-sm text-muted-foreground" role="status">{{ message }}</p>
-    <p class="text-xs text-muted-foreground">方向键移动 · 空格拖动平移 · Esc 取消 · Ctrl/⌘ + A 全选 · Delete / Backspace 拆除确认</p>
-    <Button size="sm" variant="outline" @click="restoreAll">恢复全部默认</Button>
   </div>
 </template>
 
 <script setup lang="ts">
   import { computed, ref } from 'vue'
-  import { Button } from '@/components/ui/button'
-  import { ALL_FACTORY_SHORTCUTS, FACTORY_SHORTCUTS, PANEL_SHORTCUTS, factoryShortcutKey, type FactoryShortcut, type FactoryShortcutPreferences } from '@/composables/useFactoryShortcuts'
+  import {
+    ALL_FACTORY_SHORTCUTS,
+    FACTORY_SHORTCUTS,
+    PANEL_SHORTCUTS,
+    factoryShortcutKey,
+    type FactoryShortcut,
+    type FactoryShortcutPreferences
+  } from '@/composables/useFactoryShortcuts'
+  import SettingRow from '@/components/settings/ui/SettingRow.vue'
+  import SettingSwitch from '@/components/settings/ui/SettingSwitch.vue'
+  import SettingsButton from '@/components/settings/ui/SettingsButton.vue'
 
   const groups = [
     { label: '生产操作', items: FACTORY_SHORTCUTS },

@@ -9,7 +9,7 @@
     :data-instance-id="building.id"
   >
     <FactoryIcon :id="building.type" :size-px="iconPx" />
-    <span v-if="cellSize >= 30" class="tabular-nums opacity-80">Lv{{ building.level }}</span>
+    <span v-if="cellSize >= 30" class="tabular-nums">Lv{{ building.level }}</span>
   </button>
 </template>
 
@@ -49,9 +49,9 @@
   const tileClass = computed(() => [
     props.building.enabled
       ? 'border-border bg-card text-foreground hover:bg-accent/50'
-      : 'border-border/60 bg-muted/50 text-muted-foreground opacity-60 hover:opacity-80',
+      : 'border-border/60 bg-muted/50 text-muted-foreground hover:bg-muted/70',
     props.selected ? 'outline outline-2 outline-primary outline-offset-1' : '',
-    props.dragTarget ? 'outline outline-2 outline-amber-500 outline-offset-1' : ''
+    props.dragTarget ? 'outline outline-2 outline-[var(--warn)] outline-offset-1' : ''
   ])
 
   const label = computed(

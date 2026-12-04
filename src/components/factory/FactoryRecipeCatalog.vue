@@ -55,19 +55,19 @@
         v-for="recipe in filtered"
         :key="recipe.id"
         class="rounded-lg border p-2 transition-colors"
-        :class="isUnlocked(recipe.id) ? 'bg-card' : 'border-dashed bg-muted/20 opacity-65'"
+        :class="isUnlocked(recipe.id) ? 'bg-card' : 'border-dashed bg-muted/20'"
       >
         <div class="flex items-center gap-2">
           <FactoryIcon :id="mainOutput(recipe.id)" size="lg" />
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5">
               <span class="truncate text-xs font-medium">{{ recipe.name }}</span>
-              <Badge variant="outline" class="shrink-0 text-[9px]">{{ CATEGORY_LABEL[recipe.category] }}</Badge>
+              <Badge variant="outline" class="shrink-0 text-[10px]">{{ CATEGORY_LABEL[recipe.category] }}</Badge>
             </div>
             <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
               <span>{{ recipe.time }}s</span>
               <span>{{ recipe.energy }} 电力</span>
-              <span v-if="recipe.unlockedBy && !isUnlocked(recipe.id)" class="flex items-center gap-1 text-amber-600 dark:text-amber-400">
+              <span v-if="recipe.unlockedBy && !isUnlocked(recipe.id)" class="flex items-center gap-1 text-[var(--warn)]">
                 <Lock class="h-3 w-3" />{{ TECH_MAP[recipe.unlockedBy]?.name ?? recipe.unlockedBy }}
               </span>
             </div>

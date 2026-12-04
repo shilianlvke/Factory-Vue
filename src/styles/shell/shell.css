@@ -146,7 +146,7 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: #b45f27;
+  background: #9c4f1f;
   color: #fff;
   font-weight: 650;
   border: 1px solid var(--line-strong);
@@ -277,7 +277,6 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
   height: 16px;
   flex: none;
 }
-
 .app-cnt {
   margin-left: auto;
   min-width: 22px;
@@ -287,6 +286,7 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
   place-items: center;
   border-radius: 999px;
   background: var(--surface-3);
+  color: var(--text-2);
   font-size: var(--fs-11);
   font-variant-numeric: tabular-nums;
 }
@@ -498,13 +498,13 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
   position: absolute;
   right: 0;
   top: 0;
-  min-width: 15px;
-  height: 15px;
+  min-width: 16px;
+  height: 16px;
   padding: 0 3px;
   border-radius: 99px;
   background: var(--danger);
-  color: #fff;
-  font-size: 9px;
+  color: var(--on-danger);
+  font-size: 10px;
   font-weight: 700;
   display: grid;
   place-items: center;
@@ -568,7 +568,9 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
 }
 
 .app-quick-act:disabled {
-  opacity: 0.45;
+  background: var(--surface-3);
+  color: var(--text-2);
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -840,13 +842,13 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
   position: absolute;
   right: -2px;
   top: -3px;
-  min-width: 13px;
-  height: 13px;
+  min-width: 15px;
+  height: 15px;
   padding: 0 3px;
   border-radius: 99px;
   background: var(--danger);
-  color: #fff;
-  font-size: 9px;
+  color: var(--on-danger);
+  font-size: 10px;
   font-weight: 700;
   display: grid;
   place-items: center;
@@ -917,7 +919,10 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
 }
 
 .app-btn:disabled {
-  opacity: 0.45;
+  border-color: var(--line);
+  background: var(--surface-3);
+  color: var(--text-2);
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -961,7 +966,7 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
 
 .app-badge.off {
   background: var(--surface-3);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .app-muted {
@@ -1260,7 +1265,7 @@ html[data-material="off"] .app-drawer {
 
 .app-kv .k {
   font-size: 10px;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .app-kv .v {
@@ -1644,3 +1649,5 @@ html[data-reduced="true"] .app-desktop *::after {
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
 }
+
+

@@ -44,7 +44,7 @@
           @click="store.toggleCoalMode(instance.id)"
         >
           <FactoryIcon v-if="instance.coalMode" id="coal" size="md" />
-          <Zap v-else class="h-4 w-4 text-emerald-500" />
+          <Zap v-else class="h-4 w-4 text-[var(--success)]" />
         </Button>
         <Button
           v-else-if="def.coalPerSlot"
@@ -52,14 +52,14 @@
           size="icon"
           disabled
           title="仅燃煤，不可切换"
-          class="opacity-45"
+          class="text-[var(--text-3)]"
         >
           <FactoryIcon id="coal" size="md" />
         </Button>
         <Button
           variant="outline"
           size="icon"
-          :class="instance.enabled ? 'text-red-500 hover:text-red-500' : 'text-blue-500 hover:text-blue-500'"
+          :class="instance.enabled ? 'text-[var(--danger)] hover:text-[var(--danger)]' : 'text-[var(--accent)] hover:text-[var(--accent)]'"
           :title="instance.enabled ? '停用建筑' : '启用建筑'"
           @click="store.toggleBuilding(instance.id)"
         >
@@ -69,7 +69,8 @@
         <Button
           variant="outline"
           size="icon"
-          :class="canUpgrade ? 'text-blue-500 hover:text-blue-500' : 'text-muted-foreground/40'"
+          :class="canUpgrade ? 'text-[var(--accent)] hover:text-[var(--accent)]' : ''"
+          :disabled="!canUpgrade"
           :title="canUpgrade ? '升级建筑' : '升级条件不足'"
           @click="onUpgrade"
         >
@@ -202,7 +203,7 @@
                     v-for="ore in slotOptions"
                     :key="ore"
                     type="button"
-                    class="flex items-center gap-2 rounded-md border p-1.5 text-left transition-colors hover:bg-muted/70 disabled:cursor-not-allowed disabled:opacity-40"
+                    class="flex items-center gap-2 rounded-md border p-1.5 text-left transition-colors hover:bg-muted/70 disabled:cursor-not-allowed disabled:text-[var(--text-3)] disabled:opacity-100"
                     :class="slot.recipeId === ore ? 'border-primary/50 bg-primary/10' : ''"
                     :disabled="isOreLocked(ore)"
                     @click="onOre(index, ore)"
@@ -345,7 +346,7 @@
           </div>
           <DialogFooter class="flex justify-end gap-2">
             <Button variant="outline" size="icon" title="取消" @click="demolishOpen = false"><X class="h-4 w-4" /></Button>
-            <Button size="icon" class="bg-destructive text-white hover:bg-destructive/90" title="确认拆除" @click="confirmDemolish"><Trash2 class="h-4 w-4" /></Button>
+            <Button size="icon" class="bg-destructive text-destructive-foreground hover:bg-destructive/90" title="确认拆除" @click="confirmDemolish"><Trash2 class="h-4 w-4" /></Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -475,8 +476,8 @@
   const powerToneClass = computed(() => {
     if (powerDemand.value <= 0) return 'border-border text-muted-foreground'
     const ratio = store.factory.powerRatio ?? 1
-    if (ratio >= 0.999) return 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
-    if (ratio > 0) return 'border-amber-500/40 text-amber-600 dark:text-amber-400'
+    if (ratio >= 0.999) return 'border-[var(--success)]/40 text-[var(--success)]'
+    if (ratio > 0) return 'border-[var(--warn)]/40 text-[var(--warn)]'
     return 'border-destructive/40 text-destructive'
   })
   const turretDamageMultiplier = computed(() =>
@@ -689,3 +690,4 @@
     if (instance.value) store.setModule(instance.value.id, type, count)
   }
 </script>
+

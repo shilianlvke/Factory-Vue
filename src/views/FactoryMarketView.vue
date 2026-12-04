@@ -70,16 +70,16 @@
                       <div class="text-[10px] text-muted-foreground">{{ MATERIALS[row.id].tier }}</div>
                     </div>
                   </div>
-                  <span class="whitespace-nowrap text-[11px] tabular-nums text-muted-foreground sm:text-right"><span class="mr-0.5 text-[9px] sm:hidden">基础</span>{{ baseOf(row.id) }}</span>
+                  <span class="whitespace-nowrap text-[11px] tabular-nums text-muted-foreground sm:text-right"><span class="mr-0.5 text-[10px] sm:hidden">基础</span>{{ baseOf(row.id) }}</span>
                   <span class="flex whitespace-nowrap items-center gap-1 text-[11px] tabular-nums sm:justify-end">
-                    <span class="text-[9px] text-muted-foreground sm:hidden">市场</span>
+                    <span class="text-[10px] text-muted-foreground sm:hidden">市场</span>
                     {{ store.priceOf(row.id).toFixed(2) }}
-                    <span :class="deltaOf(row.id) >= 0 ? 'text-emerald-500' : 'text-destructive'">
+                    <span :class="deltaOf(row.id) >= 0 ? 'text-[var(--success)]' : 'text-destructive'">
                       {{ deltaOf(row.id) >= 0 ? '+' : '' }}{{ deltaOf(row.id).toFixed(0) }}%
                     </span>
                   </span>
                   <span class="whitespace-nowrap text-[11px] tabular-nums text-muted-foreground sm:text-right">
-                    <span class="mr-0.5 text-[9px] sm:hidden">公会</span>{{ factionBuyPrice(row.id).toFixed(2) }} / {{ factionSellPrice(row.id).toFixed(2) }}
+                    <span class="mr-0.5 text-[10px] sm:hidden">公会</span>{{ factionBuyPrice(row.id).toFixed(2) }} / {{ factionSellPrice(row.id).toFixed(2) }}
                   </span>
                   <div class="ml-auto flex shrink-0 gap-1 sm:ml-0 sm:justify-end">
                     <Button size="icon-sm" variant="outline" class="h-6 w-7" title="买入" aria-label="买入" @click.stop="openTrade(row.id, 'buy')">
@@ -132,7 +132,7 @@
               <button
                 type="button"
                 class="rounded-md py-1.5 text-xs font-medium transition-colors"
-                :class="side === 'buy' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'"
+                :class="side === 'buy' ? 'bg-[var(--selection-bg)] text-foreground shadow-sm' : 'text-muted-foreground'"
                 @click="setSide('buy')"
               >
                 <ArrowDown class="mr-1 inline h-3.5 w-3.5" />买入
@@ -140,7 +140,7 @@
               <button
                 type="button"
                 class="rounded-md py-1.5 text-xs font-medium transition-colors"
-                :class="side === 'sell' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'"
+                :class="side === 'sell' ? 'bg-[var(--selection-bg)] text-foreground shadow-sm' : 'text-muted-foreground'"
                 @click="setSide('sell')"
               >
                 <ArrowUp class="mr-1 inline h-3.5 w-3.5" />卖出
@@ -151,7 +151,7 @@
               <button
                 type="button"
                 class="rounded-md py-1 text-[11px] font-medium transition-colors"
-                :class="tradeMode === 'guild' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'"
+                :class="tradeMode === 'guild' ? 'bg-[var(--selection-bg)] text-foreground shadow-sm' : 'text-muted-foreground'"
                 @click="setTradeMode('guild')"
               >
                 公会即时
@@ -159,7 +159,7 @@
               <button
                 type="button"
                 class="rounded-md py-1 text-[11px] font-medium transition-colors"
-                :class="tradeMode === 'order' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'"
+                :class="tradeMode === 'order' ? 'bg-[var(--selection-bg)] text-foreground shadow-sm' : 'text-muted-foreground'"
                 @click="setTradeMode('order')"
               >
                 玩家挂单
@@ -215,7 +215,7 @@
               </div>
             </div>
 
-            <div v-if="priceWarning" class="rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-[10px] text-amber-700 dark:text-amber-300">
+            <div v-if="priceWarning" class="rounded-md border border-[var(--warn)]/30 bg-[var(--warn)]/5 px-2 py-1.5 text-[10px] text-[var(--warn)]">
               {{ priceWarning }}
             </div>
 
@@ -413,3 +413,4 @@
     return `${Math.floor(seconds / 60)}分${seconds % 60}秒后`
   }
 </script>
+

@@ -91,7 +91,7 @@
         <p class="mt-2 text-xs leading-relaxed text-muted-foreground">
           {{ t(stepContentKey) }}
         </p>
-        <p v-if="stepTipKey" class="mt-1.5 text-[11px] leading-snug text-muted-foreground/80">
+        <p v-if="stepTipKey" class="mt-1.5 text-[11px] leading-snug text-[var(--text-2)]">
           {{ t(stepTipKey) }}
         </p>
 

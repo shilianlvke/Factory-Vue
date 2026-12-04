@@ -1,6 +1,11 @@
 /* AnyGui 风格设计令牌：尺寸、颜色、材质、平台、强调色、动效。 */
 
 :root {
+  /* 强调色兜底：prefs 会在挂载前写入 data-accent，首屏仍保证令牌完整。 */
+  --accent: #2f5fc4;
+  --accent-hover: #274fa6;
+  --accent-ink: #2955b3;
+  --on-accent: #ffffff;
   --rail-w: 64px;
   --drawer-w: 248px;
   --right-w: 292px;
@@ -56,10 +61,15 @@ html[data-theme="light"] {
   --active: rgba(32, 42, 54, 0.11);
   --danger: #b4232f;
   --danger-soft: rgba(180, 35, 47, 0.1);
+  --on-danger: #ffffff;
   --warn: #8a5a00;
   --warn-soft: rgba(173, 112, 10, 0.13);
-  --success: #247a45;
-  --success-soft: rgba(36, 122, 69, 0.12);
+  --info: #1f5f9e;
+  --success: #1f6f3f;
+  --success-soft: rgba(31, 111, 63, 0.12);
+  --chart-emerald: #1f6f3f;
+  --chart-orange: #a85108;
+  --chart-amber: #8a5a00;
   --focus: #1f5fcc;
   --glass-nav: #f1f5fa;
   --chrome-solid: #fcfdff;
@@ -85,10 +95,15 @@ html[data-theme="dark"] {
   --active: rgba(255, 255, 255, 0.11);
   --danger: #ff858d;
   --danger-soft: rgba(255, 99, 105, 0.13);
+  --on-danger: #2b0d10;
   --warn: #efbf62;
   --warn-soft: rgba(239, 191, 98, 0.13);
+  --info: #8bbcf0;
   --success: #69d493;
   --success-soft: rgba(105, 212, 147, 0.13);
+  --chart-emerald: #69d493;
+  --chart-orange: #f0a66b;
+  --chart-amber: #efbf62;
   --focus: #a9c3ff;
   --glass-nav: #171e27;
   --chrome-solid: #151b24;
@@ -169,9 +184,19 @@ html[data-theme="dark"][data-accent="pink"] {
 :root {
   --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
   --accent-softer: color-mix(in srgb, var(--accent) 7%, transparent);
+  /* 列表选中态：中性底，避免把品牌色当作大面积背景。 */
+  --selection-bg: color-mix(in srgb, var(--text-1) 12%, transparent);
+  --selection-bg-hover: color-mix(in srgb, var(--text-1) 16%, transparent);
+  --selection-border: transparent;
+  --disabled-bg: var(--surface-3);
+  --disabled-ink: var(--text-2);
+  --disabled-border: var(--line);
 }
 
 html[data-material="off"] {
+  --selection-bg: var(--surface-3);
+  --selection-bg-hover: var(--active);
+  --selection-border: var(--line-strong);
   --ctl-bg: var(--surface-solid);
   --ctl-selected-bg: var(--surface-solid);
   --ctl-primary-bg: var(--accent);
@@ -200,3 +225,6 @@ html[data-material="on"] {
   --pop-bg: color-mix(in srgb, var(--surface-solid) calc(var(--win-opacity) * 0.84%), transparent);
   --pop-blur: blur(var(--win-blur)) saturate(1.12);
 }
+
+
+

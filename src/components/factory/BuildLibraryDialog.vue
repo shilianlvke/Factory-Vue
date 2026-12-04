@@ -22,7 +22,7 @@
           @click="activeGroup = group.name"
         >
           <FactoryIcon :id="group.icon" size="md" />
-          <span class="text-[9px] leading-none">{{ group.name }}</span>
+          <span class="text-[10px] leading-none">{{ group.name }}</span>
         </button>
       </div>
 
@@ -36,9 +36,9 @@
             class="relative flex aspect-square items-center justify-center rounded-lg border bg-card transition-colors"
             :class="
               isLocked(building.id)
-                ? 'cursor-not-allowed border-border/40 bg-muted/30 opacity-35 grayscale'
+                ? 'cursor-not-allowed border-dashed border-border/60 bg-muted/30 text-[var(--text-3)]'
                 : missingCost(building.id).length > 0 || full
-                  ? 'cursor-not-allowed border-border/50 bg-muted/25 opacity-45 grayscale'
+                  ? 'cursor-not-allowed border-border/50 bg-muted/25 text-[var(--text-2)]'
                   : 'border-border hover:border-primary hover:bg-primary/10'
             "
             :title="`${building.name} · ${building.description}`"
@@ -48,8 +48,8 @@
             @click="choose(building.id)"
           >
             <FactoryIcon :id="building.id" size="lg" />
-            <Lock v-if="isLocked(building.id)" class="absolute right-0.5 top-0.5 h-2.5 w-2.5 text-muted-foreground" />
-            <span v-else-if="missingCost(building.id).length > 0" class="absolute right-0.5 top-0.5 rounded bg-amber-500/15 px-0.5 text-[8px] text-amber-600">缺料</span>
+            <Lock v-if="isLocked(building.id)" class="absolute right-0.5 top-0.5 h-3 w-3 text-[var(--text-2)]" />
+            <span v-else-if="missingCost(building.id).length > 0" class="absolute right-0.5 top-0.5 rounded bg-[var(--warn)]/15 px-1 text-[10px] font-medium leading-tight text-[var(--warn)]">缺料</span>
           </button>
         </div>
         <div v-if="activeBuildings.length === 0" class="py-8 text-center text-xs text-muted-foreground">该分类暂无建筑</div>
@@ -64,8 +64,8 @@
             <MaterialToken v-for="(amount, id) in hoveredDef.baseCost" :key="id" :id="id as MaterialId" :amount="amount" size="xs" />
           </span>
           <span v-if="isLocked(hoveredDef.id)" class="text-muted-foreground">需「{{ techName(hoveredDef.unlockedBy) }}」</span>
-          <span v-else-if="missingCost(hoveredDef.id).length" class="text-amber-600 dark:text-amber-400">缺料：{{ missingCost(hoveredDef.id).join('、') }}</span>
-          <span v-else class="text-emerald-600 dark:text-emerald-400">可建 {{ affordableCount(hoveredDef.id) }} 座</span>
+          <span v-else-if="missingCost(hoveredDef.id).length" class="text-[var(--warn)]">缺料：{{ missingCost(hoveredDef.id).join('、') }}</span>
+          <span v-else class="text-[var(--success)]">可建 {{ affordableCount(hoveredDef.id) }} 座</span>
         </div>
         <div v-else class="min-h-10 text-[11px] text-muted-foreground">悬停建筑查看名称、成本与解锁条件；点击图标直接建造。</div>
       </div>

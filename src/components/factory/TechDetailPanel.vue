@@ -9,7 +9,7 @@
             :style="{
               borderColor: `color-mix(in oklab, ${branchColor || 'var(--tech-branch-space)'} 35%, transparent)`,
               background: `color-mix(in oklab, ${branchColor || 'var(--tech-branch-space)'} 12%, transparent)`,
-              color: branchColor || 'var(--tech-branch-space)'
+              color: `color-mix(in oklab, ${branchColor || 'var(--tech-branch-space)'} 78%, var(--text-1))`
             }"
           >
             {{ tech.index }}
@@ -38,7 +38,7 @@
             <span class="tabular-nums">{{ Math.floor(status.percent) }}%</span>
           </div>
         </template>
-        <div v-else-if="status.done" class="flex items-center gap-2 text-[11px] text-emerald-700 dark:text-emerald-300">
+        <div v-else-if="status.done" class="flex items-center gap-2 text-[11px] text-[var(--success)]">
           <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
           研究已完成，效果已生效
         </div>
@@ -115,7 +115,7 @@
     <template v-else-if="infinite">
       <div class="flex items-start justify-between gap-2 pr-6">
         <div class="flex min-w-0 items-center gap-2">
-          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-sky-500/25 bg-sky-500/10 text-sky-600 dark:text-sky-400">
+          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--info)]/25 bg-[var(--info)]/10 text-[var(--info)]">
             <InfinityIcon class="h-4 w-4" />
           </span>
           <div class="min-w-0">
@@ -126,7 +126,7 @@
         <Badge
           variant="outline"
           class="shrink-0 text-[10px]"
-          :class="infiniteUnlocked ? 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300' : 'text-muted-foreground'"
+          :class="infiniteUnlocked ? 'border-[var(--info)]/40 bg-[var(--info)]/10 text-[var(--info)]' : 'text-muted-foreground'"
         >
           {{ infiniteUnlocked ? '已解锁' : '未解锁' }}
         </Badge>
@@ -269,7 +269,7 @@
   const badgeMeta = computed(() => {
     if (!props.status) return { label: '', class: '' }
     if (props.status.done) {
-      return { label: '已完成', class: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' }
+      return { label: '已完成', class: 'border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)]' }
     }
     if (props.status.researching) {
       return { label: '研究中', class: 'border-primary/40 bg-primary/10 text-primary' }
@@ -281,10 +281,11 @@
   })
 
   const legend = [
-    { label: '已完成', desc: '效果已生效', dot: 'bg-emerald-500' },
+    { label: '已完成', desc: '效果已生效', dot: 'bg-[var(--success)]' },
     { label: '研究中', desc: '实验室正在推进', dot: 'bg-primary' },
     { label: '可研究', desc: '前置已满足', dot: 'bg-primary/35 ring-1 ring-primary/50' },
     { label: '未解锁', desc: '缺前置科技', dot: 'bg-muted-foreground/35' },
-    { label: '无限研究', desc: '∞ 支线', dot: 'bg-sky-500' }
+    { label: '无限研究', desc: '∞ 支线', dot: 'bg-[var(--info)]' }
   ]
 </script>
+

@@ -29,18 +29,18 @@
           </span>
           <span>FACTORY / ORBITAL COMMAND</span>
           <span class="hidden h-px w-10 bg-border sm:block" />
-          <span class="hidden font-mono text-[9px] tracking-[0.2em] text-muted-foreground/60 sm:inline">SECTOR 7G</span>
+          <span class="hidden font-mono text-[10px] tracking-[0.2em] text-muted-foreground sm:inline">SECTOR 7G</span>
         </div>
 
         <div class="flex items-center gap-4 sm:gap-5">
           <HeroOrbitScene />
 
           <div class="hero-copy min-w-0">
-            <p class="mb-0.5 font-mono text-[9px] uppercase tracking-[0.32em] text-primary sm:mb-1 sm:text-[10px]">
+            <p class="mb-0.5 font-mono text-[10px] uppercase tracking-[0.32em] text-primary sm:mb-1">
               {{ t('home.terminal') }}
             </p>
             <h1 class="text-balance text-3xl font-black leading-[0.95] tracking-[-0.04em] sm:text-5xl xl:text-6xl">
-              <span class="bg-gradient-to-br from-foreground via-foreground to-primary/60 bg-clip-text text-transparent">
+              <span class="bg-gradient-to-br from-foreground via-foreground to-primary/80 bg-clip-text text-transparent">
                 {{ APP_TITLE }}
               </span>
             </h1>
@@ -86,14 +86,14 @@
           <span class="status-chip">
             <span
               class="h-1.5 w-1.5 rounded-full"
-              :class="netStore.isOnline ? 'bg-emerald-500' : netStore.isBusy ? 'animate-pulse bg-amber-400' : 'bg-muted-foreground/40'"
+              :class="netStore.isOnline ? 'bg-[var(--success)]' : netStore.isBusy ? 'animate-pulse bg-[var(--warn)]' : 'bg-muted-foreground/40'"
             />
             {{ netStore.isOnline ? t('online.status.online') : netStore.isBusy ? t('online.status.connecting') : t('online.status.idle') }}
           </span>
           <span class="status-chip">
             <ShieldCheck
               class="h-3 w-3"
-              :class="gameStore.player.privacyAgreed ? 'text-emerald-500' : 'text-amber-500'"
+              :class="gameStore.player.privacyAgreed ? 'text-[var(--success)]' : 'text-[var(--warn)]'"
             />
             {{ gameStore.player.privacyAgreed ? t('home.protocolAgreed') : t('home.protocolPending') }}
           </span>
@@ -118,18 +118,18 @@
             <div class="login-card-inner relative z-10 p-4 sm:p-5">
             <div class="flex items-center justify-between gap-3">
               <div
-                class="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.24em] text-muted-foreground"
+                class="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.24em] text-muted-foreground"
               >
                 <span
                   class="h-1.5 w-1.5 rounded-full"
-                  :class="netStore.isBusy ? 'animate-pulse bg-amber-400' : netStore.isOnline ? 'bg-emerald-500' : 'bg-muted-foreground/40'"
+                  :class="netStore.isBusy ? 'animate-pulse bg-[var(--warn)]' : netStore.isOnline ? 'bg-[var(--success)]' : 'bg-muted-foreground/40'"
                 />
                 ACCESS TERMINAL
               </div>
               <Badge variant="outline" class="gap-1.5 px-2 text-[10px]" :class="statusBadgeClass">
                 <span
                   class="h-1.5 w-1.5 rounded-full"
-                  :class="netStore.isOnline ? 'bg-emerald-500' : netStore.isBusy ? 'animate-pulse bg-amber-400' : netStore.status === 'error' ? 'bg-destructive' : 'bg-muted-foreground/40'"
+                  :class="netStore.isOnline ? 'bg-[var(--success)]' : netStore.isBusy ? 'animate-pulse bg-[var(--warn)]' : netStore.status === 'error' ? 'bg-destructive' : 'bg-muted-foreground/40'"
                 />
                 {{ statusText }}
               </Badge>
@@ -185,21 +185,21 @@
                       <HardDrive class="h-4 w-4" />
                     </span>
                     <div class="min-w-0 flex-1">
-                      <div class="font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground">
+                      <div class="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
                         {{ t('home.localArchive') }}
                       </div>
                       <div class="mt-0.5 truncate text-sm font-medium">
                         {{ hasLocalSave ? t('home.archiveDetected') : t('home.archiveNew') }}
                       </div>
                     </div>
-                    <span class="rounded border px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
+                    <span class="rounded border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                       {{ hasLocalSave ? 'SAVE' : 'NEW' }}
                     </span>
                   </div>
 
                   <div
                     v-if="netStore.enabled"
-                    class="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300"
+                    class="mt-3 flex items-start gap-2 rounded-lg border border-[var(--warn)]/30 bg-[var(--warn)]/10 px-3 py-2 text-[11px] leading-relaxed text-[var(--warn)]"
                   >
                     <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>{{ t('home.modeSingleLocked') }}</span>
@@ -241,7 +241,7 @@
                           <Label for="home-server" class="text-[11px]">{{ t('online.server') }}</Label>
                           <button
                             type="button"
-                            class="rounded text-[10px] font-medium text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                            class="rounded text-[10px] font-medium text-primary transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                             @click="netStore.serverUrl = defaultUrl"
                           >
                             {{ t('online.useCurrentAddress') }}
@@ -319,7 +319,7 @@
                       >
                         <ShieldCheck
                           v-if="netStore.tokenUsable && !passwordInvalid"
-                          class="mt-0.5 h-3 w-3 shrink-0 text-emerald-500"
+                          class="mt-0.5 h-3 w-3 shrink-0 text-[var(--success)]"
                         />
                         <KeyRound v-else class="mt-0.5 h-3 w-3 shrink-0" />
                         <span>
@@ -369,7 +369,7 @@
                     <div class="min-w-0">
                       <h2 class="flex items-center gap-2 text-lg font-semibold">
                         <Loader2 v-if="netStore.isBusy" class="h-4 w-4 animate-spin text-primary" />
-                        <Wifi v-else-if="netStore.isOnline" class="h-4 w-4 text-emerald-500" />
+                        <Wifi v-else-if="netStore.isOnline" class="h-4 w-4 text-[var(--success)]" />
                         <WifiOff v-else class="h-4 w-4 text-muted-foreground" />
                         {{ statusText }}
                       </h2>
@@ -458,7 +458,7 @@
                 <Shield class="h-3.5 w-3.5 text-primary" />
                 {{ t('settings.privacyPolicy') }}
               </Button>
-              <span class="font-mono text-[9px] uppercase tracking-[0.2em] text-muted-foreground/50">
+              <span class="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
                 LOCAL-FIRST / NO TELEMETRY
               </span>
             </div>
@@ -651,9 +651,9 @@
   const errorText = computed(() => describeNetError(netStore.error, t, netStore.serverUrl))
 
   const statusBadgeClass = computed(() => {
-    if (netStore.status === 'online') return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+    if (netStore.status === 'online') return 'border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)]'
     if (netStore.status === 'error') return 'border-destructive/40 bg-destructive/10 text-destructive'
-    if (netStore.isBusy) return 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+    if (netStore.isBusy) return 'border-[var(--warn)]/40 bg-[var(--warn)]/10 text-[var(--warn)]'
     return 'text-muted-foreground'
   })
 
@@ -670,16 +670,16 @@
       value: 'single' as const,
       label: t('home.modeSingle'),
       icon: Rocket,
-      dot: hasLocalSave.value ? 'bg-emerald-500' : 'bg-amber-400'
+      dot: hasLocalSave.value ? 'bg-[var(--success)]' : 'bg-[var(--warn)]'
     },
     {
       value: 'online' as const,
       label: t('home.modeOnline'),
       icon: Globe2,
       dot: netStore.isOnline
-        ? 'bg-emerald-500'
+        ? 'bg-[var(--success)]'
         : netStore.isBusy
-          ? 'bg-amber-400 animate-pulse'
+          ? 'bg-[var(--warn)] animate-pulse'
           : netStore.status === 'error'
             ? 'bg-destructive'
             : 'bg-muted-foreground/40'
@@ -829,6 +829,21 @@
       radial-gradient(1100px 720px at 12% 6%, color-mix(in oklab, var(--primary) 11%, transparent), transparent 62%),
       radial-gradient(900px 620px at 92% 92%, color-mix(in oklab, #f7bb83 13%, transparent), transparent 58%),
       var(--background);
+  }
+
+  /* 自定义壁纸下保留氛围，但加一层主题化不透明衬底，避免文字直接压在照片上。 */
+  html[data-plugin-bg='image'] .home-shell,
+  html[data-plugin-bg='slideshow'] .home-shell {
+    background:
+      radial-gradient(1100px 720px at 12% 6%, color-mix(in oklab, var(--primary) 11%, transparent), transparent 62%),
+      radial-gradient(900px 620px at 92% 92%, color-mix(in oklab, #f7bb83 13%, transparent), transparent 58%),
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--background) 90%, transparent),
+        color-mix(in srgb, var(--background) 86%, transparent)
+      );
+    -webkit-backdrop-filter: blur(18px) saturate(1.08);
+    backdrop-filter: blur(18px) saturate(1.08);
   }
 
   .home-grid {
@@ -1023,16 +1038,12 @@
     transition: opacity 0.3s ease;
   }
 
-  .console-card .primary-action {
+  .console-card .primary-action:not(:disabled) {
     color: var(--primary-foreground);
   }
 
-  :global(.dark .console-card .primary-action) {
-    color: #0b1220;
-  }
-
-  :global(.dark .dialog-primary) {
-    color: #0b1220;
+  .dialog-primary:not(:disabled) {
+    color: var(--primary-foreground);
   }
 
   .console-progress {
@@ -1161,3 +1172,4 @@
     }
   }
 </style>
+

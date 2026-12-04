@@ -30,12 +30,12 @@
         >{{ title }}</span>
         <span v-if="researching" class="ml-auto h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary" />
       </span>
-      <span class="mt-[4px] block truncate text-[9.5px] leading-none text-[var(--tech-node-subtitle)]">{{ subtitle }}</span>
+      <span class="mt-[4px] block truncate text-[10px] leading-none text-[var(--tech-node-subtitle)]">{{ subtitle }}</span>
     </span>
 
     <span
       v-if="extraPrereqs"
-      class="absolute right-1.5 top-1.5 rounded-full border border-[var(--tech-node-border)] bg-[var(--tech-node-badge-bg)] px-1 text-[8px] font-medium leading-[12px] text-[var(--tech-node-badge-text)]"
+      class="absolute right-1.5 top-1.5 rounded-full border border-[var(--tech-node-border)] bg-[var(--tech-node-badge-bg)] px-1 text-[9px] font-medium leading-[13px] text-[var(--tech-node-badge-text)]"
       :title="`另有 ${extraPrereqs} 项前置科技`"
     >
       +{{ extraPrereqs }}
@@ -113,7 +113,7 @@
   const iconStyle = computed(() => {
     const locked = props.state === 'locked' || props.state === 'infinite-locked'
     const done = props.state === 'done'
-    const color = done ? 'var(--tech-state-done)' : locked ? 'var(--tech-node-icon-locked)' : props.branchColor
+    const color = done ? 'var(--tech-state-done)' : locked ? 'var(--tech-node-icon-locked)' : `color-mix(in oklab, ${props.branchColor} 72%, var(--tech-node-icon-ink))`
     return {
       color,
       borderColor: `color-mix(in oklab, ${color} 40%, transparent)`,

@@ -76,11 +76,11 @@
     </div>
 
     <!-- 底部提示与图例 -->
-    <div class="pointer-events-none absolute bottom-4 left-4 z-20 hidden items-center gap-4 text-[10px] text-white/55 sm:flex">
-      <span class="flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-blue-400" />{{ t('galaxyMap.legendOwn') }}</span>
-      <span class="flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-amber-400" />{{ t('galaxyMap.signal') }}</span>
-      <span class="flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-cyan-300" />{{ t('galaxyMap.legendScanned') }}</span>
-      <span class="text-white/35">·</span>
+    <div class="pointer-events-none absolute bottom-4 left-4 z-20 hidden items-center gap-4 text-[10px] text-white/75 sm:flex">
+      <span class="flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-[#5aa9ff]" />{{ t('galaxyMap.legendOwn') }}</span>
+      <span class="flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-[var(--warn)]" />{{ t('galaxyMap.signal') }}</span>
+      <span class="flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-[#67e8f9]" />{{ t('galaxyMap.legendScanned') }}</span>
+      <span class="text-white/55">·</span>
       <span>{{ t('galaxyMap.rightClickHint') }}</span>
     </div>
 
@@ -732,3 +732,4 @@
     }
   }
 </style>
+

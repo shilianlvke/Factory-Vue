@@ -31,7 +31,7 @@
         </div>
         <Button v-if="statusOf(current) === 'ready'" size="sm" @click="claim(current.id)">领取奖励</Button>
       </div>
-      <div v-if="guidance" class="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+      <div v-if="guidance" class="flex items-center gap-2 rounded-md border border-[var(--warn)]/30 bg-[var(--warn)]/5 px-2 py-1.5 text-[11px] text-[var(--warn)]">
         <Lock class="h-3.5 w-3.5 shrink-0" />
         <span class="min-w-0 flex-1">{{ guidance.text }}</span>
         <Button variant="outline" size="sm" class="h-6 shrink-0 px-2 text-[10px]" @click="router.push({ path: '/base', query: { tab: 'tech' } })">去科技</Button>
@@ -66,7 +66,7 @@
 
     <!-- 战役全图 -->
     <CardContent v-if="open" class="space-y-4 border-t pt-3">
-      <div v-for="ch in chapters" :key="ch.number" :class="ch.number === currentChapter ? '' : 'opacity-80'">
+      <div v-for="ch in chapters" :key="ch.number">
         <div class="mb-1 flex items-center gap-2">
           <h4 class="text-sm font-medium">第 {{ ch.number }} 章 · {{ ch.name }}</h4>
           <span class="text-[11px] text-muted-foreground">{{ claimedIn(ch.number) }} / {{ ch.quests.length }}</span>

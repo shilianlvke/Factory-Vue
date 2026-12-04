@@ -272,16 +272,21 @@
 
   .app-palette-main span {
     font-size: 10px;
-    color: var(--text-3);
+    color: var(--text-2);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  .app-palette-item.active .app-palette-main span {
+    color: var(--accent-ink);
+  }
+
   .app-palette-empty {
     padding: 20px;
     text-align: center;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: var(--fs-12);
   }
 </style>
+

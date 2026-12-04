@@ -6,8 +6,9 @@
           v-for="player in players"
           :key="player.id"
           type="button"
-          class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-100"
-          :class="selectedId === player.id ? 'bg-accent' : ''"
+          class="player-item flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-100"
+          :class="selectedId === player.id ? 'player-selected' : ''"
+          :aria-current="selectedId === player.id ? 'true' : undefined"
           :title="player.name"
           :disabled="player.id === myId"
           @click="emit('select', player)"
@@ -21,13 +22,13 @@
           <span class="min-w-0 flex-1">
             <span class="flex items-center gap-1">
               <span class="truncate text-[13px] font-medium text-foreground">{{ player.name }}</span>
-              <span v-if="player.id === myId" class="shrink-0 rounded border border-border px-1 text-[9px] text-muted-foreground">
+              <span v-if="player.id === myId" class="shrink-0 rounded border border-border px-1 text-[10px] text-muted-foreground">
                 {{ t('players.me') }}
               </span>
             </span>
             <span class="mt-0.5 flex items-center gap-1 text-[10px]">
-              <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="player.online ? 'bg-emerald-500' : 'bg-muted-foreground/50'" />
-              <span class="shrink-0" :class="player.online ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'">
+              <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="player.online ? 'bg-[var(--success)]' : 'bg-muted-foreground/50'" />
+              <span class="shrink-0" :class="player.online ? 'text-[var(--success)]' : 'text-muted-foreground'">
                 {{ player.online ? t('players.online') : t('players.offline') }}
               </span>
               <span class="truncate text-muted-foreground">
@@ -72,8 +73,19 @@
   const avatarStyle = (id: string): Record<string, string> => {
     let hash = 0
     for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) % 360
-    return { backgroundColor: `hsl(${hash} 55% 42%)` }
+    return { backgroundColor: `hsl(${hash} 55% 36%)`, color: '#ffffff' }
   }
 
   const initials = (name: string): string => (name.trim().slice(0, 2) || '?').toUpperCase()
 </script>
+
+<style scoped>
+  .player-item.player-selected {
+    background: var(--selection-bg);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  .player-item.player-selected:hover {
+    background: var(--selection-bg-hover);
+  }
+</style>

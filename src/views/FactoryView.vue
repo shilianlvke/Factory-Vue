@@ -220,7 +220,7 @@
         <div class="flex items-center gap-1.5">
           <FactoryIcon :id="tooltipInstance.type" size="sm" />
           <span class="truncate text-xs font-medium">{{ BUILDINGS[tooltipInstance.type].name }}</span>
-          <Badge variant="secondary" class="ml-auto text-[9px]">Lv{{ tooltipInstance.level }}</Badge>
+          <Badge variant="secondary" class="ml-auto text-[10px]">Lv{{ tooltipInstance.level }}</Badge>
         </div>
         <div class="mt-1 flex items-center justify-between text-[10px] text-muted-foreground">
           <span class="tabular-nums">坐标 ({{ tooltipInstance.x }}, {{ tooltipInstance.y }})</span>
@@ -240,7 +240,7 @@
             <FactoryIcon v-if="slotIconId(slot)" :id="slotIconId(slot)!" size="xs" />
           </div>
         </div>
-        <div class="mt-1.5 flex items-center justify-between border-t pt-1 text-[9px] text-muted-foreground">
+        <div class="mt-1.5 flex items-center justify-between border-t pt-1 text-[10px] text-muted-foreground">
           <span>双击打开配置</span>
           <span>右键更多</span>
         </div>
@@ -252,7 +252,7 @@
           <div class="flex items-center gap-1.5 px-2 py-1.5 text-[11px] font-medium">
             <FactoryIcon v-if="contextMenuInstance" :id="contextMenuInstance.type" size="sm" />
             <span class="truncate">{{ contextMenuInstance ? BUILDINGS[contextMenuInstance.type].name : '' }}</span>
-            <Badge variant="outline" class="ml-auto text-[9px]">格 ({{ contextMenuInstance?.x }}, {{ contextMenuInstance?.y }})</Badge>
+            <Badge variant="outline" class="ml-auto text-[10px]">格 ({{ contextMenuInstance?.x }}, {{ contextMenuInstance?.y }})</Badge>
           </div>
           <div class="my-1 h-px bg-border" />
           <button
@@ -284,7 +284,7 @@
           </button>
           <button
             type="button"
-            class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent disabled:opacity-40"
+            class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent disabled:text-[var(--text-3)] disabled:opacity-100"
             :disabled="!canPasteContext"
             @click="pasteContextConfig"
           >
@@ -293,7 +293,7 @@
           </button>
           <button
             type="button"
-            class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent disabled:opacity-40"
+            class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent disabled:text-[var(--text-3)] disabled:opacity-100"
             :disabled="contextSelectionTargets.length === 0"
             @click="pasteContextToSelection"
           >
@@ -375,7 +375,7 @@
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel @click="demolishOpen = false">取消</AlertDialogCancel>
-          <AlertDialogAction class="bg-destructive text-white hover:bg-destructive/90" @click="confirmDemolish">确认拆除</AlertDialogAction>
+          <AlertDialogAction class="bg-destructive text-destructive-foreground hover:bg-destructive/90" @click="confirmDemolish">确认拆除</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -827,8 +827,8 @@
   function slotCellClass(slot: Slot | null): string {
     if (!slot) return 'border-dashed border-border/40 bg-muted/10'
     if (slot.recipeId) return 'border-primary/30 bg-primary/10'
-    if (slot.techId) return 'border-sky-500/30 bg-sky-500/10'
-    if (slot.powerMachine) return 'border-amber-500/30 bg-amber-500/10'
+    if (slot.techId) return 'border-[var(--info)]/30 bg-[var(--info)]/10'
+    if (slot.powerMachine) return 'border-[var(--warn)]/30 bg-[var(--warn)]/10'
     return 'border-border/50 bg-muted/20'
   }
   const contextMenuInstance = computed(() => (contextMenu.value ? buildings.value.find(inst => inst.id === contextMenu.value!.instanceId) ?? null : null))

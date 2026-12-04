@@ -293,9 +293,9 @@
   const powerTags = computed(() => {
     const stats = store.factory.powerStats
     return [
-      { key: 'thermal', label: '火电', color: 'text-orange-500', ...(stats?.thermal ?? { installed: 0, available: 0, used: 0 }) },
-      { key: 'solar', label: '光电', color: 'text-yellow-500', ...(stats?.solar ?? { installed: 0, available: 0, used: 0 }) },
-      { key: 'nuclear', label: '核电', color: 'text-emerald-500', ...(stats?.nuclear ?? { installed: 0, available: 0, used: 0 }) }
+      { key: 'thermal', label: '火电', color: 'text-[var(--chart-orange)]', ...(stats?.thermal ?? { installed: 0, available: 0, used: 0 }) },
+      { key: 'solar', label: '光电', color: 'text-[var(--chart-amber)]', ...(stats?.solar ?? { installed: 0, available: 0, used: 0 }) },
+      { key: 'nuclear', label: '核电', color: 'text-[var(--success)]', ...(stats?.nuclear ?? { installed: 0, available: 0, used: 0 }) }
     ]
   })
   const totalInstalled = computed(() => powerTags.value.reduce((sum, tag) => sum + tag.installed, 0))
@@ -460,3 +460,4 @@
     { tab: 'launch', label: '发射', desc: '火箭与周目', icon: Rocket }
   ]
 </script>
+

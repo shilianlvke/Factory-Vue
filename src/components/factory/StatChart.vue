@@ -24,11 +24,11 @@
       <circle v-if="lastPoint" :cx="lastPoint.x" :cy="lastPoint.y" r="3" fill="currentColor" />
     </svg>
     <div v-if="!points.length" class="absolute inset-0 flex items-center justify-center text-[11px] text-muted-foreground">{{ emptyText }}</div>
-    <div class="pointer-events-none absolute inset-x-3 top-0 flex justify-between text-[9px] tabular-nums text-muted-foreground/80">
+    <div class="pointer-events-none absolute inset-x-3 top-0 flex justify-between text-[10px] tabular-nums text-muted-foreground">
       <span>{{ max.toFixed(1) }} kW</span>
       <span>{{ rangeLabel }}</span>
     </div>
-    <div class="mt-0.5 flex justify-between text-[9px] text-muted-foreground">
+    <div class="mt-0.5 flex justify-between text-[10px] text-muted-foreground">
       <span>{{ rangeLabel }}前</span>
       <span>现在</span>
     </div>
@@ -53,9 +53,9 @@
   )
 
   const colors: Record<string, string> = {
-    emerald: '#10b981',
-    orange: '#f97316',
-    amber: '#f59e0b'
+    emerald: 'var(--chart-emerald)',
+    orange: 'var(--chart-orange)',
+    amber: 'var(--chart-amber)'
   }
 
   const toneColor = computed(() => colors[props.tone] ?? colors.emerald!)
@@ -92,3 +92,4 @@
     return `M 10 140 L ${line} L 590 140 Z`
   }
 </script>
+

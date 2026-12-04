@@ -243,7 +243,7 @@
     gateSoft: 'rgba(167,139,250,0.6)',
     boundary: 'rgba(125,211,252,0.25)',
     label: '#e2e8f0',
-    labelMuted: '#94a3b8',
+    labelMuted: '#a9b7c9',
     current: '#fbbf24',
     selected: '#67e8f9',
     own: '#60a5fa',
@@ -254,18 +254,18 @@
     emptyDot: 'rgba(148,163,184,0.45)',
     homeLabel: '#93c5fd',
     currentLabel: '#fef3c7',
-    unknown: 'rgba(148,163,184,0.6)',
+    unknown: 'rgba(169,183,201,0.78)',
     moon: '#cbd5e1',
     disk0: 'rgba(251,191,36,0.16)',
     disk1: 'rgba(96,165,250,0.08)',
     disk2: 'rgba(15,23,42,0)',
     gateLink: 'rgba(167,139,250,0.32)',
     regionNode: '#7dd3fc',
-    regionMuted: '#64748b',
+    regionMuted: '#8fa0b5',
     currentRing: 'rgba(251,191,36,0.8)',
     compassLine: 'rgba(226,232,240,0.28)',
     compassNeedle: 'rgba(251,191,36,0.75)',
-    compassText: 'rgba(226,232,240,0.7)',
+    compassText: 'rgba(226,232,240,0.85)',
     labelShadow: 'rgba(0,0,0,0.75)'
   }
 
@@ -290,7 +290,7 @@
     gateSoft: 'rgba(109,40,217,0.45)',
     boundary: 'rgba(3,105,161,0.2)',
     label: '#0f2744',
-    labelMuted: '#536780',
+    labelMuted: '#3f5570',
     current: '#b45309',
     selected: '#0e7490',
     own: '#1d4ed8',
@@ -301,18 +301,18 @@
     emptyDot: 'rgba(100,116,139,0.45)',
     homeLabel: '#1e40af',
     currentLabel: '#7c2d12',
-    unknown: 'rgba(100,116,139,0.6)',
+    unknown: '#4a5f78',
     moon: '#475569',
     disk0: 'rgba(245,158,11,0.12)',
     disk1: 'rgba(37,99,235,0.08)',
     disk2: 'rgba(220,232,246,0)',
     gateLink: 'rgba(109,40,217,0.3)',
     regionNode: '#0369a1',
-    regionMuted: '#64748b',
+    regionMuted: '#475569',
     currentRing: 'rgba(180,83,9,0.8)',
     compassLine: 'rgba(15,39,68,0.25)',
     compassNeedle: 'rgba(180,83,9,0.8)',
-    compassText: 'rgba(15,39,68,0.7)',
+    compassText: 'rgba(15,39,68,0.88)',
     labelShadow: 'rgba(255,255,255,0.75)'
   }
 
@@ -634,7 +634,7 @@
         ctx.fillText(text.length > 18 ? `${text.slice(0, 17)}…` : text, x + planetRadius + 8, y + 4)
         if (slot?.moon) {
           ctx.fillStyle = COLORS.labelMuted
-          ctx.font = '9px ui-sans-serif, system-ui, sans-serif'
+          ctx.font = '10px ui-sans-serif, system-ui, sans-serif'
           ctx.fillText(t('galaxyMap.moon'), x + planetRadius + 8, y + 15)
         }
       }
@@ -753,7 +753,7 @@
 
       if (isCurrent || isSelected || discovered || isHome) {
         ctx.fillStyle = isCurrent ? COLORS.currentLabel : isHome ? COLORS.homeLabel : discovered ? COLORS.label : COLORS.labelMuted
-        ctx.font = isCurrent ? '600 11px ui-sans-serif, system-ui, sans-serif' : '10px ui-sans-serif, system-ui, sans-serif'
+        ctx.font = isCurrent ? '600 11px ui-sans-serif, system-ui, sans-serif' : '11px ui-sans-serif, system-ui, sans-serif'
         ctx.textAlign = 'left'
         ctx.fillText(systemName(system), p.x + 8, p.y + 3)
       }
@@ -849,7 +849,7 @@
       }
 
       ctx.fillStyle = isCurrent ? COLORS.currentLabel : COLORS.labelMuted
-      ctx.font = isCurrent ? '600 11px ui-sans-serif, system-ui, sans-serif' : '10px ui-sans-serif, system-ui, sans-serif'
+      ctx.font = isCurrent ? '600 11px ui-sans-serif, system-ui, sans-serif' : '11px ui-sans-serif, system-ui, sans-serif'
       ctx.textAlign = 'left'
       ctx.fillText(regionName(region), p.x + 12, p.y + 3)
 

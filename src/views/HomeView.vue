@@ -878,7 +878,6 @@
     position: absolute;
     border-radius: 9999px;
     pointer-events: none;
-    filter: blur(70px);
     opacity: 0.55;
     will-change: transform;
   }
@@ -888,7 +887,7 @@
     left: -12%;
     width: 34rem;
     height: 34rem;
-    background: color-mix(in oklab, var(--primary) 20%, transparent);
+    background: radial-gradient(circle, color-mix(in oklab, var(--primary) 20%, transparent) 0%, transparent 70%);
     animation: aurora-drift 18s ease-in-out infinite alternate;
   }
 
@@ -897,7 +896,7 @@
     bottom: 2%;
     width: 26rem;
     height: 26rem;
-    background: color-mix(in oklab, #f7bb83 16%, transparent);
+    background: radial-gradient(circle, color-mix(in oklab, #f7bb83 16%, transparent) 0%, transparent 70%);
     animation: aurora-drift 24s ease-in-out -6s infinite alternate-reverse;
   }
 
@@ -950,7 +949,6 @@
         color-mix(in oklab, var(--card) 92%, transparent)
       );
     box-shadow: inset 0 1px 0 color-mix(in oklab, var(--foreground) 5%, transparent);
-    backdrop-filter: blur(20px);
   }
 
   /* 登录终端固定舞台尺寸：切换单机/联机/已连接时卡片大小保持一致 */

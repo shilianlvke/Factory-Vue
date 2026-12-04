@@ -242,7 +242,9 @@
   const blockedByUi = computed(
     () => dialogOpen.value || floatingPanelId.value !== null || (ui.drawerOpen && ui.mqState.drawer)
   )
-  const visible = computed(() => isGuideRunning.value && !blockedByUi.value && !routeMismatch.value)
+  const visible = computed(
+    () => route.path !== '/' && isGuideRunning.value && !blockedByUi.value && !routeMismatch.value
+  )
 
   const showResumeChip = computed(() => {
     if (resumeHidden.value) return false

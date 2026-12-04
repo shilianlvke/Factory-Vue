@@ -52,6 +52,7 @@
   let streak: Streak | null = null
   let nextStreakAt = 0
   let lastFrame = 0
+  let lastDraw = 0
   let pointerX = 0
   let pointerY = 0
   let targetPointerX = 0
@@ -69,7 +70,7 @@
   function resize() {
     const canvas = canvasRef.value
     if (!canvas) return
-    dpr = Math.min(2, window.devicePixelRatio || 1)
+    dpr = Math.min(1.35, window.devicePixelRatio || 1)
     width = window.innerWidth
     height = window.innerHeight
     canvas.width = Math.round(width * dpr)
@@ -181,10 +182,14 @@
       return
     }
     const delta = lastFrame ? Math.min(64, now - lastFrame) : 16
-    lastFrame = now
-    pointerX += (targetPointerX - pointerX) * Math.min(1, delta / 120)
-    pointerY += (targetPointerY - pointerY) * Math.min(1, delta / 120)
-    draw(now, delta)
+    // 星空只是氛围层，30fps 足够；把主线程让给登录卡片和输入交互。
+    if (now - lastDraw >= 32) {
+      lastFrame = now
+      lastDraw = now
+      pointerX += (targetPointerX - pointerX) * Math.min(1, delta / 120)
+      pointerY += (targetPointerY - pointerY) * Math.min(1, delta / 120)
+      draw(now, delta)
+    }
     raf = requestAnimationFrame(frame)
   }
 
@@ -195,6 +200,7 @@
     }
     if (!raf) {
       lastFrame = 0
+      lastDraw = 0
       raf = requestAnimationFrame(frame)
     }
   }

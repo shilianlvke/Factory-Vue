@@ -9,7 +9,21 @@
         <span class="hero-core__halo" />
         <span class="hero-core__ring" />
         <div class="hero-core__glass">
-          <BrandLogo class="h-10 w-10 sm:h-16 sm:w-16" />
+          <div class="hero-core__logo">
+            <BrandLogo class="hero-core__logo-layer hero-core__logo-main h-10 w-10 sm:h-16 sm:w-16" />
+            <BrandLogo
+              class="hero-core__logo-layer hero-core__logo-ghost hero-core__logo-ghost--cyan h-10 w-10 sm:h-16 sm:w-16"
+              alt=""
+              aria-hidden="true"
+            />
+            <BrandLogo
+              class="hero-core__logo-layer hero-core__logo-ghost hero-core__logo-ghost--red h-10 w-10 sm:h-16 sm:w-16"
+              alt=""
+              aria-hidden="true"
+            />
+          </div>
+          <span class="hero-core__scanlines" aria-hidden="true" />
+          <span class="hero-core__glitch-band" aria-hidden="true" />
         </div>
       </div>
       <div
@@ -20,7 +34,7 @@
         :style="{ '--depth': satellite.depth, '--delay': satellite.delay }"
       >
         <div class="hero-satellite__glass">
-          <FactoryIcon :id="satellite.id" :size-px="24" />
+          <FactoryIcon :id="satellite.id" :size-px="24" class="hero-satellite__icon" />
         </div>
       </div>
     </div>
@@ -176,8 +190,9 @@
     place-items: center;
     width: 100%;
     height: 100%;
+    overflow: hidden;
     border: 1px solid color-mix(in oklab, var(--primary) 24%, transparent);
-    border-radius: 22px;
+    border-radius: 9999px;
     background: linear-gradient(
       160deg,
       color-mix(in oklab, var(--card) 92%, white 8%),
@@ -187,6 +202,70 @@
       0 20px 40px -18px color-mix(in oklab, var(--primary) 55%, transparent),
       inset 0 1px 0 color-mix(in oklab, var(--foreground) 8%, transparent);
     backdrop-filter: blur(12px);
+  }
+
+  .hero-core__logo {
+    display: grid;
+    place-items: center;
+  }
+
+  .hero-core__logo-layer {
+    grid-area: 1 / 1;
+  }
+
+  .hero-core__logo-main {
+    position: relative;
+    z-index: 2;
+    filter: drop-shadow(0 0 10px color-mix(in oklab, var(--primary) 35%, transparent));
+    animation: logo-flicker 7s steps(1) infinite;
+  }
+
+  .hero-core__logo-ghost {
+    position: relative;
+    z-index: 1;
+    opacity: 0;
+    pointer-events: none;
+    animation-duration: 7s;
+    animation-timing-function: steps(1);
+    animation-iteration-count: infinite;
+  }
+
+  .hero-core__logo-ghost--cyan {
+    filter: grayscale(1) brightness(0.55) sepia(1) saturate(8) hue-rotate(150deg);
+    animation-name: glitch-cyan;
+  }
+
+  .hero-core__logo-ghost--red {
+    filter: grayscale(1) brightness(0.55) sepia(1) saturate(8) hue-rotate(-30deg);
+    animation-name: glitch-red;
+  }
+
+  .hero-core__scanlines {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+    opacity: 0.2;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0 2px,
+      color-mix(in oklab, var(--foreground) 20%, transparent) 2px 3px
+    );
+    mix-blend-mode: overlay;
+  }
+
+  .hero-core__glitch-band {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 42%;
+    z-index: 4;
+    height: 2px;
+    opacity: 0;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, #22d3ee, #ff2d55, transparent);
+    filter: blur(0.3px);
+    animation: glitch-band 7s steps(1) infinite;
   }
 
   .hero-satellite {
@@ -202,12 +281,17 @@
     place-items: center;
     width: 100%;
     height: 100%;
+    overflow: hidden;
     border: 1px solid color-mix(in oklab, var(--primary) 22%, transparent);
-    border-radius: 10px;
+    border-radius: 9999px;
     background: color-mix(in oklab, var(--card) 78%, transparent);
     box-shadow: 0 10px 22px -12px color-mix(in oklab, var(--primary) 50%, transparent);
     backdrop-filter: blur(8px);
     animation: satellite-float 5.5s ease-in-out var(--delay, 0s) infinite;
+  }
+
+  .hero-satellite__icon {
+    filter: drop-shadow(0.8px 0 rgba(34, 211, 238, 0.3)) drop-shadow(-0.8px 0 rgba(255, 45, 85, 0.3));
   }
 
   .hero-satellite--top {
@@ -301,15 +385,185 @@
     }
   }
 
+  @keyframes logo-flicker {
+    0%,
+    86%,
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+      filter: drop-shadow(0 0 10px color-mix(in oklab, var(--primary) 35%, transparent));
+    }
+
+    44% {
+      opacity: 0.82;
+      transform: translate3d(-1px, 0, 0);
+    }
+
+    45% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+
+    87% {
+      opacity: 0.85;
+      transform: translate3d(-1px, 0, 0);
+      filter: drop-shadow(2px 0 rgba(255, 45, 85, 0.65)) drop-shadow(-2px 0 rgba(34, 211, 238, 0.65));
+    }
+
+    88% {
+      opacity: 1;
+      transform: translate3d(1px, -1px, 0);
+    }
+
+    89% {
+      opacity: 0.6;
+      transform: translate3d(-2px, 1px, 0);
+    }
+
+    90% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes glitch-cyan {
+    0%,
+    86%,
+    100% {
+      opacity: 0;
+      transform: translate3d(0, 0, 0);
+      clip-path: inset(0);
+    }
+
+    44% {
+      opacity: 0.3;
+      transform: translate3d(2px, 0, 0);
+      clip-path: inset(20% 0 55% 0);
+    }
+
+    45% {
+      opacity: 0;
+    }
+
+    87% {
+      opacity: 0.7;
+      transform: translate3d(-3px, 0, 0);
+      clip-path: inset(8% 0 62% 0);
+    }
+
+    88% {
+      opacity: 0.45;
+      transform: translate3d(2px, 1px, 0);
+      clip-path: inset(52% 0 20% 0);
+    }
+
+    89% {
+      opacity: 0.55;
+      transform: translate3d(-1px, -1px, 0);
+      clip-path: inset(30% 0 42% 0);
+    }
+
+    90% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes glitch-red {
+    0%,
+    86%,
+    100% {
+      opacity: 0;
+      transform: translate3d(0, 0, 0);
+      clip-path: inset(0);
+    }
+
+    44% {
+      opacity: 0.25;
+      transform: translate3d(-2px, 0, 0);
+      clip-path: inset(55% 0 18% 0);
+    }
+
+    45% {
+      opacity: 0;
+    }
+
+    87% {
+      opacity: 0.55;
+      transform: translate3d(3px, 0, 0);
+      clip-path: inset(34% 0 38% 0);
+    }
+
+    88% {
+      opacity: 0.7;
+      transform: translate3d(-2px, -1px, 0);
+      clip-path: inset(6% 0 68% 0);
+    }
+
+    89% {
+      opacity: 0.4;
+      transform: translate3d(1px, 1px, 0);
+      clip-path: inset(60% 0 12% 0);
+    }
+
+    90% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes glitch-band {
+    0%,
+    86%,
+    100% {
+      opacity: 0;
+      transform: translateY(0);
+    }
+
+    44% {
+      opacity: 0.35;
+      transform: translateY(12px);
+    }
+
+    45% {
+      opacity: 0;
+    }
+
+    87% {
+      opacity: 0.85;
+      transform: translateY(-18px);
+    }
+
+    88% {
+      opacity: 0.6;
+      transform: translateY(24px);
+    }
+
+    89% {
+      opacity: 0.75;
+      transform: translateY(-6px);
+    }
+
+    90% {
+      opacity: 0;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .hero-scene,
     .hero-scene__stage,
     .hero-orbit,
     .hero-core__halo,
     .hero-satellite__glass,
-    .hero-scan {
+    .hero-scan,
+    .hero-core__logo-main,
+    .hero-core__logo-ghost,
+    .hero-core__glitch-band {
       animation: none !important;
       transition: none;
+    }
+
+    .hero-core__logo-ghost,
+    .hero-core__glitch-band {
+      opacity: 0 !important;
     }
   }
 </style>

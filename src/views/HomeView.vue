@@ -328,7 +328,9 @@
                               ? t('online.passwordHint')
                               : netStore.tokenUsable
                                 ? t('online.passwordKeep')
-                                : t('online.passwordNew')
+                                : netStore.accountKnown
+                                  ? t('online.passwordKnown')
+                                  : t('online.passwordNew')
                           }}
                         </span>
                       </p>
@@ -511,6 +513,7 @@
   import { defaultServerUrl, useNetStore } from '@/stores/netStore'
   import { useI18n } from '@/composables/useI18n'
   import { describeNetError, describeNetStatus } from '@/net/messages'
+  import { enterGameSession } from '@/core/gameSession'
   import { Button } from '@/components/ui/button'
   import { Badge } from '@/components/ui/badge'
   import { Input } from '@/components/ui/input'
@@ -624,7 +627,8 @@
     if (pointerRaf) cancelAnimationFrame(pointerRaf)
   })
 
-  const mode = ref<AccessMode>(netStore.enabled ? 'online' : 'single')
+  // 启动时不再自动联机；有上次登录过的账号则默认停在联机页，方便一键重连
+  const mode = ref<AccessMode>(netStore.enabled || !!netStore.name || !!netStore.token ? 'online' : 'single')
   const showPassword = ref(false)
 
   const showPrivacyDialog = ref(false)
@@ -731,8 +735,12 @@
     showAgreementDialog.value = false
     const action = pendingAction.value
     pendingAction.value = null
-    if (action === 'single') markLocalGameStarted()
+    if (action === 'single') {
+      markLocalGameStarted()
+      enterGameSession('single')
+    }
     if (action === 'single' || action === 'enter') {
+      if (action === 'enter') enterGameSession('online')
       router.push('/overview')
     } else if (action === 'online') {
       startOnline()
@@ -748,6 +756,7 @@
   const enterSinglePlayer = () => {
     if (requireAgreement('single')) {
       markLocalGameStarted()
+      enterGameSession('single')
       router.push('/overview')
     }
   }
@@ -780,6 +789,7 @@
     // 自动恢复联机时可能没走过登录表单，这里补上隐私协议检查，
     // 否则路由守卫会静默把 /overview 重定向回 /，表现为按钮没反应。
     if (!requireAgreement('enter')) return
+    enterGameSession('online')
     router.push('/overview')
   }
 
@@ -794,6 +804,7 @@
     status => {
       if (status === 'online' && pendingOnlineEntry.value) {
         pendingOnlineEntry.value = false
+        enterGameSession('online')
         router.push('/overview')
       }
       if (status === 'error' || status === 'idle') {

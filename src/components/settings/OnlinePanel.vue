@@ -34,7 +34,15 @@
             autocomplete="current-password"
             :placeholder="t('online.passwordHint')"
           />
-          <p class="text-xs text-muted-foreground">{{ net.tokenUsable ? t('online.passwordKeep') : t('online.passwordNew') }}</p>
+          <p class="text-xs text-muted-foreground">
+            {{
+              net.tokenUsable
+                ? t('online.passwordKeep')
+                : net.accountKnown
+                  ? t('online.passwordKnown')
+                  : t('online.passwordNew')
+            }}
+          </p>
         </div>
 
         <p class="text-xs text-muted-foreground">{{ t('online.backupHint') }}</p>

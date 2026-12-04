@@ -32,6 +32,15 @@
   outline-offset: 2px;
 }
 
+/* 文本输入框不显示聚焦描边/外圈：保留光标与错误态边框即可 */
+.app-desktop
+  :where(
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+    textarea
+  ):focus-visible {
+  outline: none;
+}
+
 .app-window {
   position: relative;
   z-index: 1;

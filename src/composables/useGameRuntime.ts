@@ -1,4 +1,4 @@
-/* 游戏运行时：从 App.vue 抽出的引擎、循环、联机与通知逻辑。 */
+/* 游戏运行时：登录页只读取存档做展示，真正进入游戏后才创建世界、启动引擎与循环。 */
 
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
@@ -15,8 +15,9 @@ import { useAppUpdate } from '@/composables/useAppUpdate'
 import { createWorld } from '@/core/world'
 import { tick } from '@/core/engine'
 import { createEngineContext } from '@/core/types'
-import type { EngineEvent } from '@/core/types'
+import type { EngineContext, EngineEvent, World } from '@/core/types'
 import { setGameRuntime } from '@/core/runtime'
+import { gameSessionActive, gameSessionMode } from '@/core/gameSession'
 import { describeNetError } from '@/net/messages'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
 import { ACHIEVEMENT_MAP } from '@/config/factory/achievements'
@@ -36,11 +37,15 @@ export function useGameRuntime(): void {
   const { BUILDINGS, TECHNOLOGIES } = useGameConfig()
   const appUpdate = useAppUpdate()
 
-  if (!gameStore.player.factory) gameStore.player.factory = createFactoryAccount()
-  normalizeFactoryAccount(gameStore.player.factory)
-
   const gameLoop = ref<ReturnType<typeof setInterval> | null>(null)
   const konamiCleanup = ref<(() => void) | null>(null)
+  let visibilityAttached = false
+  let started = false
+
+  /** 世界与上下文只在进入游戏后存在 */
+  let world: World | null = null
+  let engineContext: EngineContext | null = null
+  let isTicking = false
 
   const notificationEnabled = (key: 'browser' | 'inApp' | 'suppressInFocus') => {
     return prefsStore.saved[`notification.${key}`] !== false
@@ -165,30 +170,14 @@ export function useGameRuntime(): void {
   }
 
   const syncWorldFromStores = (): void => {
+    if (!world) return
     world.player = gameStore.player
     world.locale = gameStore.locale
     world.gameSpeed = gameStore.gameSpeed
   }
 
-  const world = createWorld({
-    player: gameStore.player,
-    planets: universeStore.planets,
-    debrisFields: universeStore.debrisFields,
-    locale: gameStore.locale,
-    gameSpeed: gameStore.gameSpeed
-  })
-  const engineContext = createEngineContext({ t, emit: handleEngineEvent })
-  setGameRuntime({ world, ctx: engineContext, sync: syncWorldFromStores })
-
-  netStore.setHandlers({
-    onEvent: handleEngineEvent,
-    onReject: reason => toast.error(t(reason ?? 'errors.unknown')),
-    onError: message => toast.error(describeNetError(message, t, netStore.serverUrl))
-  })
-
-  let isTicking = false
-
   const maybeAutoWave = (): void => {
+    if (!gameSessionActive.value) return
     if (gameStore.isPaused) return
     const intervalMinutes = Math.max(1, Math.min(1440, Number(gameStore.autoWaveIntervalMinutes) || 30))
     const now = Date.now()
@@ -216,6 +205,7 @@ export function useGameRuntime(): void {
   }
 
   const updateGame = async (): Promise<void> => {
+    if (!world || !engineContext) return
     maybeAutoWave()
     if (netStore.enabled) {
       gameStore.gameTime = Date.now()
@@ -235,7 +225,7 @@ export function useGameRuntime(): void {
   }
 
   const startGameLoop = (): void => {
-    if (gameStore.isPaused) return
+    if (!gameSessionActive.value || gameStore.isPaused) return
     if (gameLoop.value) clearInterval(gameLoop.value)
     gameLoop.value = setInterval(() => { void updateGame() }, 1000)
   }
@@ -269,32 +259,108 @@ export function useGameRuntime(): void {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }
 
-  const initGame = async (): Promise<void> => {
+  /** 单机：首次进入时创建初始存档（登录页不执行） */
+  const initGame = (): void => {
     if (netStore.enabled) return
     const shouldInit = gameLogic.shouldInitializeGame(gameStore.player.planets)
     if (!shouldInit) {
       normalizeFactoryAccount(gameStore.player.factory)
       return
     }
-    gameStore.isUnstartedLocalGame = true
+    const agreed = gameStore.player.privacyAgreed
     gameStore.player = gameLogic.initializePlayer(gameStore.player.id, t('common.playerName'))
+    // initializePlayer 会重建 Player 对象，保留登录页刚记录的隐私协议同意状态，
+    // 否则路由守卫会把刚点下“同意并开始”的玩家又送回登录页。
+    if (agreed) gameStore.player.privacyAgreed = true
     const initialPlanet = planetLogic.createInitialPlanet(gameStore.player.id, t('planet.homePlanet'))
     gameStore.player.planets = [initialPlanet]
     gameStore.currentPlanetId = initialPlanet.id
   }
 
   const handleVisibilityChange = (): void => {
+    if (!gameSessionActive.value) return
     if (document.visibilityState === 'visible' && !netStore.enabled) factoryStore.checkOffline()
   }
 
-  watch(() => gameStore.isPaused, paused => {
-    if (paused) stopGameLoop()
-    else startGameLoop()
-  })
+  /** 进入游戏后真正启动：创建世界、注入运行时、跑 tick */
+  const startRuntime = (): void => {
+    if (started) return
+    started = true
+    try {
+      // 进入游戏才补全存档结构，避免登录页读写存档
+      if (!gameStore.player.factory) gameStore.player.factory = createFactoryAccount()
+      normalizeFactoryAccount(gameStore.player.factory)
+      // 单机先把初始存档补齐，保证世界与首屏拿到的是同一个 player
+      initGame()
+      world = createWorld({
+        player: gameStore.player,
+        planets: universeStore.planets,
+        debrisFields: universeStore.debrisFields,
+        locale: gameStore.locale,
+        gameSpeed: gameStore.gameSpeed
+      })
+      engineContext = createEngineContext({ t, emit: handleEngineEvent })
+      setGameRuntime({ world, ctx: engineContext, sync: syncWorldFromStores })
+
+      netStore.setHandlers({
+        onEvent: handleEngineEvent,
+        onReject: reason => toast.error(t(reason ?? 'errors.unknown')),
+        onError: message => toast.error(describeNetError(message, t, netStore.serverUrl))
+      })
+
+      if (!netStore.enabled) factoryStore.checkOffline()
+
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+      visibilityAttached = true
+      startGameLoop()
+      konamiCleanup.value = setupKonamiCode()
+      log.log('info', `游戏运行时已启动（${gameSessionMode.value === 'online' ? '联机' : '单机'}）`)
+      feed.addEvent({
+        kind: 'info',
+        title: '指挥终端已就绪',
+        desc: '欢迎回来，指挥官。',
+        category: 'system',
+        target: { path: '/overview' }
+      })
+    } catch (error) {
+      console.error('Error during game initialization:', error)
+      log.log('err', `初始化失败：${String(error)}`)
+      startGameLoop()
+      appUpdate.start()
+    }
+  }
+
+  /** 退出登录：停掉循环、注销运行时；下次进入会重新创建世界 */
+  const stopRuntime = (): void => {
+    if (!started) return
+    started = false
+    stopGameLoop()
+    if (konamiCleanup.value) {
+      konamiCleanup.value()
+      konamiCleanup.value = null
+    }
+    if (visibilityAttached) {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      visibilityAttached = false
+    }
+    setGameRuntime(null)
+    world = null
+    engineContext = null
+  }
+
+  watch(
+    () => gameStore.isPaused,
+    paused => {
+      if (!gameSessionActive.value) return
+      if (paused) stopGameLoop()
+      else startGameLoop()
+    }
+  )
 
   watch(
     () => factoryStore.market.notices?.length ?? 0,
     (next, previous) => {
+      if (!gameSessionActive.value) return
       if (next <= previous) return
       const notice = factoryStore.market.notices?.[next - 1]
       if (!notice) return
@@ -312,6 +378,7 @@ export function useGameRuntime(): void {
   watch(
     () => factoryStore.achievements.length,
     (next, previous) => {
+      if (!gameSessionActive.value) return
       if (next <= previous) return
       for (const id of factoryStore.achievements.slice(previous)) {
         const achievement = ACHIEVEMENT_MAP[id]
@@ -331,40 +398,30 @@ export function useGameRuntime(): void {
   watch(
     () => factoryStore.campaignReady.length,
     (next, previous) => {
+      if (!gameSessionActive.value) return
       if (next > previous) toast.info(`有 ${next} 个任务可以领取奖励`)
     }
   )
 
-  onMounted(async () => {
-    try {
-      gameStore.locale = 'zh-CN'
-      const online = netStore.init()
-      if (!online) await initGame()
-      if (!netStore.enabled) factoryStore.checkOffline()
-      document.addEventListener('visibilitychange', handleVisibilityChange)
-      startGameLoop()
-      appUpdate.start()
-      konamiCleanup.value = setupKonamiCode()
-      log.log('info', '游戏运行时已启动')
-      feed.addEvent({
-        kind: 'info',
-        title: '指挥终端已就绪',
-        desc: '欢迎回来，指挥官。',
-        category: 'system',
-        target: { path: '/overview' }
-      })
-    } catch (error) {
-      console.error('Error during game initialization:', error)
-      log.log('err', `初始化失败：${String(error)}`)
-      startGameLoop()
-      appUpdate.start()
-    }
+  // 门禁打开（点击继续单机 / 连接成功 / 进入游戏）后才启动运行时；退出登录则停掉
+  watch(
+    gameSessionActive,
+    active => {
+      if (active) startRuntime()
+      else stopRuntime()
+    },
+    { flush: 'sync' }
+  )
+  if (gameSessionActive.value) startRuntime()
+
+  onMounted(() => {
+    gameStore.locale = 'zh-CN'
+    // 更新检查不属于游戏内容，登录页也可以进行
+    appUpdate.start()
   })
 
   onUnmounted(() => {
-    if (gameLoop.value) clearInterval(gameLoop.value)
-    if (konamiCleanup.value) konamiCleanup.value()
+    stopRuntime()
     appUpdate.stop()
-    document.removeEventListener('visibilitychange', handleVisibilityChange)
   })
 }

@@ -3,10 +3,10 @@
     <div class="app-desktop" :class="{ 'is-login': isLogin }">
     <div class="app-window">
       <NavRail />
-      <NavDrawer />
+      <NavDrawer v-if="!isLogin" />
       <main id="appMain" class="app-main" :inert="ui.drawerOpen && ui.mqState.drawer">
         <TitleBar />
-        <QuickActionsBar />
+        <QuickActionsBar v-if="!isLogin" />
         <div class="app-content">
           <section class="app-main-card" :class="{ 'is-login': isLogin }" :inert="ui.rightOpen && ui.mqState.right">
             <div :class="pageClass">
@@ -20,12 +20,12 @@
           <RightDrawer />
         </div>
         <ActivityLog />
-        <StatusBar />
+        <StatusBar v-if="!isLogin" />
       </main>
       <div v-if="ui.sideOverlayOpen" class="app-side-scrim" @click="ui.closeSideOverlays()" />
     </div>
 
-    <ToolPanels />
+    <ToolPanels v-if="!isLogin" />
     <CommandPalette />
     <SettingsWindow />
     <GuideOverlay />

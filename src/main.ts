@@ -8,6 +8,7 @@ import './styles/shell/shell.css'
 import App from './App.vue'
 import router from './router'
 import { hasLocalSave, useGameStore } from './stores/gameStore'
+import { useNetStore } from './stores/netStore'
 import { usePrefsStore } from './stores/prefsStore'
 import { useUiStore } from './stores/uiStore'
 import { setupBackgroundRuntime } from './features/background/runtime'
@@ -35,6 +36,9 @@ void (async () => {
   }
   const gameStore = useGameStore(pinia)
   hasLocalSave.value = !gameStore.isUnstartedLocalGame && gameStore.player.planets.length > 0
+  // 恢复联机配置但不自动连接：登录页必须由用户点击后才加载游戏
+  const netStore = useNetStore(pinia)
+  netStore.init()
   const prefs = usePrefsStore(pinia)
   prefs.init()
   const ui = useUiStore(pinia)

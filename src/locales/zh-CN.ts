@@ -1124,6 +1124,7 @@ export default {
     cancel: '取消',
     passwordNew: '首次进入该服务器时会自动注册账号，请牢记密码。',
     passwordKeep: '当前设备已保存登录令牌，密码可留空。',
+    passwordKnown: '该昵称已在本设备登录过，请输入密码。',
     multiWindowHint: '同一浏览器的多个窗口共享登录状态。想同时登录两个账号，请使用不同浏览器（或普通 + 无痕窗口）；换号请先「恢复单机存档」再连接。',
     error: {
       wrongPassword: '密码错误',

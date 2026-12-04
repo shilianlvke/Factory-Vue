@@ -102,7 +102,7 @@
                 <Search class="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                 <Input
                   v-model="search"
-                  class="h-8 border-border bg-background pl-8 text-xs text-foreground placeholder:text-muted-foreground focus-visible:ring-primary/60"
+                  class="h-8 border-border bg-background pl-8 text-xs text-foreground placeholder:text-muted-foreground"
                   :placeholder="t('chat.search')"
                 />
                 <button
@@ -503,7 +503,7 @@
                     v-model="draft"
                     :maxlength="MAX_CHAT_LENGTH"
                     :placeholder="t('chat.placeholder')"
-                    class="h-9 border-0 bg-muted text-sm text-foreground placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary"
+                    class="h-9 border-0 bg-muted text-sm text-foreground placeholder:text-muted-foreground"
                     @keydown.enter.prevent="send"
                   />
                   <button type="button" class="chat-send-btn" :disabled="!canSend" @click="send">

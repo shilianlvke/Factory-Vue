@@ -30,6 +30,7 @@
 
 <script setup lang="ts">
   import { computed, onMounted, onUnmounted, ref } from 'vue'
+  import { useRouter } from 'vue-router'
   import { Compass, Image as ImageIcon, Info, LogOut, Settings2, Sun } from 'lucide-vue-next'
   import { useUiStore } from '@/stores/uiStore'
   import { usePrefsStore } from '@/stores/prefsStore'
@@ -44,6 +45,7 @@
   const prefs = usePrefsStore()
   const gameStore = useGameStore()
   const netStore = useNetStore()
+  const router = useRouter()
   const { isGuideRunning, hasRunningRecord, startGuide, resumeGuide } = useGuide()
 
   const root = ref<HTMLElement | null>(null)
@@ -70,6 +72,8 @@
   function disconnect(): void {
     netStore.disconnect()
     emit('close')
+    // 退出登录回到主菜单（登录页），本次会话已由上一步关闭
+    void router.push('/')
   }
 
   function onPointerDown(event: PointerEvent): void {

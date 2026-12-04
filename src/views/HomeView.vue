@@ -1,5 +1,5 @@
 <template>
-  <div class="home-shell relative min-h-[100svh] overflow-x-hidden">
+  <div class="home-shell relative flex min-h-full flex-col overflow-x-hidden">
     <OrbitalBackdrop :dark="isDark" />
 
     <!-- 氛围背景 -->
@@ -8,7 +8,7 @@
 
     <div
       ref="heroRef"
-      class="hero-zone relative"
+      class="hero-zone relative flex flex-1 flex-col"
       @pointermove="handleHeroPointerMove"
       @pointerleave="resetHeroPointer"
     >
@@ -16,7 +16,7 @@
       <div class="home-aurora home-aurora--amber" aria-hidden="true" />
 
       <main
-        class="hero-main relative z-10 mx-auto flex min-h-[100svh] w-full max-w-6xl flex-col justify-start gap-5 px-4 pt-6 pb-16 sm:gap-8 sm:px-6 sm:pt-8 sm:pb-20 lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(400px,0.95fr)] lg:items-center lg:gap-14 lg:pt-12 lg:pb-24"
+        class="hero-main relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-start gap-5 px-4 py-6 sm:gap-8 sm:px-6 sm:py-8 lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(400px,0.95fr)] lg:items-center lg:gap-14 lg:py-6"
       >
       <!-- 品牌 / 状态区 -->
       <section class="reveal min-w-0 text-center sm:text-left">
@@ -102,10 +102,10 @@
 
       <!-- 访问终端 -->
       <section class="reveal reveal-delay-1 relative w-full">
-        <div class="console-frame relative rounded-2xl">
+        <div class="login-console console-frame relative rounded-2xl">
           <div
             ref="cardRef"
-            class="console-card relative overflow-hidden rounded-[15px]"
+            class="login-card console-card relative overflow-hidden rounded-[15px]"
             @pointermove="handleCardPointerMove"
             @pointerleave="handleCardPointerLeave"
           >
@@ -115,7 +115,7 @@
               <div class="console-progress h-full w-1/3 bg-primary" />
             </div>
 
-            <div class="relative z-10 p-4 sm:p-6">
+            <div class="login-card-inner relative z-10 p-4 sm:p-5">
             <div class="flex items-center justify-between gap-3">
               <div
                 class="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.24em] text-muted-foreground"
@@ -168,7 +168,7 @@
 
             <Transition name="console-panel" mode="out-in">
               <!-- 单机 -->
-              <div v-if="mode === 'single'" key="single" role="tabpanel" aria-labelledby="mode-tab-single" class="mt-5">
+              <div v-if="mode === 'single'" key="single" role="tabpanel" aria-labelledby="mode-tab-single" class="login-panel">
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0">
                     <h2 class="text-lg font-semibold">{{ t('home.modeSingle') }}</h2>
@@ -219,7 +219,7 @@
               </div>
 
               <!-- 联机 -->
-              <div v-else key="online" role="tabpanel" aria-labelledby="mode-tab-online" class="mt-5">
+              <div v-else key="online" role="tabpanel" aria-labelledby="mode-tab-online" class="login-panel">
                 <template v-if="!netStore.enabled">
                   <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">
@@ -474,19 +474,7 @@
         </div>
       </section>
       </main>
-
-      <button
-        type="button"
-        class="scroll-cue absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border/60 bg-card/60 px-3 py-1.5 text-[10px] text-muted-foreground backdrop-blur transition-colors hover:border-primary/40 hover:text-foreground"
-        @click="scrollToBriefing"
-      >
-        <span class="scroll-cue__mouse" aria-hidden="true" />
-        <span>{{ t('home.scrollHint') }}</span>
-        <ChevronDown class="scroll-cue__chevron h-3.5 w-3.5" />
-      </button>
     </div>
-
-    <HomeBriefing />
 
     <!-- 隐私协议弹窗 -->
     <PrivacyDialog v-model:open="showPrivacyDialog" />
@@ -526,7 +514,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+  import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { hasLocalSave, useGameStore } from '@/stores/gameStore'
   import { defaultServerUrl, useNetStore } from '@/stores/netStore'
@@ -550,7 +538,6 @@
   import {
     AlertTriangle,
     ArrowRight,
-    ChevronDown,
     Eye,
     EyeOff,
     Globe2,
@@ -572,7 +559,6 @@
   import PrivacyDialog from '@/components/dialogs/PrivacyDialog.vue'
   import OrbitalBackdrop from '@/components/home/OrbitalBackdrop.vue'
   import HeroOrbitScene from '@/components/home/HeroOrbitScene.vue'
-  import HomeBriefing from '@/components/home/HomeBriefing.vue'
   import { APP_TITLE } from '@/config/brand'
 
   type AccessMode = 'single' | 'online'
@@ -591,7 +577,6 @@
   const hoverCapable =
     typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches
   let pointerRaf = 0
-  let scrollRaf = 0
   let tiltRx = 0
   let tiltRy = 0
   let shiftX = 0
@@ -645,32 +630,8 @@
     cardRef.value?.style.setProperty('--spot-opacity', '0')
   }
 
-  function handleScroll() {
-    if (scrollRaf) return
-    scrollRaf = requestAnimationFrame(() => {
-      scrollRaf = 0
-      heroRef.value?.style.setProperty('--scroll-shift', `${window.scrollY}px`)
-    })
-  }
-
-  function scrollToBriefing() {
-    document.getElementById('briefing')?.scrollIntoView({
-      behavior: reduceMotion ? 'auto' : 'smooth',
-      block: 'start'
-    })
-  }
-
-  onMounted(() => {
-    if (!reduceMotion) {
-      window.addEventListener('scroll', handleScroll, { passive: true })
-      handleScroll()
-    }
-  })
-
   onBeforeUnmount(() => {
-    window.removeEventListener('scroll', handleScroll)
     if (pointerRaf) cancelAnimationFrame(pointerRaf)
-    if (scrollRaf) cancelAnimationFrame(scrollRaf)
   })
 
   const mode = ref<AccessMode>(netStore.enabled ? 'online' : 'single')
@@ -935,36 +896,6 @@
     transition: transform 0.3s ease-out;
   }
 
-  .scroll-cue {
-    box-shadow: 0 12px 30px -22px color-mix(in oklab, var(--primary) 55%, transparent);
-  }
-
-  .scroll-cue__mouse {
-    position: relative;
-    display: inline-block;
-    width: 14px;
-    height: 22px;
-    border: 1px solid color-mix(in oklab, var(--muted-foreground) 55%, transparent);
-    border-radius: 9999px;
-  }
-
-  .scroll-cue__mouse::after {
-    content: '';
-    position: absolute;
-    left: 50%;
-    top: 4px;
-    width: 2px;
-    height: 4px;
-    margin-left: -1px;
-    border-radius: 9999px;
-    background: currentColor;
-    animation: cue-wheel 1.8s ease-in-out infinite;
-  }
-
-  .scroll-cue__chevron {
-    animation: cue-chevron 2.4s ease-in-out infinite;
-  }
-
   .console-frame {
     position: relative;
     padding: 1px;
@@ -1010,6 +941,36 @@
       );
     box-shadow: inset 0 1px 0 color-mix(in oklab, var(--foreground) 5%, transparent);
     backdrop-filter: blur(20px);
+  }
+
+  /* 登录终端固定舞台尺寸：切换单机/联机/已连接时卡片大小保持一致 */
+  .login-console {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .login-card {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+  }
+
+  .login-card-inner {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .login-panel {
+    margin-bottom: auto;
+    padding-top: 1.25rem;
+  }
+
+  @media (min-width: 1024px) {
+    .login-console {
+      min-height: min(720px, calc(100dvh - 3rem));
+    }
   }
 
   .console-card::before {
@@ -1113,32 +1074,6 @@
     }
   }
 
-  @keyframes cue-wheel {
-    0%,
-    100% {
-      opacity: 0.35;
-      transform: translateY(0);
-    }
-
-    50% {
-      opacity: 1;
-      transform: translateY(5px);
-    }
-  }
-
-  @keyframes cue-chevron {
-    0%,
-    100% {
-      opacity: 0.55;
-      transform: translateY(0);
-    }
-
-    50% {
-      opacity: 1;
-      transform: translateY(3px);
-    }
-  }
-
   @keyframes console-progress {
     0% {
       transform: translateX(-120%);
@@ -1185,8 +1120,6 @@
     .reveal,
     .reveal-delay-1,
     .home-aurora,
-    .scroll-cue__chevron,
-    .scroll-cue__mouse::after,
     .console-progress,
     .error-banner {
       animation: none !important;

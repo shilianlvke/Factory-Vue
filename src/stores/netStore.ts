@@ -18,9 +18,10 @@ import { OnlineClient } from '@/net/onlineClient'
 import type { NetStatus } from '@/net/onlineClient'
 import { applyPatch, applySnapshot } from '@/net/apply'
 import { setOnlineTransport } from '@/core/runtime'
+import { enterGameSession, leaveGameSession } from '@/core/gameSession'
 import type { EngineEvent } from '@/core/types'
 import type { CommandResult, GameCommand } from '@/core/commands'
-import type { PlayerPublicProfile, ScanMessage, ServerPatch, WelcomeMessage } from '@/core/protocol'
+import type { PlayerPublicProfile, ScanMessage, ServerPatch, SnapshotMessage, WelcomeMessage } from '@/core/protocol'
 import type { FleetMission, Player } from '@/types/game'
 
 /** 联机配置的独立存储键（与单机存档完全分开） */
@@ -150,6 +151,8 @@ const restoreLocalSave = (): boolean => {
 /* ------------------------- 模块级（非响应式）资源 ------------------------- */
 
 let client: OnlineClient | null = null
+/** 回到主菜单后抑制令牌回写：保留当前连接，但刷新后必须重新输密码 */
+let suppressTokenPersist = false
 let eventHandler: ((event: EngineEvent) => void) | null = null
 let rejectHandler: ((reason?: string) => void) | null = null
 let errorHandler: ((message: string) => void) | null = null
@@ -194,6 +197,8 @@ export const useNetStore = defineStore('net', {
     isBusy: state => state.status === 'connecting' || state.status === 'reconnecting',
     /** 当前令牌是否适用于输入框里的昵称（不适用时需要用密码登录） */
     tokenUsable: state => !!state.token && (!state.accountName || state.accountName === state.name.trim()),
+    /** 本设备登录过该昵称、但令牌已被退出登录清除（需要重新输入密码） */
+    accountKnown: state => !state.token && !!state.accountName && state.accountName === state.name.trim(),
     statusText: state => {
       switch (state.status) {
         case 'connecting':
@@ -225,21 +230,27 @@ export const useNetStore = defineStore('net', {
       if (handlers.onError) errorHandler = handlers.onError
     },
 
-    /** 启动时调用：若上次处于联机模式则自动连接 */
-    init(): boolean {
+    /**
+     * 启动时调用：恢复上次的联机配置，但**不自动连接**。
+     *
+     * 登录页是进入游戏的门禁：连接必须由用户点击「连接服务器」发起，
+     * 否则会在登录页提前拉取世界数据、违背「不提前加载」。
+     */
+    init(): void {
       const settings = readSettings()
-      this.enabled = settings.enabled
+      this.enabled = false
+      this.status = 'idle'
       this.serverUrl = settings.serverUrl
       this.name = settings.name
       this.token = settings.token
-      if (!settings.enabled) return false
-      this.connect()
-      return true
+      this.accountName = settings.accountName
+      this.persist()
     },
 
     /** 连接服务器 */
     connect(): void {
       if (client) return
+      suppressTokenPersist = false
       const url = this.serverUrl.trim()
       if (!/^wss?:\/\//.test(url)) {
         this.error = 'invalid_url'
@@ -278,6 +289,7 @@ export const useNetStore = defineStore('net', {
           if (status === 'error' && detail) this.error = detail
         },
         onWelcome: message => this.handleWelcome(message),
+        onSnapshot: message => this.handleSnapshot(message),
         onPatch: message => this.handlePatch(message),
         onScan: message => this.handleScan(message),
         onReject: message => {
@@ -322,6 +334,32 @@ export const useNetStore = defineStore('net', {
       client.connect()
     },
 
+    /**
+     * 回到主菜单但不断开当前联机：清掉本机令牌，刷新后必须重新输入密码。
+     * 当前 WebSocket 连接仍保留，页面内点「进入游戏」不会中断。
+     */
+    forgetToken(): void {
+      suppressTokenPersist = true
+      this.token = ''
+      this.password = ''
+      this.persist()
+    },
+
+    /**
+     * 主菜单期间暂停服务端补丁。
+     * 登录页不需要工厂/星球数据，继续每秒应用大补丁会拖慢输入和动画。
+     */
+    pausePatches(): void {
+      if (!this.enabled) return
+      client?.setPaused(true)
+    },
+
+    /** 回到游戏：恢复补丁，服务端会先回一份全量快照 */
+    resumePatches(): void {
+      if (!this.enabled) return
+      client?.setPaused(false)
+    },
+
     /** 断开连接（可选择恢复单机存档并刷新页面） */
     disconnect(options: { restoreLocal?: boolean } = {}): void {
       const { restoreLocal = false } = options
@@ -333,7 +371,16 @@ export const useNetStore = defineStore('net', {
       this.enabled = false
       this.playerId = ''
       this.players = []
+      this.error = ''
+      this.kicked = false
+      // 退出登录：清除本机令牌与内存密码，下次必须重新输入密码。
+      // 保留 accountName，以便登录页提示「该昵称已在本设备登录过」。
+      this.token = ''
+      this.password = ''
       this.persist()
+
+      // 退出登录后回到门禁状态：停掉本次游戏运行时，下次进入重新走入口
+      leaveGameSession()
 
       if (restoreLocal) {
         const restored = restoreLocalSave()
@@ -344,7 +391,7 @@ export const useNetStore = defineStore('net', {
     },
 
     persist(): void {
-      const token = client?.currentToken ?? this.token
+      const token = suppressTokenPersist ? this.token : (client?.currentToken ?? this.token)
       if (token) this.token = token
       writeSettings({
         enabled: this.enabled,
@@ -391,6 +438,43 @@ export const useNetStore = defineStore('net', {
       this.players = message.snapshot.players
       this.lastPatchAt = Date.now()
       this.persist()
+
+      // 服务端确认登录成功、快照已落地，才算真正进入游戏
+      enterGameSession('online')
+    },
+
+    /**
+     * 从主菜单恢复：服务端在 `resume` 后下发全量快照。
+     * 和 welcome 的区别是这里不重新认证、不换令牌，也不再次进入游戏会话。
+     */
+    handleSnapshot(message: SnapshotMessage): void {
+      const gameStore = useGameStore()
+      const universeStore = useUniverseStore()
+
+      const carryOver: Partial<Player> = {}
+      for (const field of LOCAL_PLAYER_FIELDS) {
+        if (field in gameStore.player) {
+          ;(carryOver as Record<string, unknown>)[field] = (gameStore.player as unknown as Record<string, unknown>)[field]
+        }
+      }
+
+      const target = {
+        player: gameStore.player,
+        planets: universeStore.planets,
+        debrisFields: universeStore.debrisFields
+      }
+
+      const { currentPlanetId } = applySnapshot(target, message.snapshot)
+      Object.assign(gameStore.player, carryOver)
+      const account = gameStore.player.factory
+      resetOnlinePowerHistory(account)
+      if (account.factory.powerStats) {
+        recordOnlinePower(account, message.serverTime / 1000, account.factory.powerStats)
+      }
+
+      gameStore.currentPlanetId = currentPlanetId
+      this.players = message.snapshot.players
+      this.lastPatchAt = Date.now()
     },
 
     handlePatch(message: ServerPatch): void {

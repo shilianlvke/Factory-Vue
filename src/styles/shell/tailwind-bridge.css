@@ -1,0 +1,43 @@
+/* 把 AnyGui 令牌桥接给仍在使用 Tailwind/shadcn 语义变量的内容组件。
+   优先级高于 style.css 的 :root 与 .dark，保证 AG 成为唯一视觉源。 */
+
+html:root {
+  --radius: var(--r-card);
+  --background: var(--window-solid);
+  --foreground: var(--text-1);
+  --card: var(--surface-solid);
+  --card-foreground: var(--text-1);
+  --popover: var(--surface-solid);
+  --popover-foreground: var(--text-1);
+  --primary: var(--accent);
+  --primary-foreground: var(--on-accent);
+  --secondary: var(--surface-3);
+  --secondary-foreground: var(--text-1);
+  --muted: var(--surface-3);
+  --muted-foreground: var(--text-2);
+  --accent: var(--accent-soft);
+  --accent-foreground: var(--accent-ink);
+  --destructive: var(--danger);
+  --destructive-foreground: #ffffff;
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--focus);
+  --sidebar: var(--nav-solid);
+  --sidebar-foreground: var(--text-1);
+  --sidebar-primary: var(--accent);
+  --sidebar-primary-foreground: var(--on-accent);
+  --sidebar-accent: var(--surface-3);
+  --sidebar-accent-foreground: var(--text-1);
+  --sidebar-border: var(--line);
+  --sidebar-ring: var(--focus);
+}
+
+html:root body {
+  font-family: var(--font-ui);
+  color: var(--text-1);
+  background: var(--window-solid);
+}
+
+html:root.dark {
+  color-scheme: dark;
+}

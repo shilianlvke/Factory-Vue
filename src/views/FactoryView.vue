@@ -11,11 +11,6 @@
         <Badge variant="outline" class="text-[10px]">{{ runningCount }} 运行中</Badge>
         <Badge variant="outline" class="text-[10px]">实体 {{ buildings.length }} / {{ MAX_INSTANCES }}</Badge>
       </template>
-      <template #stats>
-        <span class="hidden items-center gap-1 text-[10px] text-muted-foreground sm:flex"><Zap class="h-3 w-3 text-amber-500" />{{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</span>
-        <span class="hidden items-center gap-1 text-[10px] text-muted-foreground md:flex"><Warehouse class="h-3 w-3 text-sky-500" />{{ formatNumber(storage) }}</span>
-        <span class="hidden items-center gap-1 text-[10px] text-muted-foreground lg:flex"><FlaskConical class="h-3 w-3 text-emerald-500" />{{ store.factory.techs.length }} / 42</span>
-      </template>
       <template #actions>
         <FactoryToolDialog label="配给" title="配给优先级" :icon="ListOrdered">
           <FactoryPriority bare />
@@ -399,7 +394,6 @@
     Crosshair,
     Eraser,
     Factory,
-    FlaskConical,
     Hand,
     LayoutGrid,
     LayoutTemplate,
@@ -413,9 +407,7 @@
     Scan,
     Settings2,
     Trash2,
-    Warehouse,
     X,
-    Zap,
     ZoomIn,
     ZoomOut
   } from 'lucide-vue-next'
@@ -452,7 +444,7 @@
   import { MAX_LEVEL } from '@/config/factory/balance'
   import { RECIPE_MAP } from '@/config/factory/recipes'
   import { MATERIALS } from '@/config/factory/materials'
-  import { isInsideGrid, storageCap, upgradeDeltaCost } from '@/logic/factory/engine'
+  import { isInsideGrid, upgradeDeltaCost } from '@/logic/factory/engine'
   import type { BuildingId, BuildingInstance, BuildingPasteOptions, FactoryZone, MaterialId, ModuleType, PowerMachine, Slot } from '@/types/factory'
 
   const props = defineProps<{ embedded?: boolean }>()
@@ -462,30 +454,6 @@
   const gridSize = FACTORY_GRID_SIZE
   const buildings = computed(() => store.factory.buildings)
   const runningCount = computed(() => buildings.value.filter(inst => inst.enabled).length)
-
-  const totalInstalled = computed(() => {
-    const stats = store.factory.powerStats
-    return (stats?.thermal.installed ?? 0) + (stats?.solar.installed ?? 0) + (stats?.nuclear.installed ?? 0)
-  })
-  const totalUsed = computed(() => {
-    const stats = store.factory.powerStats
-    return (stats?.thermal.used ?? 0) + (stats?.solar.used ?? 0) + (stats?.nuclear.used ?? 0)
-  })
-  const storage = computed(() => storageCap(store.factory))
-
-  function formatPower(value: number): string {
-    if (value >= 1000) {
-      const mw = value / 1000
-      return `${mw >= 100 ? mw.toFixed(0) : mw.toFixed(1)}MW`
-    }
-    return `${Math.round(value)}kW`
-  }
-
-  function formatNumber(n: number): string {
-    if (n >= 10000) return `${(n / 10000).toFixed(1)}万`
-    if (Number.isInteger(n)) return String(n)
-    return n.toFixed(1)
-  }
 
   /* ------------------------------- 选择与建造 ------------------------------- */
   const selectedIds = ref<string[]>([])

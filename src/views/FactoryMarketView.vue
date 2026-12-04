@@ -15,12 +15,6 @@
           <FactoryFactions bare />
         </FactoryToolDialog>
       </template>
-      <template #stats>
-        <FactoryMetric label="星币余额" :value="formatNumber(store.market.credit)" :icon="Coins" tone="amber" />
-        <FactoryMetric label="手续费" :value="`${(store.feeRate * 100).toFixed(1)}%`" :icon="Percent" tone="sky" />
-        <FactoryMetric label="公会声望" :value="`${Math.floor(store.market.minersGuildRep)} / 1000`" :icon="Handshake" tone="emerald" />
-        <FactoryMetric label="下次撮合" :value="formatCountdown(store.nextMatchIn)" :icon="Timer" tone="primary" />
-      </template>
     </FactoryPageHeader>
 
     <div class="grid min-h-0 flex-1 gap-3 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -244,7 +238,7 @@
 <script setup lang="ts">
   import { computed, ref } from 'vue'
   import { toast } from 'vue-sonner'
-  import { ArrowDown, ArrowUp, Coins, Handshake, Percent, Search, Timer, Users, X, Zap } from 'lucide-vue-next'
+  import { ArrowDown, ArrowUp, Coins, Search, Users, X, Zap } from 'lucide-vue-next'
   import { Badge } from '@/components/ui/badge'
   import { Button } from '@/components/ui/button'
   import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -254,7 +248,6 @@
   import FactoryMarketOrders from '@/components/factory/FactoryMarketOrders.vue'
   import FactoryToolDialog from '@/components/factory/FactoryToolDialog.vue'
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
-  import FactoryMetric from '@/components/factory/FactoryMetric.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { MATERIALS } from '@/config/factory/materials'
   import { basePrice, factionBuyPrice, factionSellPrice, tradableMaterials } from '@/config/factory/market'

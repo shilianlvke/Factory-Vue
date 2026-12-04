@@ -29,16 +29,16 @@ const cubicBezier = (t: number, p0: number, p1: number, p2: number, p3: number):
 
 // 获取队列按钮的位置
 const getQueueButtonPosition = (): { x: number; y: number } => {
-  const queueButton = document.querySelector('[data-tutorial="queue-button"]')
-  if (queueButton) {
-    const rect = queueButton.getBoundingClientRect()
+  const dock = document.querySelector('[data-tutorial="tool-dock"]')
+  if (dock) {
+    const rect = dock.getBoundingClientRect()
     return {
-      x: rect.left + rect.width / 2,
+      x: rect.right - 20,
       y: rect.top + rect.height / 2
     }
   }
-  // 默认右上角位置
-  return { x: window.innerWidth - 50, y: 50 }
+  // 兜底：右下角
+  return { x: window.innerWidth - 50, y: window.innerHeight - 50 }
 }
 
 // 创建动画元素
@@ -120,11 +120,11 @@ export const triggerQueueAnimation = (event: MouseEvent, type: 'building' | 'tec
       el.remove()
 
       // 触发队列按钮的脉冲效果
-      const queueButton = document.querySelector('[data-tutorial="queue-button"]')
-      if (queueButton) {
-        queueButton.classList.add('queue-pulse')
+      const dock = document.querySelector('[data-tutorial="tool-dock"]')
+      if (dock) {
+        dock.classList.add('queue-pulse')
         setTimeout(() => {
-          queueButton.classList.remove('queue-pulse')
+          dock.classList.remove('queue-pulse')
         }, 300)
       }
     }

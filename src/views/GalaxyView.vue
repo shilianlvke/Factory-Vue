@@ -1,5 +1,5 @@
 <template>
-  <div class="galaxy-view fixed inset-0 z-[45] overflow-hidden bg-background" @contextmenu.prevent="closeFocus">
+  <div class="galaxy-view absolute inset-0 overflow-hidden bg-background" @contextmenu.prevent="closeFocus">
     <Galaxy25DMap
       ref="mapRef"
       :view="mapView"
@@ -351,9 +351,9 @@
   import { useGameStore } from '@/stores/gameStore'
   import { useUniverseStore } from '@/stores/universeStore'
   import { useNetStore } from '@/stores/netStore'
+  import { useUiStore } from '@/stores/uiStore'
   import { useI18n } from '@/composables/useI18n'
   import { Button } from '@/components/ui/button'
-  import { useSidebar } from '@/components/ui/sidebar'
   import { Badge } from '@/components/ui/badge'
   import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
   import { Input } from '@/components/ui/input'
@@ -387,13 +387,17 @@
   const gameStore = useGameStore()
   const universeStore = useUniverseStore()
   const netStore = useNetStore()
+  const ui = useUiStore()
   const router = useRouter()
   const route = useRoute()
   const { t } = useI18n()
-  const { setOpen: setSidebarOpen, setOpenMobile } = useSidebar()
 
   const mapRef = ref<InstanceType<typeof Galaxy25DMap> | null>(null)
-  const mapView = ref<GalaxyMapView>('system')
+  const mapView = ref<GalaxyMapView>(ui.galaxyView)
+  watch(() => ui.galaxyView, value => {
+    if (mapView.value !== value) mapView.value = value
+  })
+  watch(mapView, value => ui.setGalaxyView(value))
   const currentGalaxy = ref(1)
   const currentSystem = ref(1)
   const selectedSlotPosition = ref<number | null>(null)
@@ -685,9 +689,6 @@
   let signalClock: number | undefined
 
   onMounted(() => {
-    setSidebarOpen(false)
-    setOpenMobile(false)
-    document.documentElement.classList.add('galaxy-immersive')
     window.addEventListener('keydown', handleKeydown)
     signalClock = window.setInterval(() => (nowTs.value = Date.now()), 30_000)
     loadQueryOrHome()
@@ -707,7 +708,6 @@
     if (scanInFlightTimer) window.clearTimeout(scanInFlightTimer)
     if (signalClock) window.clearInterval(signalClock)
     window.removeEventListener('keydown', handleKeydown)
-    document.documentElement.classList.remove('galaxy-immersive')
   })
 </script>
 

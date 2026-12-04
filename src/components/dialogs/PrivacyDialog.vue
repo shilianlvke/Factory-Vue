@@ -4,6 +4,7 @@
       <DialogHeader>
         <DialogTitle>{{ t('privacy.title') }}</DialogTitle>
         <DialogDescription class="sr-only">{{ t('privacy.title') }}</DialogDescription>
+        <p class="text-xs text-muted-foreground">{{ t('privacy.lastUpdated') }}</p>
       </DialogHeader>
       <div class="flex-1 overflow-y-auto pr-2 space-y-4 text-sm">
         <!-- 简介 -->
@@ -20,6 +21,8 @@
             <li>{{ t('privacy.sections.dataCollection.items.gameProgress') }}</li>
             <li>{{ t('privacy.sections.dataCollection.items.settings') }}</li>
             <li>{{ t('privacy.sections.dataCollection.items.language') }}</li>
+            <li>{{ t('privacy.sections.dataCollection.items.account') }}</li>
+            <li>{{ t('privacy.sections.dataCollection.items.onlineProgress') }}</li>
           </ul>
         </section>
 
@@ -29,7 +32,7 @@
           <p class="text-muted-foreground">{{ t('privacy.sections.dataStorage.content') }}</p>
         </section>
 
-        <!-- 无服务器通信 -->
+        <!-- 联机通信 -->
         <section>
           <h3 class="font-semibold mb-1">{{ t('privacy.sections.noServer.title') }}</h3>
           <p class="text-muted-foreground">{{ t('privacy.sections.noServer.content') }}</p>
@@ -49,6 +52,7 @@
             <li>{{ t('privacy.sections.dataControl.items.export') }}</li>
             <li>{{ t('privacy.sections.dataControl.items.import') }}</li>
             <li>{{ t('privacy.sections.dataControl.items.delete') }}</li>
+            <li>{{ t('privacy.sections.dataControl.items.serverDelete') }}</li>
           </ul>
         </section>
 

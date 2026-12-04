@@ -1,10 +1,17 @@
 import { createApp } from 'vue'
-import { createPinia } from 'pinia'
+import { createPinia, setActivePinia } from 'pinia'
 import piniaPluginPersistedstate from 'pinia-plugin-persistedstate'
 import './style.css'
+import './styles/shell/tokens.css'
+import './styles/shell/tailwind-bridge.css'
+import './styles/shell/shell.css'
 import App from './App.vue'
 import router from './router'
 import { hasLocalSave, useGameStore } from './stores/gameStore'
+import { useNetStore } from './stores/netStore'
+import { usePrefsStore } from './stores/prefsStore'
+import { useUiStore } from './stores/uiStore'
+import { setupBackgroundRuntime } from './features/background/runtime'
 import { initSaveStorage } from './services/saveStorage'
 import { initRouteModeFromEnv } from './config/routeMode'
 
@@ -15,6 +22,7 @@ pinia.use(piniaPluginPersistedstate)
 
 app.use(pinia)
 app.use(router)
+setActivePinia(pinia)
 
 // 存档层初始化（IndexedDB 预载 + 旧 localStorage 迁移）必须在挂载前完成：
 // 这样 Pinia 的持久化插件仍能同步水合，不会出现"先渲染默认状态再被覆盖"的闪烁。
@@ -28,5 +36,13 @@ void (async () => {
   }
   const gameStore = useGameStore(pinia)
   hasLocalSave.value = !gameStore.isUnstartedLocalGame && gameStore.player.planets.length > 0
+  // 恢复联机配置但不自动连接：登录页必须由用户点击后才加载游戏
+  const netStore = useNetStore(pinia)
+  netStore.init()
+  const prefs = usePrefsStore(pinia)
+  prefs.init()
+  const ui = useUiStore(pinia)
+  ui.initMedia()
+  setupBackgroundRuntime()
   app.mount('#app')
 })()

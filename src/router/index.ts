@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { useGameStore } from '@/stores/gameStore'
+import { gameSessionActive } from '@/core/gameSession'
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -43,6 +44,12 @@ router.beforeEach((to, _from, next) => {
   }
 
   const gameStore = useGameStore()
+
+  // 未真正进入游戏（刷新后 / 直接改地址）一律回到登录页，避免绕过入口加载世界
+  if (!gameSessionActive.value) {
+    next('/')
+    return
+  }
 
   // 其余页面：未同意隐私协议则回到首页
   if (!gameStore.player.privacyAgreed) {

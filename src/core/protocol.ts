@@ -69,7 +69,22 @@ export interface PingMessage {
   time: number
 }
 
-export type ClientMessage = HelloMessage | CommandMessage | PingMessage
+/**
+ * 暂停接收增量补丁（主菜单/登录页）。
+ *
+ * 连接和世界都保留，只是服务端停止为该连接构建补丁；
+ * 恢复时下发一份全量快照，避免菜单期间堆积大量增量。
+ */
+export interface PauseMessage {
+  t: 'pause'
+}
+
+/** 恢复接收补丁，服务端会先回一份 `snapshot` */
+export interface ResumeMessage {
+  t: 'resume'
+}
+
+export type ClientMessage = HelloMessage | CommandMessage | PingMessage | PauseMessage | ResumeMessage
 
 /* -------------------------------------------------------------------------- */
 /*                                    服务端                                   */
@@ -123,6 +138,14 @@ export interface WelcomeMessage {
   snapshot: WorldSnapshot
 }
 
+/** 从主菜单恢复时的全量快照（不重新认证、不换令牌） */
+export interface SnapshotMessage {
+  t: 'snapshot'
+  tick: number
+  serverTime: number
+  snapshot: WorldSnapshot
+}
+
 /** 命令被接受 */
 export interface AckMessage {
   t: 'ack'
@@ -154,7 +177,15 @@ export interface ErrorMessage {
   message: string
 }
 
-export type ServerMessage = WelcomeMessage | ServerPatch | AckMessage | RejectMessage | PongMessage | ScanMessage | ErrorMessage
+export type ServerMessage =
+  | WelcomeMessage
+  | SnapshotMessage
+  | ServerPatch
+  | AckMessage
+  | RejectMessage
+  | PongMessage
+  | ScanMessage
+  | ErrorMessage
 
 /* -------------------------------------------------------------------------- */
 /*                                  可见性处理                                 */

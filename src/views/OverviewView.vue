@@ -1,280 +1,249 @@
 <template>
-  <div v-if="planet" class="w-full space-y-5 p-4 sm:p-6">
-    <!-- 紧凑总览标题 -->
-    <section class="relative overflow-hidden rounded-xl border bg-gradient-to-br from-primary/10 via-card to-card px-2.5 py-1.5">
-      <div class="flex flex-wrap items-center gap-2">
-        <SidebarTrigger class="h-7 w-7 shrink-0 [&_svg]:h-4 [&_svg]:w-4" data-tutorial="mobile-menu" />
-        <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-primary/15 bg-primary/10 text-primary">
-          <Globe class="h-4 w-4" />
+  <div v-if="planet" class="w-full">
+    <header class="app-page-head">
+      <div class="ph-ic"><Globe /></div>
+      <div class="ph-tt">
+        <h1>{{ planet.name }}</h1>
+        <div class="ph-sub">星球总览 · 第 {{ store.cycle.cycle }} 周目 · {{ runningCount }} / {{ buildingCount }} 座建筑运行中</div>
+      </div>
+      <div class="ph-badges">
+        <span class="app-badge">[{{ planet.position.galaxy }}:{{ planet.position.system }}:{{ planet.position.position }}]</span>
+        <span class="app-badge">第 {{ store.cycle.cycle }} 周目</span>
+        <span class="app-badge ok"><Zap />{{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</span>
+      </div>
+      <div class="ph-acts">
+        <button type="button" class="app-btn primary sm" @click="go('factory')"><Factory />进入生产</button>
+        <button type="button" class="app-btn sm" @click="go('tech')"><FlaskConical />继续研究</button>
+        <button type="button" class="app-btn sm" @click="go('combat')"><Swords />前线</button>
+        <button type="button" class="app-btn sm" @click="go('market')"><Store />市场</button>
+      </div>
+    </header>
+
+    <div class="app-stat-grid">
+      <div class="app-stat">
+        <div class="lb"><Factory />工厂建筑</div>
+        <div class="val">{{ buildingCount }}</div>
+        <div class="sub">{{ runningCount }} 座运行中</div>
+      </div>
+      <div class="app-stat">
+        <div class="lb"><FlaskConical />科技</div>
+        <div class="val">{{ techCount }} <small>/ 42</small></div>
+        <div class="sub">已完成研究</div>
+      </div>
+      <div class="app-stat">
+        <div class="lb"><Globe />前哨</div>
+        <div class="val">{{ store.outposts.length }}</div>
+        <div class="sub">已建立殖民地</div>
+      </div>
+      <div class="app-stat">
+        <div class="lb"><Ship />舰船池</div>
+        <div class="val">{{ shipsTotal }}</div>
+        <div class="sub">可用舰船</div>
+      </div>
+      <div class="app-stat">
+        <div class="lb"><Rocket />累计发射</div>
+        <div class="val">{{ store.cycle.launchCount }}</div>
+        <div class="sub">火箭发射次数</div>
+      </div>
+      <div class="app-stat">
+        <div class="lb"><Trophy />成就</div>
+        <div class="val">{{ achievementCount }} <small>/ {{ ACHIEVEMENTS.length }}</small></div>
+        <div class="sub">已解锁</div>
+      </div>
+    </div>
+
+    <section class="app-section">
+      <div class="app-sec-tt"><Target />当前目标<span class="sp" /></div>
+      <div class="grid gap-3 xl:grid-cols-3">
+        <div class="app-panel xl:col-span-2" data-tutorial="overview-quest">
+          <div class="app-panel-hd">
+            <Target />
+            <span>主线任务</span>
+            <span class="sp" />
+            <span v-if="currentQuest" class="app-badge">{{ currentQuest.id }}</span>
+            <span v-if="currentStatus === 'ready'" class="app-badge ok">可领取</span>
+            <span v-else-if="currentQuest" class="app-badge busy">进行中</span>
+          </div>
+          <div class="app-panel-bd space-y-3">
+            <template v-if="currentQuest">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-sm font-semibold">{{ currentQuest.name }}</div>
+                <button v-if="currentStatus === 'ready'" type="button" class="app-btn primary sm" @click="claimCurrent">领取奖励</button>
+              </div>
+              <div v-if="guidance" class="app-note">
+                <Lock />
+                <span class="min-w-0 flex-1">{{ guidance.text }}</span>
+                <button type="button" class="app-btn sm" @click="go('tech')">去科技</button>
+              </div>
+              <div v-if="currentQuest.id === '1-4'" class="app-note">
+                <FlaskConical />
+                <span>红色科技包就是自动化包：用装配机消耗铁齿轮 + 铜板生产，研究电力系统前需要先备好。</span>
+              </div>
+              <div>
+                <div class="mb-1 flex justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span>主目标：{{ goalLabel(currentQuest.main) }}</span>
+                  <span class="tabular-nums">{{ currentStatus === 'ready' ? '已完成' : progressText }}</span>
+                </div>
+                <div class="app-progress"><i :style="{ width: `${currentPercent}%` }" /></div>
+              </div>
+              <div v-if="currentQuest.sub.length" class="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                <span v-for="(goal, index) in currentQuest.sub" :key="index" class="flex items-center gap-1">
+                  <CheckCircle2 v-if="currentStatus === 'ready' || isGoalMet(goal, store.campaignContext)" class="h-3.5 w-3.5 text-primary" />
+                  <Circle v-else class="h-3.5 w-3.5 text-muted-foreground" />
+                  {{ goalLabel(goal) }} <span class="text-muted-foreground">· {{ goalProgressText(goal) }}</span>
+                </span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[11px] text-muted-foreground">奖励</span>
+                <span v-for="(reward, index) in rewardLabels(currentQuest.reward)" :key="index" class="app-badge">{{ reward }}</span>
+              </div>
+            </template>
+            <div v-else class="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
+              全部主线任务已完成
+            </div>
+          </div>
         </div>
-        <h1 class="truncate text-sm font-semibold">{{ planet.name }}</h1>
-        <Badge variant="outline" class="text-[10px]">[{{ planet.position.galaxy }}:{{ planet.position.system }}:{{ planet.position.position }}]</Badge>
-        <Badge variant="secondary" class="gap-1 text-[10px]"><Calendar class="h-3 w-3" />第 {{ store.cycle.cycle }} 周目</Badge>
-        <Badge variant="outline" class="gap-1 text-[10px]"><Zap class="h-3 w-3 text-emerald-500" />{{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</Badge>
-        <div class="ml-auto flex flex-wrap items-center gap-1">
-          <Button size="sm" class="h-7 text-[10px]" @click="go('factory')"><Factory class="mr-1 h-3.5 w-3.5" />进入生产</Button>
-          <Button size="sm" variant="outline" class="h-7 text-[10px]" @click="go('tech')"><FlaskConical class="mr-1 h-3.5 w-3.5" />继续研究</Button>
-          <Button size="sm" variant="outline" class="h-7 text-[10px]" @click="go('combat')"><Swords class="mr-1 h-3.5 w-3.5" />前线</Button>
-          <Button size="sm" variant="outline" class="h-7 text-[10px]" @click="go('market')"><Store class="mr-1 h-3.5 w-3.5" />市场</Button>
+
+        <div class="app-panel">
+          <div class="app-panel-hd">
+            <Boxes />
+            <span>资源速览</span>
+            <span class="sp" />
+            <button type="button" class="app-btn ghost sm" @click="go('market')">市场</button>
+          </div>
+          <div class="app-ledger">
+            <div v-for="id in snapshotMaterials" :key="id" class="app-ledger-row">
+              <span class="k"><FactoryIcon :id="id" size="sm" />{{ MATERIALS[id].name }}</span>
+              <span class="v muted">市场价 {{ store.priceOf(id).toFixed(2) }}</span>
+              <span class="v">{{ formatNumber(store.factory.stock[id] ?? 0) }}</span>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- 关键指标 -->
-    <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-      <div class="rounded-xl border bg-card p-3 shadow-sm">
-        <div class="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Factory class="h-3.5 w-3.5" />工厂建筑</div>
-        <div class="mt-1 text-2xl font-bold tabular-nums">{{ buildingCount }}</div>
-        <div class="text-[10px] text-muted-foreground">{{ runningCount }} 座运行中</div>
-      </div>
-      <div class="rounded-xl border bg-card p-3 shadow-sm">
-        <div class="flex items-center gap-1.5 text-[11px] text-muted-foreground"><FlaskConical class="h-3.5 w-3.5" />科技</div>
-        <div class="mt-1 text-2xl font-bold tabular-nums">{{ techCount }} <span class="text-xs font-normal text-muted-foreground">/ 42</span></div>
-        <div class="text-[10px] text-muted-foreground">已完成研究</div>
-      </div>
-      <div class="rounded-xl border bg-card p-3 shadow-sm">
-        <div class="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Globe class="h-3.5 w-3.5" />前哨</div>
-        <div class="mt-1 text-2xl font-bold tabular-nums">{{ store.outposts.length }}</div>
-        <div class="text-[10px] text-muted-foreground">已建立殖民地</div>
-      </div>
-      <div class="rounded-xl border bg-card p-3 shadow-sm">
-        <div class="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Ship class="h-3.5 w-3.5" />舰船池</div>
-        <div class="mt-1 text-2xl font-bold tabular-nums">{{ shipsTotal }}</div>
-        <div class="text-[10px] text-muted-foreground">可用舰船</div>
-      </div>
-      <div class="rounded-xl border bg-card p-3 shadow-sm">
-        <div class="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Rocket class="h-3.5 w-3.5" />累计发射</div>
-        <div class="mt-1 text-2xl font-bold tabular-nums">{{ store.cycle.launchCount }}</div>
-        <div class="text-[10px] text-muted-foreground">火箭发射次数</div>
-      </div>
-      <div class="rounded-xl border bg-card p-3 shadow-sm">
-        <div class="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Trophy class="h-3.5 w-3.5" />成就</div>
-        <div class="mt-1 text-2xl font-bold tabular-nums">{{ achievementCount }}</div>
-        <div class="text-[10px] text-muted-foreground">/ {{ ACHIEVEMENTS.length }} 已解锁</div>
-      </div>
-    </div>
-
-    <div class="grid gap-4 xl:grid-cols-3">
-      <!-- 当前目标 -->
-      <Card class="xl:col-span-2" data-tutorial="overview-quest">
-        <CardHeader class="pb-2">
-          <CardTitle class="flex items-center justify-between gap-2 text-base">
-            <span class="flex items-center gap-2"><Target class="h-5 w-5 text-primary" />当前目标</span>
-            <Badge v-if="currentQuest" variant="outline" class="text-[10px]">{{ currentQuest.id }}</Badge>
-          </CardTitle>
-          <CardDescription class="text-xs">主线任务会自动推进；完成主目标与全部子目标后即可领取奖励。</CardDescription>
-        </CardHeader>
-        <CardContent class="space-y-3">
-          <template v-if="currentQuest">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="text-sm font-semibold">{{ currentQuest.name }}</div>
-              <div class="flex items-center gap-2">
-                <Badge :variant="currentStatus === 'ready' ? 'default' : 'secondary'" class="text-[10px]">
-                  {{ currentStatus === 'ready' ? '可领取' : '进行中' }}
-                </Badge>
-                <Button v-if="currentStatus === 'ready'" size="sm" @click="claimCurrent">领取奖励</Button>
+    <section class="app-section">
+      <div class="app-sec-tt"><Gauge />生产与战备<span class="sp" /></div>
+      <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div class="app-panel">
+          <div class="app-panel-hd"><Gauge /><span>生产状态</span></div>
+          <div class="app-panel-bd space-y-3">
+            <div class="app-ledger">
+              <div v-for="tag in powerTags" :key="tag.key" class="app-ledger-row">
+                <span class="k"><Zap :class="tag.color" />{{ tag.label }}</span>
+                <span class="v">{{ formatPower(tag.used) }} / {{ formatPower(tag.installed) }}</span>
               </div>
             </div>
-            <div v-if="guidance" class="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
-              <Lock class="h-3.5 w-3.5 shrink-0" />
-              <span class="min-w-0 flex-1">{{ guidance.text }}</span>
-              <Button variant="outline" size="sm" class="h-6 shrink-0 px-2 text-[10px]" @click="go('tech')">去科技</Button>
-            </div>
-            <div v-if="currentQuest.id === '1-4'" class="rounded-md border border-primary/20 bg-primary/5 px-2 py-1.5 text-[11px] text-muted-foreground">
-              红色科技包就是自动化包：用装配机消耗铁齿轮 + 铜板生产，研究电力系统前需要先备好。
-            </div>
-            <div>
-              <div class="mb-1 flex justify-between gap-2 text-[11px] text-muted-foreground">
-                <span>主目标：{{ goalLabel(currentQuest.main) }}</span>
-                <span class="tabular-nums">{{ currentStatus === 'ready' ? '已完成' : progressText }}</span>
+            <div class="app-kv-grid">
+              <div class="app-kv">
+                <div class="k">运行建筑</div>
+                <div class="v">{{ runningCount }} / {{ buildingCount }}</div>
               </div>
-              <Progress :model-value="currentPercent" class="h-2" />
-            </div>
-            <div v-if="currentQuest.sub.length" class="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
-              <span v-for="(goal, index) in currentQuest.sub" :key="index" class="flex items-center gap-1">
-                <CheckCircle2 v-if="currentStatus === 'ready' || isGoalMet(goal, store.campaignContext)" class="h-3.5 w-3.5 text-primary" />
-                <Circle v-else class="h-3.5 w-3.5 text-muted-foreground" />
-                {{ goalLabel(goal) }} <span class="text-muted-foreground">· {{ goalProgressText(goal) }}</span>
-              </span>
-            </div>
-            <div class="flex flex-wrap gap-1.5">
-              <span class="text-[11px] text-muted-foreground">奖励</span>
-              <Badge v-for="(reward, index) in rewardLabels(currentQuest.reward)" :key="index" variant="outline" class="text-[10px]">{{ reward }}</Badge>
-            </div>
-          </template>
-          <div v-else class="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
-            全部主线任务已完成
-          </div>
-        </CardContent>
-      </Card>
-
-      <!-- 资源速览 -->
-      <Card>
-        <CardHeader class="pb-2">
-          <CardTitle class="flex items-center gap-2 text-base"><Boxes class="h-5 w-5 text-primary" />资源速览</CardTitle>
-          <CardDescription class="text-xs">基础材料库存与当前市场价</CardDescription>
-        </CardHeader>
-        <CardContent class="space-y-2">
-          <div v-for="id in snapshotMaterials" :key="id" class="flex items-center gap-2 rounded-md border p-2">
-            <FactoryIcon :id="id" size="md" />
-            <div class="min-w-0 flex-1">
-              <div class="truncate text-xs font-medium">{{ MATERIALS[id].name }}</div>
-              <div class="text-[10px] text-muted-foreground">市场价 {{ store.priceOf(id).toFixed(2) }}</div>
-            </div>
-            <div class="text-sm font-semibold tabular-nums">{{ formatNumber(store.factory.stock[id] ?? 0) }}</div>
-          </div>
-          <Button variant="outline" size="sm" class="w-full" @click="go('market')">打开市场</Button>
-        </CardContent>
-      </Card>
-    </div>
-
-    <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      <!-- 生产 -->
-      <Card>
-        <CardHeader class="pb-2">
-          <CardTitle class="flex items-center gap-2 text-base"><Gauge class="h-5 w-5 text-primary" />生产状态</CardTitle>
-        </CardHeader>
-        <CardContent class="space-y-3">
-          <div class="rounded-md border bg-muted/30 p-2">
-            <div class="mb-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
-              <span>电力来源</span>
-              <span class="tabular-nums">已用 / 装机</span>
-            </div>
-            <div class="space-y-1">
-              <div v-for="tag in powerTags" :key="tag.key" class="flex items-center gap-1.5 text-xs">
-                <Zap class="h-3.5 w-3.5" :class="tag.color" />
-                <span class="text-muted-foreground">{{ tag.label }}</span>
-                <span class="ml-auto font-medium tabular-nums">{{ formatPower(tag.used) }} / {{ formatPower(tag.installed) }}</span>
+              <div class="app-kv">
+                <div class="k">仓储上限</div>
+                <div class="v">{{ formatNumber(storage) }}</div>
+              </div>
+              <div class="app-kv">
+                <div class="k">前哨运力</div>
+                <div class="v">{{ formatNumber(routeCapacity) }}</div>
+              </div>
+              <div class="app-kv">
+                <div class="k">科技完成</div>
+                <div class="v">{{ techCount }} / 42</div>
               </div>
             </div>
+            <button type="button" class="app-btn sm w-full" @click="go('factory')">进入生产</button>
           </div>
-          <div class="grid grid-cols-2 gap-2 text-xs">
-            <div class="rounded-md bg-muted/50 p-2">
-              <div class="text-[10px] text-muted-foreground">运行建筑</div>
-              <div class="font-semibold tabular-nums">{{ runningCount }} / {{ buildingCount }}</div>
-            </div>
-            <div class="rounded-md bg-muted/50 p-2">
-              <div class="text-[10px] text-muted-foreground">仓储上限</div>
-              <div class="font-semibold tabular-nums">{{ formatNumber(storage) }}</div>
-            </div>
-            <div class="rounded-md bg-muted/50 p-2">
-              <div class="text-[10px] text-muted-foreground">前哨运力</div>
-              <div class="font-semibold tabular-nums">{{ formatNumber(routeCapacity) }}</div>
-            </div>
-            <div class="rounded-md bg-muted/50 p-2">
-              <div class="text-[10px] text-muted-foreground">科技完成</div>
-              <div class="font-semibold tabular-nums">{{ techCount }} / 42</div>
-            </div>
-          </div>
-          <Button variant="outline" size="sm" class="w-full" @click="go('factory')">进入生产</Button>
-        </CardContent>
-      </Card>
+        </div>
 
-      <!-- 战斗 -->
-      <Card>
-        <CardHeader class="pb-2">
-          <CardTitle class="flex items-center gap-2 text-base"><Swords class="h-5 w-5 text-primary" />前线与波次</CardTitle>
-        </CardHeader>
-        <CardContent class="space-y-3">
-          <div class="grid grid-cols-2 gap-2 text-xs">
-            <div class="rounded-md bg-muted/50 p-2">
-              <div class="text-[10px] text-muted-foreground">累计清波</div>
-              <div class="font-semibold tabular-nums">{{ waveClears }}</div>
+        <div class="app-panel">
+          <div class="app-panel-hd"><Swords /><span>前线与波次</span></div>
+          <div class="app-panel-bd space-y-3">
+            <div class="app-kv-grid">
+              <div class="app-kv">
+                <div class="k">累计清波</div>
+                <div class="v">{{ waveClears }}</div>
+              </div>
+              <div class="app-kv">
+                <div class="k">舰船池</div>
+                <div class="v">{{ shipsTotal }}</div>
+              </div>
             </div>
-            <div class="rounded-md bg-muted/50 p-2">
-              <div class="text-[10px] text-muted-foreground">舰船池</div>
-              <div class="font-semibold tabular-nums">{{ shipsTotal }}</div>
+            <div class="app-ledger">
+              <div class="app-ledger-row">
+                <span class="k"><Swords />战况</span>
+                <span v-if="store.wave.battle" class="v">战斗进行中 · 波次 {{ store.wave.battle.wave }}</span>
+                <span v-else-if="store.wave.lastResult" class="v">
+                  第 {{ store.wave.lastResult.wave }} 波 {{ store.wave.lastResult.won ? '胜利' : '失败' }}
+                </span>
+                <span v-else class="v muted">暂无战斗记录</span>
+              </div>
             </div>
+            <button type="button" class="app-btn sm w-full" @click="go('combat')">前往前线</button>
           </div>
-          <div class="rounded-md border border-dashed p-2 text-xs text-muted-foreground">
-            <template v-if="store.wave.battle">战斗进行中 · 波次 {{ store.wave.battle.wave }}</template>
-            <template v-else-if="store.wave.lastResult">
-              最近战报：第 {{ store.wave.lastResult.wave }} 波 {{ store.wave.lastResult.won ? '胜利' : '失败' }}
-            </template>
-            <template v-else>暂无战斗记录</template>
-          </div>
-          <Button variant="outline" size="sm" class="w-full" @click="go('combat')">前往前线</Button>
-        </CardContent>
-      </Card>
+        </div>
 
-      <!-- 市场 -->
-      <Card>
-        <CardHeader class="pb-2">
-          <CardTitle class="flex items-center gap-2 text-base"><Store class="h-5 w-5 text-primary" />市场与声望</CardTitle>
-        </CardHeader>
-        <CardContent class="space-y-3">
-          <div class="grid grid-cols-2 gap-2 text-xs">
-            <div class="rounded-md bg-muted/50 p-2">
-              <div class="text-[10px] text-muted-foreground">星币</div>
-              <div class="font-semibold tabular-nums">{{ formatNumber(store.market.credit) }}</div>
+        <div class="app-panel">
+          <div class="app-panel-hd"><Store /><span>市场与声望</span></div>
+          <div class="app-panel-bd space-y-3">
+            <div class="app-kv-grid">
+              <div class="app-kv">
+                <div class="k">星币</div>
+                <div class="v">{{ formatNumber(store.market.credit) }}</div>
+              </div>
+              <div class="app-kv">
+                <div class="k">手续费</div>
+                <div class="v">{{ (store.feeRate * 100).toFixed(1) }}%</div>
+              </div>
+              <div class="app-kv">
+                <div class="k">矿业公会声望</div>
+                <div class="v">{{ Math.floor(store.market.minersGuildRep) }} / 1000</div>
+              </div>
+              <div class="app-kv">
+                <div class="k">暗物质</div>
+                <div class="v">{{ formatNumber(store.darkMatter) }}</div>
+              </div>
             </div>
-            <div class="rounded-md bg-muted/50 p-2">
-              <div class="text-[10px] text-muted-foreground">手续费</div>
-              <div class="font-semibold tabular-nums">{{ (store.feeRate * 100).toFixed(1) }}%</div>
-            </div>
-            <div class="rounded-md bg-muted/50 p-2">
-              <div class="text-[10px] text-muted-foreground">矿业公会声望</div>
-              <div class="font-semibold tabular-nums">{{ Math.floor(store.market.minersGuildRep) }} / 1000</div>
-            </div>
-            <div class="rounded-md bg-muted/50 p-2">
-              <div class="text-[10px] text-muted-foreground">暗物质</div>
-              <div class="font-semibold tabular-nums">{{ formatNumber(store.darkMatter) }}</div>
-            </div>
+            <button type="button" class="app-btn sm w-full" @click="go('market')">进入市场</button>
           </div>
-          <Button variant="outline" size="sm" class="w-full" @click="go('market')">进入市场</Button>
-        </CardContent>
-      </Card>
-    </div>
+        </div>
+      </div>
+    </section>
 
-    <div class="grid gap-4 xl:grid-cols-3">
-      <!-- 成就 -->
-      <Card>
-        <CardHeader class="pb-2">
-          <CardTitle class="flex items-center gap-2 text-base"><Trophy class="h-5 w-5 text-primary" />成就进度</CardTitle>
-        </CardHeader>
-        <CardContent class="space-y-3">
-          <div class="flex items-center justify-between text-xs">
-            <span class="text-muted-foreground">已解锁</span>
-            <span class="font-medium tabular-nums">{{ achievementCount }} / {{ ACHIEVEMENTS.length }}</span>
+    <section class="app-section">
+      <div class="app-sec-tt"><Trophy />进度与入口<span class="sp" /></div>
+      <div class="grid gap-3 xl:grid-cols-3">
+        <div class="app-panel">
+          <div class="app-panel-hd"><Trophy /><span>成就进度</span><span class="sp" /><span class="app-badge">{{ achievementCount }} / {{ ACHIEVEMENTS.length }}</span></div>
+          <div class="app-panel-bd space-y-3">
+            <div class="app-progress"><i :style="{ width: `${achievementPercent}%` }" /></div>
+            <div v-if="nextAchievements.length" class="app-ledger">
+              <div v-for="achievement in nextAchievements" :key="achievement.id" class="app-ledger-row">
+                <span class="k"><Circle />{{ achievement.name }}</span>
+                <span class="v muted truncate">{{ achievement.desc }}</span>
+              </div>
+            </div>
+            <div v-else class="app-muted text-xs">全部成就已解锁</div>
           </div>
-          <Progress :model-value="achievementPercent" class="h-1.5" />
-          <div v-if="nextAchievements.length" class="space-y-1.5">
-            <div v-for="achievement in nextAchievements" :key="achievement.id" class="flex items-center gap-2 text-xs">
-              <Circle class="h-3 w-3 shrink-0 text-muted-foreground" />
-              <span class="truncate">{{ achievement.name }}</span>
-              <span class="ml-auto shrink-0 text-[10px] text-muted-foreground">{{ achievement.desc }}</span>
+        </div>
+
+        <div class="app-panel xl:col-span-2">
+          <div class="app-panel-hd"><LayoutGrid /><span>快捷入口</span><span class="sp" /><span class="app-muted">常用功能一键到达</span></div>
+          <div class="app-panel-bd">
+            <div class="app-quick-grid">
+              <button v-for="entry in quickEntries" :key="entry.tab" type="button" class="app-quick-tile" @click="go(entry.tab)">
+                <component :is="entry.icon" />
+                <span>
+                  <span class="t">{{ entry.label }}</span>
+                  <span class="d">{{ entry.desc }}</span>
+                </span>
+                <ChevronRight class="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              </button>
             </div>
           </div>
-          <div v-else class="text-xs text-muted-foreground">全部成就已解锁</div>
-        </CardContent>
-      </Card>
-
-      <!-- 快捷入口 -->
-      <Card class="xl:col-span-2">
-        <CardHeader class="pb-2">
-          <CardTitle class="flex items-center gap-2 text-base"><LayoutGrid class="h-5 w-5 text-primary" />快捷入口</CardTitle>
-          <CardDescription class="text-xs">常用功能一键到达</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            <button
-              v-for="entry in quickEntries"
-              :key="entry.tab"
-              type="button"
-              class="group flex items-center gap-2 rounded-lg border p-2.5 text-left transition-colors hover:border-primary/40 hover:bg-primary/5"
-              @click="go(entry.tab)"
-            >
-              <component :is="entry.icon" class="h-5 w-5 shrink-0 text-primary" />
-              <span class="min-w-0 flex-1">
-                <span class="block text-xs font-medium">{{ entry.label }}</span>
-                <span class="block truncate text-[10px] text-muted-foreground">{{ entry.desc }}</span>
-              </span>
-              <ChevronRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-            </button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -284,7 +253,6 @@
   import { toast } from 'vue-sonner'
   import {
     Boxes,
-    Calendar,
     CheckCircle2,
     ChevronRight,
     Circle,
@@ -302,11 +270,6 @@
     Trophy,
     Zap
   } from 'lucide-vue-next'
-  import { Badge } from '@/components/ui/badge'
-  import { Button } from '@/components/ui/button'
-  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-  import { SidebarTrigger } from '@/components/ui/sidebar'
-  import { Progress } from '@/components/ui/progress'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { useGameStore } from '@/stores/gameStore'
   import { useFactoryStore } from '@/stores/factoryStore'

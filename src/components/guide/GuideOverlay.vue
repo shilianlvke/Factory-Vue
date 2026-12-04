@@ -160,11 +160,11 @@
   import { useRoute } from 'vue-router'
   import { X, Compass } from 'lucide-vue-next'
   import { Button } from '@/components/ui/button'
-  import { useSidebar } from '@/components/ui/sidebar'
   import { useGuide } from '@/composables/useGuide'
   import { useFloatingPanel } from '@/composables/useFloatingPanel'
   import { useI18n } from '@/composables/useI18n'
   import { useGameStore } from '@/stores/gameStore'
+  import { useUiStore } from '@/stores/uiStore'
   import { GUIDE_STEPS, type GuideStep } from '@/config/guide'
   import { guideRequest } from '@/composables/guideActivity'
 
@@ -198,7 +198,7 @@
   } = useGuide()
 
   const route = useRoute()
-  const sidebar = useSidebar()
+  const ui = useUiStore()
   const gameStore = useGameStore()
   const { activeId: floatingPanelId } = useFloatingPanel()
   const { t } = useI18n()
@@ -240,14 +240,16 @@
     return !!current?.route && route.path !== current.route
   })
   const blockedByUi = computed(
-    () => dialogOpen.value || floatingPanelId.value !== null || (isMobile.value && sidebar.openMobile.value)
+    () => dialogOpen.value || floatingPanelId.value !== null || (ui.drawerOpen && ui.mqState.drawer)
   )
-  const visible = computed(() => isGuideRunning.value && !blockedByUi.value && !routeMismatch.value)
+  const visible = computed(
+    () => route.path !== '/' && isGuideRunning.value && !blockedByUi.value && !routeMismatch.value
+  )
 
   const showResumeChip = computed(() => {
     if (resumeHidden.value) return false
     if (route.path === '/') return false
-    if (isMobile.value && sidebar.openMobile.value) return false
+    if (ui.drawerOpen && ui.mqState.drawer) return false
     if (isGuideRunning.value) return routeChipVisible.value
     return hasRunningRecord.value
   })
@@ -255,7 +257,7 @@
   const showStartChip = computed(() => {
     if (resumeHidden.value) return false
     if (route.path === '/' || route.path === '/overview') return false
-    if (isMobile.value && sidebar.openMobile.value) return false
+    if (ui.drawerOpen && ui.mqState.drawer) return false
     if (!gameStore.player.privacyAgreed) return false
     return !isGuideRunning.value && !hasGuideRecord.value
   })
@@ -317,7 +319,7 @@
 
   function blockingUiNow(): boolean {
     if (floatingPanelId.value !== null) return true
-    if (sidebar.isMobile.value && sidebar.openMobile.value) return true
+    if (ui.drawerOpen && ui.mqState.drawer) return true
     return !!document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')
   }
 
@@ -484,9 +486,14 @@
   }
 
   async function prepareContext(current: GuideStep): Promise<void> {
-    if (current.expandSidebar && !sidebar.isMobile.value && sidebar.state.value !== 'expanded') {
-      sidebar.setOpen(true)
-      await sleep(280)
+    if (current.expandDrawer) {
+      if (!ui.drawerOpen) {
+        ui.drawerOpen = true
+        await sleep(280)
+      }
+    } else if (ui.drawerOpen && ui.mqState.drawer) {
+      ui.drawerOpen = false
+      await sleep(200)
     }
   }
 
@@ -512,7 +519,7 @@
 
   // 从移动端抽屉里点「新手引导 / 继续引导」后，先收起抽屉再展示蒙层
   watch(guideRequest, () => {
-    if (sidebar.isMobile.value && sidebar.openMobile.value) sidebar.setOpenMobile(false)
+    if (ui.drawerOpen && ui.mqState.drawer) ui.closeDrawer()
   })
 
   let routeChipTimer: ReturnType<typeof setTimeout> | null = null

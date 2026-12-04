@@ -1,6 +1,7 @@
 <template>
   <!-- 右下角入口 -->
   <Button
+    v-if="!hideTrigger"
     variant="outline"
     size="icon"
     class="relative"
@@ -24,7 +25,7 @@
     <Transition name="chat-dock">
       <div
         v-if="open"
-        class="fixed bottom-4 right-4 z-50 flex flex-col overflow-hidden rounded-xl border border-border bg-card text-foreground shadow-2xl"
+        class="chat-float fixed z-50 flex flex-col overflow-hidden rounded-xl border border-border bg-card text-foreground shadow-2xl"
         :style="panelStyle"
       >
         <!-- 顶部标题栏 -->
@@ -101,7 +102,7 @@
                 <Search class="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                 <Input
                   v-model="search"
-                  class="h-8 border-border bg-background pl-8 text-xs text-foreground placeholder:text-muted-foreground focus-visible:ring-primary/60"
+                  class="h-8 border-border bg-background pl-8 text-xs text-foreground placeholder:text-muted-foreground"
                   :placeholder="t('chat.search')"
                 />
                 <button
@@ -502,7 +503,7 @@
                     v-model="draft"
                     :maxlength="MAX_CHAT_LENGTH"
                     :placeholder="t('chat.placeholder')"
-                    class="h-9 border-0 bg-muted text-sm text-foreground placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary"
+                    class="h-9 border-0 bg-muted text-sm text-foreground placeholder:text-muted-foreground"
                     @keydown.enter.prevent="send"
                   />
                   <button type="button" class="chat-send-btn" :disabled="!canSend" @click="send">
@@ -565,6 +566,7 @@
   import { useGameStore } from '@/stores/gameStore'
   import { useNetStore } from '@/stores/netStore'
   import { useI18n } from '@/composables/useI18n'
+  import { useUiStore } from '@/stores/uiStore'
   import { MAX_CHAT_LENGTH } from '@/core/commands'
   import { dispatchCommand } from '@/core/runtime'
   import { formatNumber } from '@/utils/format'
@@ -593,6 +595,8 @@
   }
 
   const route = useRoute()
+  defineProps<{ hideTrigger?: boolean }>()
+  const ui = useUiStore()
   const gameStore = useGameStore()
   const netStore = useNetStore()
   const { t } = useI18n()
@@ -756,6 +760,15 @@
 
   const totalUnread = computed(() => conversations.value.reduce((sum, conversation) => sum + conversation.unread, 0))
   const triggerUnread = computed(() => (open.value ? 0 : totalUnread.value))
+
+  watch(totalUnread, value => { ui.chatUnread = value }, { immediate: true })
+  watch(open, value => {
+    if (!value && ui.activeTool === 'chat') ui.closeTool()
+  })
+  defineExpose({
+    setOpen: (value: boolean) => { open.value = value }
+  })
+
   const activeConversation = computed(
     () => conversations.value.find(conversation => conversation.id === activeConversationId.value) ?? null
   )
@@ -1018,6 +1031,21 @@
 </script>
 
 <style scoped>
+  .chat-float {
+    right: 64px;
+    bottom: calc(var(--status-h) + 16px);
+    max-width: calc(100vw - 5rem);
+  }
+
+  @media (max-width: 680px) {
+    .chat-float {
+      right: 8px;
+      bottom: calc(56px + var(--status-h) + 8px);
+      width: calc(100vw - 16px) !important;
+      height: min(560px, calc(100svh - 140px)) !important;
+    }
+  }
+
   @media (min-width: 640px) {
     .qq-mobile-only {
       display: none !important;

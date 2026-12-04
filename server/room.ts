@@ -48,6 +48,8 @@ export interface Session {
   /** 当前秒剩余可派发命令数（简单限流） */
   commandBudget: number
   budgetResetAt: number
+  /** 主菜单/登录页暂停接收增量补丁，恢复时改发全量快照 */
+  paused: boolean
 }
 
 export interface JoinInput {
@@ -442,7 +444,8 @@ export class Room {
       patchState: createPatchState(),
       events: [],
       commandBudget: this.options.commandRateLimit,
-      budgetResetAt: Date.now() + 1000
+      budgetResetAt: Date.now() + 1000,
+      paused: false
     }
 
     player.lastSeenAt = Date.now()
@@ -665,9 +668,49 @@ export class Room {
     )
   }
 
+  /**
+   * 主菜单/登录页暂停该连接的增量补丁。
+   * 连接、世界和玩家数据都保留，只是不再为它构建 patch，避免登录页每秒做一次大对象更新。
+   */
+  pause(playerId: string): void {
+    const session = this.sessions.get(playerId)
+    if (!session) return
+    session.paused = true
+    session.events.length = 0
+  }
+
+  /**
+   * 回到游戏：恢复补丁并先发一份全量快照。
+   * 菜单期间可能已经过去很久，直接补发积压的增量既慢又容易产生重复事件。
+   */
+  resume(playerId: string): void {
+    const session = this.sessions.get(playerId)
+    if (!session?.paused) return
+    session.paused = false
+    session.events.length = 0
+
+    const player = this.state.players[playerId]
+    if (!player) return
+
+    const snapshot = buildSnapshot(this.world, player, {
+      tick: this.tick,
+      now: Date.now(),
+      visibility: this.options.visibility,
+      onlinePlayerIds: [...this.sessions.keys()]
+    })
+    seedPatchState(session.patchState, snapshot)
+    session.connection.send({
+      t: 'snapshot',
+      tick: this.tick,
+      serverTime: Date.now(),
+      snapshot
+    })
+  }
+
   /** 给所有在线玩家下发增量补丁 */
   broadcast(now: number): void {
     for (const session of this.sessions.values()) {
+      if (session.paused) continue
       const player = this.state.players[session.playerId]
       if (!player) continue
 

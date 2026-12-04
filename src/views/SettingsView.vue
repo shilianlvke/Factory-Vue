@@ -190,19 +190,19 @@
               <h3 class="font-medium">{{ t('settings.browserNotifications') }}</h3>
               <p class="text-sm text-muted-foreground">{{ t('settings.browserPermission') }}</p>
             </div>
-            <Switch :checked="gameStore.notificationSettings?.browser" @update:checked="handleBrowserSwitch" />
+            <Switch :checked="prefs.draft['notification.browser']" @update:checked="handleBrowserSwitch" />
           </div>
 
           <!-- 页面聚焦时不发送 -->
           <div
             class="flex items-center justify-between pl-4 border-l-2"
-            :class="{ 'opacity-50 pointer-events-none': !gameStore.notificationSettings?.browser }"
+            :class="{ 'opacity-50 pointer-events-none': !prefs.draft['notification.browser'] }"
           >
             <Label class="font-normal">{{ t('settings.suppressInFocus') }}</Label>
             <Switch
-              :checked="gameStore.notificationSettings?.suppressInFocus"
+              :checked="prefs.draft['notification.suppressInFocus']"
               @update:checked="updateSuppressSetting"
-              :disabled="!gameStore.notificationSettings?.browser"
+              :disabled="!prefs.draft['notification.browser']"
             />
           </div>
         </div>
@@ -213,7 +213,7 @@
             <h3 class="font-medium">{{ t('settings.inAppNotifications') }}</h3>
             <p class="text-sm text-muted-foreground">{{ t('settings.inAppNotificationsDesc') || t('settings.inAppNotifications') }}</p>
           </div>
-          <Switch :checked="gameStore.notificationSettings?.inApp" @update:checked="(val: boolean) => updateInAppSetting(val)" />
+          <Switch :checked="prefs.draft['notification.inApp']" @update:checked="(val: boolean) => updateInAppSetting(val)" />
         </div>
 
         <!-- 具体通知类型 -->
@@ -244,7 +244,7 @@
             <div class="flex items-center justify-between">
               <Label class="font-normal cursor-pointer" @click="toggleType('construction')">{{ t('settings.constructionComplete') }}</Label>
               <Switch
-                :checked="gameStore.notificationSettings?.types.construction"
+                :checked="prefs.draft['notification.types.construction']"
                 @update:checked="(val: boolean) => updateTypeSetting('construction', val)"
               />
             </div>
@@ -252,7 +252,7 @@
             <div class="flex items-center justify-between">
               <Label class="font-normal cursor-pointer" @click="toggleType('research')">{{ t('settings.researchComplete') }}</Label>
               <Switch
-                :checked="gameStore.notificationSettings?.types.research"
+                :checked="prefs.draft['notification.types.research']"
                 @update:checked="(val: boolean) => updateTypeSetting('research', val)"
               />
             </div>
@@ -260,7 +260,7 @@
             <div class="flex items-center justify-between">
               <Label class="font-normal cursor-pointer" @click="toggleType('unlock')">{{ t('settings.unlockNotification') }}</Label>
               <Switch
-                :checked="gameStore.notificationSettings?.types.unlock"
+                :checked="prefs.draft['notification.types.unlock']"
                 @update:checked="(val: boolean) => updateTypeSetting('unlock', val)"
               />
             </div>
@@ -401,6 +401,7 @@
   import { useNetStore } from '@/stores/netStore'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { useUiStore } from '@/stores/uiStore'
+  import { usePrefsStore } from '@/stores/prefsStore'
   import type { PowerSourceKey } from '@/types/factory'
   import { useI18n } from '@/composables/useI18n'
   import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -474,19 +475,10 @@
   const webdavConfig = computed(() => gameStore.webdavConfig)
   const isWebDAVUploading = ref(false)
 
-  // 确保通知设置存在
-  if (!gameStore.notificationSettings) {
-    gameStore.notificationSettings = {
-      browser: false,
-      inApp: true,
-      suppressInFocus: false,
-      types: { construction: true, research: true, unlock: true }
-    }
-  }
+  const prefs = usePrefsStore()
 
   const areMainSwitchesOff = computed(() => {
-    const s = gameStore.notificationSettings
-    return !s?.browser && !s?.inApp
+    return !prefs.draft['notification.browser'] && !prefs.draft['notification.inApp']
   })
 
   // 当主开关关闭时自动折叠
@@ -495,44 +487,33 @@
   // })
 
   const updateInAppSetting = (val: boolean) => {
-    if (gameStore.notificationSettings) {
-      gameStore.notificationSettings.inApp = val
-    }
+    prefs.setDraft('notification.inApp', val)
   }
 
   const updateSuppressSetting = (val: boolean) => {
-    if (gameStore.notificationSettings) {
-      gameStore.notificationSettings.suppressInFocus = val
-    }
+    prefs.setDraft('notification.suppressInFocus', val)
   }
 
   const updateTypeSetting = (key: 'construction' | 'research' | 'unlock', val: boolean) => {
-    if (gameStore.notificationSettings) {
-      gameStore.notificationSettings.types[key] = val
-    }
+    prefs.setDraft(`notification.types.${key}`, val)
   }
 
   const toggleType = (key: 'construction' | 'research' | 'unlock') => {
-    if (gameStore.notificationSettings) {
-      const current = gameStore.notificationSettings.types[key]
-      gameStore.notificationSettings.types[key] = !current
-    }
+    prefs.setDraft(`notification.types.${key}`, !prefs.draft[`notification.types.${key}`])
   }
 
   const handleBrowserSwitch = async (checked: boolean) => {
-    if (!gameStore.notificationSettings) return
-
     if (checked) {
       const granted = await gameStore.requestBrowserPermission()
       if (granted) {
-        gameStore.notificationSettings.browser = true
+        prefs.setDraft('notification.browser', true)
         toast.success(t('settings.permissionGranted'))
       } else {
-        gameStore.notificationSettings.browser = false
+        prefs.setDraft('notification.browser', false)
         toast.error(t('settings.permissionDenied'))
       }
     } else {
-      gameStore.notificationSettings.browser = false
+      prefs.setDraft('notification.browser', false)
     }
   }
 

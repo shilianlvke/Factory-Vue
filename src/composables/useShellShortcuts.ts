@@ -30,6 +30,7 @@ export function useShellShortcuts(): void {
     if (event.isComposing || event.keyCode === 229) return
     const mod = event.ctrlKey || event.metaKey
     if (mod && event.key.toLowerCase() === 'k') {
+      if (ui.settingsOpen) return
       event.preventDefault()
       if (ui.paletteOpen) ui.closePalette()
       else ui.openPalette()

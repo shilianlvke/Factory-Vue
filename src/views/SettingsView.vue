@@ -1,7 +1,6 @@
 <template>
-  <div class="container mx-auto p-4 sm:p-6 space-y-6">
-    <div class="flex flex-wrap items-center gap-2 rounded-xl border bg-gradient-to-br from-primary/[0.09] via-card to-card px-2.5 py-1.5">
-      <SidebarTrigger class="h-7 w-7 shrink-0 [&_svg]:h-4 [&_svg]:w-4" data-tutorial="mobile-menu" />
+  <div :class="embedded ? 'space-y-6' : 'container mx-auto p-4 sm:p-6 space-y-6'">
+    <div v-if="!embedded" class="flex flex-wrap items-center gap-2 rounded-xl border bg-gradient-to-br from-primary/[0.09] via-card to-card px-2.5 py-1.5">
       <div class="flex h-7 w-7 items-center justify-center rounded-lg border border-primary/15 bg-primary/10 text-primary">
         <Settings2 class="h-4 w-4" />
       </div>
@@ -12,7 +11,7 @@
       </Button>
     </div>
 
-    <Card>
+    <Card id="settings-shortcuts">
       <CardHeader>
         <CardTitle>快捷键</CardTitle>
         <CardDescription>设置生产操作和右下角工具的按键。设置保存在当前浏览器。</CardDescription>
@@ -25,7 +24,7 @@
     </Card>
 
     <!-- 数据管理 -->
-    <Card>
+    <Card id="settings-data">
       <CardHeader>
         <CardTitle>{{ t('settings.dataManagement') }}</CardTitle>
         <CardDescription>{{ t('settings.dataManagementDesc') }}</CardDescription>
@@ -101,10 +100,10 @@
     </Card>
 
     <!-- 联机模式 -->
-    <OnlinePanel />
+    <div id="settings-online"><OnlinePanel /></div>
 
     <!-- 游戏设置 -->
-    <Card>
+    <Card id="settings-game">
       <CardHeader>
         <CardTitle>{{ t('settings.gameSettings') }}</CardTitle>
         <CardDescription>{{ t('settings.gameSettingsDesc') }}</CardDescription>
@@ -178,7 +177,7 @@
     </Card>
 
     <!-- 通知设置 -->
-    <Card>
+    <Card id="settings-notifications">
       <CardHeader>
         <CardTitle>{{ t('settings.notifications') }}</CardTitle>
         <CardDescription>{{ t('settings.notificationsDesc') }}</CardDescription>
@@ -271,7 +270,7 @@
     </Card>
 
     <!-- 帮助提示设置 -->
-    <Card>
+    <Card id="settings-hints">
       <CardHeader>
         <CardTitle>{{ t('hints.hintsEnabled') }}</CardTitle>
         <CardDescription>{{ t('hints.hintsEnabledDesc') }}</CardDescription>
@@ -313,40 +312,24 @@
     </Card>
 
     <!-- 显示设置 -->
-    <Card>
+    <Card id="settings-display">
       <CardHeader>
         <CardTitle>{{ t('settings.displaySettings') }}</CardTitle>
         <CardDescription>{{ t('settings.displaySettingsDesc') }}</CardDescription>
       </CardHeader>
       <CardContent class="space-y-4">
-        <!-- 背景动画 -->
-        <div class="flex items-center justify-between p-4 border rounded-lg">
-          <div class="space-y-1">
-            <h3 class="flex items-center gap-2 font-medium">
-              {{ t('settings.backgroundAnimation') }}
-              <Badge variant="outline" class="text-[9px] font-normal">实验性</Badge>
-            </h3>
-            <p class="text-sm text-muted-foreground">开启后显示星空/粒子背景动画（可能影响性能）。</p>
-          </div>
-          <Switch :checked="gameStore.player.backgroundEnabled ?? false" @update:checked="updateBackgroundSetting" />
-        </div>
-
-        <!-- 实验性昼夜主题 -->
         <div class="flex flex-col gap-3 p-4 border rounded-lg sm:flex-row sm:items-center sm:justify-between">
-          <div class="space-y-1 flex-1">
-            <h3 class="flex items-center gap-2 font-medium">
-              昼夜动态主题
-              <Badge variant="outline" class="text-[9px] font-normal">实验性</Badge>
-            </h3>
-            <p class="text-sm text-muted-foreground">从 UI 层面平滑切换昼夜主题；开启后固定为日间模式，并禁用普通日间/夜间切换。</p>
+          <div class="space-y-1">
+            <h3 class="font-medium">背景与材质</h3>
+            <p class="text-sm text-muted-foreground">图片、纯色、幻灯片壁纸与面板材质已移到“背景 / 外观”设置页。</p>
           </div>
-          <Switch :checked="gameStore.dayNightTheme" @update:checked="updateDayNightTheme" />
+          <Button variant="outline" size="sm" @click="ui.openSettings('background')">打开背景设置</Button>
         </div>
       </CardContent>
     </Card>
 
     <!-- 关于 -->
-    <Card>
+    <Card id="settings-about">
       <CardHeader>
         <CardTitle>{{ t('settings.about') }}</CardTitle>
       </CardHeader>
@@ -417,13 +400,11 @@
   import { useGameStore } from '@/stores/gameStore'
   import { useNetStore } from '@/stores/netStore'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { useTheme } from '@/composables/useTheme'
+  import { useUiStore } from '@/stores/uiStore'
   import type { PowerSourceKey } from '@/types/factory'
-  import { Badge } from '@/components/ui/badge'
   import { useI18n } from '@/composables/useI18n'
   import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
   import { Button } from '@/components/ui/button'
-  import { SidebarTrigger } from '@/components/ui/sidebar'
   import { Switch } from '@/components/ui/switch'
   import { Label } from '@/components/ui/label'
   import {
@@ -468,12 +449,13 @@
 
   const { preferences: shortcutPreferences, reset: resetShortcuts } = useFactoryShortcuts()
   const { t } = useI18n()
+  defineProps<{ embedded?: boolean }>()
+  const ui = useUiStore()
   const { hintsEnabled, setHintsEnabled, resetHints } = useHints()
   const { startGuide: startGuideTour } = useGuide()
   const gameStore = useGameStore()
   const netStore = useNetStore()
   const factoryStore = useFactoryStore()
-  const { isDark } = useTheme()
   const router = useRouter()
 
   const fileInputRef = ref<HTMLInputElement>()
@@ -755,14 +737,6 @@
     if (option) factoryStore.setPowerPriority(option.order)
   }
 
-  const updateDayNightTheme = (value: boolean) => {
-    gameStore.dayNightTheme = value
-    if (value) {
-      isDark.value = false
-      gameStore.isDark = 'light'
-    }
-  }
-
   // 确认操作
   const confirmAction = () => {
     if (confirmCallback) {
@@ -792,11 +766,6 @@
   // 重新观看新手引导
   const handleReplayGuide = () => {
     void startGuideTour('restart')
-  }
-
-  // 更新背景设置
-  const updateBackgroundSetting = (val: boolean) => {
-    gameStore.player.backgroundEnabled = val
   }
 
   // WebDAV 上传

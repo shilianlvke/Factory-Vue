@@ -3,7 +3,6 @@
     <!-- 紧凑总览标题 -->
     <section class="relative overflow-hidden rounded-xl border bg-gradient-to-br from-primary/10 via-card to-card px-2.5 py-1.5">
       <div class="flex flex-wrap items-center gap-2">
-        <SidebarTrigger class="h-7 w-7 shrink-0 [&_svg]:h-4 [&_svg]:w-4" data-tutorial="mobile-menu" />
         <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-primary/15 bg-primary/10 text-primary">
           <Globe class="h-4 w-4" />
         </div>
@@ -305,7 +304,6 @@
   import { Badge } from '@/components/ui/badge'
   import { Button } from '@/components/ui/button'
   import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-  import { SidebarTrigger } from '@/components/ui/sidebar'
   import { Progress } from '@/components/ui/progress'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { useGameStore } from '@/stores/gameStore'

@@ -1,0 +1,202 @@
+/* AnyGui 风格设计令牌：尺寸、颜色、材质、平台、强调色、动效。 */
+
+:root {
+  --rail-w: 64px;
+  --drawer-w: 248px;
+  --right-w: 292px;
+  --status-h: 30px;
+  --tb-h: 40px;
+  --r-card: 8px;
+  --r-ctl: 5px;
+  --r-nav: 5px;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-16: 16px;
+  --fs-20: 20px;
+  --fs-28: 28px;
+  --ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --dur: 150ms;
+  --motion-duration: 220ms;
+  --font-ui: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+html[data-platform="win"] {
+  --r-card: 8px;
+  --r-ctl: 5px;
+  --r-nav: 5px;
+  --tb-h: 40px;
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+}
+
+html[data-platform="mac"] {
+  --r-card: 10px;
+  --r-ctl: 7px;
+  --r-nav: 8px;
+  --tb-h: 46px;
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --window-solid: #f5f7f9;
+  --surface-solid: #ffffff;
+  --nav-solid: #edf1f5;
+  --rail-solid: #e6ebf1;
+  --surface: rgba(255, 255, 255, 0.78);
+  --surface-2: rgba(246, 248, 250, 0.88);
+  --surface-3: rgba(31, 41, 55, 0.055);
+  --text-1: #20252d;
+  --text-2: #525e6d;
+  --text-3: #667180;
+  --line: rgba(28, 38, 50, 0.11);
+  --line-strong: rgba(28, 38, 50, 0.2);
+  --hover: rgba(32, 42, 54, 0.065);
+  --active: rgba(32, 42, 54, 0.11);
+  --danger: #b4232f;
+  --danger-soft: rgba(180, 35, 47, 0.1);
+  --warn: #8a5a00;
+  --warn-soft: rgba(173, 112, 10, 0.13);
+  --success: #247a45;
+  --success-soft: rgba(36, 122, 69, 0.12);
+  --focus: #1f5fcc;
+  --glass-nav: #f1f5fa;
+  --chrome-solid: #fcfdff;
+  --shadow-pop: 0 14px 38px rgba(22, 31, 44, 0.22), 0 2px 8px rgba(22, 31, 44, 0.1);
+  --scrim: rgba(18, 25, 34, 0.3);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --window-solid: #171d25;
+  --surface-solid: #202731;
+  --nav-solid: #141b23;
+  --rail-solid: #11171f;
+  --surface: rgba(32, 39, 49, 0.78);
+  --surface-2: rgba(255, 255, 255, 0.035);
+  --surface-3: rgba(255, 255, 255, 0.065);
+  --text-1: #edf1f6;
+  --text-2: #b3bdc9;
+  --text-3: #98a4b2;
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.2);
+  --hover: rgba(255, 255, 255, 0.065);
+  --active: rgba(255, 255, 255, 0.11);
+  --danger: #ff858d;
+  --danger-soft: rgba(255, 99, 105, 0.13);
+  --warn: #efbf62;
+  --warn-soft: rgba(239, 191, 98, 0.13);
+  --success: #69d493;
+  --success-soft: rgba(105, 212, 147, 0.13);
+  --focus: #a9c3ff;
+  --glass-nav: #171e27;
+  --chrome-solid: #151b24;
+  --shadow-pop: 0 16px 44px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --scrim: rgba(0, 0, 0, 0.52);
+}
+
+html[data-accent="blue"] {
+  --accent: #2f5fc4;
+  --accent-hover: #274fa6;
+  --accent-ink: #2955b3;
+  --on-accent: #ffffff;
+}
+
+html[data-accent="teal"] {
+  --accent: #0f766e;
+  --accent-hover: #0b625c;
+  --accent-ink: #0c6963;
+  --on-accent: #ffffff;
+}
+
+html[data-accent="green"] {
+  --accent: #287a42;
+  --accent-hover: #1f6635;
+  --accent-ink: #226d39;
+  --on-accent: #ffffff;
+}
+
+html[data-accent="orange"] {
+  --accent: #a85108;
+  --accent-hover: #8d4104;
+  --accent-ink: #934606;
+  --on-accent: #ffffff;
+}
+
+html[data-accent="pink"] {
+  --accent: #a93670;
+  --accent-hover: #8e2b5e;
+  --accent-ink: #972e63;
+  --on-accent: #ffffff;
+}
+
+html[data-theme="dark"][data-accent="blue"] {
+  --accent: #9ab6ff;
+  --accent-hover: #b3c8ff;
+  --accent-ink: #aec4ff;
+  --on-accent: #15213b;
+}
+
+html[data-theme="dark"][data-accent="teal"] {
+  --accent: #75d5cb;
+  --accent-hover: #93e2da;
+  --accent-ink: #83ddd4;
+  --on-accent: #102c29;
+}
+
+html[data-theme="dark"][data-accent="green"] {
+  --accent: #8bd5a0;
+  --accent-hover: #a6e3b6;
+  --accent-ink: #9bdfaf;
+  --on-accent: #14301d;
+}
+
+html[data-theme="dark"][data-accent="orange"] {
+  --accent: #efba7d;
+  --accent-hover: #f6cc9d;
+  --accent-ink: #f2c18b;
+  --on-accent: #36200c;
+}
+
+html[data-theme="dark"][data-accent="pink"] {
+  --accent: #eca0c2;
+  --accent-hover: #f3b7d1;
+  --accent-ink: #efadca;
+  --on-accent: #391326;
+}
+
+:root {
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+  --accent-softer: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+html[data-material="off"] {
+  --ctl-bg: var(--surface-solid);
+  --ctl-selected-bg: var(--surface-solid);
+  --ctl-primary-bg: var(--accent);
+  --ctl-primary-ink: var(--on-accent);
+  --ctl-primary-hover: var(--accent-hover);
+  --ctl-primary-border: transparent;
+  --ctl-danger-bg: var(--danger);
+  --ctl-danger-ink: #ffffff;
+  --ctl-danger-hover: var(--danger);
+  --ctl-danger-border: transparent;
+  --pop-bg: var(--surface-solid);
+  --pop-blur: none;
+}
+
+html[data-material="on"] {
+  --ctl-bg: var(--surface-3);
+  --ctl-selected-bg: color-mix(in srgb, var(--text-1) 12%, transparent);
+  --ctl-primary-bg: var(--accent-soft);
+  --ctl-primary-ink: var(--accent-ink);
+  --ctl-primary-hover: color-mix(in srgb, var(--accent) 22%, transparent);
+  --ctl-primary-border: color-mix(in srgb, var(--accent) 56%, transparent);
+  --ctl-danger-bg: var(--danger-soft);
+  --ctl-danger-ink: var(--danger);
+  --ctl-danger-hover: color-mix(in srgb, var(--danger) 22%, transparent);
+  --ctl-danger-border: color-mix(in srgb, var(--danger) 56%, transparent);
+  --pop-bg: color-mix(in srgb, var(--surface-solid) calc(var(--win-opacity) * 0.84%), transparent);
+  --pop-blur: blur(var(--win-blur)) saturate(1.12);
+}

@@ -1,0 +1,88 @@
+<template>
+  <TooltipProvider :delay-duration="650" :skip-delay-duration="0">
+    <div class="app-desktop">
+    <div class="app-window">
+      <NavRail />
+      <NavDrawer />
+      <main id="appMain" class="app-main" :inert="ui.drawerOpen && ui.mqState.drawer">
+        <TitleBar />
+        <QuickActionsBar />
+        <div class="app-content">
+          <section class="app-main-card" :inert="ui.rightOpen && ui.mqState.right">
+            <div :class="pageClass">
+              <RouterView v-slot="{ Component }">
+                <Transition name="page" mode="out-in">
+                  <component :is="Component" />
+                </Transition>
+              </RouterView>
+            </div>
+          </section>
+          <RightDrawer />
+        </div>
+        <ActivityLog />
+        <StatusBar />
+      </main>
+      <div v-if="ui.sideOverlayOpen" class="app-side-scrim" @click="ui.closeSideOverlays()" />
+    </div>
+
+    <ToolPanels />
+    <CommandPalette />
+    <SettingsWindow />
+    <GuideOverlay />
+    <HintToast />
+    <Sonner position="top-center" />
+    </div>
+  </TooltipProvider>
+</template>
+
+<script setup lang="ts">
+  import { computed, onMounted, watch } from 'vue'
+  import { RouterView, useRoute, useRouter } from 'vue-router'
+  import NavRail from './NavRail.vue'
+  import NavDrawer from './NavDrawer.vue'
+  import TitleBar from './TitleBar.vue'
+  import QuickActionsBar from './QuickActionsBar.vue'
+  import RightDrawer from './RightDrawer.vue'
+  import ActivityLog from './ActivityLog.vue'
+  import StatusBar from './StatusBar.vue'
+  import ToolPanels from './ToolPanels.vue'
+  import CommandPalette from './CommandPalette.vue'
+  import SettingsWindow from './SettingsWindow.vue'
+  import GuideOverlay from '@/components/guide/GuideOverlay.vue'
+  import HintToast from '@/components/notifications/HintToast.vue'
+  import Sonner from '@/components/ui/sonner/Sonner.vue'
+  import { TooltipProvider } from '@/components/ui/tooltip'
+  import { useUiStore } from '@/stores/uiStore'
+  import { useGameRuntime } from '@/composables/useGameRuntime'
+  import { useShellShortcuts } from '@/composables/useShellShortcuts'
+
+  const ui = useUiStore()
+  const route = useRoute()
+  const router = useRouter()
+
+  useGameRuntime()
+  useShellShortcuts()
+  ui.initMedia()
+
+  const pageClass = computed(() => {
+    if (route.path === '/base' || route.path === '/galaxy') {
+      return 'app-page-scroll app-page-scroll--flush app-page-scroll--contain'
+    }
+    if (route.path === '/') return 'app-page-scroll app-page-scroll--flush'
+    return 'app-page-scroll'
+  })
+
+  watch(
+    () => route.path,
+    path => {
+      if (path !== '/settings') return
+      ui.openSettings('appearance')
+      void router.replace('/overview')
+    },
+    { immediate: true }
+  )
+
+  onMounted(() => {
+    ui.initMedia()
+  })
+</script>

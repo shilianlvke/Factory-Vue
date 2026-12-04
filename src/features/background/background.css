@@ -1,0 +1,36 @@
+/* 背景插件只在启用时覆盖应用底层，不改动主题色板。 */
+
+.app-desktop {
+  position: relative;
+  background-color: var(--window-solid);
+}
+
+html[data-plugin-bg="image"] .app-desktop,
+html[data-plugin-bg="slideshow"] .app-desktop {
+  background-color: var(--plugin-bg-color, var(--window-solid));
+  background-image: var(--plugin-bg-image);
+  background-size: var(--plugin-bg-size, cover);
+  background-position: var(--plugin-bg-position, center);
+  background-repeat: var(--plugin-bg-repeat, no-repeat);
+}
+
+html[data-plugin-bg="solid"] .app-desktop {
+  background: var(--plugin-bg-color, var(--window-solid));
+}
+
+/* 背景层模糊：贴在壁纸之上、内容层之下，只糊背景不糊界面。 */
+html[data-plugin-bg][data-plugin-bg-blur="on"][data-material="on"] .app-desktop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(var(--plugin-bg-blur, 0px));
+  backdrop-filter: blur(var(--plugin-bg-blur, 0px));
+}
+
+/* 材质关闭 = 不透明窗口：壁纸让位给纯色窗口底。 */
+html[data-material="off"][data-plugin-bg="image"] .app-desktop,
+html[data-material="off"][data-plugin-bg="slideshow"] .app-desktop {
+  background-image: none;
+  background-color: var(--window-solid);
+}

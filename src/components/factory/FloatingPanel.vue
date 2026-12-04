@@ -26,7 +26,7 @@
     <Transition name="factory-float">
       <div
         v-if="open"
-        class="fixed bottom-4 right-16 z-50 flex max-h-[calc(100svh-6rem)] flex-col overflow-hidden rounded-xl border border-border bg-card text-foreground shadow-2xl"
+        class="factory-float-panel fixed z-50 flex max-h-[calc(100svh-6rem)] flex-col overflow-hidden rounded-xl border border-border bg-card text-foreground shadow-2xl"
         :style="{ width: 'min(460px, calc(100vw - 5rem))' }"
       >
         <div class="flex h-10 shrink-0 items-center justify-between border-b bg-muted/60 px-3">
@@ -71,6 +71,21 @@
 </script>
 
 <style scoped>
+  .factory-float-panel {
+    right: 64px;
+    bottom: calc(var(--status-h) + 16px);
+    max-width: calc(100vw - 5rem);
+  }
+
+  @media (max-width: 680px) {
+    .factory-float-panel {
+      right: 8px;
+      bottom: calc(56px + var(--status-h) + 8px);
+      width: calc(100vw - 16px) !important;
+      max-height: calc(100svh - 140px);
+    }
+  }
+
   .factory-float-enter-active,
   .factory-float-leave-active {
     transition: opacity 0.15s ease, transform 0.15s ease;

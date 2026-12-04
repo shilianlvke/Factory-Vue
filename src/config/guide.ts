@@ -70,8 +70,9 @@ export const GUIDE_STEPS: GuideStep[] = [
     route: '/base',
     tab: 'factory',
     target: '[data-tutorial="base-tabs"]',
-    placement: 'bottom',
+    placement: 'right',
     interactive: true,
+    expandSidebar: true,
     titleKey: 'guide.baseTabs.title',
     contentKey: 'guide.baseTabs.content'
   },

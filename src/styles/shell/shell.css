@@ -595,6 +595,41 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
   overflow: hidden;
 }
 
+/* ===== 登录页全屏模式 ===== */
+/* 首页（登录页）保持独立沉浸式布局：收起壳层导航、标题栏与状态栏，页面铺满整个窗口 */
+.app-desktop.is-login .app-rail,
+.app-desktop.is-login .app-drawer,
+.app-desktop.is-login .app-titlebar,
+.app-desktop.is-login .app-topdrawer,
+.app-desktop.is-login .app-log,
+.app-desktop.is-login .app-statusbar {
+  display: none !important;
+}
+
+.app-desktop.is-login .app-main {
+  padding: 0;
+  gap: 0;
+}
+
+.app-desktop.is-login .app-content {
+  gap: 0;
+}
+
+.app-desktop.is-login .app-main-card {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.app-desktop.is-login .app-page-scroll {
+  padding: 0;
+  scrollbar-gutter: auto;
+}
+
+.app-desktop.is-login .app-page-scroll > * {
+  min-height: 100%;
+}
+
 .app-right-card {
   flex: none;
   width: var(--right-w);

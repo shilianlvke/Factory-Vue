@@ -1,6 +1,6 @@
 <template>
   <TooltipProvider :delay-duration="650" :skip-delay-duration="0">
-    <div class="app-desktop">
+    <div class="app-desktop" :class="{ 'is-login': isLogin }">
     <div class="app-window">
       <NavRail />
       <NavDrawer />
@@ -8,7 +8,7 @@
         <TitleBar />
         <QuickActionsBar />
         <div class="app-content">
-          <section class="app-main-card" :class="{ 'is-login': route.path === '/' }" :inert="ui.rightOpen && ui.mqState.right">
+          <section class="app-main-card" :class="{ 'is-login': isLogin }" :inert="ui.rightOpen && ui.mqState.right">
             <div :class="pageClass">
               <RouterView v-slot="{ Component }">
                 <Transition name="page" mode="out-in">
@@ -60,6 +60,9 @@
   const route = useRoute()
   const router = useRouter()
 
+  // 登录页（首页）独立全屏：隐藏六区壳的导航、标题栏与状态栏，页面铺满整个窗口
+  const isLogin = computed(() => route.path === '/')
+
   useGameRuntime()
   useShellShortcuts()
   ui.initMedia()
@@ -75,6 +78,11 @@
   watch(
     () => route.path,
     path => {
+      if (path === '/') {
+        // 登录页不渲染壳层侧栏与抽屉，先收起，避免遗留遮罩或 inert 状态
+        ui.closeDrawer()
+        ui.closeRight()
+      }
       if (path !== '/settings') return
       ui.openSettings('appearance')
       void router.replace('/overview')

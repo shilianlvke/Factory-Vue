@@ -13,6 +13,8 @@ export interface GameRuntime {
   ctx: EngineContext
   /** 每次派发命令前同步 store 侧可变字段（客户端用） */
   sync?: () => void
+  /** 状态写入后通知 UI 刷新（普通对象 + 版本号模式） */
+  changed?: () => void
 }
 
 /** 联机模式下的命令通道（由网络层注入） */
@@ -59,5 +61,7 @@ export const dispatchCommand = (command: GameCommand): CommandResult => {
     return { ok: false }
   }
   currentRuntime.sync?.()
-  return applyCommand(currentRuntime.world, currentRuntime.ctx, command)
+  const result = applyCommand(currentRuntime.world, currentRuntime.ctx, command)
+  currentRuntime.changed?.()
+  return result
 }

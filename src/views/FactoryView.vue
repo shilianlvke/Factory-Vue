@@ -143,7 +143,7 @@
               :selected="selectedSet.has(inst.id)"
               :drag-target="dragTargetIds.has(inst.id)"
             />
-            <BuildingStatusLayer :buildings="renderedBuildings" :cell-size="cellSize" />
+            <BuildingStatusLayer :buildings="renderedBuildings" :cell-size="cellSize" :revision="store.revision" />
 
             <!-- 区域外边界：相邻区域各自向内缩进，边框不重合 -->
             <svg class="pointer-events-none absolute inset-0 z-[12]" :width="gridPixels" :height="gridPixels" :viewBox="`0 0 ${gridPixels} ${gridPixels}`">

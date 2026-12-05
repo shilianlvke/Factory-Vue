@@ -15,6 +15,7 @@ import { toRaw } from 'vue'
 import { APP_ID } from '@/config/brand'
 import { encryptData, decryptData } from '@/utils/crypto'
 import { flushSaveStorage, saveStorage } from './saveStorage'
+import { markFactoryRaw } from './factoryState'
 import type { useGameStore } from '@/stores/gameStore'
 
 type GameStore = ReturnType<typeof useGameStore>
@@ -30,6 +31,7 @@ export function loadLocalGame(store: GameStore): boolean {
     const data = decryptData(raw)
     if (!data || typeof data !== 'object' || !('player' in data)) continue
     store.$patch(data as Parameters<GameStore['$patch']>[0])
+    markFactoryRaw(store)
     // 把兜底值同步回内存/IDB，避免设置页立即导出时读到旧值
     if (raw === localRaw) saveStorage.setItem(APP_ID, raw)
     return true

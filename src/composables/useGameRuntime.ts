@@ -5,7 +5,7 @@ import { useRoute } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { useGameStore } from '@/stores/gameStore'
 import { useUniverseStore } from '@/stores/universeStore'
-import { useFactoryStore } from '@/stores/factoryStore'
+import { useFactoryStore, bumpFactoryRevision } from '@/stores/factoryStore'
 import { useNetStore } from '@/stores/netStore'
 import { usePrefsStore } from '@/stores/prefsStore'
 import { useFeedStore } from '@/stores/feedStore'
@@ -18,6 +18,7 @@ import { tick } from '@/core/engine'
 import { createEngineContext } from '@/core/types'
 import type { EngineContext, EngineEvent, World } from '@/core/types'
 import { setGameRuntime } from '@/core/runtime'
+import { markFactoryRaw } from '@/services/factoryState'
 import { gameSessionActive, gameSessionMode } from '@/core/gameSession'
 import { describeNetError } from '@/net/messages'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
@@ -223,6 +224,7 @@ export function useGameRuntime(): void {
       gameStore.gameTime = now
       syncWorldFromStores()
       await tick(world, engineContext, now, 1)
+      bumpFactoryRevision()
       factoryStore.touchActivity()
     } finally {
       isTicking = false
@@ -295,9 +297,11 @@ export function useGameRuntime(): void {
     try {
       // 进入游戏才补全存档结构，避免登录页读写存档
       if (!gameStore.player.factory) gameStore.player.factory = createFactoryAccount()
+      markFactoryRaw()
       normalizeFactoryAccount(gameStore.player.factory)
       // 单机先把初始存档补齐，保证世界与首屏拿到的是同一个 player
       initGame()
+      markFactoryRaw()
       world = createWorld({
         player: gameStore.player,
         planets: universeStore.planets,
@@ -306,7 +310,7 @@ export function useGameRuntime(): void {
         gameSpeed: gameStore.gameSpeed
       })
       engineContext = createEngineContext({ t, emit: handleEngineEvent })
-      setGameRuntime({ world, ctx: engineContext, sync: syncWorldFromStores })
+      setGameRuntime({ world, ctx: engineContext, sync: syncWorldFromStores, changed: bumpFactoryRevision })
 
       netStore.setHandlers({
         onEvent: handleEngineEvent,

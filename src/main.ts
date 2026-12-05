@@ -8,6 +8,7 @@ import './styles/shell/shell.css'
 import App from './App.vue'
 import router from './router'
 import { hasLocalSave, useGameStore } from './stores/gameStore'
+import { bindFactoryGameStore } from './stores/factoryStore'
 import { useNetStore } from './stores/netStore'
 import { usePrefsStore } from './stores/prefsStore'
 import { useUiStore } from './stores/uiStore'
@@ -36,6 +37,7 @@ void (async () => {
     console.error('[save] 存档层初始化失败，回退到 localStorage', error)
   }
   const gameStore = useGameStore(pinia)
+  bindFactoryGameStore(gameStore)
   loadLocalGame(gameStore)
   hasLocalSave.value = !gameStore.isUnstartedLocalGame && gameStore.player.planets.length > 0
   // 恢复联机配置但不自动连接：登录页必须由用户点击后才加载游戏

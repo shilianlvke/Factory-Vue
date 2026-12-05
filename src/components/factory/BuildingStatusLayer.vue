@@ -6,7 +6,7 @@
   import { onMounted, onUnmounted, ref, watchEffect } from 'vue'
   import type { BuildingInstance } from '@/types/factory'
 
-  const props = defineProps<{ buildings: BuildingInstance[]; cellSize: number }>()
+  const props = defineProps<{ buildings: BuildingInstance[]; cellSize: number; revision?: number }>()
   const canvasEl = ref<HTMLCanvasElement | null>(null)
 
   type StatusKey = 'running' | 'starved' | 'blocked' | 'undervolt' | 'idle'
@@ -88,7 +88,9 @@
   }
 
   watchEffect(() => {
-    // 显式建立依赖：只关心会影响状态灯的建筑/槽位字段
+    // 工厂对象是 markRaw 的普通对象，嵌套字段本身不可追踪；
+    // revision 由 tick/命令层统一 bump，保证每批写入后至少重绘一次。
+    void props.revision
     void props.cellSize
     for (const inst of props.buildings) {
       void inst.enabled

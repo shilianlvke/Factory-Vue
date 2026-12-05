@@ -1,3 +1,4 @@
+import { markRaw, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import { useGameStore } from './gameStore'
 import type { BuildingId, BuildingPasteOptions, EquipmentId, FactoryAccount, InfiniteResearchId, LaunchSelection, MaterialId, ModuleType, PowerFuel, PowerMachine, PowerSourceKey, TechId } from '@/types/factory'
@@ -25,87 +26,183 @@ import { dispatchCommand } from '@/core/runtime'
  * `tickPlayerPhase` 推进。所有改变状态的操作都通过 `dispatchCommand` 进入
  * 命令层，单机与联机共用同一套校验与副作用。
  */
-const accountOf = (): FactoryAccount => useGameStore().player.factory
+const accountOf = (): FactoryAccount => {
+  const store = gameStoreRef ?? (gameStoreRef = useGameStore())
+  return store.player.factory
+}
+
+type GameStore = ReturnType<typeof useGameStore>
+let gameStoreRef: GameStore | null = null
+
+/** 让工厂适配层复用同一个 gameStore 实例；不在 getter 内再次 useStore */
+export function bindFactoryGameStore(store: GameStore): void {
+  gameStoreRef = store
+}
+
+/**
+ * UI 视图版本号。
+ *
+ * 工厂权威状态是普通对象，不进入 Vue 深层响应式；这里用一个 shallowRef 作为
+ * “哪里变了”的唯一信号。视图代理的每次属性读取都会订阅它，因此不管组件
+ * 在 computed 里返回的是同一栋建筑、同一个库存对象，都会在 bump 后重新求值。
+ */
+const viewRevision = shallowRef(0)
+
+function isViewObject(value: object): boolean {
+  const proto = Object.getPrototypeOf(value)
+  return Array.isArray(value) || proto === Object.prototype || proto === null
+}
+
+const viewCache = new WeakMap<object, object>()
+
+/**
+ * 为普通工厂对象建立只读视图代理（缓存，保证同一 raw 对象始终是同一代理）。
+ *
+ * 它不参与 Vue 的 reactive 代理链：get 只做一次 revision 订阅并递归包装子对象。
+ * UI 可以照旧 `store.factory.buildings[0].slots` 读取；仿真侧永远拿 raw 对象。
+ */
+export function viewOf<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value
+  if (!isViewObject(value)) return value
+  const cached = viewCache.get(value)
+  if (cached) return cached as T
+  const proxy = new Proxy(value, {
+    get(target, key, receiver) {
+      void viewRevision.value
+      return viewOf(Reflect.get(target, key, receiver))
+    },
+    set(target, key, next) {
+      return Reflect.set(target, key, next)
+    },
+    deleteProperty(target, key) {
+      return Reflect.deleteProperty(target, key)
+    },
+    has(target, key) {
+      void viewRevision.value
+      return Reflect.has(target, key)
+    },
+    ownKeys(target) {
+      void viewRevision.value
+      return Reflect.ownKeys(target)
+    },
+    getOwnPropertyDescriptor(target, key) {
+      void viewRevision.value
+      return Reflect.getOwnPropertyDescriptor(target, key)
+    }
+  })
+  markRaw(proxy)
+  viewCache.set(value, proxy)
+  return proxy as T
+}
 
 export const useFactoryStore = defineStore('factory', {
-  state: () => ({}),
+  state: () => {
+    if (!gameStoreRef) gameStoreRef = useGameStore()
+    return { revision: 0 }
+  },
   getters: {
-    /** 工厂账户（Player.factory 的响应式引用） */
+    /** 工厂账户原始对象（只给需要对象身份的内部逻辑使用，例如统计 WeakMap） */
     account(): FactoryAccount {
       return accountOf()
     },
+    /** 给 UI 的账户视图：属性读取会订阅 revision，避免同一对象身份导致 computed 不刷新 */
+    accountView(): FactoryAccount {
+      return viewOf(accountOf())
+    },
     /** 以下 getter 保持组件原有访问路径：store.factory / store.ships / ... */
     factory() {
-      return accountOf().factory
+      void viewRevision.value
+      return viewOf(accountOf().factory)
     },
     preset() {
+      void viewRevision.value
       return accountOf().preset
     },
     lastTickAt(): number {
+      void viewRevision.value
       return accountOf().lastTickAt
     },
     running(): boolean {
+      void viewRevision.value
       return accountOf().running
     },
     wave() {
-      return accountOf().wave
+      void viewRevision.value
+      return viewOf(accountOf().wave)
     },
     ships() {
-      return accountOf().ships
+      void viewRevision.value
+      return viewOf(accountOf().ships)
     },
     outposts() {
-      return accountOf().outposts
+      void viewRevision.value
+      return viewOf(accountOf().outposts)
     },
     market() {
-      return accountOf().market
+      void viewRevision.value
+      return viewOf(accountOf().market)
     },
     /** 市场公开订单（联机时含其他玩家；单机回退到自己的挂单） */
     marketBook() {
+      void viewRevision.value
       const market = accountOf().market
-      if (market.book && market.book.length > 0) return market.book
-      return market.orders.map(order => ({ ...order, mine: true, ownerName: '我' }))
+      if (market.book && market.book.length > 0) return viewOf(market.book)
+      return viewOf(market.orders.map(order => ({ ...order, mine: true, ownerName: '我' })))
     },
     cycle() {
-      return accountOf().cycle
+      void viewRevision.value
+      return viewOf(accountOf().cycle)
     },
     campaignClaimed() {
-      return accountOf().campaignClaimed
+      void viewRevision.value
+      return viewOf(accountOf().campaignClaimed)
     },
     campaignReady() {
-      return accountOf().campaignReady ?? []
+      void viewRevision.value
+      return viewOf(accountOf().campaignReady ?? [])
     },
     darkMatter(): number {
+      void viewRevision.value
       return accountOf().darkMatter
     },
     achievements() {
-      return accountOf().achievements
+      void viewRevision.value
+      return viewOf(accountOf().achievements)
     },
     achStats() {
-      return accountOf().achStats
+      void viewRevision.value
+      return viewOf(accountOf().achStats)
     },
     factionRep() {
-      return accountOf().factionRep
+      void viewRevision.value
+      return viewOf(accountOf().factionRep)
     },
     blueprintsPurchased(): number {
+      void viewRevision.value
       return accountOf().blueprintsPurchased
     },
     freeFleetEvents() {
-      return accountOf().freeFleetEvents
+      void viewRevision.value
+      return viewOf(accountOf().freeFleetEvents)
     },
     eventCooldownUntil(): number {
+      void viewRevision.value
       return accountOf().eventCooldownUntil
     },
     /** 当前手续费率，随矿业公会声望下降 */
     feeRate(): number {
+      void viewRevision.value
       return marketFeeRate(accountOf().market.minersGuildRep)
     },
     /** 材料市场参考价 */
     priceOf(): (id: MaterialId) => number {
-      const account = accountOf()
-      return (id: MaterialId) => marketPrice(account.market, id)
+      void viewRevision.value
+      const market = viewOf(accountOf().market)
+      return (id: MaterialId) => marketPrice(market, id)
     },
     /** 距下次撮合的秒数（联机市场的 nextMatchAt 使用墙钟秒） */
     nextMatchIn(): number {
+      void viewRevision.value
       const account = accountOf()
       const market = account.market
       const wallClock = market.global || market.nextMatchAt > 1_000_000_000
@@ -114,7 +211,9 @@ export const useFactoryStore = defineStore('factory', {
     },
     /** 战役目标判定上下文 */
     campaignContext(): CampaignContext {
-      const account = accountOf()
+      void viewRevision.value
+      const rawAccount = accountOf()
+      const account = viewOf(rawAccount)
       return {
         factory: account.factory,
         clearCounts: account.wave.clearCounts,
@@ -123,7 +222,7 @@ export const useFactoryStore = defineStore('factory', {
         ships: account.ships,
         cycle: account.cycle.cycle,
         launchCount: account.cycle.launchCount,
-        productionWindow: productionWindowOf(account),
+        productionWindow: productionWindowOf(rawAccount),
         productionRates: account.productionRates,
         productionMaterialRates: account.productionMaterialRates,
         readyQuests: new Set(account.campaignReady ?? [])
@@ -133,8 +232,9 @@ export const useFactoryStore = defineStore('factory', {
   actions: {
     /** 重置到指定矿石方案（开发/新存档用） */
     reset(preset: OrePreset = 'standard') {
-      useGameStore().player.factory = createFactoryAccount(preset)
+      useGameStore().player.factory = markRaw(createFactoryAccount(preset))
       productionWindowOf(useGameStore().player.factory).reset()
+      bumpFactoryRevision()
     },
 
     /** 星图 POI 奖励由命令层直接写入 Player.factory，这里不再重复处理 */
@@ -386,6 +486,7 @@ export const useFactoryStore = defineStore('factory', {
       // 3 分钟后游戏时间继续前进但不结算资源，实现冻结
       if (elapsed > catchup) account.lastTickAt += elapsed - catchup
       account.lastActiveAt = now
+      bumpFactoryRevision()
       return null
     },
 
@@ -439,9 +540,16 @@ export const useFactoryStore = defineStore('factory', {
     /** 补全旧对象缺失字段（新存档是幂等的） */
     normalize() {
       normalizeFactoryAccount(accountOf())
+      bumpFactoryRevision()
     }
   }
 })
+
+/** 工厂普通对象写入结束后调用；UI 按命令/tick 粒度刷新 */
+export function bumpFactoryRevision(): void {
+  viewRevision.value += 1
+  useFactoryStore().revision += 1
+}
 
 /** 当前矿石方案的展示信息 */
 export function presetInfo(preset: OrePreset) {

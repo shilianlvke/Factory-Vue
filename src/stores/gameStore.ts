@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { markRaw, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type {
   Planet,
@@ -30,7 +30,7 @@ export const useGameStore = defineStore('game', {
       id: 'player1',
       name: '',
       planets: [] as Planet[],
-      factory: createFactoryAccount(),
+      factory: markRaw(createFactoryAccount()),
       fleetMissions: [] as FleetMission[],
       points: 0,
       isGMEnabled: false, // 鏄庣‘璁剧疆 GM 妯″紡榛樿涓?false

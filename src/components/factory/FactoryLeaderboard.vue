@@ -83,7 +83,7 @@
     value: number
   }
 
-  const selfScore = computed<FactoryScore>(() => factoryScoreOf(store.account))
+  const selfScore = computed<FactoryScore>(() => factoryScoreOf(store.accountView))
 
   const entries = computed<Entry[]>(() => {
     const list: Entry[] = [

@@ -285,8 +285,14 @@
     if (timer) clearInterval(timer)
   })
 
-  const history = computed(() => statsHistoryOf(store.account))
-  const liveRates = computed(() => liveMaterialRatesOfAccount(store.account))
+  const history = computed(() => {
+    void store.revision
+    return statsHistoryOf(store.account)
+  })
+  const liveRates = computed(() => {
+    void store.revision
+    return liveMaterialRatesOfAccount(store.account)
+  })
   const activeRates = computed<Pick<TickReport, 'produced' | 'consumed'>>(() => gameStore.isPaused || !store.running ? { produced: {}, consumed: {} } : liveRates.value)
   const maxStock = (id: MaterialId) => MATERIALS[id].fluid ? fluidCap(store.factory) : storageCap(store.factory)
   const materialDetail = computed(() => {
@@ -400,7 +406,10 @@
     return [...byType.values()].sort((a, b) => b.value - a.value)
   })
   const powerPaused = computed(() => netStore.enabled && !netStore.isOnline)
-  const powerHistory = computed(() => netStore.enabled ? onlinePowerHistoryOf(store.account) : history.value)
+  const powerHistory = computed(() => {
+    void store.revision
+    return netStore.enabled ? onlinePowerHistoryOf(store.account) : history.value
+  })
   const powerSeriesDemand = computed(() => {
     if (netStore.enabled) void netStore.lastPatchAt
     else void tick.value
@@ -452,12 +461,16 @@
   })
 
   /* -------------------------------- 战斗 -------------------------------- */
-  const lastWaveResult = computed(() => store.account.wave.lastResult)
-  const clearRows = computed(() =>
-    Object.entries(store.account.wave.clearCounts)
+  const lastWaveResult = computed(() => {
+    void store.revision
+    return store.account.wave.lastResult
+  })
+  const clearRows = computed(() => {
+    void store.revision
+    return Object.entries(store.account.wave.clearCounts)
       .map(([wave, count]) => ({ wave: Number(wave), count }))
       .sort((a, b) => b.wave - a.wave)
-  )
+  })
   const totalClears = computed(() => clearRows.value.reduce((sum, row) => sum + row.count, 0))
   const maxClearedWave = computed(() => clearRows.value[0]?.wave ?? 0)
 
@@ -500,5 +513,3 @@
     return `${Math.round(value)}kW`
   }
 </script>
-
-

@@ -58,9 +58,33 @@
 
 验证方式：`pnpm run test` 全量通过（typecheck / i18n / 无头引擎 / 单机存档回归 / 周目 / 星图 / 满级 / 服务端）；其中 `pnpm run smoke:persistence` 覆盖 P0-2 的「加密写入 → 新 Pinia 实例水合 → 关键字段一致」。压测复现命令见 §1.2。浏览器侧仍需按 §5 用 DevTools Performance 验证 DOM/布局/Canvas 部分，Node 数字只用于横向比较。
 
-**仍未解决：** `tickFactoryAccount` 在 reactive 代理上仍需 **129–156ms/次**。P0 已把「每秒一次」的额外诊断和存档拿掉，但要把 1Hz 仿真压到 30ms 内，必须执行 P1-1（仿真状态脱离响应式，用 `markRaw` + revision 或独立 SimulationStore）。
+**P0 阶段遗留：** `tickFactoryAccount` 在 reactive 代理上仍需 **129–156ms/次**。P0 已把「每秒一次」的额外诊断和存档拿掉，但要把 1Hz 仿真压到 30ms 内，必须执行 P1-1。该问题已在 §0.2 落地解决。
 
 ---
+
+## 0.2 P1-1 落地结果（2026-12-05）
+
+P1-1 采用「普通对象 + 版本号 + UI 视图代理」方案落地，单机 1Hz tick 已走普通对象路径：
+
+| 指标 | P0 后 | P1-1 后 | 说明 |
+|---|---:|---:|---|
+| `tickFactory` 900 实体 | 6.0ms | **5.8ms** | 普通对象路径 |
+| `tickFactoryAccount` 900 实体 | 10.5ms | **12.2ms** | 单机每秒真实路径；达到 30ms 内目标 |
+| `tickFactoryAccount` reactive（仅基准） | 128.9–155.8ms | 138.4ms | 运行时不再使用；保留作为对照 |
+| UI 视图刷新 | 深层 proxy 细粒度 trigger | **单 revision 触发 + 视图代理读时订阅** | 组件无需改访问路径 |
+
+落地方式：
+
+- `Player.factory` 创建、读档、联机快照/补丁落地后统一 `markRaw`（`src/services/factoryState.ts`），引擎 tick 始终拿 raw 对象；
+- `src/stores/factoryStore.ts` 新增 `viewOf()`：为 raw 工厂对象建立缓存的普通 `Proxy`，任何属性读取只订阅一个 `shallowRef` revision，不进入 Vue 深层 reactive；
+- tick、命令执行、读档、联机 welcome/snapshot/patch、reset/checkOffline/normalize 后调用 `bumpFactoryRevision()`；
+- `account` getter 保留 raw 对象给 `productionWindowOf` / `statsHistoryOf` 这类按对象身份缓存的内部逻辑；UI 使用 `accountView` 或 `factory/ships/market/...` 的视图代理；
+- 回归：`pnpm run smoke:reactivity` 覆盖「初始非 Proxy → 未 bump 保持旧值 → bump 后读到新值 → 外部 JSON 重新赋值后再脱代理」；`pnpm run test` 与 `pnpm run build` 均通过。
+
+**P1 其余项的状态：** P1-2（Worker/WASM）、P1-3（SoA）、P1-5（服务端多线程/分片）是互相替代的重架构，未在本轮实施；P1-4 的「补丁 <20KB」目标已由 P0-4/P0-5 的 JSON 增量方案达到（900 实体 **86 op / 4.2KB**），暂不需要二进制协议；P1-6 的 Canvas/WebGL 渲染仍需浏览器 DevTools 实测 DOM/布局占比后再决定，避免在 Node 数字上做过度改造。
+
+---
+
 
 ## 1. 测量基线
 
@@ -503,7 +527,9 @@ const keys = new Set([...Object.keys(prev), ...Object.keys(next)])  // factoryDe
 
 ### P1 — 1–2 周，架构调整
 
-#### P1-1 仿真脱离 Vue 响应式（核心）
+#### P1-1 仿真脱离 Vue 响应式（核心，已落地）
+
+> 落地结果、指标与回归方式见 §0.2；下面保留方案说明作为设计记录。
 
 目标：仿真在普通对象/Worker 上跑，UI 只消费「视图快照」。
 

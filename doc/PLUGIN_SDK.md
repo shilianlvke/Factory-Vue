@@ -140,6 +140,8 @@ my-plugin/
 - 插件把 JSON/二进制写入 `plugin_output_ptr`，返回实际字节数；宿主最多读取 256 KiB。
 - 插件不得假设输入缓冲区在调用间保持内容；每次调用都可能被覆盖。
 - 示例使用 4096 字节输入、8192 字节输出；宿主只要求容量足够。
+- 单次导出调用 ≤ 4 ms；一个 tick/命令/UI/存档阶段累计 ≤ 16 ms；超过后插件被禁用。
+- 宿主在实例化前解析 memory 段：初始内存和声明最大内存均 ≤ 16 MiB，否则直接拒绝，不会先分配 4 GiB；`start` section 被禁止，初始化统一走 `plugin_init`。
 
 ### 5.3 Host imports
 
@@ -157,7 +159,8 @@ void host_emit(const uint8_t* event, size_t event_len);
 ```
 
 - `host_state_get` 返回写入字节数；`-1` 表示键不存在，`-2` 表示输出容量不足。
-- `host_inventory_add` 的 `amount` 必须 > 0；宿主会拒绝非有限值/超过 1,000,000 的单次写入。
+- `host_inventory_add` 的 `amount` 必须 > 0；单次最多 1,000,000，单插件每 tick 累计最多 1,000,000；只接受当前 `ContentIndex` 中存在的物品，未知物品会被忽略。
+- 库存写入记录在事务日志中：同一阶段失败会恢复写入前的库存与产物，不会留下半写入。
 - `host_inventory_remove` 返回 1 成功、0 失败。
 - `host_rng_u32` 由 `插件 id + tick + 调用序号` 确定性派生；不要使用墙钟或未播种随机。
 - 每个 tick 日志最多 32 条，每条截断到 200 字符。
@@ -184,8 +187,9 @@ void host_emit(const uint8_t* event, size_t event_len);
 - 插件把需要持久化的定长状态放在 `plugin_state_ptr/len` 暴露的区域内。
 - 宿主在存档时复制该区域，连同 `host_state_set` 写入的键值一起存入 `pluginData[pluginId]`。
 - 读档时先恢复到输入缓冲区，再调用 `plugin_load(len)`；插件应自行校验长度/版本。
-- 状态区 ≤ 64 KiB；键 ≤ 128 字符，值 ≤ 2048 字符。
-- 插件代码哈希变化时，旧状态被标记为 `orphaned`，不会强行恢复。
+- 状态区 ≤ 64 KiB；键 ≤ 128 字符，值 ≤ 2048 字符；总 key 数 ≤ 128，总字节 ≤ 64 KiB。
+- 插件代码哈希变化或 `schemaVersion` 不是 1 时，旧状态被标记为 `orphaned`，不会强行恢复。
+- 存档捕获失败会删除本次 envelope、回滚本阶段库存写入并禁用插件，避免留下半写入状态。
 - 卸载插件后 `pluginData` 仍保留，重装同 id/同代码哈希可恢复；UI 会显示 orphaned。
 
 ## 6. 声明式 UI
@@ -242,18 +246,18 @@ void host_emit(const uint8_t* event, size_t event_len);
 ```
 
 - 宿主以 `sandbox="allow-scripts"` 渲染 `srcdoc`，不授予 `allow-same-origin`；iframe 不能读取父 DOM、Cookie、localStorage。
-- 宿主注入 CSP：`default-src 'none'`，只允许内联脚本/样式和 `data:`/`blob:` 图片；`connect-src 'none'`，网络、字体、媒体、表单和子 frame 均被禁止。
+- 宿主注入 CSP：`default-src 'none'`，只允许内联脚本/样式和 `data:`/`blob:` 图片；`connect-src 'none'`，网络、字体、媒体、表单和子 frame 均被禁止。CSP 不能替代 CPU/网络硬沙箱，iframe 内死循环或自我导航仍需按不可信 UI 对待。
 - 命令通过 `parent.postMessage({ type: 'factory.plugin.command', panelId, command, args }, '*')` 发送；宿主校验 `panelId` 属于当前面板、命令以插件 id 开头，再交给 `store.pluginCommand`。
 - iframe HTML 上限 256 KiB；不加载外部资源。示例见 `mods/example-arc-furnace/ui/iframe.html`。
 
 ## 7. 联机与安全
 
 - 服务端和客户端各自加载同一插件；握手比较 `simHash`、`uiHash` 和插件清单。
-- `simHash` 覆盖 `side != client` 且成功加载的 WASM 插件（id/version/codeHash/side）。
-- UI-only 插件只进入 `uiHash`，不阻塞联机。
+- `simHash` 覆盖内容哈希，以及成功加载、`side != client` 的 WASM 插件的 id/version/apiVersion/side/能力/依赖/`loadAfter`/codeHash；运行期插件失败会刷新哈希，服务端会断开旧客户端重新握手。
+- UI-only 插件只进入 `uiHash`（包含面板声明、元素、iframe HTML），不阻塞联机。
 - 服务端环境变量：
-  - `FACTORY_DISABLED_PLUGINS=a,b`：强制禁用；
-  - `FACTORY_PLUGIN_ALLOWLIST=a,b`：非空时只加载列表内插件；
+  - `FACTORY_DISABLED_PLUGINS=a,b`：强制禁用插件代码，保留内容以兼容旧存档；
+  - `FACTORY_PLUGIN_ALLOWLIST=a,b`：非空时只加载列表内插件，并在内容装配阶段按插件目录排除未列出的插件内容；被排除目录在读取 `pack.json` 前跳过，损坏包不会阻断启动；
   - `FACTORY_SAFE_MODE=1`：只加载纯数据插件，禁用所有 WASM。
 - allowlist 按插件 id，不校验签名/发布者；正式生态需要补签名与哈希白名单。
 - ZIP 包限制：≤ 512 个文件、解压后 ≤ 32 MiB、WASM ≤ 4 MiB、UI ≤ 256 KiB，拒绝绝对路径和 `..`。
@@ -268,10 +272,10 @@ void host_emit(const uint8_t* event, size_t event_len);
 
 ## 9. 已知限制
 
-- 同步 WASM 宿主无法硬中断无限循环；只能在一个导出返回后按 4 ms 预算禁用插件。
+- 同步 WASM 宿主无法硬中断无限循环；只能在导出返回后按单次 4 ms / 阶段累计 16 ms 预算禁用插件。加载期编译/实例化等待超时也无法中止已经进入的同步 start 段（因此 start section 被直接拒绝）。
 - 没有 Worker/Wasmtime/QuickJS；没有 WASI、文件、网络、DOM。
 - 没有 `host_register_item/recipe/building`；内容必须走 `pack.json`。
-- iframe 只用 sandbox + CSP 隔离，不提供父页面数据桥；需要数据时通过命令/快照接口扩展。
+- iframe 只用 sandbox + CSP 隔离，不提供父页面数据桥；CSP 不是 CPU/网络硬沙箱。
 - 没有签名校验、插件市场、自动更新。
 - `sim:fluid`、`sim:power` 是预留能力，尚无 host API。
 

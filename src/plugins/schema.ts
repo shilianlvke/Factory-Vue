@@ -116,6 +116,8 @@ export interface LoadedPluginPackage {
   /** UI 入口路径 → 已解析的面板 */
   panels?: Record<string, PluginUiPanel>
   source: 'builtin' | 'file' | 'server'
+  /** 服务端包目录名；allowlist 需要在读取 pack.json 前跳过未授权目录 */
+  dirName?: string
   /** 包读取阶段的错误；存在时监督器直接标记失败 */
   loadError?: string
   /** 包内文件清单，用于诊断 */
@@ -163,15 +165,27 @@ export interface PluginHostLimits {
   maxMemoryBytes: number
   /** 单次导出调用预算；超时后禁用插件（同步宿主只能在返回后判定） */
   tickBudgetMs: number
+  /** 单个 tick / 命令 / UI / 存档阶段的总耗时预算 */
+  maxOperationMs: number
+  /** WASM 编译、实例化和注册阶段的墙钟超时；无法中止已经开始的同步执行 */
+  loadTimeoutMs: number
   maxCallsPerTick: number
   maxLogsPerTick: number
   maxStateBytes: number
+  /** 单插件状态 key 数量上限，防止运行时 Map 无界增长 */
+  maxStateKeys: number
+  /** 单插件每 tick 可写入库存的总量上限 */
+  maxInventoryWritePerTick: number
 }
 
 export const DEFAULT_PLUGIN_LIMITS: PluginHostLimits = {
   maxMemoryBytes: 16 * 1024 * 1024,
   tickBudgetMs: 4,
+  maxOperationMs: 16,
+  loadTimeoutMs: 5000,
   maxCallsPerTick: 4096,
   maxLogsPerTick: 32,
-  maxStateBytes: MAX_PLUGIN_STATE_BYTES
+  maxStateBytes: MAX_PLUGIN_STATE_BYTES,
+  maxStateKeys: 128,
+  maxInventoryWritePerTick: 1_000_000
 }

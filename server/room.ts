@@ -31,6 +31,7 @@ import { createToken, hashPassword, verifyPassword } from './auth'
 import { createGlobalMarketState, syncGlobalMarketMirror, tickGlobalMarket } from '@/logic/factory/globalMarket'
 import { tickFactoryAccount } from '@/logic/factory/account'
 import { DISCONNECT_FREEZE_SECONDS, OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
+import { getActivePlugins } from '@/plugins/active'
 import type { Account, ServerState } from './state'
 
 /** 与具体 WebSocket 实现解耦的连接抽象 */
@@ -103,6 +104,8 @@ export class Room {
 
   private lastTickAt = Date.now()
   private tick = 0
+  /** 上一次 tick 使用的插件模拟哈希；运行期插件失败会改变它。 */
+  private pluginSimHash = ''
   /** 内置满级账号是否已检查 */
   private ticking = false
   private dirty = true
@@ -614,12 +617,30 @@ export class Room {
     player.lastSimulatedAt = now
   }
 
+  /**
+   * 插件运行期失败后 simHash 会变化。在线客户端不能继续用旧的插件集合
+   * 接收权威快照，否则 UI/预测和实际模拟会分叉；这里直接断开让它们重新握手。
+   */
+  private checkPluginHash(): void {
+    const next = getActivePlugins()?.simHash ?? ''
+    if (!this.pluginSimHash) {
+      this.pluginSimHash = next
+      return
+    }
+    if (next === this.pluginSimHash) return
+    this.pluginSimHash = next
+    for (const session of [...this.sessions.values()]) {
+      session.connection.close('plugin state changed')
+    }
+  }
+
   async tickOnce(now: number = Date.now()): Promise<void> {
     if (this.ticking) return
     this.ticking = true
     const startedAt = Date.now()
 
     try {
+      this.checkPluginHash()
       // 先把排队的命令结算掉（此时不会与 tick 阶段交错）
       this.flushCommands(now)
 

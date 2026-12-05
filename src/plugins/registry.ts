@@ -95,6 +95,14 @@ export class ExtensionRegistry {
     return [...this.behaviors.keys()].sort()
   }
 
+  /** 插件失败/禁用时移除它的所有扩展点，避免留下幽灵面板和半注册行为。 */
+  unregisterPlugin(pluginId: string): void {
+    for (const [id, owner] of [...this.behaviors]) if (owner === pluginId) this.behaviors.delete(id)
+    for (const [id, owner] of [...this.systems]) if (owner === pluginId) this.systems.delete(id)
+    for (const [id, owner] of [...this.commands]) if (owner === pluginId) this.commands.delete(id)
+    for (const [id, entry] of [...this.panels]) if (entry.pluginId === pluginId) this.panels.delete(id)
+  }
+
   clear(): void {
     this.behaviors.clear()
     this.systems.clear()

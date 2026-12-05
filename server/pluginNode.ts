@@ -63,7 +63,10 @@ export function readPluginDirectoryPackages(modsDir: string): LoadedPluginPackag
     if (!statSync(dir).isDirectory()) continue
     try {
       const plugin = readPluginDirectory(dir)
-      if (plugin) out.push(plugin)
+      if (plugin) {
+        plugin.dirName = name
+        out.push(plugin)
+      }
     } catch (error) {
       // 坏插件不阻塞 core 启动；保留诊断给调用方展示。
       out.push({
@@ -76,6 +79,7 @@ export function readPluginDirectoryPackages(modsDir: string): LoadedPluginPackag
           capabilities: []
         },
         source: 'server',
+        dirName: name,
         loadError: error instanceof Error ? error.message : String(error),
         files: []
       })

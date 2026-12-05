@@ -94,10 +94,12 @@ export function readPackDirectory(dir: string): ContentPackBundle {
 }
 
 /** 读取 mods 目录下所有一级子目录；不存在的目录视为没有模组。 */
-export function readModsDirectory(modsDir: string): ContentPackBundle[] {
+export function readModsDirectory(modsDir: string, skipDirs: Iterable<string> = []): ContentPackBundle[] {
   if (!existsSync(modsDir)) return []
+  const skipped = new Set(skipDirs)
   const out: ContentPackBundle[] = []
   for (const name of readdirSync(modsDir)) {
+    if (skipped.has(name)) continue
     const dir = join(modsDir, name)
     if (!statSync(dir).isDirectory()) continue
     if (!existsSync(join(dir, 'pack.json'))) continue
@@ -106,13 +108,24 @@ export function readModsDirectory(modsDir: string): ContentPackBundle[] {
   return out
 }
 
+export interface ServerContentOptions {
+  contentDir?: string
+  /** 官方 allowlist 等场景下，连插件包的数据内容一起排除，避免只禁用代码。 */
+  excludePackIds?: string[]
+  /** 被排除插件所在的目录名；在读取 pack.json 前跳过，坏包不会阻断启动。 */
+  excludeDirs?: string[]
+}
+
 /**
  * 服务端启动时调用。内容包错误直接拒绝启动；调用方可以捕获并打印 issues。
  */
-export function loadServerContent(options: { contentDir?: string } = {}): NodeContentLoadResult {
+export function loadServerContent(options: ServerContentOptions = {}): NodeContentLoadResult {
   const contentDir = resolve(options.contentDir ?? process.env.CONTENT_DIR ?? 'mods')
   const warnings: ContentValidationIssue[] = []
-  const bundles = readModsDirectory(contentDir).filter(bundle => bundle.manifest.id !== CORE_PACK_ID)
+  const excluded = new Set(options.excludePackIds ?? [])
+  const bundles = readModsDirectory(contentDir, options.excludeDirs ?? []).filter(
+    bundle => bundle.manifest.id !== CORE_PACK_ID && !excluded.has(bundle.manifest.id)
+  )
   const index = createContentIndex(bundles, { allowExternalBehaviors: true })
   return { index, packs: index.packs, warnings }
 }

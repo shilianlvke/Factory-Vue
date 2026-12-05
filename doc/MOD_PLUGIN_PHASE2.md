@@ -296,7 +296,7 @@ register_system("mymod:weather", {
 
 **Level 2：sandbox iframe（已实现）**
 
-用于复杂 UI：`sandbox="allow-scripts"`（不含 `allow-same-origin`）、`postMessage` 命令、CSP 限制网络。iframe 不能访问父 DOM/Cookie/localStorage，命令只接受当前 `contentWindow` 发来的消息，并由监督器再次校验归属。声明式仍是首选，iframe 只用于图表/画布等声明式难以覆盖的场景。
+用于复杂 UI：`sandbox="allow-scripts"`（不含 `allow-same-origin`）、`postMessage` 命令、CSP 限制子资源/`fetch`。iframe 不能访问父 DOM/Cookie/localStorage，命令只接受当前 `contentWindow` 发来的消息，并由监督器再次校验归属。CSP/sandbox 不是 CPU 或网络硬沙箱，iframe 仍按不可信 UI 对待。声明式仍是首选，iframe 只用于图表/画布等声明式难以覆盖的场景。
 
 ### 7.3 UI 与状态
 
@@ -311,7 +311,8 @@ register_system("mymod:weather", {
 
 - 浏览器与 Node 共用 `WasmPluginInstance`，使用原生 `WebAssembly` 同步执行；同一个 `.wasm` 二进制。
 - 插件编译目标 `wasm32-unknown-unknown`，不链接 WASI；请求未授权 import 会在实例化前拒绝。
-- 资源限制：WASM ≤ 4 MiB、线性内存 ≤ 16 MiB、单次调用 ≤ 4 ms、每 tick ≤ 4096 次调用、每 tick 日志 ≤ 32 条、状态 ≤ 64 KiB。
+- 资源限制：WASM ≤ 4 MiB、线性内存 ≤ 16 MiB、单次调用 ≤ 4 ms、单次操作累计 ≤ 16 ms、每 tick ≤ 4096 次调用、每 tick 日志 ≤ 32 条、状态 ≤ 64 KiB/128 个 key、每 tick 库存写入 ≤ 1,000,000 单位。
+- 加载保护：实例化前解析 memory 段，拒绝初始内存或声明最大内存超过 16 MiB 的模块；拒绝 `start` section；编译/实例化等待上限 5 秒。
 - 单次调用超时只能在函数返回后判定，**无法中断 WASM 内部无限循环**；这是当前同步宿主的已知硬限制。崩溃、抛错、超时、超内存会在返回后禁用该插件；无限循环会阻塞宿主线程。
 
 ### 8.2 阶段三 P0：硬中断
@@ -338,26 +339,27 @@ register_system("mymod:weather", {
 ### 9.2 联机
 
 - 服务端是唯一模拟权威；客户端只发命令、渲染快照。
-- `hello` 带上客户端 `simHash`（内容 + 行为插件代码哈希）；`welcome` 返回服务端清单。
-- `simHash` 不一致直接拒绝，并提示缺失/多余/版本不符的插件。
-- UI-only 插件使用独立 `uiHash`，不要求服务端匹配；不得影响模拟。
+- `hello` 带上客户端 `simHash`（内容 + 模拟插件代码/版本/能力/依赖/顺序）；`welcome` 返回服务端清单。
+- `simHash` 不一致直接拒绝，并提示缺失/多余/版本或能力不符的插件；插件运行期失败会刷新 `simHash`，在线房间在下一次 tick 前断开旧客户端重新握手。
+- UI-only 插件使用独立 `uiHash`（包含面板 id、slot、声明、元素和 iframe HTML），不要求服务端匹配；不得影响模拟。
 - 官方排行榜/全球市场只接受批准的内容与插件哈希；否则进入独立规则集。
 
 ### 9.3 存档
 
-- `pluginData[pluginId]` 存 opaque bytes/JSON，带 `schemaVersion`、`codeHash`。
-- 插件卸载后保留 orphaned 数据，重新安装可恢复；无法恢复时给出报告。
+- `pluginData[pluginId]` 存 opaque bytes/JSON，带 `schemaVersion`、`codeHash`；读档只接受当前支持的 `schemaVersion=1`。
+- 插件卸载或代码哈希变化后保留 orphaned 数据，重新安装且哈希匹配可恢复；无法恢复时给出报告。
 - 插件定义的建筑/物品在核心存档中只存 ID；内容定义不写入存档。
-- 存档迁移按 `contentHash`/`apiVersion` 执行；不兼容时阻止加载而不是静默降级。
+- 状态区 ≤ 64 KiB、最多 128 个 key；存档捕获失败会删除本次 envelope 并禁用插件，避免半写入。
 
 ## 10. 安全
 
 - 能力默认拒绝；安装时展示权限；服务端可用 `FACTORY_PLUGIN_ALLOWLIST` 强制 allowlist。
-- 当前**未实现**插件包签名/哈希白名单；allowlist 按插件 id，不验证发布者签名。
+- allowlist 在内容装配前按插件目录跳过未授权包，并在读取 `pack.json` 前完成过滤；其物品/配方/建筑不会进入官方房间的 `ContentIndex`，损坏的被排除包也不会阻断服务端启动。`FACTORY_DISABLED_PLUGINS` 是保留存档的兼容性禁用，不等同于安全边界。
+- 当前**未实现**插件包签名/哈希白名单；allowlist 按插件 id，不验证发布者签名；正式生态仍应补签名。
 - ZIP 路径穿越、解压炸弹、超大资源、SVG 脚本、HTML 注入全部拦截；WASM 只暴露白名单 host imports，不提供 WASI 文件/网络。
 - UI 支持声明式 schema 与 sandbox iframe：iframe 使用 `sandbox="allow-scripts"`（不含 `allow-same-origin`），宿主注入 `default-src 'none'` CSP，禁止网络、表单、子 frame 和父级导航；命令只能通过 `postMessage` 回到宿主并按 iframe `contentWindow` 校验来源。
-- 插件异常隔离：崩溃/超时/超内存只禁用该插件，不拖垮房间；保留错误报告和禁用原因。无限循环是同步宿主已知限制，列入阶段三 P0（见 8.2）。
-- 资源配额：每插件 WASM/内存、单次调用时间、每 tick 调用次数、状态大小、日志速率。
+- 插件异常隔离：崩溃/超时/超内存只禁用该插件，不拖垮房间；失败时反注册 behavior/system/command/panel 并释放 WASM 实例，刷新 `simHash`/`uiHash`。无限循环是同步宿主已知限制，列入阶段三 P0（见 8.2）。
+- 资源配额：每插件 WASM/内存、单次调用/单次操作时间、每 tick 调用次数、状态大小、日志速率、库存写入总量。
 
 ## 11. 实施阶段与状态
 
@@ -410,8 +412,9 @@ register_system("mymod:weather", {
 
 ### M7 加固（已实现阶段二边界）
 
-- ZIP/WASM/UI 体积与数量上限、路径穿越、重复 ID、坏插件隔离、能力门控、allowlist。
-- 1000 建筑/30 tick 压力测试、随机 WASM/非法 manifest 模糊测试、坏插件隔离已通过。
+- ZIP/WASM/UI 体积与数量上限、路径穿越、重复 ID、坏插件隔离、能力门控、allowlist 内容隔离。
+- 单次操作总预算、加载期内存预检、start section 拒绝、库存写入事务回滚、状态 KV 上限。
+- 1000 建筑/30 tick 压力测试、随机 WASM/非法 manifest 模糊测试、坏插件隔离、能力/UI 哈希差异、失败清理已通过。
 - 阶段三 P0：WASM 无限循环硬中断（见 8.2）；阶段三 P1：签名校验、真实浏览器/服务端 E2E 对拍。
 
 ## 12. 测试与验收
@@ -443,9 +446,10 @@ register_system("mymod:weather", {
 
 ### 12.5 性能与安全
 
-- 每 tick 插件调用预算；超过预算降级/禁用。
+- 每 tick/加载/命令/UI 的插件调用预算；单次调用与单次操作累计超限均禁用插件。
 - 1000 个插件建筑、30 tick 压力基准通过（`smoke:plugin-stress`，约 180–196 ms，90030 次调用）。
 - 随机 WASM 40 次实例化失败、非法 manifest 40 次被隔离；恶意 zip、路径穿越、超大资产、SVG XSS 在 smoke 中拒绝。
+- `smoke:plugin` 额外覆盖：能力差异改变 `simHash`、UI 内容改变 `uiHash`、失败插件清理、库存超限回滚、4 GiB 初始/声明最大内存预检、allowlist 内容排除、被排除目录在读取 `pack.json` 前跳过。
 - sandbox iframe 已验证父页面无法读取其 DOM；命令来源按 `contentWindow` 校验。
 - 官方服务器只允许 allowlist 插件；签名/哈希白名单列入阶段三。
 
@@ -488,8 +492,8 @@ register_system("mymod:weather", {
 ### 15.1 已落地
 
 - 插件契约与能力：`src/plugins/schema.ts`、`src/plugins/registry.ts`。
-- WASM 宿主：`src/plugins/wasmHost.ts`，浏览器/Node 共用，白名单 imports、内存/调用/日志预算。
-- 监督器：`src/plugins/supervisor.ts`，依赖排序、错误隔离、启停、扩展注册、插件存档、`simHash`/`uiHash`。
+- WASM 宿主：`src/plugins/wasmHost.ts`，浏览器/Node 共用，白名单 imports、内存/调用/日志/单次操作预算、初始内存预检、start section 拒绝。
+- 监督器：`src/plugins/supervisor.ts`，依赖排序、错误隔离、启停、扩展注册/反注册、插件存档、状态 KV 上限、库存写入上限与失败回滚、`simHash`/`uiHash`。
 - 浏览器包加载：`src/plugins/loaderBrowser.ts`、`src/content/loaderBrowser.ts`（zip 内 `manifest.json`/`plugin.wasm`/`ui`，IndexedDB）。
 - Node 加载：`server/pluginNode.ts`（`mods/*/manifest.json`，路径越界保护）。
 - 引擎 hook：`src/logic/factory/engine.ts`（system tick、建筑 tick、配方完成、电力需求）。
@@ -504,9 +508,9 @@ register_system("mymod:weather", {
 ### 15.2 与计划偏差
 
 1. **内容注册**：ABI 没有 `host_register_item/recipe/building`；物品/配方/建筑/分类仍由阶段一 JSON 内容包声明。WASM 只注册 behavior/system/command/UI。这样内容哈希、校验、存档兼容全部复用阶段一，代价是“纯代码插件”不能动态造内容。
-2. **运行时**：没有 Worker/Wasmtime；使用同步 WebAssembly。调用返回后才能检查 4ms 预算，WASM 内部死循环会卡住主线程。
+2. **运行时**：没有 Worker/Wasmtime；使用同步 WebAssembly。调用返回后才能检查单次/累计预算，WASM 内部死循环仍会卡住主线程。
 3. **UI**：实现声明式 schema 和 sandbox iframe；iframe 不含同源权限、网络被 CSP 禁止，命令只经宿主校验。复杂图表仍建议优先声明式。
-4. **安全**：allowlist 按 ID，不做签名/发布者校验；`FACTORY_SAFE_MODE` 只加载无 `entry` 的纯数据插件。无限循环硬中断留在阶段三 P0。
+4. **安全**：allowlist 在内容装配阶段排除未授权插件内容，但仍按 ID、不做签名/发布者校验；`FACTORY_SAFE_MODE` 只加载无 `entry` 的纯数据插件。无限循环硬中断留在阶段三 P0。
 5. **SDK**：交付 Rust 示例与构建脚本，没有 `mod create/validate/pack/dev` 一体化 CLI，也没有 QuickJS。
 6. **对拍**：`plugin-parity-smoke` 是同一 JS 宿主的 browser/server 双实例对拍，不是完整浏览器 E2E；浏览器生产/UI/存档链路已手工复验。
 
@@ -524,12 +528,12 @@ pnpm run smoke:plugin-parity
 pnpm run smoke:plugin-stress
 ```
 
-浏览器手工链路：设置 → 内容包确认 `example-arc-furnace` 已加载（2 面板、`uiHash e39f728191dc81e3`） → 建造电弧熔炉 → 选择“电弧冶炼铁板” → 建太阳能供电 → 观察声明式面板与 iframe 沙箱仪表 → 点击 iframe 按钮，设置页日志出现 `arc furnace pressure purged` → 父页面读取 iframe DOM 被 `SecurityError` 拒绝 → 导出/导入存档。
+浏览器手工链路：设置 → 内容包确认 `example-arc-furnace` 已加载（2 面板，`simHash`/`uiHash` 与服务端对拍输出一致） → 建造电弧熔炉 → 选择“电弧冶炼铁板” → 建太阳能供电 → 观察声明式面板与 iframe 沙箱仪表 → 点击 iframe 按钮，设置页日志出现 `arc furnace pressure purged` → 父页面读取 iframe DOM 被 `SecurityError` 拒绝 → 导出/导入存档。
 
 ### 15.4 后续建议
 
 - P0：为 WASM 增加 Worker/epoch 或 fuel 硬中断，避免恶意/错误插件卡死主线程（阶段二已记录边界，阶段三实施）。
 - P1：服务端签名/哈希 allowlist；官方房间只允许签名包。
-- P1：插件状态 schemaVersion 迁移策略与 orphaned 数据管理 UI。
+- P1：真实浏览器/服务端逐 tick E2E 对拍；当前 parity 仍是同一 JS 宿主的双实例。
 - P2：声明式 UI 扩展更多组件；iframe 已可用，后续补数据桥与主题 token 透传。
-- P2：`mod` CLI、AssemblyScript SDK、真实浏览器/Node 逐 tick E2E 对拍。
+- P2：`mod` CLI、AssemblyScript SDK。

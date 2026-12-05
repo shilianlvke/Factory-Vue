@@ -137,14 +137,15 @@ mods/mymod/
 }
 ```
 
-iframe 以 `sandbox="allow-scripts"` 运行，不能访问父 DOM、Cookie 或本地存储；网络被 CSP 禁止。需要触发游戏操作时，通过 `parent.postMessage({ type: "factory.plugin.command", command: "mymod:purge" }, "*")`，宿主会校验命令归属后转发。
+iframe 以 `sandbox="allow-scripts"` 运行，不能访问父 DOM、Cookie 或本地存储；CSP 禁止 `fetch`、表单、子 frame 和外部资源，但不应把 CSP 当作 CPU/网络硬沙箱。需要触发游戏操作时，通过 `parent.postMessage({ type: "factory.plugin.command", command: "mymod:purge" }, "*")`，宿主会校验命令归属后转发。
 
 ## 7. 存档与联机
 
 - 插件状态写入 `planetFactory.pluginData[pluginId]`，带 `schemaVersion` 和 `codeHash`。
 - 修改 WASM 后 `codeHash` 变化，旧状态会被标记 orphaned，不自动加载；需要提供迁移或让玩家重新开始该插件状态。
-- `simHash` 包含内容哈希和所有 simulation 插件代码哈希；联机双方必须一致。
-- UI-only 插件的 `uiHash` 不阻塞进入服务器；官方房间可用 `FACTORY_PLUGIN_ALLOWLIST` 限制插件 ID。
+- `simHash` 包含内容哈希，以及所有 simulation 插件的 id/version/apiVersion/side/能力/依赖/顺序/代码哈希；联机双方必须一致。
+- UI-only 插件的 `uiHash` 不阻塞进入服务器；`uiHash` 包含面板声明、元素和 iframe HTML。
+- 官方房间可用 `FACTORY_PLUGIN_ALLOWLIST` 限制插件 ID，并在内容装配阶段按插件目录排除未授权插件内容（读取其 `pack.json` 前跳过）；`FACTORY_DISABLED_PLUGINS` 只禁用代码以保留旧存档兼容。
 
 ## 8. 迁移检查清单
 

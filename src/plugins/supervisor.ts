@@ -34,6 +34,71 @@ const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 const UI_SLOTS = new Set<PluginUiSlot>(['factory.sidebar', 'building.inspector', 'tool.panel', 'overlay', 'settings.section'])
 const CAPABILITY_SET = new Set<string>(PLUGIN_CAPABILITIES)
+const MAX_PANEL_KV_ITEMS = 64
+const MAX_PANEL_TEXT = 2048
+const MAX_PANEL_BUTTON_ARGS_BYTES = 2048
+
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
+  if (Array.isArray(value)) return `[${value.map(item => stableJson(item)).join(',')}]`
+  const record = value as Record<string, unknown>
+  const fields = Object.keys(record)
+    .sort()
+    .filter(key => record[key] !== undefined)
+    .map(key => `${JSON.stringify(key)}:${stableJson(record[key])}`)
+  return `{${fields.join(',')}}`
+}
+
+function textLength(value: unknown): number {
+  return typeof value === 'string' ? value.length : 0
+}
+
+function validatePanelElements(pluginId: string, panel: PluginUiPanel, elements: unknown[]): string | undefined {
+  for (const [index, raw] of elements.entries()) {
+    if (!raw || typeof raw !== 'object') return `UI 面板 ${panel.id} 的第 ${index + 1} 个元素不是对象`
+    const element = raw as Record<string, unknown>
+    const type = element.type
+    if (type === 'divider') continue
+    if (type === 'text') {
+      if (textLength(element.text) > MAX_PANEL_TEXT) return `UI 面板 ${panel.id} 的文本过长`
+      continue
+    }
+    if (type === 'status') {
+      if (textLength(element.label) > 256 || textLength(element.value) > MAX_PANEL_TEXT) return `UI 面板 ${panel.id} 的状态文本过长`
+      continue
+    }
+    if (type === 'progress') {
+      if (textLength(element.label) > 256 || textLength(element.value) > MAX_PANEL_TEXT) return `UI 面板 ${panel.id} 的进度文本过长`
+      if (element.max !== undefined && (typeof element.max !== 'number' || !Number.isFinite(element.max) || element.max < 0)) return `UI 面板 ${panel.id} 的进度上限非法`
+      if (element.unit !== undefined && textLength(element.unit) > 32) return `UI 面板 ${panel.id} 的进度单位过长`
+      continue
+    }
+    if (type === 'kv') {
+      const items = element.items
+      if (!Array.isArray(items) || items.length > MAX_PANEL_KV_ITEMS) return `UI 面板 ${panel.id} 的 kv 项过多或不是数组`
+      for (const item of items) {
+        if (!item || typeof item !== 'object') return `UI 面板 ${panel.id} 的 kv 项非法`
+        const entry = item as Record<string, unknown>
+        if (textLength(entry.label) > 256 || textLength(entry.value) > MAX_PANEL_TEXT) return `UI 面板 ${panel.id} 的 kv 文本过长`
+      }
+      continue
+    }
+    if (type === 'button') {
+      if (textLength(element.label) > 256) return `UI 面板 ${panel.id} 的按钮文本过长`
+      if (typeof element.command !== 'string' || textLength(element.command) > 256) return `UI 面板 ${panel.id} 的按钮命令非法`
+      if (element.args !== undefined) {
+        if (!element.args || typeof element.args !== 'object' || Array.isArray(element.args)) return `UI 面板 ${panel.id} 的按钮参数非法`
+        const argsBytes = new TextEncoder().encode(JSON.stringify(element.args)).byteLength
+        if (argsBytes > MAX_PANEL_BUTTON_ARGS_BYTES) return `UI 面板 ${panel.id} 的按钮参数过大`
+      }
+      if (element.variant !== undefined && !['default', 'outline', 'danger'].includes(String(element.variant))) return `UI 面板 ${panel.id} 的按钮样式非法`
+      continue
+    }
+    return `UI 面板 ${panel.id} 的元素类型非法：${String(type)}`
+  }
+  void pluginId
+  return undefined
+}
 
 interface RuntimePlugin {
   manifest: PluginManifest
@@ -52,6 +117,9 @@ interface RuntimePlugin {
   recentLogs: string[]
   events: string[]
   commandCalls: number
+  /** 当前操作内插件对库存的写入，失败时用于回滚 */
+  inventoryJournal: Map<string, { stock: number; produced?: number }>
+  inventorySpent: number
 }
 
 export interface PluginSupervisorOptions {
@@ -119,6 +187,8 @@ function manifestError(manifest: PluginManifest): string | undefined {
 function panelError(pluginId: string, panel: PluginUiPanel): string | undefined {
   if (!panel.id.startsWith(`${pluginId}:`)) return `UI 面板 id 必须命名空间化：${panel.id}`
   if (!UI_SLOTS.has(panel.slot)) return `UI 面板 slot 非法：${panel.slot}`
+  if (typeof panel.title !== 'string' || panel.title.length === 0 || panel.title.length > 256) return `UI 面板 ${panel.id} 的标题非法`
+  if (panel.description !== undefined && textLength(panel.description) > MAX_PANEL_TEXT) return `UI 面板 ${panel.id} 的描述过长`
   if (panel.iframe) {
     if (panel.elements) return `UI 面板 ${panel.id} 不能同时声明 elements 和 iframe`
     if (typeof panel.iframe.html !== 'string' || panel.iframe.html.trim().length === 0) return `UI 面板 ${panel.id} 的 iframe HTML 为空`
@@ -127,7 +197,7 @@ function panelError(pluginId: string, panel: PluginUiPanel): string | undefined 
   }
   if (!Array.isArray(panel.elements)) return `UI 面板 ${panel.id} 缺少 elements`
   if (panel.elements.length > 64) return `UI 面板 ${panel.id} 元素过多`
-  return undefined
+  return validatePanelElements(pluginId, panel, panel.elements)
 }
 
 function readRegistration(wasm: WasmPluginInstance): PluginRegistration {
@@ -193,8 +263,9 @@ export class PluginSupervisor {
     const limits = { ...DEFAULT_PLUGIN_LIMITS, ...(options.limits ?? {}) }
     const gameVersion = options.gameVersion ?? '2.0.0'
     const sorted = sortPackages(packages, gameVersion)
-    const simHash = combineHashes([options.content?.hash ?? 'no-content'])
-    const uiHash = combineHashes(sorted.flatMap(pkg => (manifestError(pkg.manifest) ? [] : (pkg.manifest.ui ?? []).map(ui => `${ui.id}:${ui.slot}`))))
+    const initialHash = combineHashes([options.content?.hash ?? 'no-content'])
+    const simHash = initialHash
+    const uiHash = initialHash
     const supervisor = new PluginSupervisor(options.content, simHash, uiHash, gameVersion, Boolean(options.safeMode), limits, options.source ?? 'runtime')
     for (const id of options.disabledPlugins ?? []) supervisor.disabledPlugins.add(id)
 
@@ -212,18 +283,32 @@ export class PluginSupervisor {
 
   /** 加载失败、纯数据或纯客户端插件不参与模拟哈希。 */
   private refreshHashes(): void {
+    const contentHash = this.content?.hash ?? 'no-content'
     const simulation = this.order
       .map(id => this.plugins.get(id)!)
       .filter(runtime => runtime.wasm && runtime.diagnostic.status === 'loaded' && runtime.manifest.side !== 'client')
-      .map(runtime => `${runtime.manifest.id}@${runtime.manifest.version}:${runtime.codeHash ?? 'no-code'}`)
-    this.simHash = combineHashes([this.content?.hash ?? 'no-content', ...simulation])
-    this.uiHash = combineHashes(
-      this.order.flatMap(id => {
-        const runtime = this.plugins.get(id)!
-        if (runtime.diagnostic.status !== 'loaded') return []
-        return (runtime.manifest.ui ?? []).map(ui => `${ui.id}:${ui.slot}`)
-      })
-    )
+      .map(runtime =>
+        stableJson({
+          id: runtime.manifest.id,
+          version: runtime.manifest.version,
+          apiVersion: runtime.manifest.apiVersion,
+          gameVersion: runtime.manifest.gameVersion ?? '',
+          side: runtime.manifest.side,
+          capabilities: [...runtime.capabilities].sort(),
+          dependencies: [...(runtime.manifest.dependencies ?? [])].sort((a, b) => a.id.localeCompare(b.id)),
+          loadAfter: [...(runtime.manifest.loadAfter ?? [])].sort(),
+          codeHash: runtime.codeHash ?? 'no-code'
+        })
+      )
+    this.simHash = combineHashes([contentHash, ...simulation])
+    const ui = this.order.flatMap(id => {
+      const runtime = this.plugins.get(id)!
+      if (runtime.diagnostic.status !== 'loaded') return []
+      return [...runtime.panels.values()]
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map(panel => stableJson({ declaration: (runtime.manifest.ui ?? []).find(ui => ui.id === panel.id) ?? null, panel }))
+    })
+    this.uiHash = combineHashes([contentHash, ...ui])
   }
 
   private async loadPackage(pkg: LoadedPluginPackage): Promise<void> {
@@ -255,7 +340,9 @@ export class PluginSupervisor {
       logs: [],
       recentLogs: [],
       events: [],
-      commandCalls: 0
+      commandCalls: 0,
+      inventoryJournal: new Map(),
+      inventorySpent: 0
     }
     this.plugins.set(manifest.id, runtime)
     this.order.push(manifest.id)
@@ -280,6 +367,7 @@ export class PluginSupervisor {
       for (const dep of manifest.dependencies) {
         const target = this.plugins.get(dep.id)
         if (!target) return this.fail(runtime, `依赖缺失：${dep.id}`)
+        if (target.diagnostic.status !== 'loaded') return this.fail(runtime, `依赖未加载：${dep.id}`)
         if (!satisfiesVersion(target.manifest.version, dep.version)) {
           return this.fail(runtime, `依赖版本不满足：${dep.id}@${target.manifest.version}，需要 ${dep.version ?? '*'}`)
         }
@@ -310,6 +398,7 @@ export class PluginSupervisor {
       const bindings = this.bindingsFor(runtime)
       const wasm = await instantiateWasmPlugin(pkg.wasm, { pluginId: manifest.id, bindings, limits: this.limits })
       runtime.wasm = wasm
+      wasm.beginOperation()
       if (wasm.hasExport('plugin_api_version')) {
         const binaryApi = wasm.callNumber('plugin_api_version').value
         if (binaryApi !== PLUGIN_API_VERSION) throw new Error(`WASM API 版本不兼容：${binaryApi}，需要 ${PLUGIN_API_VERSION}`)
@@ -344,10 +433,59 @@ export class PluginSupervisor {
   }
 
   private fail(runtime: RuntimePlugin, message: string): void {
+    if (runtime.diagnostic.status === 'error' && runtime.diagnostic.error === message) return
+    this.rollbackInventory(runtime)
     runtime.diagnostic.status = 'error'
     runtime.diagnostic.error = message
     runtime.diagnostic.disabledReason = message
     this.errors.push(`${runtime.manifest.id}: ${message}`)
+    this.registry.unregisterPlugin(runtime.manifest.id)
+    runtime.panels.clear()
+    runtime.buildingSpeeds.clear()
+    runtime.state.clear()
+    runtime.events.length = 0
+    runtime.diagnostic.behaviors = []
+    runtime.diagnostic.systems = []
+    runtime.diagnostic.commands = []
+    runtime.diagnostic.panels = []
+    // 释放失败插件的线性内存；保留 codeHash/memoryBytes 供诊断展示。
+    runtime.wasm = undefined
+    this.refreshHashes()
+  }
+
+  private beginOperation(runtime: RuntimePlugin, resetInventoryBudget = false): void {
+    runtime.wasm?.beginOperation()
+    runtime.inventoryJournal.clear()
+    if (resetInventoryBudget) runtime.inventorySpent = 0
+  }
+
+  private commitOperation(runtime: RuntimePlugin): void {
+    runtime.inventoryJournal.clear()
+  }
+
+  private rollbackInventory(runtime: RuntimePlugin): void {
+    if (this.currentState) {
+      for (const [itemId, before] of runtime.inventoryJournal) {
+        const stock = this.currentState.stock as Record<string, number>
+        stock[itemId] = before.stock
+        if (this.currentProduced && before.produced !== undefined) {
+          const produced = this.currentProduced as Record<string, number>
+          produced[itemId] = before.produced
+        }
+      }
+    }
+    runtime.inventoryJournal.clear()
+    runtime.inventorySpent = 0
+  }
+
+  private assertStateBudget(runtime: RuntimePlugin, key: string, value: string): void {
+    const next = new Map(runtime.state)
+    next.set(key, value)
+    if (next.size > this.limits.maxStateKeys) throw new Error(`插件状态 key 数量超过上限 ${this.limits.maxStateKeys}`)
+    const encoder = new TextEncoder()
+    let bytes = 0
+    for (const [entryKey, entryValue] of next) bytes += encoder.encode(entryKey).byteLength + encoder.encode(entryValue).byteLength
+    if (bytes > this.limits.maxStateBytes) throw new Error(`插件状态总量超过上限 ${this.limits.maxStateBytes}`)
   }
 
   private owner(runtime: RuntimePlugin): ExtensionOwner {
@@ -368,22 +506,47 @@ export class PluginSupervisor {
       setState: (key, value) => {
         if (!can('storage')) throw new Error('插件未声明 storage 能力')
         if (key.length > 128 || value.length > 2048) throw new Error('插件状态键值超限')
+        this.assertStateBudget(runtime, key, value)
         runtime.state.set(key, value)
       },
-      inventoryGet: itemId => (can('sim:inventory') ? this.currentState?.stock[itemId as MaterialId] ?? 0 : 0),
+      inventoryGet: itemId => {
+        if (!can('sim:inventory')) return 0
+        if (!this.content?.materials[itemId]) return 0
+        return this.currentState?.stock[itemId as MaterialId] ?? 0
+      },
       inventoryAdd: (itemId, amount) => {
         if (!can('sim:inventory')) return
-        if (!this.currentState || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) return
+        if (!this.currentState || !this.content?.materials[itemId]) return
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) return
+        if (runtime.inventorySpent + amount > this.limits.maxInventoryWritePerTick) {
+          throw new Error(`插件库存写入超过单 tick 上限 ${this.limits.maxInventoryWritePerTick}`)
+        }
         const id = itemId as MaterialId
+        if (!runtime.inventoryJournal.has(id)) {
+          const produced = this.currentProduced as Record<string, number> | null
+          runtime.inventoryJournal.set(id, {
+            stock: this.currentState.stock[id] ?? 0,
+            produced: produced ? produced[id] : undefined
+          })
+        }
+        runtime.inventorySpent += amount
         this.currentState.stock[id] = (this.currentState.stock[id] ?? 0) + amount
         if (this.currentProduced) this.currentProduced[id] = (this.currentProduced[id] ?? 0) + amount
       },
       inventoryRemove: (itemId, amount) => {
         if (!can('sim:inventory')) return false
-        if (!this.currentState || !Number.isFinite(amount) || amount <= 0) return false
+        if (!this.currentState || !this.content?.materials[itemId]) return false
+        if (!Number.isFinite(amount) || amount <= 0) return false
         const id = itemId as MaterialId
         const current = this.currentState.stock[id] ?? 0
         if (current < amount) return false
+        if (!runtime.inventoryJournal.has(id)) {
+          const produced = this.currentProduced as Record<string, number> | null
+          runtime.inventoryJournal.set(id, {
+            stock: current,
+            produced: produced ? produced[id] : undefined
+          })
+        }
         this.currentState.stock[id] = current - amount
         return true
       },
@@ -410,7 +573,7 @@ export class PluginSupervisor {
       const runtime = this.plugins.get(id)
       if (!runtime?.wasm || runtime.diagnostic.status !== 'loaded') continue
       if (runtime.manifest.side === 'client') continue
-      runtime.wasm.beginTick()
+      this.beginOperation(runtime, true)
       runtime.logs.length = 0
       runtime.commandCalls = 0
       runtime.buildingSpeeds.clear()
@@ -430,7 +593,11 @@ export class PluginSupervisor {
         runtime.diagnostic.lastTickMs = nowMs() - started
         runtime.diagnostic.calls += runtime.wasm.callCount
         const disabled = runtime.wasm.lastDisabledReason
-        if (disabled) this.fail(runtime, disabled)
+        if (disabled) {
+          this.fail(runtime, disabled)
+        } else {
+          this.commitOperation(runtime)
+        }
       } catch (error) {
         this.fail(runtime, error instanceof Error ? error.message : String(error))
       }
@@ -459,9 +626,11 @@ export class PluginSupervisor {
     if (!owner) return
     const runtime = this.plugins.get(owner)
     if (!runtime?.wasm || runtime.diagnostic.status !== 'loaded') return
+    this.beginOperation(runtime)
     try {
       const len = runtime.wasm.writeInput(`${buildingId}|${slotIndex}|${recipeId}`)
       runtime.wasm.callOptional('plugin_recipe_complete', [len, slotIndex])
+      this.commitOperation(runtime)
     } catch (error) {
       this.fail(runtime, error instanceof Error ? error.message : String(error))
     }
@@ -474,13 +643,18 @@ export class PluginSupervisor {
     if (runtime.commandCalls >= 8) return { ok: false, reason: 'plugin.tooManyCommands' }
     runtime.commandCalls += 1
     this.currentState = state
+    this.beginOperation(runtime)
     try {
       if (runtime.wasm.hasExport('plugin_command')) {
         const payload = args.buildingId ? `${commandId}:${String(args.buildingId)}` : commandId
         const len = runtime.wasm.writeInput(payload)
         const result = runtime.wasm.callNumber('plugin_command', [len])
-        if (result.value < 0) return { ok: false, reason: 'plugin.commandFailed' }
+        if (result.value < 0) {
+          this.rollbackInventory(runtime)
+          return { ok: false, reason: 'plugin.commandFailed' }
+        }
       }
+      this.commitOperation(runtime)
       return { ok: true }
     } catch (error) {
       this.fail(runtime, error instanceof Error ? error.message : String(error))
@@ -496,15 +670,28 @@ export class PluginSupervisor {
   uiSnapshot(pluginId: string, buildingId: string): Record<string, unknown> {
     const runtime = this.plugins.get(pluginId)
     if (!runtime?.wasm || runtime.diagnostic.status !== 'loaded') return {}
+    this.beginOperation(runtime)
     try {
-      if (!runtime.wasm.hasExport('plugin_ui_snapshot')) return {}
+      if (!runtime.wasm.hasExport('plugin_ui_snapshot')) {
+        this.commitOperation(runtime)
+        return {}
+      }
       const len = runtime.wasm.writeInput(buildingId)
       const result = runtime.wasm.callNumber('plugin_ui_snapshot', [len])
-      if (result.value <= 0) return {}
+      if (result.value <= 0) {
+        this.commitOperation(runtime)
+        return {}
+      }
       const snapshot = JSON.parse(runtime.wasm.readOutputText(result.value)) as Record<string, unknown>
       snapshot.tickMs = runtime.diagnostic.lastTickMs ?? 0
+      const disabled = runtime.wasm.lastDisabledReason
+      if (disabled) this.fail(runtime, disabled)
+      else this.commitOperation(runtime)
       return snapshot
-    } catch {
+    } catch (error) {
+      const disabled = runtime.wasm?.lastDisabledReason
+      if (disabled) this.fail(runtime, disabled)
+      else this.rollbackInventory(runtime)
       return {}
     }
   }
@@ -515,6 +702,7 @@ export class PluginSupervisor {
     for (const id of this.order) {
       const runtime = this.plugins.get(id)
       if (!runtime?.wasm || runtime.diagnostic.status !== 'loaded') continue
+      this.beginOperation(runtime)
       try {
         const wasmState =
           runtime.wasm.hasExport('plugin_state_ptr') && runtime.wasm.hasExport('plugin_state_len')
@@ -529,7 +717,9 @@ export class PluginSupervisor {
           data: bytesToBase64(payloadBytes)
         }
         state.pluginData[id] = envelope
+        this.commitOperation(runtime)
       } catch (error) {
+        delete state.pluginData[id]
         this.fail(runtime, error instanceof Error ? error.message : String(error))
       }
     }
@@ -556,16 +746,31 @@ export class PluginSupervisor {
         this.orphanedSince.add(id)
         continue
       }
+      if (envelope.schemaVersion !== 1) {
+        orphaned.push(id)
+        this.orphanedSince.add(id)
+        continue
+      }
+      if (typeof envelope.data !== 'string' || envelope.data.length > MAX_PLUGIN_STATE_BYTES * 2 + 8) {
+        this.fail(runtime, '插件存档状态长度非法')
+        continue
+      }
+      this.beginOperation(runtime)
       try {
         const payload = JSON.parse(new TextDecoder().decode(base64ToBytes(envelope.data))) as { wasm?: string; kv?: Record<string, string> }
         if (payload.wasm && runtime.wasm.hasExport('plugin_load')) runtime.wasm.loadState(base64ToBytes(payload.wasm))
         runtime.state.clear()
         for (const [key, value] of Object.entries(payload.kv ?? {})) {
-          if (typeof value === 'string') runtime.state.set(key, value)
+          if (typeof value === 'string') {
+            if (key.length > 128 || value.length > 2048) throw new Error('插件状态键值超限')
+            this.assertStateBudget(runtime, key, value)
+            runtime.state.set(key, value)
+          }
         }
         runtime.diagnostic.status = 'loaded'
         runtime.diagnostic.error = undefined
         runtime.diagnostic.disabledReason = undefined
+        this.commitOperation(runtime)
       } catch (error) {
         this.fail(runtime, error instanceof Error ? error.message : String(error))
       }

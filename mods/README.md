@@ -44,7 +44,9 @@ mods/example-arc-furnace/
 - 内容（物品/配方/建筑/分类）仍由 `pack.json` 声明；WASM 只注册行为/系统/命令/UI。
 - 能力默认拒绝；未声明的 `host_inventory_*`、`storage`、`host_emit` 在宿主绑定层失效。
 - `side: client` 只能注册 UI，不能注册 behavior/system/command。
-- iframe UI 使用 `sandbox="allow-scripts"`（不含 `allow-same-origin`）并注入严格 CSP；命令只能通过 `parent.postMessage` 发回宿主校验。
+- iframe UI 使用 `sandbox="allow-scripts"`（不含 `allow-same-origin`）并注入严格 CSP；命令只能通过 `parent.postMessage` 发回宿主校验。CSP 不是 CPU/网络硬沙箱，iframe 仍应视为不可信 UI。
+- 资源边界：WASM ≤ 4 MiB、初始/运行内存 ≤ 16 MiB、单次调用 ≤ 4 ms、单次操作累计 ≤ 16 ms、每 tick ≤ 4096 次调用、状态 ≤ 64 KiB/128 key、库存写入 ≤ 1,000,000/tick；不允许 `start` section。
+- 库存写入只接受当前内容包已有物品，失败阶段会回滚，避免插件半写入经济状态。
 - 浏览器包需要把 `manifest.json`、`plugin.wasm`、`ui/`、`pack.json` 和内容 JSON 一起打成 zip；内置包放在 `public/plugins/`。
 
 构建与验证：

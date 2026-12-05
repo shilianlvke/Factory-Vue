@@ -31,6 +31,14 @@
       "entry": "ui/panel.json",
       "titleKey": "ui.example-arc-furnace.arcPanel",
       "behavior": "example-arc-furnace:arcSmelter"
+    },
+    {
+      "id": "example-arc-furnace:arcIframe",
+      "slot": "building.inspector",
+      "entry": "ui/iframe.html",
+      "kind": "iframe",
+      "title": "电弧熔炉沙箱仪表",
+      "behavior": "example-arc-furnace:arcSmelter"
     }
   ]
 }

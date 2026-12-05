@@ -37,6 +37,7 @@ my-plugin/
   techs.json
   locales/zh-CN.json
   ui/panel.json          # 声明式 UI
+  ui/panel.html          # 可选：sandbox iframe UI
   assets/icons/*.svg
   plugin.wasm            # 可选：没有 entry 的纯数据插件不需要
 ```
@@ -86,7 +87,7 @@ my-plugin/
 | `capabilities` | 否 | 能力白名单；默认拒绝 |
 | `entry` | 否 | WASM 入口；纯数据插件省略 |
 | `content` | 否 | 内容文件清单；实际以同目录 `pack.json` 为准 |
-| `ui` | 否 | 声明式 UI；`entry` 必须是包内 JSON |
+| `ui` | 否 | 声明式 JSON 或 sandbox iframe HTML；`entry` 必须是包内文件 |
 
 ## 4. 能力
 
@@ -223,7 +224,27 @@ void host_emit(const uint8_t* event, size_t event_len);
 - `PluginInspectorPanel` 按 `store.revision` 缓存快照，一个 revision 只调用一次 `plugin_ui_snapshot`。
 - 按钮调用 `store.pluginCommand(pluginId, command, { ...args, buildingId })`；宿主会校验命令归属。
 - 当前只实现 `building.inspector` 的实际渲染；`factory.sidebar`、`tool.panel`、`overlay`、`settings.section` 已在 schema 中预留，尚未接入页面。
-- 不支持插件自带 HTML/JS、iframe、网络请求。复杂 UI 后续再评估 sandbox iframe。
+- 声明式面板不执行插件 HTML/JS，也不允许网络请求。
+
+### 6.1 sandbox iframe 面板
+
+需要图表、画布或复杂交互时，可提供包内 HTML，并在 manifest 声明 `kind: "iframe"`：
+
+```json
+{
+  "id": "my-plugin:mainIframe",
+  "slot": "building.inspector",
+  "entry": "ui/panel.html",
+  "kind": "iframe",
+  "title": "My Dashboard",
+  "behavior": "my-plugin:myBehavior"
+}
+```
+
+- 宿主以 `sandbox="allow-scripts"` 渲染 `srcdoc`，不授予 `allow-same-origin`；iframe 不能读取父 DOM、Cookie、localStorage。
+- 宿主注入 CSP：`default-src 'none'`，只允许内联脚本/样式和 `data:`/`blob:` 图片；`connect-src 'none'`，网络、字体、媒体、表单和子 frame 均被禁止。
+- 命令通过 `parent.postMessage({ type: 'factory.plugin.command', panelId, command, args }, '*')` 发送；宿主校验 `panelId` 属于当前面板、命令以插件 id 开头，再交给 `store.pluginCommand`。
+- iframe HTML 上限 256 KiB；不加载外部资源。示例见 `mods/example-arc-furnace/ui/iframe.html`。
 
 ## 7. 联机与安全
 
@@ -250,7 +271,8 @@ void host_emit(const uint8_t* event, size_t event_len);
 - 同步 WASM 宿主无法硬中断无限循环；只能在一个导出返回后按 4 ms 预算禁用插件。
 - 没有 Worker/Wasmtime/QuickJS；没有 WASI、文件、网络、DOM。
 - 没有 `host_register_item/recipe/building`；内容必须走 `pack.json`。
-- 没有 iframe UI、签名校验、插件市场、自动更新。
+- iframe 只用 sandbox + CSP 隔离，不提供父页面数据桥；需要数据时通过命令/快照接口扩展。
+- 没有签名校验、插件市场、自动更新。
 - `sim:fluid`、`sim:power` 是预留能力，尚无 host API。
 
 ## 10. 版本策略

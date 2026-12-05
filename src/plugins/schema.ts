@@ -53,6 +53,10 @@ export interface PluginUiDeclaration {
   slot: PluginUiSlot
   entry: string
   titleKey?: string
+  /** iframe 面板显示标题；声明式面板以 JSON 内 title 为准 */
+  title?: string
+  /** 仅支持声明式 JSON 或 sandbox iframe HTML */
+  kind?: 'declarative' | 'iframe'
   /** 仅在指定建筑行为上显示（building.inspector） */
   behavior?: string
 }
@@ -90,7 +94,10 @@ export interface PluginUiPanel {
   title: string
   description?: string
   behavior?: string
-  elements: PluginUiElement[]
+  /** 声明式面板；与 iframe 二选一 */
+  elements?: PluginUiElement[]
+  /** sandbox iframe 面板；宿主只渲染 srcdoc，不赋予同源权限 */
+  iframe?: { html: string }
 }
 
 /** 插件注册结果：WASM 只能注册 manifest 能力允许的扩展点 */

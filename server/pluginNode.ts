@@ -34,8 +34,20 @@ export function readPluginDirectory(dir: string): LoadedPluginPackage | null {
     const path = packFile(dir, declaration.entry)
     if (!existsSync(path)) throw new Error(`插件缺少 UI 入口：${declaration.entry}`)
     const text = readFileSync(path, 'utf8')
-    if (text.length > MAX_PLUGIN_UI_BYTES) throw new Error(`插件 UI 超过上限：${declaration.entry}`)
-    panels[declaration.entry] = JSON.parse(text) as PluginUiPanel
+    if (new TextEncoder().encode(text).byteLength > MAX_PLUGIN_UI_BYTES) {
+      throw new Error(`插件 UI 超过上限：${declaration.entry}`)
+    }
+    if (declaration.kind === 'iframe' || path.endsWith('.html')) {
+      panels[declaration.entry] = {
+        id: declaration.id,
+        slot: declaration.slot,
+        title: declaration.title ?? declaration.id,
+        behavior: declaration.behavior,
+        iframe: { html: text }
+      }
+    } else {
+      panels[declaration.entry] = JSON.parse(text) as PluginUiPanel
+    }
     files.push(declaration.entry)
   }
   let content

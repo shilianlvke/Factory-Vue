@@ -119,6 +119,12 @@ function manifestError(manifest: PluginManifest): string | undefined {
 function panelError(pluginId: string, panel: PluginUiPanel): string | undefined {
   if (!panel.id.startsWith(`${pluginId}:`)) return `UI 面板 id 必须命名空间化：${panel.id}`
   if (!UI_SLOTS.has(panel.slot)) return `UI 面板 slot 非法：${panel.slot}`
+  if (panel.iframe) {
+    if (panel.elements) return `UI 面板 ${panel.id} 不能同时声明 elements 和 iframe`
+    if (typeof panel.iframe.html !== 'string' || panel.iframe.html.trim().length === 0) return `UI 面板 ${panel.id} 的 iframe HTML 为空`
+    if (new TextEncoder().encode(panel.iframe.html).byteLength > MAX_PLUGIN_UI_BYTES) return `UI 面板 ${panel.id} 的 iframe HTML 超过上限`
+    return undefined
+  }
   if (!Array.isArray(panel.elements)) return `UI 面板 ${panel.id} 缺少 elements`
   if (panel.elements.length > 64) return `UI 面板 ${panel.id} 元素过多`
   return undefined

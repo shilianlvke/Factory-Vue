@@ -2,14 +2,23 @@
   <div v-if="panels.length" class="mt-4 space-y-3">
     <div class="flex items-center justify-between">
       <div class="text-sm font-medium">插件面板</div>
-      <Badge variant="outline" class="text-[10px] font-normal">声明式 · 只读快照</Badge>
+      <Badge variant="outline" class="text-[10px] font-normal">声明式 / 沙箱</Badge>
     </div>
     <section v-for="panel in panels" :key="panel.id" class="rounded-lg border bg-muted/20 p-3">
       <div class="mb-2">
         <div class="text-[12px] font-medium">{{ panel.title }}</div>
         <div v-if="panel.description" class="mt-0.5 text-[10px] text-muted-foreground">{{ panel.description }}</div>
       </div>
-      <div class="space-y-2">
+      <iframe
+        v-if="panel.iframe"
+        :title="panel.title"
+        :srcdoc="iframeDocument(panel)"
+        sandbox="allow-scripts"
+        referrerpolicy="no-referrer"
+        class="plugin-iframe h-56 w-full rounded-md border bg-background"
+        @load="iframeLoaded(panel.id, $event)"
+      />
+      <div v-else-if="panel.elements" class="space-y-2">
         <template v-for="(element, index) in panel.elements" :key="`${panel.id}-${index}`">
           <p v-if="element.type === 'text'" class="text-[11px]" :class="textTone(element.tone)">{{ element.text }}</p>
           <div v-else-if="element.type === 'divider'" class="border-t" />
@@ -41,12 +50,13 @@
           </Button>
         </template>
       </div>
+      <p v-else class="text-[10px] text-muted-foreground">该面板没有可渲染内容。</p>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { toast } from 'vue-sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -61,6 +71,43 @@ const store = useFactoryStore()
 const supervisor = getActivePlugins()
 
 const panels = computed<PluginUiPanel[]>(() => supervisor?.panelsForBehavior(props.behavior) ?? [])
+
+/** iframe 面板只允许脚本、内联样式和 data/blob 图片；网络与父级导航被 CSP 禁止。 */
+const IFRAME_CSP =
+  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; font-src 'none'; media-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">`
+
+function iframeDocument(panel: PluginUiPanel): string {
+  const html = panel.iframe?.html ?? ''
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, match => `${match}${IFRAME_CSP}`)
+  if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, match => `${match}<head>${IFRAME_CSP}</head>`)
+  return `<!doctype html><html><head>${IFRAME_CSP}</head><body>${html}</body></html>`
+}
+
+const iframeWindows = new Map<string, Window>()
+
+function iframeLoaded(panelId: string, event: Event): void {
+  const frame = event.target as HTMLIFrameElement | null
+  if (!frame?.contentWindow) return
+  iframeWindows.set(panelId, frame.contentWindow)
+  frame.contentWindow.postMessage({ type: 'factory.plugin.host-ready', panelId }, '*')
+}
+
+function onIframeMessage(event: MessageEvent): void {
+  const data = event.data as { type?: string; panelId?: string; command?: string; args?: Record<string, unknown> } | null
+  if (!data || data.type !== 'factory.plugin.command' || typeof data.panelId !== 'string' || typeof data.command !== 'string') return
+  // 只接受某个已挂载 iframe 自身发来的消息，防止其他 iframe 伪造 panelId 调用别的插件命令。
+  const panel = panels.value.find(item => item.iframe && iframeWindows.get(item.id) === event.source)
+  if (!panel || panel.id !== data.panelId) return
+  // 只接受本面板所属插件的命令；实际归属仍由 store/监督器再次校验。
+  if (!data.command.startsWith(`${pluginIdOf(panel.id)}:`)) return
+  runCommand(panel.id, data.command, data.args)
+}
+
+onMounted(() => window.addEventListener('message', onIframeMessage))
+onBeforeUnmount(() => {
+  window.removeEventListener('message', onIframeMessage)
+  iframeWindows.clear()
+})
 
 function pluginIdOf(panelId: string): string {
   return panelId.split(':')[0] ?? panelId

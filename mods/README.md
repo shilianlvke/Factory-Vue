@@ -4,7 +4,7 @@
 浏览器可在「设置 → 内容包」中导入打包后的 `.zip` 或单文件 `.json`。
 
 阶段一内容包不执行第三方 JavaScript、WASM 或原生代码，只能提供数据。
-阶段二起，带 `manifest.json` 的目录是**插件包**：可以附带 `plugin.wasm` 与声明式 UI，但仍不加载插件自带 JS/HTML。
+阶段二起，带 `manifest.json` 的目录是**插件包**：可以附带 `plugin.wasm`、声明式 UI，或 sandbox iframe HTML。
 
 ## 插件包（阶段二）
 
@@ -18,6 +18,7 @@ mods/example-arc-furnace/
   buildings.json
   locales/zh-CN.json
   ui/panel.json          # 声明式 UI schema
+  ui/iframe.html         # 可选：sandbox iframe UI，不能访问父页面 DOM
   assets/icons/*.svg
   plugin.wasm            # wasm32-unknown-unknown，无 WASI
 ```
@@ -33,7 +34,8 @@ mods/example-arc-furnace/
   "capabilities": ["sim:building", "sim:tick", "sim:command", "sim:inventory", "ui:panel", "storage"],
   "entry": "plugin.wasm",
   "ui": [
-    { "id": "example-arc-furnace:arcPanel", "slot": "building.inspector", "entry": "ui/panel.json", "behavior": "example-arc-furnace:arcSmelter" }
+    { "id": "example-arc-furnace:arcPanel", "slot": "building.inspector", "entry": "ui/panel.json", "behavior": "example-arc-furnace:arcSmelter" },
+    { "id": "example-arc-furnace:arcIframe", "slot": "building.inspector", "entry": "ui/iframe.html", "kind": "iframe", "title": "沙箱仪表", "behavior": "example-arc-furnace:arcSmelter" }
   ]
 }
 ```
@@ -42,6 +44,7 @@ mods/example-arc-furnace/
 - 内容（物品/配方/建筑/分类）仍由 `pack.json` 声明；WASM 只注册行为/系统/命令/UI。
 - 能力默认拒绝；未声明的 `host_inventory_*`、`storage`、`host_emit` 在宿主绑定层失效。
 - `side: client` 只能注册 UI，不能注册 behavior/system/command。
+- iframe UI 使用 `sandbox="allow-scripts"`（不含 `allow-same-origin`）并注入严格 CSP；命令只能通过 `parent.postMessage` 发回宿主校验。
 - 浏览器包需要把 `manifest.json`、`plugin.wasm`、`ui/`、`pack.json` 和内容 JSON 一起打成 zip；内置包放在 `public/plugins/`。
 
 构建与验证：
@@ -52,7 +55,7 @@ pnpm smoke:plugin          # Node 宿主：注册/生产/副产物/命令/UI/存
 pnpm smoke:plugin-server   # 服务端握手：/api/info、simHash 拒绝、welcome 清单
 ```
 
-ABI 与 SDK 细节见 `doc/PLUGIN_SDK.md`，阶段二范围与限制见 `doc/MOD_PLUGIN_PHASE2.md`。
+ABI 与 SDK 细节见 `doc/PLUGIN_SDK.md`，阶段一→阶段二迁移见 `doc/PLUGIN_MIGRATION.md`，阶段二范围与限制见 `doc/MOD_PLUGIN_PHASE2.md`。
 
 ## 目录格式
 

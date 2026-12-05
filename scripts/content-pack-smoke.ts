@@ -51,7 +51,7 @@ const pluginZip = new File([readFileSync('public/plugins/example-arc-furnace.zip
 const parsedPluginZip = await parseContentPackZip(pluginZip)
 assert.equal(parsedPluginZip.plugin?.manifest.id, 'example-arc-furnace', '插件 zip 应解析出 manifest')
 assert.ok((parsedPluginZip.plugin?.wasm?.byteLength ?? 0) > 0, '插件 zip 应解析出 WASM')
-assert.equal(Object.keys(parsedPluginZip.plugin?.panels ?? {}).length, 1, '插件 zip 应解析出声明式面板')
+assert.equal(Object.keys(parsedPluginZip.plugin?.panels ?? {}).length, 2, '插件 zip 应解析出声明式与 iframe 面板')
 
 // 路径穿越必须在解压前被拒绝
 const traversalZip = new File([zipSync({ '../evil.txt': new Uint8Array([1]) })], 'evil.zip', { type: 'application/zip' })

@@ -41,6 +41,10 @@ assert.equal(initialDiagnostics[0]?.status, 'loaded')
 assert.ok(initialDiagnostics[0]?.behaviors.includes('example-arc-furnace:arcSmelter'))
 assert.ok(initialDiagnostics[0]?.commands.includes('example-arc-furnace:purge'))
 assert.ok(initialDiagnostics[0]?.panels.includes('example-arc-furnace:arcPanel'))
+assert.ok(initialDiagnostics[0]?.panels.includes('example-arc-furnace:arcIframe'))
+const behaviorPanels = supervisor.panelsForBehavior('example-arc-furnace:arcSmelter')
+assert.ok(behaviorPanels.some(panel => panel.iframe?.html.includes('postMessage')), 'iframe 面板应加载 sandbox HTML')
+assert.ok(behaviorPanels.some(panel => panel.elements?.some(element => element.type === 'button')), '声明式面板应保留按钮')
 
 // 同一插件包两次装配必须得到相同 simHash
 const second = await PluginSupervisor.create(readPluginDirectoryPackages(modsDir), { content: content.index, gameVersion: '2.0.0', source: 'node-smoke' })

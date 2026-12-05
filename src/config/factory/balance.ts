@@ -67,8 +67,10 @@ export const RESEARCH_UNITS_PER_SLOT = 1
 /** 实验室每级提升的研究速度（Lv1 为 1x，每升 1 级 +15%） */
 export const LAB_RESEARCH_SPEED_PER_LEVEL = 0.15
 
-/** 断线冻结宽限：3 分钟后停止一切资源更新 */
-export const DISCONNECT_FREEZE_SECONDS = 180
+/** 断线冻结宽限：30 秒后服务端停止为该玩家跑 tick，重连时再懒结算 */
+export const DISCONNECT_FREEZE_SECONDS = 30
+/** 离线补算上限：与单机 checkOffline 的 180 秒保持一致 */
+export const OFFLINE_SETTLE_MAX_SECONDS = 180
 
 /** 波次 */
 export const WAVE_BASE_HP = 3000

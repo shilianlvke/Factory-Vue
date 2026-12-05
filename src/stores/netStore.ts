@@ -360,6 +360,12 @@ export const useNetStore = defineStore('net', {
       client?.setPaused(false)
     },
 
+    /** 告诉服务端当前打开的建筑；只为这座建筑下发槽位 progress */
+    setFocusBuilding(buildingId?: string): void {
+      if (!this.enabled) return
+      client?.setFocus(buildingId)
+    },
+
     /** 断开连接（可选择恢复单机存档并刷新页面） */
     disconnect(options: { restoreLocal?: boolean } = {}): void {
       const { restoreLocal = false } = options

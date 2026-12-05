@@ -20,18 +20,26 @@ export interface FactoryScore {
   cycle: number
 }
 
+const SCORE_CACHE_MS = 5000
+const scoreCache = new WeakMap<FactoryAccount, { at: number; score: FactoryScore }>()
+
 export function factoryScoreOf(account: FactoryAccount): FactoryScore {
+  const now = Date.now()
+  const cached = scoreCache.get(account)
+  if (cached && now - cached.at < SCORE_CACHE_MS) return cached.score
   const window = productionWindowOf(account)
   let production = 0
   for (const material of MATERIAL_IDS) {
     production += window.materialRate(material) * basePrice(material)
   }
   const waves = Object.keys(account.wave.clearCounts).map(Number)
-  return {
+  const score = {
     production: Math.round(production * 3600),
     launchCount: account.cycle.launchCount,
     maxWave: waves.length > 0 ? Math.max(...waves) : 0,
     outposts: account.outposts.length,
     cycle: account.cycle.cycle
   }
+  scoreCache.set(account, { at: now, score })
+  return score
 }

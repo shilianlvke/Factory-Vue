@@ -14,10 +14,10 @@ import type { EngineEvent, World } from './types'
 import type { GameCommand } from './commands'
 import { allPlayers, inCurrentCycle, positionKey } from './world'
 import { factoryScoreOf, type FactoryScore } from '@/logic/factory/leaderboard'
-import { diffFactory, type FactoryDelta } from './factoryDelta'
+import { diffFactory, applyFactoryDelta, type FactoryDelta } from './factoryDelta'
 
-/** 协议版本：客户端与服务端不一致时拒绝连接 */
-export const PROTOCOL_VERSION = 3
+/** 协议版本：客户端与服务端不一致时拒绝连接（v4：focus + progress 按需下发） */
+export const PROTOCOL_VERSION = 4
 
 /**
  * 可见性模式
@@ -84,7 +84,17 @@ export interface ResumeMessage {
   t: 'resume'
 }
 
-export type ClientMessage = HelloMessage | CommandMessage | PingMessage | PauseMessage | ResumeMessage
+/**
+ * 告诉服务端当前打开的建筑。
+ * 服务端只为这一座建筑下发槽位 progress，其余槽位只同步状态/库存，
+ * 避免 900 实体时每秒 2000+ 个 progress op。
+ */
+export interface FocusMessage {
+  t: 'focus'
+  buildingId?: string
+}
+
+export type ClientMessage = HelloMessage | CommandMessage | PingMessage | PauseMessage | ResumeMessage | FocusMessage
 
 /* -------------------------------------------------------------------------- */
 /*                                    服务端                                   */
@@ -332,8 +342,17 @@ export const seedPatchState = (state: PatchState, snapshot: WorldSnapshot): void
   state.factory = JSON.parse(JSON.stringify(snapshot.self.factory))
 }
 
+export interface PatchShared {
+  profiles: PlayerPublicProfile[]
+  profilesJson: string
+}
+
 export interface PatchOptions extends SnapshotOptions {
   events?: EngineEvent[]
+  /** 当前打开的建筑 id；只对这座建筑下发槽位 progress */
+  focusBuildingId?: string
+  /** 同一 tick 对所有连接共享的玩家档案，避免每个连接重复算排行榜分数 */
+  shared?: PatchShared
 }
 
 /**
@@ -367,8 +386,8 @@ export const buildPatch = (world: World, viewer: Player, state: PatchState, opti
   if (removed.length > 0) patch.removedPlanets = removed
 
   // —— 玩家档案 ——
-  const profiles = collectPlayerProfiles(world, options.onlinePlayerIds)
-  const profilesJson = JSON.stringify(profiles)
+  const profiles = options.shared?.profiles ?? collectPlayerProfiles(world, options.onlinePlayerIds)
+  const profilesJson = options.shared?.profilesJson ?? JSON.stringify(profiles)
   if (profilesJson !== state.players) {
     patch.players = profiles
     state.players = profilesJson
@@ -401,10 +420,21 @@ export const buildPatch = (world: World, viewer: Player, state: PatchState, opti
 
   // —— 工厂账户：路径级增量，避免整个工厂（含全部槽位）每 tick 重发 ——
   if (state.factory !== null) {
-    const ops = diffFactory(state.factory, viewer.factory)
+    const buildings = viewer.factory.factory.buildings
+    const focusIndex = options.focusBuildingId
+      ? buildings.findIndex(building => building.id === options.focusBuildingId)
+      : -1
+    const ops = diffFactory(state.factory, viewer.factory, {
+      skipSlotProgress: true,
+      keepSlotProgressBuilding: focusIndex >= 0 ? focusIndex : undefined
+    })
     if (ops.length > 0) {
       patch.factory = { ops }
-      state.factory = JSON.parse(JSON.stringify(viewer.factory))
+      // 纯标量 op 直接应用到基线；一旦有数组/对象整段替换，仍用深拷贝，
+      // 避免基线与在线玩家共享引用后漏掉下一次原地修改。
+      const structural = ops.some(op => op.v !== null && typeof op.v === 'object')
+      if (structural) state.factory = JSON.parse(JSON.stringify(viewer.factory))
+      else applyFactoryDelta(state.factory as Record<string, unknown>, { ops })
     }
   } else {
     state.factory = JSON.parse(JSON.stringify(viewer.factory))

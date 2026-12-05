@@ -13,6 +13,7 @@ import { usePrefsStore } from './stores/prefsStore'
 import { useUiStore } from './stores/uiStore'
 import { setupBackgroundRuntime } from './features/background/runtime'
 import { initSaveStorage } from './services/saveStorage'
+import { loadLocalGame, setupGamePersistence } from './services/gamePersistence'
 import { initRouteModeFromEnv } from './config/routeMode'
 
 const app = createApp(App)
@@ -35,10 +36,13 @@ void (async () => {
     console.error('[save] 存档层初始化失败，回退到 localStorage', error)
   }
   const gameStore = useGameStore(pinia)
+  loadLocalGame(gameStore)
   hasLocalSave.value = !gameStore.isUnstartedLocalGame && gameStore.player.planets.length > 0
   // 恢复联机配置但不自动连接：登录页必须由用户点击后才加载游戏
   const netStore = useNetStore(pinia)
   netStore.init()
+  // 单机每 10 秒节流保存；联机进度由服务端负责，不写本地单机存档
+  setupGamePersistence(gameStore, () => !netStore.enabled)
   const prefs = usePrefsStore(pinia)
   prefs.init()
   const ui = useUiStore(pinia)

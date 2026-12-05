@@ -41,6 +41,8 @@ export class OnlineClient {
   private token: string | undefined
   /** 主菜单期间暂停补丁；重连后需要重新告诉服务端 */
   private paused = false
+  /** 当前打开的建筑；服务端只为它下发槽位 progress */
+  private focusBuildingId: string | undefined
 
   constructor(options: OnlineClientOptions) {
     this.options = options
@@ -93,6 +95,7 @@ export class OnlineClient {
           this.options.onWelcome(message)
           // 如果重连发生在主菜单，握手完成后立刻恢复暂停状态
           if (this.paused) this.send({ t: 'pause' })
+          if (this.focusBuildingId) this.send({ t: 'focus', buildingId: this.focusBuildingId })
           break
         case 'snapshot':
           this.options.onSnapshot?.(message)
@@ -169,6 +172,14 @@ export class OnlineClient {
     if (this.paused === paused) return
     this.paused = paused
     this.send({ t: paused ? 'pause' : 'resume' })
+  }
+
+  /** 切换当前打开的建筑；未连接时记录，握手成功后自动补发 */
+  setFocus(buildingId: string | undefined): void {
+    const next = buildingId?.trim() || undefined
+    if (this.focusBuildingId === next) return
+    this.focusBuildingId = next
+    this.send({ t: 'focus', buildingId: next })
   }
 
   get isOpen(): boolean {

@@ -214,6 +214,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         room.pause(playerId)
       } else if (message.t === 'resume') {
         room.resume(playerId)
+      } else if (message.t === 'focus') {
+        room.setFocus(playerId, message.buildingId)
       } else if (message.t === 'hello') {
         sendError('already joined')
       }

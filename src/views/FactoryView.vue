@@ -137,6 +137,7 @@
             <BuildingTile
               v-for="inst in renderedBuildings"
               :key="inst.id"
+              v-memo="[inst.x, inst.y, inst.type, inst.level, inst.enabled, cellSize, selectedSet.has(inst.id), dragTargetIds.has(inst.id)]"
               :building="inst"
               :cell-size="cellSize"
               :selected="selectedSet.has(inst.id)"
@@ -439,6 +440,7 @@
   import FactoryTemplates from '@/components/factory/FactoryTemplates.vue'
   import FactoryToolDialog from '@/components/factory/FactoryToolDialog.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
+  import { useNetStore } from '@/stores/netStore'
   import { useTheme } from '@/composables/useTheme'
   import { BUILDINGS, BUILDING_GROUP, FACTORY_GRID_SIZE, MAX_INSTANCES } from '@/config/factory'
   import { MAX_LEVEL } from '@/config/factory/balance'
@@ -449,6 +451,7 @@
 
   const props = defineProps<{ embedded?: boolean }>()
   const store = useFactoryStore()
+  const netStore = useNetStore()
   const { isDark } = useTheme()
 
   const gridSize = FACTORY_GRID_SIZE
@@ -459,6 +462,22 @@
   const selectedIds = ref<string[]>([])
   const selectedSet = computed(() => new Set(selectedIds.value))
   const selectedBuildings = computed(() => buildings.value.filter(inst => selectedSet.value.has(inst.id)))
+  const panelOpen = ref(false)
+  const activeId = ref<string | null>(null)
+
+  // 联机时只让服务端下发当前打开建筑的槽位进度，其余建筑的 progress 不再每秒传输
+  const focusedBuildingId = computed(() => {
+    if (panelOpen.value && activeId.value) return activeId.value
+    return selectedIds.value.length === 1 ? selectedIds.value[0] : undefined
+  })
+  watch(
+    [focusedBuildingId, () => netStore.enabled],
+    ([id]) => {
+      netStore.setFocusBuilding(id)
+    },
+    { flush: 'post', immediate: true }
+  )
+  onUnmounted(() => netStore.setFocusBuilding(undefined))
   const selectedCells = ref<string[]>([])
   const selectedCellSet = computed(() => new Set(selectedCells.value))
   const selectedCellList = computed(() => {
@@ -550,6 +569,14 @@
   const offset = ref({ x: 0, y: 0 })
   const panning = ref<{ pointerId: number; startX: number; startY: number; originX: number; originY: number } | null>(null)
   const hoverCell = ref<{ x: number; y: number } | null>(null)
+
+  /** 同一个格子内移动不触发整页重渲染 */
+  function setHoverCell(cell: { x: number; y: number } | null): void {
+    const current = hoverCell.value
+    if (current === cell) return
+    if (current && cell && current.x === cell.x && current.y === cell.y) return
+    hoverCell.value = cell
+  }
   const marqueeStart = ref<{ x: number; y: number } | null>(null)
   const marqueeEnd = ref<{ x: number; y: number } | null>(null)
   const marqueeCandidate = ref<string | null>(null)
@@ -974,7 +1001,7 @@
       resetPointer()
       return
     }
-    hoverCell.value = cell
+    setHoverCell(cell)
     const target = buildingMap.value.get(`${cell.x},${cell.y}`) ?? null
 
     // Shift + 拖动：在画布任意位置（包括建筑上）框选
@@ -1008,21 +1035,50 @@
     beginMarquee(cell, null, event)
   }
 
+  let pointerMoveFrame = 0
+  let pendingPointerMove: PointerEvent | null = null
+
+  function cancelPendingPointerMove(): void {
+    if (pointerMoveFrame) cancelAnimationFrame(pointerMoveFrame)
+    pointerMoveFrame = 0
+    pendingPointerMove = null
+  }
+
+  function flushPendingPointerMove(): void {
+    if (!pointerMoveFrame) return
+    cancelAnimationFrame(pointerMoveFrame)
+    pointerMoveFrame = 0
+    const pending = pendingPointerMove
+    pendingPointerMove = null
+    if (pending) applyCanvasPointerMove(pending)
+  }
+
   function onCanvasPointerMove(event: PointerEvent): void {
+    pendingPointerMove = event
+    if (pointerMoveFrame) return
+    pointerMoveFrame = requestAnimationFrame(() => {
+      pointerMoveFrame = 0
+      const pending = pendingPointerMove
+      pendingPointerMove = null
+      if (pending) applyCanvasPointerMove(pending)
+    })
+  }
+
+  function applyCanvasPointerMove(event: PointerEvent): void {
     if (panning.value) {
       applyOffset(panning.value.originX + event.clientX - panning.value.startX, panning.value.originY + event.clientY - panning.value.startY)
       return
     }
     const cell = cellFromEvent(event)
     if (dragState.value) {
-      hoverCell.value = cell
+      setHoverCell(cell)
       if (cell) {
         dragCell.value = cell
         if (cell.x !== dragState.value.anchorX || cell.y !== dragState.value.anchorY) dragState.value.moved = true
       }
       return
     }
-    hoverCell.value = cell
+    setHoverCell(cell)
     if (cell) {
       const inst = buildingMap.value.get(`${cell.x},${cell.y}`)
       if (inst) {
@@ -1041,6 +1097,7 @@
   }
 
   function onCanvasPointerUp(event: PointerEvent): void {
+    flushPendingPointerMove()
     if (panning.value) {
       releasePointer(event)
       panning.value = null
@@ -1149,8 +1206,9 @@
   }
 
   function onCanvasPointerLeave(): void {
+    cancelPendingPointerMove()
     if (!panning.value && !dragState.value) {
-      hoverCell.value = null
+      setHoverCell(null)
       hideBuildingTooltip()
     }
   }
@@ -1182,7 +1240,7 @@
     marqueeCandidate.value = null
     marqueeCandidateCell.value = null
     marqueeMoved.value = false
-    hoverCell.value = null
+    setHoverCell(null)
   }
 
   /* ------------------------------- 状态样式 ------------------------------- */
@@ -1227,8 +1285,6 @@
   /* ------------------------------- 批量操作 ------------------------------- */
   const demolishOpen = ref(false)
   const pendingDemolishIds = ref<string[]>([])
-  const panelOpen = ref(false)
-  const activeId = ref<string | null>(null)
   const batchConfigOpen = ref(false)
 
   function applyBatch(action: 'enable' | 'disable'): void {
@@ -1729,7 +1785,7 @@
   let resizeObserver: ResizeObserver | null = null
 
   onMounted(() => {
-    store.normalize()
+    // 运行时启动时已经 normalize；这里再全表 normalize 会给 900 实体页面增加一次无意义遍历
     store.touchActivity()
     void nextTick(() => {
       resetCanvas()
@@ -1761,6 +1817,7 @@
 
   onUnmounted(() => {
     resizeObserver?.disconnect()
+    cancelPendingPointerMove()
     store.touchActivity()
     detachKeyboard()
   })

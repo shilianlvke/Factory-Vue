@@ -77,14 +77,31 @@
     ctx.globalAlpha = 1
   }
 
-  // draw() 内部读取 buildings / slots / cellSize，自动建立依赖
-  watchEffect(draw)
+  // 1 Hz 仿真会同时改大量槽位状态；合并到每帧最多画一次，避免同一 tick 多次重绘
+  let drawFrame = 0
+  function scheduleDraw(): void {
+    if (drawFrame) return
+    drawFrame = requestAnimationFrame(() => {
+      drawFrame = 0
+      draw()
+    })
+  }
+
+  watchEffect(() => {
+    // 显式建立依赖：只关心会影响状态灯的建筑/槽位字段
+    void props.cellSize
+    for (const inst of props.buildings) {
+      void inst.enabled
+      for (const slot of inst.slots) void slot.status
+    }
+    scheduleDraw()
+  })
 
   let themeObserver: MutationObserver | null = null
 
   onMounted(() => {
     draw()
-    themeObserver = new MutationObserver(() => draw())
+    themeObserver = new MutationObserver(() => scheduleDraw())
     themeObserver.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['data-theme', 'data-accent', 'class', 'style']
@@ -92,6 +109,8 @@
   })
 
   onUnmounted(() => {
+    if (drawFrame) cancelAnimationFrame(drawFrame)
+    drawFrame = 0
     themeObserver?.disconnect()
     themeObserver = null
   })

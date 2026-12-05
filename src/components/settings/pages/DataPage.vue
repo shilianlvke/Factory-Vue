@@ -104,6 +104,8 @@
   import { normalizeBackgroundPrefs, backgroundToPrefs } from '@/features/background/schema'
   import { getImageUrl } from '@/features/background/imageStore'
   import { useGameStore } from '@/stores/gameStore'
+  import { useNetStore } from '@/stores/netStore'
+  import { saveLocalGame } from '@/services/gamePersistence'
   import { useI18n } from '@/composables/useI18n'
   import { decryptData, encryptData } from '@/utils/crypto'
   import { APP_ID } from '@/config/brand'
@@ -117,6 +119,7 @@
 
   const prefs = usePrefsStore()
   const gameStore = useGameStore()
+  const netStore = useNetStore()
   const { t } = useI18n()
 
   const fileInputRef = ref<HTMLInputElement>()
@@ -160,6 +163,9 @@
   async function handleExport(): Promise<void> {
     try {
       isExporting.value = true
+      // 自动保存是 10 秒节流；导出前强制写一次，保证导出的是当前状态
+      if (!netStore.enabled) saveLocalGame(gameStore)
+      else await flushSaveStorage()
       const gameData = saveStorage.getItem(APP_ID)
       const universeData = saveStorage.getItem(`${APP_ID}-universe`)
       if (!gameData) {

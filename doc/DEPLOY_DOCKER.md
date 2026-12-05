@@ -2,7 +2,7 @@
 
 项目使用「Vue 静态前端 + Node.js WebSocket 服务端」一体化镜像，只暴露 **25122** 一个端口。
 
-当前仓库只维护飞牛 fnOS 的 Docker 部署方式，不再提供 Electron、Android、Go 服务端、Gitee Pages、静态 nginx 镜像等部署文件。
+当前仓库只维护飞牛 fnOS 的 Docker 部署方式，不再提供 Electron、Android、Go 服务端、旧版 Pages 静态站点、静态 nginx 镜像等部署文件。
 
 ## 文件说明
 

@@ -1293,7 +1293,7 @@ export default {
     reset: '重置',
     about: '关于',
     community: '社区',
-    gitee: 'Gitee 仓库',
+    github: 'GitHub 仓库',
     qqGroup: 'QQ 交流群',
     privacyPolicy: '隐私协议',
     displaySettings: '显示设置',
@@ -1799,7 +1799,7 @@ export default {
       thirdParty: {
         title: '第三方服务',
         content:
-          '本游戏不接入第三方统计、广告或追踪服务。若您主动配置 WebDAV 云同步，存档会上传到您填写的 WebDAV 服务；若您打开 Gitee Issues 链接，将跳转到第三方网站，适用其隐私政策。'
+          '本游戏不接入第三方统计、广告或追踪服务。若您主动配置 WebDAV 云同步，存档会上传到您填写的 WebDAV 服务；若您打开 GitHub Issues 链接，将跳转到第三方网站，适用其隐私政策。'
       },
       dataControl: {
         title: '您的数据控制权',

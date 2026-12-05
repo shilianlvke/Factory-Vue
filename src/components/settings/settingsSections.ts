@@ -122,7 +122,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     hint: '版本信息、社区与隐私协议。',
     group: '关于',
     icon: Info,
-    keywords: '关于 版本 技术栈 隐私 协议 gitee 仓库 qq 群'
+    keywords: '关于 版本 技术栈 隐私 协议 github 仓库 qq 群'
   }
 ]
 

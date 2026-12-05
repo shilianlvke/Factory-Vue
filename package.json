@@ -4,15 +4,15 @@
   "qq": "1053031064",
   "author": {
     "name": "shilianlvke",
-    "url": "https://gitee.com/shilianlvke"
+    "url": "https://github.com/shilianlvke"
   },
   "repository": {
     "type": "git",
-    "url": "https://gitee.com/shilianlvke/factorio-vue-ts.git"
+    "url": "https://github.com/shilianlvke/Factory-Vue.git"
   },
-  "homepage": "https://gitee.com/shilianlvke/factorio-vue-ts",
+  "homepage": "https://github.com/shilianlvke/Factory-Vue",
   "bugs": {
-    "url": "https://gitee.com/shilianlvke/factorio-vue-ts/issues"
+    "url": "https://github.com/shilianlvke/Factory-Vue/issues"
   },
   "private": true,
   "version": "2.0.0",

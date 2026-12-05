@@ -8,7 +8,7 @@
 
 一个以 Vue 3 + TypeScript 打造的工厂经营与太空探索策略游戏
 
-主仓库：[Gitee](https://gitee.com/shilianlvke/factorio-vue-ts) · QQ 交流群：1053031064
+主仓库：[GitHub](https://github.com/shilianlvke/Factory-Vue) · QQ 交流群：1053031064
 
 [![Vue 3](https://img.shields.io/badge/Vue-3-42b883?style=flat-square&logo=vue.js&logoColor=white)](https://vuejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
@@ -50,7 +50,7 @@
 
 ## 项目简介
 
-**Factorio Vue TS · 联机重构版** 是一款以工厂生产链与星际探索为核心的策略游戏，使用 Vue 3 + TypeScript 实现，由 [shilianlvke](https://gitee.com/shilianlvke) 维护。
+**Factorio Vue TS · 联机重构版** 是一款以工厂生产链与星际探索为核心的策略游戏，使用 Vue 3 + TypeScript 实现，由 [shilianlvke](https://github.com/shilianlvke) 维护。
 
 玩法与数值体系参考了经典工厂经营与太空策略游戏的设计思路，技术架构参考了开源社区的实现；本项目的联机架构、工厂生产、全局市场、星系视图与部署方式均经过大规模重写与扩展。
 
@@ -167,8 +167,8 @@
 ### 克隆与安装
 
 ```bash
-git clone https://gitee.com/shilianlvke/factorio-vue-ts.git
-cd factorio-vue-ts
+git clone https://github.com/shilianlvke/Factory-Vue.git
+cd Factory-Vue
 pnpm install
 ```
 
@@ -228,7 +228,7 @@ PORT=8080 STATIC_DIR=docs DATA_DIR=data pnpm start:server
 
 ```bash
 cd /vol1/docker
-git clone https://gitee.com/shilianlvke/factorio-vue-ts.git factorio
+git clone https://github.com/shilianlvke/Factory-Vue.git factorio
 cd factorio
 
 chmod +x deploy-fnos.sh
@@ -374,7 +374,7 @@ pnpm test
 
 问题与反馈请提交到：
 
-- Gitee：<https://gitee.com/shilianlvke/factorio-vue-ts>
+- GitHub：<https://github.com/shilianlvke/Factory-Vue>
 - QQ 交流群：1053031064
 
 ## 来源、许可与法律声明
@@ -384,8 +384,8 @@ pnpm test
 ### 项目维护
 
 - **项目**：Factorio Vue TS · 联机重构版
-- **维护者**：[shilianlvke](https://gitee.com/shilianlvke)
-- **仓库**：<https://gitee.com/shilianlvke/factorio-vue-ts>
+- **维护者**：[shilianlvke](https://github.com/shilianlvke)
+- **仓库**：<https://github.com/shilianlvke/Factory-Vue>
 
 本项目为独立维护的工厂经营策略游戏，主要包含：
 
@@ -420,7 +420,7 @@ pnpm test
 
 - 游戏内图标为项目定制素材，不包含 **Factorio** 官方美术、图标或标识文件；
 - 图标在生成与整理时已避免复刻任何现有游戏图标、商标与受保护元素，并统一为透明背景 PNG；
-- 如对素材有异议，请通过 [仓库 Issue](https://gitee.com/shilianlvke/factorio-vue-ts/issues) 联系维护者，我们会在收到通知后及时处理。
+- 如对素材有异议，请通过 [仓库 Issue](https://github.com/shilianlvke/Factory-Vue/issues) 联系维护者，我们会在收到通知后及时处理。
 
 ### 商标与官方关系
 
@@ -458,7 +458,7 @@ pnpm test
 
 **Factorio Vue TS · 联机重构版**
 
-维护：[shilianlvke](https://gitee.com/shilianlvke)<br>
+维护：[shilianlvke](https://github.com/shilianlvke)<br>
 QQ 交流群：1053031064
 
 <sub>内测中 · 非官方项目 · 仅限非商业使用 · CC BY-NC 4.0</sub>

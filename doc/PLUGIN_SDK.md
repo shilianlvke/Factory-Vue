@@ -1,0 +1,261 @@
+# 工厂插件 SDK（阶段二）
+
+> 适用：`apiVersion = 1`  
+> 运行时：原生 WebAssembly（浏览器 / Node 共用同步宿主）  
+> 插件目标：`wasm32-unknown-unknown`，不链接 WASI  
+> 示例：`plugins-src/example-arc-furnace`、`mods/example-arc-furnace`
+
+## 1. 快速开始
+
+前置：Rust stable、`wasm32-unknown-unknown` target、Node 20+、pnpm。
+
+```bash
+rustup target add wasm32-unknown-unknown
+pnpm plugin:build
+pnpm smoke:plugin
+pnpm smoke:plugin-server
+```
+
+`pnpm plugin:build` 会：
+
+1. 用 `cargo build --release --target wasm32-unknown-unknown` 编译 `plugins-src/example-arc-furnace`；
+2. 复制 `.wasm` 到 `mods/example-arc-furnace/plugin.wasm`；
+3. 打包 `public/plugins/example-arc-furnace.zip`。
+
+浏览器打开「设置 → 内容包」，确认示例插件为「已加载」；进入工厂，在建筑库的「电弧冶炼」分类建造电弧熔炉。
+
+## 2. 插件包结构
+
+```text
+my-plugin/
+  manifest.json          # 必需：插件身份、能力、入口、UI 声明
+  pack.json              # 可选：阶段一内容包清单
+  categories.json
+  items.json
+  recipes.json
+  buildings.json
+  techs.json
+  locales/zh-CN.json
+  ui/panel.json          # 声明式 UI
+  assets/icons/*.svg
+  plugin.wasm            # 可选：没有 entry 的纯数据插件不需要
+```
+
+- 目录名不必等于插件 id，但建议一致。
+- 内容 ID 必须写成 `my-plugin:localId`；模组内部引用自己的内容可以写短 ID，由内容运行时补命名空间。
+- 插件包不能占用 `core` 命名空间。
+- 浏览器安装 zip 时，`manifest.json`、`pack.json` 必须在 zip 根目录或同一个一级子目录。
+
+## 3. manifest.json
+
+```json
+{
+  "id": "my-plugin",
+  "name": "My Plugin",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "gameVersion": ">=2.0.0",
+  "side": "simulation",
+  "dependencies": [{ "id": "core", "version": ">=2.0.0" }],
+  "loadAfter": ["core"],
+  "capabilities": ["sim:building", "sim:tick", "sim:command", "sim:inventory", "ui:panel", "storage"],
+  "entry": "plugin.wasm",
+  "content": ["categories.json", "items.json", "recipes.json", "buildings.json"],
+  "ui": [
+    {
+      "id": "my-plugin:mainPanel",
+      "slot": "building.inspector",
+      "entry": "ui/panel.json",
+      "titleKey": "ui.my-plugin.mainPanel",
+      "behavior": "my-plugin:myBehavior"
+    }
+  ]
+}
+```
+
+| 字段 | 必需 | 说明 |
+| --- | --- | --- |
+| `id` | 是 | 小写命名空间，建议 `作者.包` 或 `包名`；不能是 `core` |
+| `name` | 是 | 展示名 |
+| `version` | 是 | 语义化版本 |
+| `apiVersion` | 是 | 当前只接受 `1` |
+| `gameVersion` | 否 | 语义化版本范围；缺省不限制 |
+| `side` | 是 | `simulation` / `client` / `both`；`client` 只能注册 UI |
+| `dependencies` | 否 | 依赖插件 id + 可选版本范围 |
+| `loadAfter` | 否 | 仅影响加载顺序，不声明依赖 |
+| `capabilities` | 否 | 能力白名单；默认拒绝 |
+| `entry` | 否 | WASM 入口；纯数据插件省略 |
+| `content` | 否 | 内容文件清单；实际以同目录 `pack.json` 为准 |
+| `ui` | 否 | 声明式 UI；`entry` 必须是包内 JSON |
+
+## 4. 能力
+
+| 能力 | 允许 |
+| --- | --- |
+| `content:write` | 预留；当前内容由 `pack.json` 声明，WASM 不动态注册内容 |
+| `sim:building` | 注册 behavior，接收建筑 tick |
+| `sim:tick` | 注册 system，接收全局 tick |
+| `sim:command` | 注册并执行命令 |
+| `sim:event` | 使用 `host_emit` |
+| `sim:inventory` | 使用 `host_inventory_get/add/remove` |
+| `sim:fluid` | 预留，当前无 host import |
+| `sim:power` | 预留，当前无 host import |
+| `ui:panel` | 注册声明式 UI |
+| `storage` | 使用 `host_state_get/set` 和插件持久化状态 |
+
+未声明的能力在绑定层直接失效：库存 API 返回 0/false，状态 API 拒绝，事件丢弃。`plugin_register` 中注册对应扩展点会被注册表拒绝。
+
+## 5. ABI v1
+
+### 5.1 必需/可选导出
+
+| 导出 | 签名 | 必需 | 说明 |
+| --- | --- | --- | --- |
+| `plugin_api_version` | `() -> i32` | 建议 | 返回 1；存在时宿主校验 |
+| `plugin_input_ptr` | `() -> *mut u8` | 是 | 输入缓冲区指针 |
+| `plugin_input_cap` | `() -> usize` | 是 | 输入缓冲区容量 |
+| `plugin_output_ptr` | `() -> *mut u8` | 是 | 输出缓冲区指针 |
+| `plugin_output_cap` | `() -> usize` | 是 | 输出缓冲区容量 |
+| `plugin_register` | `() -> i32` | 有 `entry` 时是 | 返回注册 JSON 的字节数 |
+| `plugin_init` | `(seed: u32) -> void` | 否 | 加载后初始化；seed 由插件 id + 内容哈希派生 |
+| `plugin_tick` | `(tick: u32, dt_ms: u32) -> i32` | 否 | 全局 system |
+| `plugin_building_tick` | `(id_len: usize, dt_ms: u32, power_permille: u32) -> f64` | 有 behavior 时是 | 返回速度倍率 0–4 |
+| `plugin_recipe_complete` | `(id_len: usize, slot: u32) -> i32` | 否 | 配方完成 |
+| `plugin_command` | `(command_len: usize) -> i32` | 有 command 时是 | 返回负数表示失败 |
+| `plugin_ui_snapshot` | `(id_len: usize) -> i32` | 有 UI 时是 | 返回快照 JSON 字节数 |
+| `plugin_state_ptr` | `() -> *mut u8` | 有存档时是 | 固定状态区指针 |
+| `plugin_state_len` | `() -> usize` | 有存档时是 | 状态区长度，≤ 64 KiB |
+| `plugin_load` | `(len: usize) -> i32` | 有存档时是 | 从输入缓冲区恢复状态 |
+
+`memory` 必须导出。宿主在每次调用后检查内存 ≤ 16 MiB；超过即禁用插件。
+
+### 5.2 输入/输出约定
+
+- 宿主把参数写入 `plugin_input_ptr` 指向的缓冲区，再以长度参数调用导出。
+- `plugin_building_tick` 的输入是建筑实例 id 的 UTF-8 字节；`power_permille` 是 0–1000 的供电比例。
+- `plugin_recipe_complete` 的输入是 `建筑id|槽位|配方id`，`id_part()` 取第一个 `|` 前的内容。
+- `plugin_command` 的输入是 `commandId` 或 `commandId:buildingId`。
+- `plugin_ui_snapshot` 的输入是建筑实例 id。
+- 插件把 JSON/二进制写入 `plugin_output_ptr`，返回实际字节数；宿主最多读取 256 KiB。
+- 插件不得假设输入缓冲区在调用间保持内容；每次调用都可能被覆盖。
+- 示例使用 4096 字节输入、8192 字节输出；宿主只要求容量足够。
+
+### 5.3 Host imports
+
+模块名固定 `env`，只允许以下函数：
+
+```c
+void host_log(const uint8_t* ptr, size_t len);
+int  host_state_get(const uint8_t* key, size_t key_len, uint8_t* out, size_t out_cap);
+void host_state_set(const uint8_t* key, size_t key_len, const uint8_t* value, size_t value_len);
+double host_inventory_get(const uint8_t* item, size_t item_len);
+void host_inventory_add(const uint8_t* item, size_t item_len, double amount);
+int  host_inventory_remove(const uint8_t* item, size_t item_len, double amount);
+uint32_t host_rng_u32(void);
+void host_emit(const uint8_t* event, size_t event_len);
+```
+
+- `host_state_get` 返回写入字节数；`-1` 表示键不存在，`-2` 表示输出容量不足。
+- `host_inventory_add` 的 `amount` 必须 > 0；宿主会拒绝非有限值/超过 1,000,000 的单次写入。
+- `host_inventory_remove` 返回 1 成功、0 失败。
+- `host_rng_u32` 由 `插件 id + tick + 调用序号` 确定性派生；不要使用墙钟或未播种随机。
+- 每个 tick 日志最多 32 条，每条截断到 200 字符。
+- 插件请求任何未列出的 import 会在实例化前失败。
+
+### 5.4 注册 JSON
+
+```json
+{
+  "behaviors": ["my-plugin:myBehavior"],
+  "systems": ["my-plugin:mySystem"],
+  "commands": ["my-plugin:myCommand"],
+  "ui": ["my-plugin:mainPanel"]
+}
+```
+
+- 每个数组 ≤ 128 项，id ≤ 256 字符。
+- 所有 id 必须以 `manifest.id + ":"` 开头。
+- `ui` 中的 id 必须已在 `manifest.ui` 声明。
+- 注册失败会让整个插件进入 `error`，不影响 core。
+
+### 5.5 状态与存档
+
+- 插件把需要持久化的定长状态放在 `plugin_state_ptr/len` 暴露的区域内。
+- 宿主在存档时复制该区域，连同 `host_state_set` 写入的键值一起存入 `pluginData[pluginId]`。
+- 读档时先恢复到输入缓冲区，再调用 `plugin_load(len)`；插件应自行校验长度/版本。
+- 状态区 ≤ 64 KiB；键 ≤ 128 字符，值 ≤ 2048 字符。
+- 插件代码哈希变化时，旧状态被标记为 `orphaned`，不会强行恢复。
+- 卸载插件后 `pluginData` 仍保留，重装同 id/同代码哈希可恢复；UI 会显示 orphaned。
+
+## 6. 声明式 UI
+
+`ui/panel.json`：
+
+```json
+{
+  "id": "my-plugin:mainPanel",
+  "slot": "building.inspector",
+  "title": "My Machine",
+  "description": "状态来自插件快照",
+  "behavior": "my-plugin:myBehavior",
+  "elements": [
+    { "type": "status", "label": "状态", "value": "status" },
+    { "type": "progress", "label": "温度", "value": "temperature", "max": 1.5 },
+    { "type": "kv", "items": [{ "label": "产量", "value": "rate" }] },
+    { "type": "divider" },
+    { "type": "button", "label": "执行", "command": "my-plugin:doThing", "variant": "danger" }
+  ]
+}
+```
+
+可用元素：
+
+| `type` | 字段 |
+| --- | --- |
+| `text` | `text`、`tone`: `muted/default/danger` |
+| `status` | `label`、`value`、`tone`: `ok/warn/danger/muted` |
+| `progress` | `label`、`value`、`max`、`unit` |
+| `kv` | `items[]`: `label`、`value`、`tone` |
+| `button` | `label`、`command`、`args?`、`variant`: `default/outline/danger` |
+| `divider` | 无 |
+
+- `value` 是快照 JSON 的顶层键；数字显示两位小数，字符串原样显示。
+- `PluginInspectorPanel` 按 `store.revision` 缓存快照，一个 revision 只调用一次 `plugin_ui_snapshot`。
+- 按钮调用 `store.pluginCommand(pluginId, command, { ...args, buildingId })`；宿主会校验命令归属。
+- 当前只实现 `building.inspector` 的实际渲染；`factory.sidebar`、`tool.panel`、`overlay`、`settings.section` 已在 schema 中预留，尚未接入页面。
+- 不支持插件自带 HTML/JS、iframe、网络请求。复杂 UI 后续再评估 sandbox iframe。
+
+## 7. 联机与安全
+
+- 服务端和客户端各自加载同一插件；握手比较 `simHash`、`uiHash` 和插件清单。
+- `simHash` 覆盖 `side != client` 且成功加载的 WASM 插件（id/version/codeHash/side）。
+- UI-only 插件只进入 `uiHash`，不阻塞联机。
+- 服务端环境变量：
+  - `FACTORY_DISABLED_PLUGINS=a,b`：强制禁用；
+  - `FACTORY_PLUGIN_ALLOWLIST=a,b`：非空时只加载列表内插件；
+  - `FACTORY_SAFE_MODE=1`：只加载纯数据插件，禁用所有 WASM。
+- allowlist 按插件 id，不校验签名/发布者；正式生态需要补签名与哈希白名单。
+- ZIP 包限制：≤ 512 个文件、解压后 ≤ 32 MiB、WASM ≤ 4 MiB、UI ≤ 256 KiB，拒绝绝对路径和 `..`。
+
+## 8. 调试
+
+1. 设置 → 内容包：查看插件状态、能力、codeHash、最近 tick 耗时、调用次数、最近日志。
+2. 插件失败时状态为「错误」，`disabledReason` 显示原因；core 与其他插件继续运行。
+3. 浏览器内置示例来自 `${BASE_URL}plugins/example-arc-furnace.zip`；外部包从设置页导入。
+4. 本地开发：`pnpm dev --host 127.0.0.1`，默认端口以终端输出为准。
+5. 服务端调试：`pnpm build:node-server && node dist-server/main.js`（具体端口见 `server/main.ts`）。
+
+## 9. 已知限制
+
+- 同步 WASM 宿主无法硬中断无限循环；只能在一个导出返回后按 4 ms 预算禁用插件。
+- 没有 Worker/Wasmtime/QuickJS；没有 WASI、文件、网络、DOM。
+- 没有 `host_register_item/recipe/building`；内容必须走 `pack.json`。
+- 没有 iframe UI、签名校验、插件市场、自动更新。
+- `sim:fluid`、`sim:power` 是预留能力，尚无 host API。
+
+## 10. 版本策略
+
+- `apiVersion` 不兼容时拒绝加载。
+- `plugin_api_version` 存在时与宿主 `PLUGIN_API_VERSION` 比较。
+- ABI v1 内只做向后兼容扩展；新增导出/import 必须同时升级文档和 smoke 测试。
+- 插件代码哈希变化会使旧存档状态进入 orphaned，不会静默迁移。

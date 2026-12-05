@@ -8,6 +8,7 @@ import { contentMetaOf, getActiveContent } from '@/content/active'
 import { sanitizeFactoryAccount } from '@/content/saveCompat'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
 import type { GlobalMarketState } from '@/logic/factory/globalMarket'
+import { getActivePlugins } from '@/plugins/active'
 
 /** 存档格式版本（v2：记录内容包哈希，可迁移 v1） */
 export const STATE_VERSION = 2
@@ -70,7 +71,15 @@ export const createState = (options: CreateStateOptions = {}): ServerState => {
 }
 
 /** 序列化（落盘用） */
-export const serializeState = (state: ServerState): string => JSON.stringify(state)
+export const serializeState = (state: ServerState): string => {
+  const plugins = getActivePlugins()
+  if (plugins) {
+    for (const player of Object.values(state.players)) {
+      if (player.factory?.factory) plugins.captureState(player.factory.factory)
+    }
+  }
+  return JSON.stringify(state)
+}
 
 /** 反序列化（带版本校验，失败返回 null） */
 export const parseState = (raw: string): ServerState | null => {
@@ -95,6 +104,7 @@ export const parseState = (raw: string): ServerState | null => {
       else {
         sanitizeFactoryAccount(player.factory, getActiveContent())
         normalizeFactoryAccount(player.factory)
+        if (player.factory.factory) getActivePlugins()?.restoreState(player.factory.factory)
       }
     }
     return parsed

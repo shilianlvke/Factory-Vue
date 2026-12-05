@@ -22,8 +22,15 @@ export interface ContentHandshake {
   packs: Array<{ id: string; version: string }>
 }
 
-/** 协议版本：客户端与服务端不一致时拒绝连接（v5：内容包哈希握手） */
-export const PROTOCOL_VERSION = 5
+/** 插件清单：联机握手时比对模拟插件；UI-only 插件不阻塞进入 */
+export interface PluginHandshake {
+  simHash: string
+  uiHash?: string
+  plugins: Array<{ id: string; version: string; codeHash: string; side: string }>
+}
+
+/** 协议版本：客户端与服务端不一致时拒绝连接（v6：插件 simHash 握手） */
+export const PROTOCOL_VERSION = 6
 
 /**
  * 可见性模式
@@ -64,6 +71,12 @@ export interface HelloMessage {
   contentHash?: string
   /** 当前客户端已装配的内容包清单（用于不一致时给出可读提示） */
   contentPacks?: Array<{ id: string; version: string }>
+  /** 内容 + 模拟插件的联合哈希 */
+  simHash?: string
+  /** 仅 UI 插件的独立哈希，不参与服务端拒绝 */
+  uiHash?: string
+  /** 客户端模拟插件清单 */
+  plugins?: Array<{ id: string; version: string; codeHash: string; side: string }>
 }
 
 /** 派发命令 */
@@ -158,6 +171,8 @@ export interface WelcomeMessage {
   snapshot: WorldSnapshot
   /** 服务端当前内容包清单；客户端应在进入世界前核对 */
   content?: ContentHandshake
+  /** 服务端当前模拟插件清单 */
+  plugins?: PluginHandshake
 }
 
 /** 从主菜单恢复时的全量快照（不重新认证、不换令牌） */

@@ -113,6 +113,6 @@ export function loadServerContent(options: { contentDir?: string } = {}): NodeCo
   const contentDir = resolve(options.contentDir ?? process.env.CONTENT_DIR ?? 'mods')
   const warnings: ContentValidationIssue[] = []
   const bundles = readModsDirectory(contentDir).filter(bundle => bundle.manifest.id !== CORE_PACK_ID)
-  const index = createContentIndex(bundles)
+  const index = createContentIndex(bundles, { allowExternalBehaviors: true })
   return { index, packs: index.packs, warnings }
 }

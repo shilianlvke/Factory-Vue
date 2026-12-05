@@ -1,0 +1,27 @@
+{
+  "id": "example-arc-furnace:arcPanel",
+  "slot": "building.inspector",
+  "title": "电弧熔炉状态",
+  "description": "炉温由插件 WASM 维护，面板只读取宿主快照。",
+  "behavior": "example-arc-furnace:arcSmelter",
+  "elements": [
+    { "type": "status", "label": "炉况", "value": "status" },
+    { "type": "progress", "label": "炉温", "value": "temperature", "max": 1.5 },
+    { "type": "progress", "label": "环境温度", "value": "ambient", "max": 1 },
+    {
+      "type": "kv",
+      "items": [
+        { "label": "速度倍率", "value": "speed" },
+        { "label": "炉渣库存", "value": "slag" },
+        { "label": "本 tick 插件耗时", "value": "tickMs", "tone": "muted" }
+      ]
+    },
+    { "type": "divider" },
+    {
+      "type": "button",
+      "label": "紧急泄压",
+      "command": "example-arc-furnace:purge",
+      "variant": "danger"
+    }
+  ]
+}

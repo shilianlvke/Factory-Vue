@@ -13,6 +13,7 @@ import { WebSocketServer } from 'ws'
 import type { WebSocket } from 'ws'
 import type { Locale } from '@/locales'
 import { PROTOCOL_VERSION } from '@/core/protocol'
+import { getActivePlugins } from '@/plugins/active'
 import type { ClientMessage, ServerMessage, VisibilityMode } from '@/core/protocol'
 import { contentMetaOf, getActiveContent } from '@/content/active'
 import { Room } from './room'
@@ -106,6 +107,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       sendJson(res, 200, {
         protocolVersion: PROTOCOL_VERSION,
         content: contentMetaOf(getActiveContent()),
+        plugins: getActivePlugins()?.simulationPlugins() ?? [],
+        simHash: getActivePlugins()?.simHash,
         gameSpeed: state.gameSpeed,
         visibility: room.visibility,
         players: room.playerCount,
@@ -199,6 +202,23 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           return
         }
 
+        const serverPlugins = getActivePlugins()
+        if (serverPlugins && message.simHash !== serverPlugins.simHash) {
+          const clientIds = new Set((message.plugins ?? []).map(plugin => plugin.id))
+          const serverList = serverPlugins.simulationPlugins()
+          const serverIds = new Set(serverList.map(plugin => plugin.id))
+          const missing = serverList.filter(plugin => !clientIds.has(plugin.id)).map(plugin => plugin.id)
+          const extra = (message.plugins ?? []).filter(plugin => !serverIds.has(plugin.id)).map(plugin => plugin.id)
+          const detail = [
+            missing.length ? `客户端缺少插件：${missing.join(', ')}` : '',
+            extra.length ? `客户端多出插件：${extra.join(', ')}` : '',
+            !missing.length && !extra.length ? '插件版本或代码哈希不一致' : ''
+          ].filter(Boolean).join('；')
+          sendError(`plugin mismatch${detail ? `（${detail}）` : ''}`)
+          connection.close('plugin mismatch')
+          return
+        }
+
         try {
           const result = await room.join(
             { name: message.name, password: message.password, token: message.token, locale: message.locale },
@@ -218,7 +238,10 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             tick: room.tickCount,
             serverTime: Date.now(),
             snapshot: result.snapshot,
-            content: serverContent
+            content: serverContent,
+            plugins: serverPlugins
+              ? { simHash: serverPlugins.simHash, uiHash: serverPlugins.uiHash, plugins: serverPlugins.simulationPlugins() }
+              : undefined
           })
           console.log(`[server] ${result.account.name}(${result.player.id}) 加入，在线 ${room.onlineCount} 人`)
         } catch (error) {

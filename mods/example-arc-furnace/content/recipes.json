@@ -1,0 +1,14 @@
+[
+  {
+    "id": "arcSmeltOre",
+    "name": "电弧冶炼铁板",
+    "nameKey": "recipe.example-arc-furnace.arcSmeltOre",
+    "icon": "ironPlate",
+    "category": "arcSmelting",
+    "inputs": [{ "item": "core:ironOre", "amount": 2 }],
+    "outputs": [{ "item": "core:ironPlate", "amount": 1 }],
+    "duration": 2,
+    "power": 100,
+    "unlock": { "type": "always" }
+  }
+]

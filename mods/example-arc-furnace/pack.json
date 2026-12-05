@@ -1,0 +1,16 @@
+{
+  "id": "example-arc-furnace",
+  "name": "Example Arc Furnace",
+  "version": "1.0.0",
+  "schemaVersion": 1,
+  "gameVersion": ">=2.0.0",
+  "loadAfter": ["core"],
+  "content": [
+    "content/categories.json",
+    "content/items.json",
+    "content/recipes.json",
+    "content/buildings.json"
+  ],
+  "locales": ["locales/zh-CN.json"],
+  "assets": ["assets/icons"]
+}

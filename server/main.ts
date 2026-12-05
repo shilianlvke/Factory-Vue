@@ -16,6 +16,9 @@
  *   COMMAND_RATE_LIMIT=30       每秒每人命令上限
  *   TICK_MS=1000          tick 间隔
  *   AUTOSAVE_MS=30000     自动存档间隔
+ *   FACTORY_DISABLED_PLUGINS=a,b  服务端禁用插件
+ *   FACTORY_PLUGIN_ALLOWLIST=a,b  非空时只允许列表内插件（官方房间）
+ *   FACTORY_SAFE_MODE=1   只加载纯数据插件，禁用所有 WASM 行为
  */
 import { networkInterfaces } from 'node:os'
 import { resolve } from 'node:path'
@@ -24,16 +27,50 @@ import { startServer } from './app'
 import { setRouteMode } from '@/config/routeMode'
 import type { VisibilityMode } from '@/core/protocol'
 import { loadServerContent } from './contentNode'
+import { readPluginDirectoryPackages } from './pluginNode'
 import { setActiveContent } from '@/content/active'
+import { setActivePlugins } from '@/plugins/active'
+import { PluginSupervisor } from '@/plugins/supervisor'
 
 const env = process.env
 // 航线距离口径：legacy（默认）/ v2（方案 C）
 setRouteMode(env.ROUTE_DISTANCE_MODE)
 
 // 内容包必须在任何游戏逻辑/存档读取之前装配。
-const loadedContent = loadServerContent()
+const modsDir = resolve(env.CONTENT_DIR ?? 'mods')
+const loadedContent = loadServerContent({ contentDir: modsDir })
 setActiveContent(loadedContent.index)
 console.log(`[content] 已加载内容包：${loadedContent.packs.map(pack => `${pack.id}@${pack.version}`).join(', ')}（hash=${loadedContent.index.hash}）`)
+
+// 插件在内容之后、世界状态读取之前加载；坏插件只禁用自己。
+// FACTORY_PLUGIN_ALLOWLIST 非空时作为官方房间白名单：未列出插件不进入服务端模拟。
+const pluginAllowlist = (env.FACTORY_PLUGIN_ALLOWLIST ?? '')
+  .split(',')
+  .map(id => id.trim())
+  .filter(Boolean)
+const pluginPackages = readPluginDirectoryPackages(modsDir).filter(
+  pkg => pluginAllowlist.length === 0 || pluginAllowlist.includes(pkg.manifest.id)
+)
+if (pluginAllowlist.length > 0) {
+  console.log(`[plugin] allowlist 已启用：${pluginAllowlist.join(', ')}`)
+}
+const pluginSupervisor = await PluginSupervisor.create(pluginPackages, {
+  content: loadedContent.index,
+  gameVersion: '2.0.0',
+  source: 'server',
+  safeMode: env.FACTORY_SAFE_MODE === '1',
+  disabledPlugins: (env.FACTORY_DISABLED_PLUGINS ?? '')
+    .split(',')
+    .map(id => id.trim())
+    .filter(Boolean)
+})
+setActivePlugins(pluginSupervisor)
+const pluginErrors = pluginSupervisor.errorsList()
+console.log(
+  `[plugin] 已加载 ${pluginSupervisor.pluginIds().length} 个插件，simHash=${pluginSupervisor.simHash}` +
+    (pluginErrors.length ? `，${pluginErrors.length} 个错误` : '')
+)
+for (const error of pluginErrors) console.warn(`[plugin] ${error}`)
 
 const num = (value: string | undefined, fallback: number): number => {
   const parsed = Number(value)

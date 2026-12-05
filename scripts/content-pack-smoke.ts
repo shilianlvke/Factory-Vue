@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { zipSync } from 'fflate'
 import type { MaterialId } from '@/types/factory'
 import { setActiveContent } from '@/content/active'
 import {
@@ -42,6 +43,19 @@ const zipBytes = readFileSync('public/content-packs/example-pack.zip')
 const zipFile = new File([zipBytes], 'example-pack.zip', { type: 'application/zip' })
 const parsedZip = await parseContentPackZip(zipFile)
 assert.equal(createContentIndex([parsedZip.bundle]).hash, withExample.hash, 'zip 导入结果应与目录加载一致')
+
+// 浏览器插件包：同一 zip 解析出 manifest/WASM/声明式面板
+const pluginZip = new File([readFileSync('public/plugins/example-arc-furnace.zip')], 'example-arc-furnace.zip', {
+  type: 'application/zip'
+})
+const parsedPluginZip = await parseContentPackZip(pluginZip)
+assert.equal(parsedPluginZip.plugin?.manifest.id, 'example-arc-furnace', '插件 zip 应解析出 manifest')
+assert.ok((parsedPluginZip.plugin?.wasm?.byteLength ?? 0) > 0, '插件 zip 应解析出 WASM')
+assert.equal(Object.keys(parsedPluginZip.plugin?.panels ?? {}).length, 1, '插件 zip 应解析出声明式面板')
+
+// 路径穿越必须在解压前被拒绝
+const traversalZip = new File([zipSync({ '../evil.txt': new Uint8Array([1]) })], 'evil.zip', { type: 'application/zip' })
+await assert.rejects(parseContentPackZip(traversalZip), /非法路径/, 'zip 路径穿越应被拒绝')
 
 // 数据补丁：按稳定 ID 合并，不影响其它字段
 const patched: ContentPackBundle = {
@@ -151,4 +165,4 @@ assert.equal(migrated!.content?.hash, withExample.hash, '迁移后应补写当�
 
 // 回到 core，避免影响后续同进程测试
 setActiveContent(createContentIndex())
-console.log('内容包冒烟通过：core、example、补丁、非法包拒绝、示例熔炉生产、旧存档清洗、服务端 v1 迁移')
+console.log('内容包冒烟通过：core、example、插件 zip、补丁、非法包/路径穿越拒绝、示例熔炉生产、旧存档清洗、服务端 v1 迁移')

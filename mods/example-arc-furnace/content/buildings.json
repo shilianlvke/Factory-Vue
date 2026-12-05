@@ -1,0 +1,16 @@
+[
+  {
+    "id": "arcFurnace",
+    "name": "电弧熔炉",
+    "nameKey": "building.example-arc-furnace.arcFurnace",
+    "description": "用高温电弧直接熔化矿石的自定义机器。炉温越高，生产越快；每完成一次冶炼会排出少量炉渣。",
+    "behavior": "example-arc-furnace:arcSmelter",
+    "categories": ["arcSmelting"],
+    "cost": { "core:ironPlate": 20, "core:copperPlate": 10, "core:stone": 20 },
+    "powerPerSlot": 120,
+    "speed": 1,
+    "moduleSlots": false,
+    "unlock": { "type": "always" },
+    "icon": "arcFurnace"
+  }
+]

@@ -16,9 +16,14 @@ import { setupBackgroundRuntime } from './features/background/runtime'
 import { initSaveStorage } from './services/saveStorage'
 import { loadLocalGame, setupGamePersistence } from './services/gamePersistence'
 import { initRouteModeFromEnv } from './config/routeMode'
-import { bootstrapBrowserContent } from './content/loaderBrowser'
+import { bootstrapBrowserContent, installedPluginPackages } from './content/loaderBrowser'
 import { setActiveContent } from './content/active'
+import { getActiveContent } from './content/active'
 import { provideContent } from './content/vue'
+import { loadBuiltinPlugin } from './plugins/loaderBrowser'
+import { PluginSupervisor } from './plugins/supervisor'
+import { setActivePlugins } from './plugins/active'
+import { readDisabledPlugins } from './plugins/preferences'
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -35,11 +40,23 @@ initRouteModeFromEnv()
 
 void (async () => {
   try {
-    const activeContent = await bootstrapBrowserContent()
+    const builtin = await loadBuiltinPlugin()
+    const activeContent = await bootstrapBrowserContent(builtin ? [builtin.bundle] : [])
     setActiveContent(activeContent)
+    const packages = builtin ? [builtin.plugin, ...(await installedPluginPackages())] : await installedPluginPackages()
+    const supervisor = await PluginSupervisor.create(packages, {
+      content: activeContent,
+      gameVersion: '2.0.0',
+      source: 'browser',
+      disabledPlugins: readDisabledPlugins()
+    })
+    setActivePlugins(supervisor)
+    const errors = supervisor.errorsList()
+    if (errors.length) console.warn('[plugin] 部分插件未加载', errors)
     provideContent(app, activeContent)
   } catch (error) {
     console.error('[content] 内容包初始化失败，使用 core', error)
+    provideContent(app, getActiveContent())
   }
   try {
     await initSaveStorage()

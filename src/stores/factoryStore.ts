@@ -344,6 +344,10 @@ export const useFactoryStore = defineStore('factory', {
       return dispatchCommand({ type: 'factory.power.priority', order }).ok
     },
 
+    pluginCommand(pluginId: string, commandId: string, args?: Record<string, unknown>) {
+      return dispatchCommand({ type: 'factory.plugin.command', pluginId, commandId, args })
+    },
+
     batchBuilding(buildingType: BuildingId, action: 'clearSlots' | 'enable' | 'disable') {
       return dispatchCommand({ type: 'factory.building.batch', buildingType, action }).ok
     },

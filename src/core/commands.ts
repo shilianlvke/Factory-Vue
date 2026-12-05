@@ -26,6 +26,7 @@ import type { FreeFleetEventType } from '@/logic/factory/factions'
 import * as factoryActions from '@/logic/factory/actions'
 import { spyScanCooldownMultiplier } from '@/logic/factory/ships'
 import * as globalMarket from '@/logic/factory/globalMarket'
+import { getActivePlugins } from '@/plugins/active'
 
 /** 星图扫描：同一恒星系的冷却时间 */
 export const GALAXY_SCAN_COOLDOWN_MS = 10 * 60 * 1000
@@ -114,6 +115,8 @@ export type GameCommand =
   | { type: 'factory.research.cancel'; instanceId: string; slotIndex: number }
   | { type: 'factory.research.infinite'; id: InfiniteResearchId }
   | { type: 'factory.launch'; selection: LaunchSelection }
+  // 插件命令：插件校验参数与前置条件后，经受控 Host API 修改状态
+  | { type: 'factory.plugin.command'; pluginId: string; commandId: string; args?: Record<string, unknown> }
 
 /** 命令成功 */
 export interface CommandSuccess {
@@ -419,6 +422,12 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       return succeed()
     }
     /* ---------------------------------- 工厂 ---------------------------------- */
+    case 'factory.plugin.command': {
+      const plugins = getActivePlugins()
+      if (!plugins) return fail('errors.pluginUnavailable')
+      const result = plugins.runCommand(player.factory.factory, command.pluginId, command.commandId, command.args)
+      return result.ok ? succeed() : fail(result.reason ?? 'errors.requirementsNotMet')
+    }
     case 'factory.build': {
       const inst = factoryActions.buildBuildingAccount(player.factory, command.buildingType, command.level ?? 1, command.x, command.y)
       return inst ? succeed() : fail('errors.requirementsNotMet')

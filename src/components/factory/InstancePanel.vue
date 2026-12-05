@@ -308,6 +308,9 @@
         </div>
       </div>
 
+      <!-- 插件声明式检查器：只读快照 + 命令 -->
+      <PluginInspectorPanel v-if="instance && pluginBehavior" :instance="instance" :behavior="pluginBehavior" />
+
       <!-- 模块 -->
       <div v-if="def.moduleSlots" class="mt-4 space-y-2">
         <div class="flex items-center justify-between">
@@ -363,6 +366,7 @@
   import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
   import { Progress } from '@/components/ui/progress'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
+  import PluginInspectorPanel from '@/components/factory/PluginInspectorPanel.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { BUILDINGS } from '@/content/gameContent'
   import { MATERIALS, MINEABLE, FLUIDS } from '@/content/gameContent'
@@ -387,6 +391,10 @@
   const isMiner = computed(() => Boolean(def.value.yieldPerSlot))
   const isVent = computed(() => def.value.id === 'ventValve')
   const isPowerPlant = computed(() => Boolean(def.value.powerSlots))
+  const pluginBehavior = computed(() => {
+    const behavior = def.value.behavior
+    return behavior && !behavior.startsWith('core:') ? behavior : undefined
+  })
   const powerMachineLabel = computed(() => def.value.powerSlots === 'steamTurbine' ? '汽轮机' : '蒸汽机')
   const powerMachineIcon = computed(() => def.value.powerSlots ?? 'steamEngine')
   const installedPowerMachines = computed(() =>

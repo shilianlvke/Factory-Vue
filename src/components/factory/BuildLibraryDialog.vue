@@ -81,23 +81,48 @@
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import MaterialToken from '@/components/factory/MaterialToken.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
+  import { useContent } from '@/content/vue'
+  import { getActivePlugins } from '@/plugins/active'
   import { BUILDINGS, BUILDING_GROUP, MAX_INSTANCES, TECH_MAP } from '@/content/gameContent'
   import { MATERIALS } from '@/content/gameContent'
   import type { BuildingId, MaterialId } from '@/types/factory'
 
   const store = useFactoryStore()
+  const content = useContent()
   const open = defineModel<boolean>('open', { default: false })
   const props = defineProps<{ cells: Array<{ x: number; y: number }> }>()
   const emit = defineEmits<{ build: [type: BuildingId] }>()
 
-  const groupOrder = ['采掘', '冶炼', '制造', '电力', '科研', '军事', '物流', '特殊']
+  const coreGroupOrder = ['采掘', '冶炼', '制造', '电力', '科研', '军事', '物流', '特殊']
   const activeGroup = ref('采掘')
   const hovered = ref<BuildingId | null>(null)
 
+  /** 内容包新增的建筑没有内置分组时，按建筑分类名生成分组页签。 */
+  const groupOrder = computed(() => {
+    const extra: string[] = []
+    for (const id of Object.keys(BUILDINGS) as BuildingId[]) {
+      if (BUILDING_GROUP[id] !== '特殊') continue
+      const categoryId = BUILDINGS[id]?.categories?.[0]
+      if (!categoryId) continue
+      const name = content.categoryName[categoryId] ?? content.categoryName[categoryId.replace(/^core:/, '')] ?? categoryId
+      if (!coreGroupOrder.includes(name) && !extra.includes(name)) extra.push(name)
+    }
+    return [...coreGroupOrder, ...extra]
+  })
+
   const groups = computed(() =>
-    groupOrder
+    groupOrder.value
       .map(name => {
-        const items = Object.values(BUILDINGS).filter(building => (BUILDING_GROUP[building.id] ?? '特殊') === name)
+        const items = Object.values(BUILDINGS).filter(building => {
+          const behavior = building.behavior
+          if (behavior && !behavior.startsWith('core:') && getActivePlugins()?.behaviorAvailable(behavior) === false) return false
+          const coreGroup = BUILDING_GROUP[building.id] ?? '特殊'
+          if (coreGroup !== '特殊') return coreGroup === name
+          const categoryId = building.categories?.[0]
+          if (!categoryId) return name === '特殊'
+          const categoryName = content.categoryName[categoryId] ?? content.categoryName[categoryId.replace(/^core:/, '')] ?? categoryId
+          return categoryName === name
+        })
         return { name, items, icon: items[0]?.id ?? 'assembler' }
       })
       .filter(group => group.items.length > 0)

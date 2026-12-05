@@ -1,6 +1,6 @@
 # 阶段二：模组插件化改造计划（新机器 / 新机制 / 新 UI）
 
-> 状态：规划稿，未开始实现  
+> 状态：核心已实现并进入回归；实施记录与未完成项见第 15 节
 > 前置：`doc/CONTENT_PACK_PHASE1.md` 全部退出标准完成  
 > 目标：在内容包之上引入沙箱化行为插件，让模组可以新增机器、全局机制和 UI，同时保持确定性、联机一致性和服务端权威。  
 > 原则：先数据、后行为；先声明式、后代码；先单机、后联机；先官方验证、后开放生态。
@@ -30,7 +30,7 @@
         ↓
 PluginSupervisor（发现、依赖、加载、启停、错误隔离）
         ↓
-PluginHost（浏览器 Worker / Node Wasmtime）
+WasmPluginInstance（浏览器 / Node 共用 WebAssembly + 白名单 host imports）
         ↓ host ABI + capabilities
 ExtensionRegistry（behavior / system / command / ui）
         ↓
@@ -41,10 +41,10 @@ ContentIndex（阶段一）+ GameEngine（阶段二 hook）
 
 关键分层：
 
-- `PluginHost` 只负责执行与资源限制，不理解工厂业务。
+- `WasmPluginInstance` 只负责执行与资源限制，不理解工厂业务；当前是同步宿主，不是 Worker/Wasmtime。
 - `ExtensionRegistry` 把插件注册的行为、系统、UI 挂到引擎和界面扩展点。
 - `GameEngine` 仍然是唯一模拟权威；插件通过受控 API 读写，不直接持有核心状态。
-- UI 插件不直接 import Vue 组件，由宿主渲染或 iframe 承载。
+- UI 插件不直接 import Vue 组件，由宿主用声明式 schema 渲染。
 
 ## 3. 插件包格式
 
@@ -106,55 +106,49 @@ mymod/
 
 插件 ID、内容 ID、行为 ID、UI ID 全部命名空间化，禁止无前缀 ID。
 
-## 4. Host ABI v0
+## 4. Host ABI v1
 
-ABI 分“控制面”和“热路径”：
+阶段二实际冻结 ABI v1。ABI 分“控制面”和“热路径”：
 
 - 控制面：注册、初始化、存档、UI 声明，使用 JSON/MessagePack，调用频率低。
-- 热路径：建筑 tick、配方完成、状态读写，尽量使用共享内存/typed array 或批量调用，禁止每物品一次 JSON 序列化。
+- 热路径：建筑 tick、配方完成、状态读写，使用固定输入/输出缓冲，禁止每物品一次 JSON 序列化。
 
 ### 4.1 插件导出
 
 | 导出 | 时机 | 用途 |
 | --- | --- | --- |
-| `plugin_register(host)` | 内容冻结前 | 注册内容、behavior、system、command、UI |
-| `plugin_init(seed)` | 内容冻结后 | 初始化插件状态 |
-| `plugin_tick(tick)` | 每个全局 tick | 全局机制 |
-| `plugin_building_tick(instance, dt)` | 建筑 tick | 自定义机器行为 |
-| `plugin_recipe_complete(instance, slot, recipe)` | 配方完成 | 特殊产出/副作用 |
-| `plugin_event(event)` | 事件总线 | 研究完成、波次、市场等 |
-| `plugin_save() -> bytes` | 存档 | 序列化插件状态 |
-| `plugin_load(bytes)` | 读档 | 恢复插件状态 |
-| `plugin_shutdown()` | 卸载/关闭 | 清理资源 |
+| `plugin_register() -> i32` | 内容冻结前 | 返回注册 JSON，声明 behavior/system/command/UI |
+| `plugin_init(seed: u32)` | 加载完成后 | 初始化插件状态；种子由 content hash 派生 |
+| `plugin_tick(tick: u32, dt_ms: u32)` | 每个全局 tick | 全局机制 |
+| `plugin_building_tick(id_len: usize, dt_ms: u32, ratio_permille: u32) -> f64` | 建筑 tick | 自定义机器行为，返回速度倍率 |
+| `plugin_recipe_complete(id_len: usize, slot: u32) -> i32` | 配方完成 | 特殊产出/副作用 |
+| `plugin_command(command_len: usize) -> i32` | 命令 | 自定义命令；负数表示失败 |
+| `plugin_ui_snapshot(id_len: usize) -> i32` | UI 读取 | 返回只读 JSON 快照到输出缓冲 |
+| `plugin_state_ptr() -> *mut u8` / `plugin_state_len() -> usize` | 存档 | 暴露固定状态区 |
+| `plugin_load(len: usize) -> i32` | 读档 | 从输入缓冲恢复状态 |
 
-导出名和参数在 ABI v1 冻结；后续只做向后兼容扩展。
+未使用的可选导出可以省略；`plugin_register`、`plugin_state_ptr/len` 是示例插件使用的核心导出。当前没有 `plugin_shutdown`、`plugin_event` 导出，事件通过 `host_emit` 记录。
 
 ### 4.2 Host 导入
 
 | Host API | 能力 | 说明 |
 | --- | --- | --- |
-| `host_register_item` | `content:write` | 注册物品/流体 |
-| `host_register_recipe` | `content:write` | 注册配方 |
-| `host_register_building` | `content:write` | 注册建筑定义 |
-| `host_register_behavior` | `sim:building` | 注册机器行为 |
-| `host_register_system` | `sim:tick` | 注册全局系统 |
-| `host_register_command` | `sim:command` | 注册命令 |
-| `host_register_ui` | `ui:panel` | 注册声明式 UI |
-| `host_query_*` | 只读 | 查询内容、库存、建筑、科技 |
-| `host_state_get/set` | `storage` | 插件命名空间状态 |
-| `host_rng_u32` | 无 | 确定性随机 |
-| `host_log` | 无 | 限流日志 |
-| `host_emit_event` | `sim:event` | 发出自定义事件 |
-| `host_inventory_*` | `sim:inventory` | 受控库存读写 |
-| `host_fluid_*` | `sim:fluid` | 受控流体读写 |
-| `host_power_*` | `sim:power` | 受控电力读写 |
+| `host_log(ptr, len)` | 无 | 限流日志 |
+| `host_state_get(key_ptr, key_len, out_ptr, out_cap)` | `storage` | 插件命名空间状态读取 |
+| `host_state_set(key_ptr, key_len, value_ptr, value_len)` | `storage` | 插件命名空间状态写入 |
+| `host_inventory_get(item_ptr, item_len) -> f64` | `sim:inventory` | 查询库存 |
+| `host_inventory_add(item_ptr, item_len, amount)` | `sim:inventory` | 受控库存增加 |
+| `host_inventory_remove(item_ptr, item_len, amount) -> i32` | `sim:inventory` | 受控库存扣除 |
+| `host_rng_u32() -> u32` | 无 | 确定性随机 |
+| `host_emit(event_ptr, event_len)` | `sim:event` | 记录自定义事件 |
 
 约束：
 
-- 插件只拿句柄/ID，不拿 JavaScript 对象引用。
+- 插件只拿 ID/字节缓冲，不拿 JavaScript 对象引用。
 - 所有写操作经过宿主校验；不能直接改 `FactoryAccount`。
-- `host_rng_u32` 由服务端种子驱动；禁止插件自带未播种随机。
-- `host_log` 限流；日志进入插件诊断面板。
+- `host_rng_u32` 由 `插件 ID + tick + 调用序号` 派生，禁止插件自带未播种随机。
+- 未声明对应能力的导入在绑定层直接 no-op/拒绝。
+- 当前**未实现** `host_register_item/recipe/building`、`host_fluid_*`、`host_power_*`；内容仍由阶段一声明式 `pack.json` 提供。这是阶段二的明确设计边界，不是“注册式内容 ABI”。
 
 ## 5. 新机器
 
@@ -290,24 +284,19 @@ register_system("mymod:weather", {
 
 ### 7.2 两级 UI
 
-**Level 1：声明式 schema（默认）**
+**Level 1：声明式 schema（当前已实现）**
 
 宿主提供安全组件白名单：
 
 - 文本、数值、进度条、状态灯
-- 下拉、开关、滑块、按钮
-- 表格、列表、物品槽、流体槽
-- 标签页、折叠块
+- 键值对、按钮、分隔线
+- 只读快照数据绑定；按钮通过命令派发
 
 插件只输出 JSON schema 和数据绑定；宿主用现有 Vue 组件渲染。优点：主题一致、可访问性/键盘/触控由宿主保证、无 XSS。
 
-**Level 2：sandbox iframe（复杂 UI）**
+**Level 2：sandbox iframe（未实现）**
 
-- 插件提供 HTML/JS bundle，运行在 `sandbox="allow-scripts"` iframe。
-- 只能通过 `postMessage` RPC 读取宿主提供的快照、派发命令。
-- 禁止访问父页面 DOM、Cookie、localStorage；CSP 限制网络。
-- 宿主提供主题 token、尺寸约束、关闭/焦点管理。
-- iframe 崩溃不影响游戏主界面。
+计划用于复杂 UI：`sandbox="allow-scripts"`、`postMessage` RPC、CSP 限制网络。当前阶段二不交付 iframe 宿主，也不接受插件自带 HTML/JS。
 
 ### 7.3 UI 与状态
 
@@ -318,19 +307,18 @@ register_system("mymod:weather", {
 
 ## 8. 运行时选择
 
-### 8.1 WASM 优先
+### 8.1 当前实现
 
-- 浏览器：Web Worker + 原生 WebAssembly；不使用 WASI 网络/文件能力。
-- 服务端：Wasmtime / Wazero / Extism 一类可计量运行时；同一 `.wasm` 二进制。
-- 宿主实现两套（浏览器 JS host、Node host），共用 ABI 一致性测试。
-- 计量：内存上限、fuel/epoch 中断、单 tick CPU 预算、日志限流、状态大小上限。
+- 浏览器与 Node 共用 `WasmPluginInstance`，使用原生 `WebAssembly` 同步执行；同一个 `.wasm` 二进制。
+- 插件编译目标 `wasm32-unknown-unknown`，不链接 WASI；请求未授权 import 会在实例化前拒绝。
+- 资源限制：WASM ≤ 4 MiB、线性内存 ≤ 16 MiB、单次调用 ≤ 4 ms、每 tick ≤ 4096 次调用、每 tick 日志 ≤ 32 条、状态 ≤ 64 KiB。
+- 单次调用超时只能在函数返回后判定，**无法中断 WASM 内部无限循环**；这是当前同步宿主的已知硬限制。
+- 浏览器与服务端复用同一套 TypeScript 宿主逻辑；Node 侧没有 Wasmtime/Wazero。
 
-### 8.2 JS 脚本（可选）
+### 8.2 后续可选
 
-- 通过 QuickJS 编译到 WASM，在 Worker 中运行；与 WASM 共用 Host ABI。
-- 适合轻量模组和快速原型；不作为服务端唯一安全边界。
-- 禁止 `eval` 之外的逃逸；无 DOM、无网络、无文件系统。
-- 若生态不需要，可延后到阶段二后半段。
+- 评估 Worker/进程隔离 + fuel/epoch 硬中断，以补齐无限循环防护。
+- 评估 QuickJS/WASM 脚本运行时；不作为当前阶段范围。
 
 ### 8.3 不支持
 
@@ -364,75 +352,66 @@ register_system("mymod:weather", {
 
 ## 10. 安全
 
-- 能力默认拒绝；安装时展示权限；服务端可强制 allowlist。
-- 插件包签名/哈希；官方房间默认只允许签名插件。
-- ZIP 路径穿越、解压炸弹、超大资源、SVG 脚本、HTML 注入全部拦截。
-- WASM 只暴露白名单 host imports；不提供 WASI 文件/网络。
-- UI iframe sandbox + CSP；禁止父页面 DOM 访问。
-- 插件异常隔离：崩溃/超时只禁用该插件，不拖垮房间；保留错误报告和禁用原因。
-- 资源配额：每插件内存、fuel、每 tick 调用次数、状态大小、实体数量、日志速率。
+- 能力默认拒绝；安装时展示权限；服务端可用 `FACTORY_PLUGIN_ALLOWLIST` 强制 allowlist。
+- 当前**未实现**插件包签名/哈希白名单；allowlist 按插件 id，不验证发布者签名。
+- ZIP 路径穿越、解压炸弹、超大资源、SVG 脚本、HTML 注入全部拦截；WASM 只暴露白名单 host imports，不提供 WASI 文件/网络。
+- UI 只用声明式 schema；不使用 iframe，也不执行插件 HTML/JS。
+- 插件异常隔离：崩溃/超时/超内存只禁用该插件，不拖垮房间；保留错误报告和禁用原因。
+- 资源配额：每插件 WASM/内存、单次调用时间、每 tick 调用次数、状态大小、日志速率。
 
-## 11. 实施阶段
+## 11. 实施阶段与状态
 
-### M0 ABI 原型
+### M0 ABI 原型（已实现，设计有调整）
 
-- 一个最小 WASM 插件：注册一个物品、一个配方、一个 behavior。
-- 浏览器 Worker 与 Node 宿主都能加载，输出一致的内容哈希。
-- 不接 UI，不接联机。
+- 最小 WASM 插件注册 behavior/system/command/UI；内容（物品/配方/建筑/分类）仍由阶段一 `pack.json` 声明。
+- 浏览器与 Node 宿主都能加载，输出一致的内容哈希。
 
-**退出**：同一 `.wasm` 在两端注册出相同内容。
+**实现说明**：没有实现 `host_register_item/recipe/building`。这是有意的“声明式内容 + WASM 行为”边界；插件内容 ID 仍全部命名空间化。
 
-### M1 插件宿主与生命周期
+### M1 插件宿主与生命周期（已实现）
 
 - `PluginSupervisor`：manifest、依赖、加载顺序、启停、错误隔离。
 - 能力校验、版本校验、代码哈希。
-- 插件诊断页：已加载、错误、资源使用、禁用原因。
+- 插件诊断页：已加载、错误、资源使用、禁用原因、最近日志。
 
-**退出**：坏插件不会阻止 `core` 启动；依赖缺失有明确错误。
+**验证**：坏插件不会阻止 `core` 启动；依赖缺失有明确错误。
 
-### M2 新机器
+### M2 新机器（已实现）
 
-- `register_behavior`、`onBuildingTick`、`onRecipeComplete`。
-- 机器状态命名空间与存档。
-- 示例 `example-arc-furnace` 跑通单机。
+- `register_behavior`、`plugin_building_tick`、`plugin_recipe_complete`。
+- 机器状态命名空间与存档；示例 `example-arc-furnace` 跑通浏览器与 Node。
+- 离线大步长使用指数温度收敛，避免旧版 `dt` 截断。
 
-**退出**：示例机器能生产、耗电、存档、读档、离线结算。
+**验证**：示例机器能生产、耗电、存档、读档；浏览器已实际建造并看到炉温/炉渣/泄压面板。
 
-### M3 新机制
+### M3 新机制（已实现）
 
-- 全局 system hooks、事件总线、自定义命令。
+- 全局 system hooks、确定性随机、自定义命令。
 - 命令校验、服务端分发、UI 调用链路。
-- 示例全局机制（如环境/天气）跑通。
+- 示例环境温度系统与 `purge` 命令跑通。
 
-**退出**：插件机制在单机与服务端行为一致。
+### M4 新 UI（声明式已实现，iframe 未实现）
 
-### M4 新 UI
+- 声明式 UI schema 宿主；`building.inspector` 扩展点。
+- 主题、键盘、触控、错误边界沿用现有组件。
+- iframe 沙箱延期，不在本阶段范围。
 
-- 声明式 UI schema 宿主；`building.inspector`、`tool.panel` 扩展点。
-- iframe 沙箱（可选，但至少完成一个复杂面板原型）。
-- 主题、键盘、触控、错误边界。
-
-**退出**：示例插件面板可操作机器并显示实时状态。
-
-### M5 联机
+### M5 联机（已实现）
 
 - `simHash` / `uiHash` 握手。
 - 服务端加载插件、客户端匹配/拒绝。
-- UI-only 插件、官方规则集、排行榜限制。
+- UI-only 插件不进入 `simHash`；服务端 allowlist 可强制官方房间规则。
 
-**退出**：内容/插件不一致无法进入；一致时多人协同正常。
+### M6 SDK（已交付 Rust 示例与文档，JS 运行时未实现）
 
-### M6 SDK 与 JS（可选）
+- `doc/PLUGIN_SDK.md`、`plugins-src/example-arc-furnace`。
+- `pnpm plugin:build`、`pnpm smoke:plugin`、`pnpm smoke:plugin-server`。
+- 未提供 `mod create/validate/pack/dev` 一体化 CLI 和 QuickJS。
 
-- Rust/AssemblyScript/C++ SDK 包装。
-- QuickJS 运行时与同一 ABI。
-- `mod create`、`mod validate`、`mod pack`、`mod dev` 工具。
-- 示例、API 文档、迁移指南。
+### M7 加固（部分完成）
 
-### M7 加固
-
-- fuzz、资源耗尽、恶意包、确定性回放、性能基准。
-- ABI v1 冻结；后续只做兼容扩展。
+- ZIP/WASM/UI 体积与数量上限、路径穿越、重复 ID、坏插件隔离、能力门控、allowlist。
+- 未完成：WASM 无限循环硬中断、签名校验、1000 建筑压力基准、完整 fuzz。
 
 ## 12. 测试与验收
 
@@ -482,20 +461,67 @@ register_system("mymod:weather", {
 
 回滚策略：
 
-- `plugins.enabled` 总开关；关闭后按纯 `core` 内容启动。
-- `plugins.safeMode`：只加载签名插件，禁用所有 behavior/system。
-- 每个插件独立启停；坏插件可单独禁用。
+- 每个插件独立启停；坏插件可单独禁用，禁用后其建筑不再显示、不再耗电。
+- 服务端 `FACTORY_DISABLED_PLUGINS` 强制禁用；`FACTORY_SAFE_MODE=1` 只加载纯数据插件。
+- 设置页“内容包”可卸载外部插件包；内置示例可禁用，但不可重复安装覆盖。
 - 阶段二上线前保留阶段一内容包回滚路径。
 
 ## 14. 阶段二退出标准
 
-- [ ] 一个示例 WASM 插件能新增机器、配方、分类，并在单机生产。
-- [ ] 同一插件能在 Node 服务端运行，浏览器/服务端结果一致。
-- [ ] 插件可注册全局机制和自定义命令。
-- [ ] 插件可注册声明式 UI 面板，复杂 UI 可用 sandbox iframe。
-- [ ] 插件状态可存档/读档；卸载后可 orphaned 恢复。
-- [ ] `simHash` 联机握手生效；不一致拒绝，UI-only 插件不阻塞联机。
-- [ ] 插件崩溃、超时、超内存、无限循环均被隔离。
-- [ ] 官方示例、SDK、API 文档、迁移指南齐全。
-- [ ] 性能、确定性、安全性测试通过。
-- [ ] 阶段一的所有验收项仍然通过。
+- [x] 阶段一的所有验收项仍然通过。
+- [x] 一个示例 WASM 插件能新增机器、配方、分类，并在单机生产。
+- [ ] 同一插件能在 Node 服务端运行，浏览器/服务端结果一致（Node 已加载与握手，尚未逐 tick 对拍）。
+- [x] 插件可注册全局机制和自定义命令。
+- [ ] 插件可注册声明式 UI 面板，复杂 UI 可用 sandbox iframe（声明式已完成，iframe 未实现）。
+- [x] 插件状态可存档/读档；卸载后可 orphaned 恢复。
+- [x] `simHash` 联机握手生效；不一致拒绝，UI-only 插件不阻塞联机。
+- [ ] 插件崩溃、超时、超内存、无限循环均被隔离（前三项已隔离，无限循环无法硬中断）。
+- [ ] 官方示例、SDK、API 文档、迁移指南齐全（示例、SDK/API 文档已交付，迁移指南未单列）。
+- [ ] 性能、确定性、安全性测试通过（已有 smoke 与浏览器链路，未做压力/模糊测试）。
+
+## 15. 实施记录
+
+### 15.1 已落地
+
+- 插件契约与能力：`src/plugins/schema.ts`、`src/plugins/registry.ts`。
+- WASM 宿主：`src/plugins/wasmHost.ts`，浏览器/Node 共用，白名单 imports、内存/调用/日志预算。
+- 监督器：`src/plugins/supervisor.ts`，依赖排序、错误隔离、启停、扩展注册、插件存档、`simHash`/`uiHash`。
+- 浏览器包加载：`src/plugins/loaderBrowser.ts`、`src/content/loaderBrowser.ts`（zip 内 `manifest.json`/`plugin.wasm`/`ui`，IndexedDB）。
+- Node 加载：`server/pluginNode.ts`（`mods/*/manifest.json`，路径越界保护）。
+- 引擎 hook：`src/logic/factory/engine.ts`（system tick、建筑 tick、配方完成、电力需求）。
+- 命令：`factory.plugin.command` 进入现有命令分发。
+- 联机：协议 v6、`simHash`/`uiHash`、Hello/Welcome 插件清单、服务端 allowlist/禁用/安全模式。
+- 存档：`pluginData[pluginId]` 捕获/恢复；代码哈希不匹配标记 orphaned，不强行恢复。
+- UI：`PluginInspectorPanel.vue` 声明式面板；设置页插件诊断、启停、日志、包管理。
+- 示例：`plugins-src/example-arc-furnace`、`mods/example-arc-furnace`、`public/plugins/example-arc-furnace.zip`。
+- 脚本：`scripts/plugin-build.ts`、`scripts/plugin-smoke.ts`、`scripts/plugin-server-smoke.ts`。
+
+### 15.2 与计划偏差
+
+1. **内容注册**：ABI 没有 `host_register_item/recipe/building`；物品/配方/建筑/分类仍由阶段一 JSON 内容包声明。WASM 只注册 behavior/system/command/UI。这样内容哈希、校验、存档兼容全部复用阶段一，代价是“纯代码插件”不能动态造内容。
+2. **运行时**：没有 Worker/Wasmtime；使用同步 WebAssembly。调用返回后才能检查 4ms 预算，WASM 内部死循环会卡住主线程。
+3. **UI**：只实现声明式 schema，没有 iframe HTML/JS 宿主。
+4. **安全**：allowlist 按 ID，不做签名/发布者校验；`FACTORY_SAFE_MODE` 只加载无 `entry` 的纯数据插件。
+5. **SDK**：交付 Rust 示例与构建脚本，没有 `mod create/validate/pack/dev` 一体化 CLI，也没有 QuickJS。
+
+### 15.3 验证命令
+
+```powershell
+pnpm run typecheck
+pnpm run build
+pnpm test
+pnpm run test:factory
+pnpm run plugin:build
+pnpm run smoke:plugin
+pnpm run smoke:plugin-server
+```
+
+浏览器手工链路：设置 → 内容包确认 `example-arc-furnace` 已加载 → 建造电弧熔炉 → 选择“电弧冶炼铁板” → 建太阳能供电 → 观察炉温/炉渣/泄压面板 → 导出/导入存档。
+
+### 15.4 后续建议
+
+- P0：为 WASM 增加 Worker/epoch 或 fuel 硬中断，避免恶意/错误插件卡死主线程。
+- P1：服务端签名/哈希 allowlist；官方房间只允许签名包。
+- P1：插件状态 schemaVersion 迁移策略与 orphaned 数据管理 UI。
+- P2：声明式 UI 扩展更多组件；复杂面板再评估 iframe。
+- P2：`mod` CLI、AssemblyScript SDK、逐 tick 浏览器/Node 对拍。

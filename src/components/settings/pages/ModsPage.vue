@@ -41,11 +41,46 @@
       </div>
     </SettingsCard>
 
-    <SettingsCard title="加载顺序" hint="core 固定第一；其它包按 manifest.dependencies 与 loadAfter 拓扑排序。">
+    <SettingsCard title="行为插件" hint="WASM 行为插件由宿主隔离加载；坏插件只禁用自己，core 仍可启动。">
+      <SettingRow title="联合哈希" :desc="`simHash ${pluginSnapshot.simHash || '—'} · uiHash ${pluginSnapshot.uiHash || '—'}`">
+        <SettingsButton size="sm" variant="ghost" @click="refresh">刷新</SettingsButton>
+      </SettingRow>
+      <div class="mods-list">
+        <div v-for="plugin in pluginSnapshot.plugins" :key="plugin.pluginId" class="mods-item">
+          <div class="mods-item-main">
+            <div class="mods-item-title">
+              {{ plugin.name }}
+              <span class="mods-badge">{{ plugin.pluginId }}@{{ plugin.version }}</span>
+              <span class="mods-badge" :class="plugin.status === 'loaded' ? 'is-on' : 'is-off'">{{ statusLabel(plugin.status) }}</span>
+            </div>
+            <p class="mods-item-desc">
+              {{ plugin.side }} · {{ plugin.behaviors.length }} 行为 · {{ plugin.systems.length }} 系统 ·
+              {{ plugin.commands.length }} 命令 · {{ plugin.panels.length }} 面板
+              <span v-if="plugin.codeHash"> · code {{ plugin.codeHash }}</span>
+            </p>
+            <p v-if="plugin.error" class="mods-item-desc is-error">{{ plugin.error }}</p>
+            <p v-else-if="plugin.lastTickMs !== undefined" class="mods-item-desc">
+              最近 tick {{ plugin.lastTickMs.toFixed(2) }}ms · 调用 {{ plugin.calls }} 次
+            </p>
+            <p v-if="plugin.logs?.length" class="mods-item-desc">日志：{{ plugin.logs.join(' / ') }}</p>
+          </div>
+          <div class="mods-item-actions">
+            <SettingsButton size="sm" variant="ghost" @click="togglePlugin(plugin)">
+              {{ plugin.status === 'disabled' ? '启用' : '禁用' }}
+            </SettingsButton>
+          </div>
+        </div>
+        <p v-if="!pluginSnapshot.plugins.length" class="mods-empty">当前没有行为插件，只有内容包。</p>
+      </div>
+      <p v-if="pluginSnapshot.orphaned.length" class="mods-note">
+        存档中保留了未安装插件的状态：{{ pluginSnapshot.orphaned.join(', ') }}。重新安装同 codeHash 的插件后可恢复。
+      </p>
+    </SettingsCard>
+
+    <SettingsCard title="加载顺序" hint="core 固定第一；内容包按 manifest.dependencies 与 loadAfter 拓扑排序，插件再按自身依赖排序。">
       <p class="mods-note">
-        阶段一允许新增物品、配方、建筑参数、科技、分类、图标和本地化。新增建筑只能复用
-        core:crafter、core:miner、core:extractor、core:power、core:lab、core:logistics、core:defense、core:silo、core:vent
-        这些行为原型。
+        阶段二允许插件注册 WASM 建筑行为、全局系统、命令和声明式 UI。原生 Node 插件、WASI 文件/网络、
+        直接 DOM 访问和客户端权威模拟均被拒绝。
       </p>
     </SettingsCard>
   </div>
@@ -58,6 +93,9 @@
   import SettingRow from '../ui/SettingRow.vue'
   import SettingsButton from '../ui/SettingsButton.vue'
   import { useContent } from '@/content/vue'
+  import { getActivePlugins } from '@/plugins/active'
+  import { setPluginDisabled } from '@/plugins/preferences'
+  import type { PluginDiagnostic, PluginRuntimeSnapshot, PluginStatus } from '@/plugins/schema'
   import {
     installPackFromFile,
     listInstalledPacks,
@@ -68,6 +106,7 @@
 
   const content = useContent()
   const packs = ref<InstalledContentPack[]>([])
+  const pluginSnapshot = ref<PluginRuntimeSnapshot>({ plugins: [], simHash: '', uiHash: '', tick: 0, orphaned: [] })
   const fileInput = ref<HTMLInputElement>()
   const installing = ref(false)
   const error = ref('')
@@ -75,9 +114,22 @@
   async function refresh(): Promise<void> {
     try {
       packs.value = await listInstalledPacks()
+      pluginSnapshot.value = getActivePlugins()?.runtimeSnapshot() ?? { plugins: [], simHash: '', uiHash: '', tick: 0, orphaned: [] }
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : String(cause)
     }
+  }
+
+  function statusLabel(status: PluginStatus): string {
+    if (status === 'loaded') return '已加载'
+    if (status === 'disabled') return '已禁用'
+    return '错误'
+  }
+
+  function togglePlugin(plugin: PluginDiagnostic): void {
+    setPluginDisabled(plugin.pluginId, plugin.status !== 'disabled')
+    toast.info(plugin.status === 'disabled' ? '已启用插件，正在重新载入' : '已禁用插件，正在重新载入')
+    window.location.reload()
   }
 
   function pickFile(): void {
@@ -92,7 +144,9 @@
     installing.value = true
     error.value = ''
     try {
-      const result = await installPackFromFile(file)
+      const installedIds = new Set(packs.value.map(pack => pack.id))
+      const builtinIds = content.packs.map(pack => pack.id).filter(id => !installedIds.has(id))
+      const result = await installPackFromFile(file, builtinIds)
       if (!result.ok) {
         error.value = result.issues.map(issue => `${issue.code}: ${issue.message}`).join('\n')
         return
@@ -167,6 +221,12 @@
   }
   .mods-badge.is-off {
     color: #f0a35e;
+  }
+  .mods-badge.is-on {
+    color: #73d39b;
+  }
+  .mods-item-desc.is-error {
+    color: #ff9d9d;
   }
   .mods-item-actions {
     display: flex;

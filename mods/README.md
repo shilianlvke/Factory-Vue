@@ -3,7 +3,56 @@
 `mods/` 下的每个一级子目录是一个数据型内容包，服务端启动时按目录名扫描并加载；
 浏览器可在「设置 → 内容包」中导入打包后的 `.zip` 或单文件 `.json`。
 
-阶段一不执行任何第三方 JavaScript、WASM 或原生代码，内容包只能提供数据。
+阶段一内容包不执行第三方 JavaScript、WASM 或原生代码，只能提供数据。
+阶段二起，带 `manifest.json` 的目录是**插件包**：可以附带 `plugin.wasm` 与声明式 UI，但仍不加载插件自带 JS/HTML。
+
+## 插件包（阶段二）
+
+```text
+mods/example-arc-furnace/
+  manifest.json          # 插件契约：id/version/capabilities/entry/ui
+  pack.json              # 阶段一内容包清单
+  categories.json
+  items.json
+  recipes.json
+  buildings.json
+  locales/zh-CN.json
+  ui/panel.json          # 声明式 UI schema
+  assets/icons/*.svg
+  plugin.wasm            # wasm32-unknown-unknown，无 WASI
+```
+
+`manifest.json` 关键字段：
+
+```json
+{
+  "id": "example-arc-furnace",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "side": "simulation",
+  "capabilities": ["sim:building", "sim:tick", "sim:command", "sim:inventory", "ui:panel", "storage"],
+  "entry": "plugin.wasm",
+  "ui": [
+    { "id": "example-arc-furnace:arcPanel", "slot": "building.inspector", "entry": "ui/panel.json", "behavior": "example-arc-furnace:arcSmelter" }
+  ]
+}
+```
+
+- 插件内容 ID、behavior/system/command/UI ID 必须使用 `manifest.id` 命名空间。
+- 内容（物品/配方/建筑/分类）仍由 `pack.json` 声明；WASM 只注册行为/系统/命令/UI。
+- 能力默认拒绝；未声明的 `host_inventory_*`、`storage`、`host_emit` 在宿主绑定层失效。
+- `side: client` 只能注册 UI，不能注册 behavior/system/command。
+- 浏览器包需要把 `manifest.json`、`plugin.wasm`、`ui/`、`pack.json` 和内容 JSON 一起打成 zip；内置包放在 `public/plugins/`。
+
+构建与验证：
+
+```bash
+pnpm plugin:build          # cargo 编译示例并复制 wasm、打包 public/plugins/example-arc-furnace.zip
+pnpm smoke:plugin          # Node 宿主：注册/生产/副产物/命令/UI/存档/simHash/坏插件
+pnpm smoke:plugin-server   # 服务端握手：/api/info、simHash 拒绝、welcome 清单
+```
+
+ABI 与 SDK 细节见 `doc/PLUGIN_SDK.md`，阶段二范围与限制见 `doc/MOD_PLUGIN_PHASE2.md`。
 
 ## 目录格式
 

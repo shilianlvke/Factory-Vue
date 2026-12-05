@@ -58,6 +58,7 @@ import { MATERIALS, MINEABLE } from '@/content/gameContent'
 import { RECIPE_MAP, RECIPES } from '@/content/gameContent'
 import { TECH_MAP } from '@/content/gameContent'
 import { equipmentEffects } from './equipment'
+import { getActivePlugins } from '@/plugins/active'
 
 /** 引擎外部上下文 */
 export interface FactoryContext {
@@ -1198,6 +1199,8 @@ export function slotPowerDemand(state: PlanetFactory, inst: BuildingInstance, sl
 /** 整座建筑的有效电力需求（只统计当前真正需要电的槽位） */
 export function buildingPowerDemand(state: PlanetFactory, inst: BuildingInstance): number {
   if (!inst.enabled) return 0
+  const behavior = BUILDINGS[inst.type]?.behavior
+  if (behavior && !behavior.startsWith('core:') && getActivePlugins()?.behaviorAvailable(behavior) === false) return 0
   let demand = 0
   for (const slot of inst.slots) demand += slotPowerDemand(state, inst, slot)
   return demand
@@ -1540,6 +1543,10 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
   const ratio = demand > 0 ? Math.min(1, supplied / demand) : 1
   state.powerRatio = ratio
 
+  // 插件全局系统与自定义建筑行为；必须在电力结算后、配方推进前执行。
+  const pluginRuntime = getActivePlugins()
+  pluginRuntime?.beforeTick(state, ctx, dt, ratio)
+
   // 只有光伏盈余进入蓄电阵列；火电/核电未调度不产生“免费盈余”
   if (accCap > 0) {
     const panelUsed = Math.max(0, power.solar.used - storageUsed)
@@ -1634,13 +1641,16 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
 
   // 4~5. 配方槽位推进
   // 收集可生产槽位，按「物品 → 配方」配给顺序排序；同一 tick 内先结算高优先配方。
-  const recipeSlots: Array<{ inst: BuildingInstance; slot: Slot; recipe: RecipeDef; order: number }> = []
+  const recipeSlots: Array<{ inst: BuildingInstance; slot: Slot; recipe: RecipeDef; order: number; slotIndex: number }> = []
   let slotOrder = 0
   for (const inst of state.buildings) {
     if (!inst.enabled) continue
     const def = BUILDINGS[inst.type]
     if (!def.categories.length) continue
-    for (const slot of inst.slots) {
+    // 自定义行为未加载对应插件时，建筑保留但不运行，避免静默退化成 core 配方机。
+    if (def.behavior && !def.behavior.startsWith('core:') && !pluginRuntime?.behaviorAvailable(def.behavior)) continue
+    for (let slotIndex = 0; slotIndex < inst.slots.length; slotIndex += 1) {
+      const slot = inst.slots[slotIndex]!
       if (!slot.recipeId) {
         slot.status = 'idle'
         continue
@@ -1650,16 +1660,25 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
         slot.status = 'idle'
         continue
       }
-      recipeSlots.push({ inst, slot, recipe, order: slotOrder++ })
+      recipeSlots.push({ inst, slot, recipe, order: slotOrder++, slotIndex })
     }
   }
   recipeSlots.sort(
     (a, b) => recipePriorityScore(a.recipe, priorityRanks) - recipePriorityScore(b.recipe, priorityRanks) || a.order - b.order
   )
 
-  for (const { inst, slot, recipe } of recipeSlots) {
+  for (const { inst, slot, recipe, slotIndex } of recipeSlots) {
     const def = BUILDINGS[inst.type]
     const speedMult = inst.coalMode ? 1 : ratio
+    let pluginSpeed = 1
+    if (def.behavior && !def.behavior.startsWith('core:')) {
+      const multiplier = pluginRuntime?.buildingSpeed(def.behavior, inst.id)
+      if (multiplier === undefined) {
+        slot.status = 'idle'
+        continue
+      }
+      pluginSpeed = multiplier
+    }
     if (!inst.coalMode && speedMult <= 0) {
       slot.status = 'undervolt'
       continue
@@ -1678,15 +1697,17 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
       if (tryProduce(state, inst, slot, recipe, cap, produced, consumed, fluidLimit)) {
         slot.progress = 0
         slot.status = 'running'
+        pluginRuntime?.afterRecipe(state, inst.id, slotIndex, recipe.id, produced)
       }
       continue
     }
-    slot.progress += (slotSpeed(inst, recipe, ctx, state, speedContext) * speedMult * dt) / recipe.time
+    slot.progress += (slotSpeed(inst, recipe, ctx, state, speedContext) * speedMult * pluginSpeed * dt) / recipe.time
     if (slot.progress >= 1) {
       slot.progress = 1
       if (tryProduce(state, inst, slot, recipe, cap, produced, consumed, fluidLimit)) {
         slot.progress = 0
         slot.status = 'running'
+        pluginRuntime?.afterRecipe(state, inst.id, slotIndex, recipe.id, produced)
       }
     } else {
       slot.status = 'running'

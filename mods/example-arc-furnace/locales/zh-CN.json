@@ -1,0 +1,7 @@
+{
+  "category.example-arc-furnace.arcSmelting": "电弧冶炼",
+  "item.example-arc-furnace.arcSlag": "电弧炉渣",
+  "recipe.example-arc-furnace.arcSmeltOre": "电弧冶炼铁板",
+  "building.example-arc-furnace.arcFurnace": "电弧熔炉",
+  "ui.example-arc-furnace.arcPanel": "电弧熔炉状态"
+}

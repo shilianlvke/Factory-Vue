@@ -115,6 +115,13 @@ export interface ContentIndex {
   text(key: string, locale?: string): string | undefined
 }
 
+export interface ContentLoadOptions {
+  /** 插件宿主注册的自定义建筑行为；只允许已加载插件声明的前缀 */
+  allowedBehaviors?: string[]
+  /** 允许外部包声明命名空间化的行为；未加载插件的建筑会在引擎中跳过 */
+  allowExternalBehaviors?: boolean
+}
+
 export class ContentValidationError extends Error {
   readonly issues: ContentValidationIssue[]
 
@@ -151,6 +158,10 @@ const ALLOWED_BUILDING_BEHAVIORS = new Set([
   'core:silo',
   'core:vent'
 ])
+
+function allowedBehaviorSet(options: ContentLoadOptions = {}): Set<string> {
+  return new Set([...ALLOWED_BUILDING_BEHAVIORS, ...(options.allowedBehaviors ?? [])])
+}
 
 const ICON_EXTENSIONS = ['png', 'svg', 'webp', 'jpg', 'jpeg', 'avif', 'gif'] as const
 
@@ -338,7 +349,9 @@ function validateBundle(
   bundle: ContentPackBundle,
   packIds: Set<string>,
   ids: { items: Set<string>; recipes: Set<string>; buildings: Set<string>; techs: Set<string>; categories: Set<string> },
-  locales: Record<string, Record<string, string>>
+  locales: Record<string, Record<string, string>>,
+  allowedBehaviors: Set<string> = ALLOWED_BUILDING_BEHAVIORS,
+  allowExternalBehaviors = false
 ): ContentValidationResult {
   const issues: ContentValidationIssue[] = []
   const manifest = normalizeManifest(bundle.manifest)
@@ -431,7 +444,7 @@ function validateBundle(
     }
   }
   for (const building of bundle.buildings) {
-    if (!ALLOWED_BUILDING_BEHAVIORS.has(building.behavior)) {
+    if (!allowedBehaviors.has(building.behavior) && !(allowExternalBehaviors && building.behavior.includes(':'))) {
       issue('BUILDING_BEHAVIOR_INVALID', `建筑 ${building.id} 的行为原型未实现：${building.behavior}`, building.id)
     }
     for (const category of building.categories ?? []) {
@@ -474,10 +487,11 @@ function resolveName(nameKey: string | undefined, locales: Record<string, Record
   return nameKey ? locales['zh-CN']?.[nameKey] ?? fallback : fallback
 }
 
-function buildContentIndex(rawBundles: ContentPackBundle[]): ContentIndex {
+function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoadOptions = {}): ContentIndex {
   const ordered = sortBundles(rawBundles.map(bundle => ({ ...bundle, manifest: normalizeManifest(bundle.manifest) })))
   const packIds = new Set(ordered.map(bundle => bundle.manifest.id))
   const issues: ContentValidationIssue[] = []
+  const allowedBehaviors = allowedBehaviorSet(options)
 
   applyPatches(ordered, issues)
   if (issues.some(issue => issue.level === 'error')) throw new ContentValidationError(issues)
@@ -504,7 +518,7 @@ function buildContentIndex(rawBundles: ContentPackBundle[]): ContentIndex {
     }
   }
 
-  for (const bundle of ordered) issues.push(...validateBundle(bundle, packIds, ids, locales).issues)
+  for (const bundle of ordered) issues.push(...validateBundle(bundle, packIds, ids, locales, allowedBehaviors, options.allowExternalBehaviors).issues)
   if (issues.some(issue => issue.level === 'error')) throw new ContentValidationError(issues)
 
   const items: Record<string, ContentItemDef> = {}
@@ -581,6 +595,7 @@ function buildContentIndex(rawBundles: ContentPackBundle[]): ContentIndex {
   const recipeMap: Record<string, RecipeDef> = {}
   for (const recipe of allRecipes) {
     const id = canonicalToLegacyId(recipe.id)
+    const recipePackId = recipe.id.includes(':') ? recipe.id.slice(0, recipe.id.indexOf(':')) : CORE_PACK_ID
     const inputs: Partial<Record<MaterialId, number>> = {}
     const outputs: Partial<Record<MaterialId, number>> = {}
     let payloadOutput: PayloadId | undefined
@@ -605,7 +620,7 @@ function buildContentIndex(rawBundles: ContentPackBundle[]): ContentIndex {
       id,
       name: resolveName(recipe.nameKey, locales, recipe.name),
       icon: recipe.icon,
-      category: recipe.category as RecipeDef['category'],
+      category: canonicalToLegacyId(qualify(recipePackId, recipe.category)) as RecipeDef['category'],
       inputs,
       outputs,
       time: recipe.duration,
@@ -630,12 +645,14 @@ function buildContentIndex(rawBundles: ContentPackBundle[]): ContentIndex {
     for (const [material, amount] of Object.entries(building.cost)) {
       baseCost[canonicalToLegacyId(material) as MaterialId] = amount
     }
+    const packId = building.id.includes(':') ? building.id.slice(0, building.id.indexOf(':')) : CORE_PACK_ID
     buildingMap[id] = {
       id: id as BuildingId,
       name: resolveName(building.nameKey, locales, building.name),
       description: building.description,
+      behavior: building.behavior,
       baseCost,
-      categories: building.categories as BuildingDef['categories'],
+      categories: (building.categories ?? []).map(category => canonicalToLegacyId(qualify(packId, category))) as BuildingDef['categories'],
       yieldPerSlot: building.yieldPerSlot,
       coalSpeedFactor: building.coalSpeedFactor,
       coalPerSlot: building.coalPerSlot,
@@ -793,8 +810,8 @@ function buildContentIndex(rawBundles: ContentPackBundle[]): ContentIndex {
 }
 
 /** 默认加载 core + 传入内容包；core 固定在第一位。 */
-export function createContentIndex(bundles: ContentPackBundle[] = []): ContentIndex {
-  return buildContentIndex([coreBundle, ...bundles])
+export function createContentIndex(bundles: ContentPackBundle[] = [], options: ContentLoadOptions = {}): ContentIndex {
+  return buildContentIndex([coreBundle, ...bundles], options)
 }
 
 /** 公共加载入口：所有内容包（包括 core）走同一条装配管线。 */
@@ -806,7 +823,8 @@ export function getCoreContentBundle(): ContentPackBundle {
 
 export function validateContentBundle(
   bundle: ContentPackBundle,
-  knownPackIds: string[] = [CORE_PACK_ID]
+  knownPackIds: string[] = [CORE_PACK_ID],
+  options: ContentLoadOptions = {}
 ): ContentValidationResult {
   if (bundle.manifest.id === CORE_PACK_ID) {
     return {
@@ -828,7 +846,7 @@ export function validateContentBundle(
   for (const tech of checkBundle.techs) ids.techs.add(qualify(checkBundle.manifest.id, tech.id))
   for (const category of checkBundle.categories) ids.categories.add(qualify(checkBundle.manifest.id, category.id))
   const locales: Record<string, Record<string, string>> = { 'zh-CN': coreZhCN as Record<string, string>, ...(checkBundle.locales ?? {}) }
-  return validateBundle(checkBundle, packIds, ids, locales)
+  return validateBundle(checkBundle, packIds, ids, locales, allowedBehaviorSet(options), Boolean(options.allowExternalBehaviors))
 }
 
 /** 当前活动内容索引的启动默认值；会话/服务端可用 setActiveContent 替换。 */

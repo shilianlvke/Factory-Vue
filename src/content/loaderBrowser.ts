@@ -14,10 +14,21 @@ import {
   type ContentValidationIssue
 } from './runtime'
 import type { ContentItemDef, ContentRecipeDef } from './schema'
+import type { LoadedPluginPackage, PluginManifest, PluginUiPanel } from '@/plugins/schema'
+import { MAX_PLUGIN_UI_BYTES, MAX_PLUGIN_WASM_BYTES } from '@/plugins/schema'
 
 const DB_NAME = 'factory-content-packs'
 const DB_VERSION = 1
 const STORE = 'packs'
+const MAX_ZIP_ENTRIES = 512
+const MAX_ZIP_BYTES = 32 * 1024 * 1024
+
+export interface InstalledPluginData {
+  manifest: PluginManifest
+  wasm?: ArrayBuffer
+  panels?: Record<string, PluginUiPanel>
+  files: string[]
+}
 
 export interface InstalledContentPack {
   id: string
@@ -27,6 +38,7 @@ export interface InstalledContentPack {
   source: 'file' | 'server'
   bundle: ContentPackBundle
   assetBlobs?: Record<string, Blob>
+  plugin?: InstalledPluginData
 }
 
 export interface ContentInstallResult {
@@ -104,9 +116,73 @@ function bundleFromJson(raw: string): ContentPackBundle {
   }
 }
 
-export function parseContentPackZip(file: File): Promise<{ bundle: ContentPackBundle; assetBlobs: Record<string, Blob> }> {
+export interface ParsedContentPackZip {
+  bundle: ContentPackBundle
+  assetBlobs: Record<string, Blob>
+  plugin?: InstalledPluginData
+}
+
+function safeZipPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/')
+  return !normalized.startsWith('/') && !normalized.split('/').includes('..')
+}
+
+function readPluginZip(
+  entries: Record<string, Uint8Array>,
+  paths: string[],
+  root: string,
+  readText: (path: string) => string
+): InstalledPluginData | undefined {
+  const manifestPath = root ? `${root}/manifest.json` : 'manifest.json'
+  if (!paths.includes(manifestPath)) return undefined
+  const manifest = JSON.parse(readText(manifestPath)) as PluginManifest
+  const joinRoot = (rel: string): string => (root ? `${root}/${rel}` : rel)
+  let wasm: ArrayBuffer | undefined
+  if (manifest.entry) {
+    const entryPath = joinRoot(manifest.entry)
+    if (!paths.includes(entryPath)) throw new Error(`插件缺少入口：${manifest.entry}`)
+    const bytes = entries[entryPath]!
+    if (bytes.byteLength > MAX_PLUGIN_WASM_BYTES) throw new Error(`插件 WASM 超过上限：${bytes.byteLength}`)
+    wasm = bytes.slice().buffer
+  }
+  const panels: Record<string, PluginUiPanel> = {}
+  for (const declaration of manifest.ui ?? []) {
+    const path = joinRoot(declaration.entry)
+    if (!paths.includes(path)) throw new Error(`插件缺少 UI 入口：${declaration.entry}`)
+    const text = readText(path)
+    if (text.length > MAX_PLUGIN_UI_BYTES) throw new Error(`插件 UI 超过上限：${declaration.entry}`)
+    panels[declaration.entry] = JSON.parse(text) as PluginUiPanel
+  }
+  return { manifest, wasm, panels, files: paths }
+}
+
+export function parseContentPackZip(file: File): Promise<ParsedContentPackZip> {
   return file.arrayBuffer().then(buffer => {
-    const entries = unzipSync(new Uint8Array(buffer))
+    // 在解压前用中央目录信息做路径/数量/体积预检，避免 zip 炸弹先占满内存。
+    let filterError = ''
+    let entryCount = 0
+    let uncompressedBytes = 0
+    const entries = unzipSync(new Uint8Array(buffer), {
+      filter: fileInfo => {
+        if (filterError) return false
+        if (!safeZipPath(fileInfo.name)) {
+          filterError = `zip 包含非法路径：${fileInfo.name}`
+          return false
+        }
+        entryCount += 1
+        if (entryCount > MAX_ZIP_ENTRIES) {
+          filterError = `zip 文件数量超过上限：${entryCount}`
+          return false
+        }
+        uncompressedBytes += fileInfo.originalSize
+        if (uncompressedBytes > MAX_ZIP_BYTES) {
+          filterError = 'zip 解压后体积超过上限'
+          return false
+        }
+        return true
+      }
+    })
+    if (filterError) throw new Error(filterError)
     const paths = Object.keys(entries).filter(path => !path.endsWith('/'))
     const packPath = paths.find(path => path === 'pack.json' || path.endsWith('/pack.json'))
     if (!packPath) throw new Error('zip 根目录缺少 pack.json')
@@ -157,7 +233,8 @@ export function parseContentPackZip(file: File): Promise<{ bundle: ContentPackBu
       }
       bundle.assets.files = files
     }
-    return { bundle, assetBlobs }
+    const plugin = readPluginZip(entries, paths, root, readText)
+    return { bundle, assetBlobs, plugin }
   })
 }
 
@@ -179,14 +256,16 @@ function mergeAssets(bundle: ContentPackBundle, assetBlobs: Record<string, Blob>
 }
 
 /** 读取文件并安装到 IndexedDB；安装前会与 core + 已启用包一起做完整校验。 */
-export async function installPackFromFile(file: File): Promise<ContentInstallResult> {
+export async function installPackFromFile(file: File, reservedPackIds: string[] = []): Promise<ContentInstallResult> {
   try {
     let bundle: ContentPackBundle
     let assetBlobs: Record<string, Blob> = {}
+    let plugin: InstalledPluginData | undefined
     if (file.name.toLowerCase().endsWith('.zip')) {
       const parsed = await parseContentPackZip(file)
       bundle = parsed.bundle
       assetBlobs = parsed.assetBlobs
+      plugin = parsed.plugin
     } else if (file.name.toLowerCase().endsWith('.json')) {
       bundle = bundleFromJson(await file.text())
     } else {
@@ -194,14 +273,22 @@ export async function installPackFromFile(file: File): Promise<ContentInstallRes
     }
 
     const existing = await listInstalledPacks()
+    if (reservedPackIds.includes(bundle.manifest.id)) {
+      return {
+        ok: false,
+        issues: [{ level: 'error', code: 'PACK_BUILTIN_ID', message: `内容包 ${bundle.manifest.id} 是内置包，不能覆盖或重复安装` }]
+      }
+    }
     // 同 id 再次导入视为更新：先移除旧副本，避免组装时重复 ID
     const others = existing.filter(pack => pack.enabled && pack.id !== bundle.manifest.id)
     const enabledBundles = others.map(pack => mergeAssets(pack.bundle, pack.assetBlobs ?? {}))
-    const validation = validateContentBundle(bundle, ['core', ...enabledBundles.map(pack => pack.manifest.id)])
+    const validation = validateContentBundle(bundle, ['core', ...enabledBundles.map(pack => pack.manifest.id)], {
+      allowExternalBehaviors: true
+    })
     if (!validation.ok) return { ok: false, issues: validation.issues }
 
     try {
-      createContentIndex([...enabledBundles, bundle])
+      createContentIndex([...enabledBundles, bundle], { allowExternalBehaviors: true })
     } catch (error) {
       return {
         ok: false,
@@ -216,7 +303,8 @@ export async function installPackFromFile(file: File): Promise<ContentInstallRes
       installedAt: Date.now(),
       source: 'file',
       bundle,
-      assetBlobs
+      assetBlobs,
+      plugin
     }
     await withStore('readwrite', store => store.put(installed))
     return { ok: true, pack: installed, issues: validation.issues }
@@ -229,15 +317,30 @@ export async function installPackFromFile(file: File): Promise<ContentInstallRes
 }
 
 /** 启动时装配所有已启用内容包；任何包损坏都回退到 core，避免游戏无法启动。 */
-export async function bootstrapBrowserContent(): Promise<ContentIndex> {
+export async function bootstrapBrowserContent(extraBundles: ContentPackBundle[] = []): Promise<ContentIndex> {
   try {
     const packs = await listInstalledPacks()
     const bundles = packs
       .filter(pack => pack.enabled)
       .map(pack => mergeAssets(pack.bundle, pack.assetBlobs ?? {}))
-    return createContentIndex(bundles)
+    return createContentIndex([...bundles, ...extraBundles], { allowExternalBehaviors: true })
   } catch (error) {
     console.error('[content] 内容包装配失败，回退 core', error)
-    return createContentIndex()
+    return createContentIndex(extraBundles, { allowExternalBehaviors: true })
   }
+}
+
+/** 浏览器插件包：从已安装内容包中提取 manifest/wasm/UI。 */
+export async function installedPluginPackages(): Promise<LoadedPluginPackage[]> {
+  const packs = await listInstalledPacks()
+  return packs
+    .filter(pack => pack.enabled && pack.plugin)
+    .map(pack => ({
+      manifest: pack.plugin!.manifest,
+      content: pack.bundle,
+      wasm: pack.plugin!.wasm,
+      panels: pack.plugin!.panels,
+      source: 'file',
+      files: pack.plugin!.files
+    }))
 }

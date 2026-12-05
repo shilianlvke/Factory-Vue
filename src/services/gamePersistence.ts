@@ -18,12 +18,24 @@ import { contentMetaOf, getActiveContent } from '@/content/active'
 import { sanitizeFactoryAccount } from '@/content/saveCompat'
 import { flushSaveStorage, saveStorage } from './saveStorage'
 import { markFactoryRaw } from './factoryState'
+import { getActivePlugins } from '@/plugins/active'
 import type { useGameStore } from '@/stores/gameStore'
 
 type GameStore = ReturnType<typeof useGameStore>
 
 const AUTOSAVE_INTERVAL_MS = 10_000
 const SAVE_ENVELOPE_VERSION = 1
+
+/** 导入/清除存档时暂停自动保存，避免 pagehide 用旧内存状态覆盖刚落盘的数据 */
+let persistenceSuspended = false
+
+export function suspendLocalPersistence(): void {
+  persistenceSuspended = true
+}
+
+export function resumeLocalPersistence(): void {
+  persistenceSuspended = false
+}
 
 interface SaveEnvelope {
   version: number
@@ -62,6 +74,7 @@ export function loadLocalGame(store: GameStore): boolean {
     }
     store.$patch(parsed.data as Parameters<GameStore['$patch']>[0])
     if (store.player?.factory) sanitizeFactoryAccount(store.player.factory, getActiveContent())
+    if (store.player?.factory?.factory) getActivePlugins()?.restoreState(store.player.factory.factory)
     markFactoryRaw(store)
     // 把兜底值同步回内存/IDB，避免设置页立即导出时读到旧值
     if (raw === localRaw) saveStorage.setItem(APP_ID, raw)
@@ -78,7 +91,10 @@ export function loadLocalGame(store: GameStore): boolean {
  * 本轮更新的 IDB 存档。因此让两份存储始终在同一次保存里更新。
  */
 export function saveLocalGame(store: GameStore): boolean {
+  if (persistenceSuspended) return false
   if (store.isUnstartedLocalGame && store.player.planets.length === 0) return false
+  const factory = store.player?.factory?.factory
+  if (factory) getActivePlugins()?.captureState(factory)
   const data = encryptData(toRaw(store.$state))
   if (!data) return false
   const envelope: SaveEnvelope = {

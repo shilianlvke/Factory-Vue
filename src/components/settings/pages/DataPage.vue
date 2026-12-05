@@ -105,7 +105,7 @@
   import { getImageUrl } from '@/features/background/imageStore'
   import { useGameStore } from '@/stores/gameStore'
   import { useNetStore } from '@/stores/netStore'
-  import { saveLocalGame } from '@/services/gamePersistence'
+  import { saveLocalGame, suspendLocalPersistence, resumeLocalPersistence } from '@/services/gamePersistence'
   import { useI18n } from '@/composables/useI18n'
   import { decryptData, encryptData } from '@/utils/crypto'
   import { APP_ID } from '@/config/brand'
@@ -214,11 +214,16 @@
             return
           }
           const parsed = JSON.parse(result)
+          // 导入后马上刷新；禁止刷新前的 pagehide 自动保存把旧内存状态写回去
+          suspendLocalPersistence()
 
           if (parsed.data) {
             const data = decryptData(parsed.data)
-            saveStorage.setItem(APP_ID, encryptData(data.game))
+            const gameValue = encryptData(data.game)
+            saveStorage.setItem(APP_ID, gameValue)
             saveStorage.setItem(`${APP_ID}-universe`, encryptData(data.universe))
+            // localStorage 是启动时优先读取的兜底，必须同步导入，否则旧档会覆盖新档
+            localStorage.setItem(APP_ID, gameValue)
             setTimeout(() => window.location.reload(), 1000)
             return
           }
@@ -226,12 +231,16 @@
           // 兼容旧版本：如果是旧格式（直接是字符串），只导入游戏数据
           if (typeof parsed === 'string' || !parsed.game) {
             saveStorage.setItem(APP_ID, result)
+            localStorage.setItem(APP_ID, result)
             toast.success(t('settings.importSuccess'))
             setTimeout(() => window.location.reload(), 1000)
             return
           }
 
-          if (parsed.game) saveStorage.setItem(APP_ID, parsed.game)
+          if (parsed.game) {
+            saveStorage.setItem(APP_ID, parsed.game)
+            localStorage.setItem(APP_ID, parsed.game)
+          }
           if (parsed.universe) saveStorage.setItem(`${APP_ID}-universe`, parsed.universe)
 
           await applyImportedPrefs(parsed.prefs)
@@ -239,6 +248,7 @@
           toast.success(t('settings.importSuccess'))
           setTimeout(() => window.location.reload(), 1000)
         } catch (error) {
+          resumeLocalPersistence()
           const message = error instanceof Error ? error.message : String(error)
           toast.error(`${t('settings.importFailed')}: ${message}`)
         }
@@ -260,8 +270,11 @@
 
   async function clearData(): Promise<void> {
     gameStore.isPaused = true
+    suspendLocalPersistence()
     try {
       saveStorage.clear()
+      localStorage.removeItem(APP_ID)
+      localStorage.removeItem(`${APP_ID}-universe`)
       // 清空请求是异步落盘的，必须等它写完再刷新，否则 IndexedDB 里会残留旧档
       await flushSaveStorage()
     } catch (error) {
@@ -345,6 +358,7 @@
           toast.success(t('settings.importSuccess'))
           setTimeout(() => window.location.reload(), 1000)
         } catch (error) {
+          resumeLocalPersistence()
           const message = error instanceof Error ? error.message : String(error)
           toast.error(`${t('settings.importFailed')}: ${message}`)
         }

@@ -16,11 +16,33 @@
     <!-- 画布内悬停信息 -->
     <div
       v-if="hover"
-      class="pointer-events-none absolute z-20 w-56 rounded-lg border border-border bg-popover/95 p-2.5 text-xs text-popover-foreground shadow-xl backdrop-blur"
+      class="pointer-events-none absolute z-20 w-60 rounded-lg border border-border bg-popover/95 p-2.5 text-xs text-popover-foreground shadow-xl backdrop-blur"
       :style="{ left: `${hover.x}px`, top: `${hover.y}px` }"
     >
-      <div class="truncate font-semibold">{{ hover.title }}</div>
-      <div v-if="hover.subtitle" class="truncate text-[10px] text-muted-foreground">{{ hover.subtitle }}</div>
+      <div class="flex items-start gap-2.5">
+        <img
+          v-if="hover.image"
+          :src="hover.image"
+          alt=""
+          class="h-10 w-10 shrink-0 rounded-full border object-cover"
+          :style="{ borderColor: hover.accent }"
+          draggable="false"
+        />
+        <div class="min-w-0 flex-1">
+          <div class="truncate font-semibold">{{ hover.title }}</div>
+          <div v-if="hover.subtitle" class="truncate text-[10px] text-muted-foreground">{{ hover.subtitle }}</div>
+        </div>
+      </div>
+      <div v-if="hover.tags?.length" class="mt-1.5 flex flex-wrap gap-1">
+        <span
+          v-for="tag in hover.tags"
+          :key="tag"
+          class="rounded-full border px-1.5 py-0.5 text-[9px]"
+          :style="{ borderColor: hover.accent, color: hover.accent }"
+        >
+          {{ tag }}
+        </span>
+      </div>
       <div v-for="line in hover.lines" :key="line" class="mt-0.5 text-[10px] text-muted-foreground">{{ line }}</div>
     </div>
   </div>
@@ -32,6 +54,14 @@
   import { usePrefsStore } from '@/stores/prefsStore'
   import { useI18n } from '@/composables/useI18n'
   import { DEFAULT_LAYOUT_SEED, LAYOUT_CONFIG, regionOfGalaxy } from '@/config/galaxyConfig'
+  import {
+    primaryTrait,
+    starImageForClass,
+    visualForPlanet,
+    visualForRegion,
+    visualForSystem
+  } from '@/config/planetVisuals'
+  import type { PlanetResourceKey, PlanetVisual } from '@/config/planetVisuals'
   import { buildCycleLayout } from '@/logic/galaxyGen'
   import { generateRegionName, generateStellarName } from '@/logic/nameGenerator'
   import type { Planet } from '@/types/game'
@@ -55,6 +85,9 @@
     title: string
     subtitle: string
     lines: string[]
+    image?: string
+    accent?: string
+    tags?: string[]
   }
 
   const props = defineProps<{
@@ -138,7 +171,7 @@
 
   const orbitVisuals = computed<OrbitVisual[]>(() => {
     const random = seededRandom(props.galaxy * 100003 + props.system * 7919 + cycle.value * 104729)
-    let radiusFactor = 0.2
+    let radiusFactor = 0.3
     return Array.from({ length: 10 }, (_, index) => {
       if (index > 0) radiusFactor += 0.045 + random() * 0.035
       const direction = random() > 0.18 ? 1 : -1
@@ -394,6 +427,164 @@
     })
   }
 
+  const imageCache = new Map<string, HTMLImageElement>()
+
+  const imageFor = (url: string): HTMLImageElement => {
+    const cached = imageCache.get(url)
+    if (cached) return cached
+    const image = new Image()
+    image.decoding = 'async'
+    image.onload = () => requestDraw()
+    image.onerror = () => requestDraw()
+    image.src = url
+    imageCache.set(url, image)
+    return image
+  }
+
+  const imageReady = (image: HTMLImageElement): boolean => !!image.complete && image.naturalWidth > 0
+
+  const hexToRgba = (hex: string, alpha: number): string => {
+    const value = hex.replace('#', '')
+    const normalized = value.length === 3 ? value.split('').map(char => char + char).join('') : value
+    const red = Number.parseInt(normalized.slice(0, 2), 16)
+    const green = Number.parseInt(normalized.slice(2, 4), 16)
+    const blue = Number.parseInt(normalized.slice(4, 6), 16)
+    return `rgba(${red}, ${green}, ${blue}, ${alpha})`
+  }
+
+  const resourceName = (key: PlanetResourceKey): string => t(`galaxyResources.${key}`)
+
+  const drawPlanetDisc = (
+    visual: PlanetVisual,
+    x: number,
+    y: number,
+    radius: number,
+    selected: boolean
+  ): void => {
+    if (!ctx) return
+    const image = imageFor(visual.image)
+    const glowRadius = radius * (selected ? 2.9 : 2.2)
+
+    const glow = ctx.createRadialGradient(x, y, radius * 0.2, x, y, glowRadius)
+    glow.addColorStop(0, hexToRgba(visual.accent, selected ? 0.5 : 0.3))
+    glow.addColorStop(0.45, hexToRgba(visual.accent, selected ? 0.2 : 0.1))
+    glow.addColorStop(1, hexToRgba(visual.accent, 0))
+    ctx.fillStyle = glow
+    ctx.beginPath()
+    ctx.arc(x, y, glowRadius, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(x, y, radius, 0, Math.PI * 2)
+    ctx.clip()
+    if (imageReady(image)) {
+      ctx.drawImage(image, x - radius * 1.08, y - radius * 1.08, radius * 2.16, radius * 2.16)
+    } else {
+      const fallback = ctx.createRadialGradient(x - radius * 0.35, y - radius * 0.4, 0, x, y, radius)
+      fallback.addColorStop(0, hexToRgba(visual.secondary, 0.95))
+      fallback.addColorStop(0.55, hexToRgba(visual.accent, 0.9))
+      fallback.addColorStop(1, '#08121f')
+      ctx.fillStyle = fallback
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2)
+    }
+    ctx.restore()
+
+    ctx.strokeStyle = hexToRgba(visual.accent, selected ? 0.95 : 0.55)
+    ctx.lineWidth = selected ? 1.4 : 0.8
+    ctx.beginPath()
+    ctx.arc(x, y, radius, 0, Math.PI * 2)
+    ctx.stroke()
+
+    if (visual.id === 'ringed-relic') {
+      ctx.save()
+      ctx.strokeStyle = hexToRgba(visual.secondary, 0.72)
+      ctx.lineWidth = Math.max(0.8, radius * 0.14)
+      ctx.beginPath()
+      ctx.ellipse(x, y, radius * 1.7, radius * 0.48, -0.35, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.restore()
+    }
+  }
+
+  const drawUnknownPlanet = (x: number, y: number, radius: number, selected: boolean): void => {
+    if (!ctx) return
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, radius * 2)
+    glow.addColorStop(0, isDark.value ? 'rgba(148,163,184,0.28)' : 'rgba(100,116,139,0.16)')
+    glow.addColorStop(0.5, isDark.value ? 'rgba(51,65,85,0.32)' : 'rgba(148,163,184,0.2)')
+    glow.addColorStop(1, isDark.value ? 'rgba(15,23,42,0)' : 'rgba(255,255,255,0)')
+    ctx.fillStyle = glow
+    ctx.beginPath()
+    ctx.arc(x, y, radius * 1.8, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.fillStyle = isDark.value ? COLORS.empty : '#bac9d9'
+    ctx.beginPath()
+    ctx.arc(x, y, radius, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = selected
+      ? COLORS.selected
+      : isDark.value
+        ? 'rgba(148,163,184,0.45)'
+        : 'rgba(100,116,139,0.36)'
+    ctx.lineWidth = selected ? 1.4 : 0.8
+    ctx.stroke()
+    if (selected) {
+      ctx.fillStyle = isDark.value ? 'rgba(226,232,240,0.7)' : 'rgba(30,58,91,0.68)'
+      ctx.font = `600 ${Math.max(8, radius)}px ui-sans-serif, system-ui, sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('?', x, y + 0.5)
+      ctx.textBaseline = 'alphabetic'
+    }
+  }
+
+  const drawFocusReticle = (x: number, y: number, radius: number, accent: string, now: number): void => {
+    if (!ctx) return
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(now / 2600)
+    ctx.strokeStyle = hexToRgba(accent, 0.9)
+    ctx.lineWidth = 1.1
+    ctx.setLineDash([3, 5])
+    ctx.beginPath()
+    ctx.arc(0, 0, radius + 7, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.setLineDash([])
+    for (let index = 0; index < 4; index += 1) {
+      const angle = (Math.PI / 2) * index
+      const inner = radius + 4
+      const outer = radius + 10
+      ctx.beginPath()
+      ctx.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner)
+      ctx.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  const drawStarBody = (x: number, y: number, radius: number, starClass: string | undefined, now: number): void => {
+    if (!ctx) return
+    const image = imageFor(starImageForClass(starClass))
+    const drawRadius = radius * 1.9
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(now / 160000)
+    ctx.globalAlpha = 0.92
+    if (imageReady(image)) {
+      ctx.drawImage(image, -drawRadius, -drawRadius, drawRadius * 2, drawRadius * 2)
+    } else {
+      ctx.fillStyle = COLORS.star
+      ctx.beginPath()
+      ctx.arc(0, 0, radius, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.strokeStyle = COLORS.starStroke
+      ctx.lineWidth = 1.5
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
   const draw = (): void => {
     const canvas = canvasRef.value
     if (!canvas || !ctx) return
@@ -450,6 +641,34 @@
       context.fillRect(0, 0, width, height)
     }
 
+    // 深空星云：两层低对比径向辉光，让星图不再是一块纯色背景
+    const nebulaA = context.createRadialGradient(width * 0.16, height * 0.18, 0, width * 0.16, height * 0.18, Math.max(width, height) * 0.56)
+    nebulaA.addColorStop(0, isDark.value ? 'rgba(34,211,238,0.08)' : 'rgba(14,116,144,0.055)')
+    nebulaA.addColorStop(0.48, isDark.value ? 'rgba(59,130,246,0.035)' : 'rgba(37,99,235,0.025)')
+    nebulaA.addColorStop(1, 'rgba(0,0,0,0)')
+    context.fillStyle = nebulaA
+    context.fillRect(0, 0, width, height)
+
+    const nebulaB = context.createRadialGradient(width * 0.85, height * 0.82, 0, width * 0.85, height * 0.82, Math.max(width, height) * 0.5)
+    nebulaB.addColorStop(0, isDark.value ? 'rgba(167,139,250,0.075)' : 'rgba(124,58,237,0.04)')
+    nebulaB.addColorStop(0.55, isDark.value ? 'rgba(244,114,182,0.025)' : 'rgba(190,24,93,0.018)')
+    nebulaB.addColorStop(1, 'rgba(0,0,0,0)')
+    context.fillStyle = nebulaB
+    context.fillRect(0, 0, width, height)
+
+    // 银河尘埃带：一条极淡的对角光带
+    const dustBand = context.createLinearGradient(0, height * 0.15, width, height * 0.85)
+    dustBand.addColorStop(0, 'rgba(125,211,252,0)')
+    dustBand.addColorStop(0.45, isDark.value ? 'rgba(125,211,252,0.045)' : 'rgba(3,105,161,0.025)')
+    dustBand.addColorStop(0.6, isDark.value ? 'rgba(226,232,240,0.04)' : 'rgba(15,39,68,0.018)')
+    dustBand.addColorStop(1, 'rgba(125,211,252,0)')
+    context.save()
+    context.translate(width / 2, height / 2)
+    context.rotate(-0.28)
+    context.fillStyle = dustBand
+    context.fillRect(-width, -height * 0.11, width * 2, height * 0.22)
+    context.restore()
+
     // 确定性星尘，避免每帧闪烁
     const count = Math.max(80, Math.floor((width * height) / 11000))
     for (let i = 0; i < count; i += 1) {
@@ -494,13 +713,20 @@
     const slots = props.slots.length > 0 ? props.slots : Array.from({ length: 10 }, (_, i) => ({ position: i + 1, planet: null, moon: null }))
     const slotByPosition = new Map(slots.map(slot => [slot.position, slot]))
     const visuals = orbitVisuals.value
+    const scanned = !!discoveredOf(state.galaxy, state.system)
+    const homePlanetId = gameStore.player.planets[0]?.id
     const positioned = visuals.map(visual => {
       const slot = slotByPosition.get(visual.position)
       const angle = visual.startAngle + elapsed * visual.speed
       const radius = baseOrbit * visual.radiusFactor
+      const planetVisual =
+        slot?.planet && (isOwnPlanet(slot.planet) || scanned)
+          ? visualForPlanet(slot.planet, homePlanetId)
+          : null
       return {
         visual,
         slot,
+        planetVisual,
         angle,
         relX: Math.cos(angle) * radius,
         relY: Math.sin(angle) * radius * 0.58
@@ -511,10 +737,10 @@
     const cy = height / 2 + pan.y
     const starX = focused ? cx - focused.relX * cameraZoom : cx
     const starY = focused ? cy - focused.relY * cameraZoom : cy
-    const starRadius = Math.max(8, size * 0.036)
+    const starRadius = Math.max(16, size * 0.04)
 
     // 恒星光晕：进入聚焦后依然保留，但镜头跟随目标
-    const glowRadius = size * 0.2 * cameraZoom
+    const glowRadius = size * 0.13 * cameraZoom
     const glow = ctx.createRadialGradient(starX, starY, 0, starX, starY, glowRadius)
     glow.addColorStop(0, COLORS.starGlow0)
     glow.addColorStop(0.17, COLORS.starGlow1)
@@ -524,14 +750,8 @@
     ctx.arc(starX, starY, glowRadius, 0, Math.PI * 2)
     ctx.fill()
 
-    // 星体与日冕
-    ctx.fillStyle = COLORS.star
-    ctx.beginPath()
-    ctx.arc(starX, starY, starRadius, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.strokeStyle = COLORS.starStroke
-    ctx.lineWidth = 1.5
-    ctx.stroke()
+    // 星体与日冕：优先使用恒星素材，加载前回退到程序化光球
+    drawStarBody(starX, starY, starRadius, star?.starClass, now)
 
     const starLabelX = starX
     const starLabelY = starY + starRadius + Math.max(18, size * 0.03)
@@ -562,13 +782,13 @@
     ctx.restore()
 
     // 轨道 + 行星
-    positioned.forEach(({ visual, slot, relX, relY }) => {
+    positioned.forEach(({ visual, slot, planetVisual, relX, relY }) => {
       const isSelected = !!slot && slot.position === focusPosition
       const orbitX = relX * cameraZoom
       const orbitY = relY * cameraZoom
       // 轨道椭圆半径和行星当前位置独立计算，避免行星角变化时轨道抖动
       const orbitRadius = baseOrbit * visual.radiusFactor * cameraZoom
-      ctx.strokeStyle = isSelected ? COLORS.selected : COLORS.orbit
+      ctx.strokeStyle = isSelected ? (planetVisual?.accent ?? COLORS.selected) : COLORS.orbit
       ctx.globalAlpha = isSelected ? 0.85 : 0.46
       ctx.lineWidth = isSelected ? 1.5 : 1
       ctx.beginPath()
@@ -578,46 +798,24 @@
 
       const x = starX + orbitX
       const y = starY + orbitY
-      const scanned = !!discoveredOf(state.galaxy, state.system)
       const showLabel = !!slot?.planet && (isOwnPlanet(slot.planet) || scanned || isSelected)
-      const color = slot?.planet ? ownerColor(slot.planet) : COLORS.emptyDot
-      const pulse = 1 + Math.sin(now / 900 + visual.position) * 0.08
-      const planetRadius = Math.max(3, visual.size * Math.min(1.25, size / 1100) * pulse * (isSelected ? 1.35 : 1))
+      const color = planetVisual?.accent ?? (slot?.planet ? ownerColor(slot.planet) : COLORS.emptyDot)
+      const pulse = 1 + Math.sin(now / 900 + visual.position) * 0.06
+      const ownedBoost = slot?.planet && isOwnPlanet(slot.planet) ? 1.35 : 1
+      const planetRadius = Math.max(
+        7,
+        visual.size * 2 * Math.min(1.3, size / 1100) * pulse * (isSelected ? 1.25 : 1) * ownedBoost
+      )
 
       if (slot?.planet) {
-        const planetGlow = ctx.createRadialGradient(x - planetRadius * 0.35, y - planetRadius * 0.4, planetRadius * 0.1, x, y, planetRadius * 1.6)
-        planetGlow.addColorStop(0, COLORS.label)
-        planetGlow.addColorStop(0.22, color)
-        planetGlow.addColorStop(1, 'rgba(0,0,0,0)')
-        ctx.fillStyle = planetGlow
-        ctx.beginPath()
-        ctx.arc(x, y, planetRadius * 1.8, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.fillStyle = color
-        ctx.shadowColor = color
-        ctx.shadowBlur = isSelected ? 24 : 10
-        ctx.beginPath()
-        ctx.arc(x, y, planetRadius, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.shadowBlur = 0
+        if (planetVisual) {
+          drawPlanetDisc(planetVisual, x, y, planetRadius, isSelected)
+        } else {
+          drawUnknownPlanet(x, y, planetRadius * 0.82, isSelected)
+        }
       } else {
         // 即使当前没有星球数据，也保留一颗暗色“未探索星球”，形成完整十星系统
-        const emptyRadius = Math.max(2.4, planetRadius * 0.78)
-        const emptyGlow = ctx.createRadialGradient(x - emptyRadius * 0.35, y - emptyRadius * 0.4, 0, x, y, emptyRadius * 1.3)
-        emptyGlow.addColorStop(0, 'rgba(148,163,184,0.5)')
-        emptyGlow.addColorStop(0.5, COLORS.empty)
-        emptyGlow.addColorStop(1, 'rgba(15,23,42,0)')
-        ctx.fillStyle = emptyGlow
-        ctx.beginPath()
-        ctx.arc(x, y, emptyRadius * 1.5, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.fillStyle = COLORS.empty
-        ctx.beginPath()
-        ctx.arc(x, y, emptyRadius, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.strokeStyle = 'rgba(148,163,184,0.35)'
-        ctx.lineWidth = 0.8
-        ctx.stroke()
+        drawUnknownPlanet(x, y, planetRadius * 0.7, isSelected)
       }
 
       if (slot?.moon) {
@@ -632,20 +830,25 @@
         ctx.font = isSelected ? '600 12px ui-sans-serif, system-ui, sans-serif' : '11px ui-sans-serif, system-ui, sans-serif'
         ctx.textAlign = 'left'
         const text = slot ? slotLabel(slot) : ''
-        ctx.fillText(text.length > 18 ? `${text.slice(0, 17)}…` : text, x + planetRadius + 8, y + 4)
-        if (slot?.moon) {
+        ctx.fillText(text.length > 18 ? `${text.slice(0, 17)}…` : text, x + planetRadius + 8, y + 1)
+        const primary = primaryTrait(planetVisual)
+        if (primary) {
+          ctx.fillStyle = hexToRgba(planetVisual?.accent ?? color, 0.72)
+          ctx.font = '9px ui-sans-serif, system-ui, sans-serif'
+          ctx.fillText(
+            `${resourceName(primary.key)} ${primary.value}`,
+            x + planetRadius + 8,
+            y + 12
+          )
+        } else if (slot?.moon) {
           ctx.fillStyle = COLORS.labelMuted
           ctx.font = '10px ui-sans-serif, system-ui, sans-serif'
-          ctx.fillText(t('galaxyMap.moon'), x + planetRadius + 8, y + 15)
+          ctx.fillText(t('galaxyMap.moon'), x + planetRadius + 8, y + 12)
         }
       }
 
       if (isSelected) {
-        ctx.strokeStyle = COLORS.selected
-        ctx.lineWidth = 1.5
-        ctx.beginPath()
-        ctx.arc(x, y, planetRadius + 5, 0, Math.PI * 2)
-        ctx.stroke()
+        drawFocusReticle(x, y, planetRadius, planetVisual?.accent ?? COLORS.selected, now)
       }
 
       if (interactive) {
@@ -718,16 +921,28 @@
       const discovered = !!discoveredOf(system.galaxy, system.index)
       const isHome = !!homePosition && homePosition.galaxy === system.galaxy && homePosition.system === system.index
       const color = discovered || isCurrent || isHome ? economyColor(system.economy) : COLORS.unknown
-      const radius = isCurrent ? 5.5 : discovered ? 3.8 : 2.5
+      const radius = isCurrent ? 11 : isSelected ? 10 : discovered ? 8 : 2.5
+      const visual = discovered || isCurrent || isHome ? visualForSystem(system) : null
       if (p.x < -30 || p.y < -30 || p.x > width + 30 || p.y > height + 30) continue
 
-      ctx.shadowColor = color
-      ctx.shadowBlur = isCurrent || isSelected ? 14 : 4
-      ctx.fillStyle = color
-      ctx.beginPath()
-      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.shadowBlur = 0
+      if (visual) {
+        drawPlanetDisc(visual, p.x, p.y, radius, isSelected)
+        ctx.strokeStyle = hexToRgba(color, isCurrent || isSelected ? 0.9 : 0.42)
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, radius + 2.5, 0, Math.PI * 2)
+        ctx.stroke()
+      } else if (isSelected) {
+        drawUnknownPlanet(p.x, p.y, radius, true)
+      } else {
+        ctx.shadowColor = color
+        ctx.shadowBlur = 4
+        ctx.fillStyle = color
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.shadowBlur = 0
+      }
 
       if (isHome) {
         ctx.strokeStyle = COLORS.own
@@ -740,25 +955,21 @@
         ctx.strokeStyle = COLORS.current
         ctx.lineWidth = 1.5
         ctx.beginPath()
-        ctx.arc(p.x, p.y, radius + 5, 0, Math.PI * 2)
+        ctx.arc(p.x, p.y, radius + 6, 0, Math.PI * 2)
         ctx.stroke()
       }
       if (isSelected) {
-        ctx.strokeStyle = COLORS.selected
-        ctx.lineWidth = 1
-        ctx.beginPath()
-        ctx.arc(p.x, p.y, radius + 8, 0, Math.PI * 2)
-        ctx.stroke()
+        drawFocusReticle(p.x, p.y, radius, visual?.accent ?? COLORS.selected, performance.now())
       }
 
       if (isCurrent || isSelected || discovered || isHome) {
         ctx.fillStyle = isCurrent ? COLORS.currentLabel : isHome ? COLORS.homeLabel : discovered ? COLORS.label : COLORS.labelMuted
         ctx.font = isCurrent ? '600 11px ui-sans-serif, system-ui, sans-serif' : '11px ui-sans-serif, system-ui, sans-serif'
         ctx.textAlign = 'left'
-        ctx.fillText(systemName(system), p.x + 8, p.y + 3)
+        ctx.fillText(systemName(system), p.x + radius + 6, p.y + 3)
       }
 
-      if (interactive) hitTargets.push({ kind: 'system', x: p.x, y: p.y, radius: 16, system })
+      if (interactive) hitTargets.push({ kind: 'system', x: p.x, y: p.y, radius: Math.max(16, radius + 9), system })
     }
 
     drawCompass(ctx, width - 36, height - 36, 13, -Math.PI / 2)
@@ -819,36 +1030,43 @@
       const isSelected = region.region === props.selectedRegion
       const scanned = regionScannedCount(region)
       const color = isCurrent ? COLORS.current : scanned > 0 ? COLORS.regionNode : COLORS.regionMuted
-      const radius = isCurrent ? 8 : 6
-      ctx.shadowColor = color
-      ctx.shadowBlur = isCurrent || isSelected ? 18 : 6
-      ctx.fillStyle = color
-      ctx.beginPath()
-      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.shadowBlur = 0
+      const radius = isCurrent ? 14 : isSelected ? 12 : scanned > 0 ? 9 : 5
+      const visual = isCurrent || isSelected || scanned > 0 ? visualForRegion(region) : null
+
+      if (visual) {
+        drawPlanetDisc(visual, p.x, p.y, radius, isSelected)
+        ctx.strokeStyle = hexToRgba(color, isCurrent || isSelected ? 0.92 : 0.38)
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, radius + 3, 0, Math.PI * 2)
+        ctx.stroke()
+      } else {
+        ctx.shadowColor = color
+        ctx.shadowBlur = 6
+        ctx.fillStyle = color
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.shadowBlur = 0
+      }
 
       if (isCurrent) {
         ctx.strokeStyle = COLORS.currentRing
         ctx.lineWidth = 1.3
         ctx.beginPath()
-        ctx.arc(p.x, p.y, radius + 5, 0, Math.PI * 2)
+        ctx.arc(p.x, p.y, radius + 7, 0, Math.PI * 2)
         ctx.stroke()
       }
       if (isSelected) {
-        ctx.strokeStyle = COLORS.selected
-        ctx.lineWidth = 1
-        ctx.beginPath()
-        ctx.arc(p.x, p.y, radius + 9, 0, Math.PI * 2)
-        ctx.stroke()
+        drawFocusReticle(p.x, p.y, radius, visual?.accent ?? COLORS.selected, performance.now())
       }
 
       ctx.fillStyle = isCurrent ? COLORS.currentLabel : COLORS.labelMuted
-      ctx.font = isCurrent ? '600 11px ui-sans-serif, system-ui, sans-serif' : '11px ui-sans-serif, system-ui, sans-serif'
+      ctx.font = isCurrent ? '600 12px ui-sans-serif, system-ui, sans-serif' : '11px ui-sans-serif, system-ui, sans-serif'
       ctx.textAlign = 'left'
-      ctx.fillText(regionName(region), p.x + 12, p.y + 3)
+      ctx.fillText(regionName(region), p.x + radius + 10, p.y + 3)
 
-      if (interactive) hitTargets.push({ kind: 'region', x: p.x, y: p.y, radius: 17, region })
+      if (interactive) hitTargets.push({ kind: 'region', x: p.x, y: p.y, radius: Math.max(18, radius + 10), region })
     }
 
     drawCompass(ctx, width - 36, height - 36, 13, -Math.PI / 2)
@@ -912,24 +1130,31 @@
     if (target.kind === 'slot') {
       const { slot } = target
       const scanned = slot.planet ? !!discoveredOf(slot.planet.position.galaxy, slot.planet.position.system) : false
+      const visual = slot.planet && (isOwnPlanet(slot.planet) || scanned) ? visualForPlanet(slot.planet, gameStore.player.planets[0]?.id) : null
+      const primary = primaryTrait(visual)
       const owner = isOwnPlanet(slot.planet)
         ? t('galaxyView.mine')
         : scanned
           ? slot.planet?.ownerId || t('galaxyView.emptySlot')
           : t('galaxyMap.unscanned')
       const lines = [`[${props.galaxy}:${props.system}:${slot.position}]`, owner]
+      if (primary) lines.push(`${resourceName(primary.key)} ${primary.value} · ${visual?.biome ?? ''}`)
       if (slot.planet && !scanned && !isOwnPlanet(slot.planet)) lines.push(t('galaxyMap.unscanned'))
       if (slot.moon) lines.push(t('galaxyMap.moon'))
       return {
-        x: Math.min(x + 14, canvasSize.value.width - 240),
-        y: Math.min(y + 14, canvasSize.value.height - 130),
+        x: Math.min(x + 14, canvasSize.value.width - 250),
+        y: Math.min(y + 14, canvasSize.value.height - 160),
         title: slotLabel(slot),
-        subtitle: slot.planet ? t('galaxyMap.planet') : t('galaxyMap.emptyOrbit'),
-        lines
+        subtitle: visual?.biome ?? (slot.planet ? t('galaxyMap.planet') : t('galaxyMap.emptyOrbit')),
+        lines,
+        image: visual?.image,
+        accent: visual?.accent,
+        tags: primary ? [resourceName(primary.key)] : []
       }
     }
     if (target.kind === 'system') {
       const discovered = discoveredOf(target.system.galaxy, target.system.index)
+      const visual = visualForSystem(target.system)
       const lines = [
         `[${target.system.galaxy}:${target.system.index}]`,
         `${t(`galaxy.economy.${target.system.economy}`)} · ${t('galaxyMap.danger')} ${target.system.danger}`,
@@ -937,24 +1162,29 @@
         discovered ? t('galaxyMap.scanned') : t('galaxyMap.unscanned')
       ]
       return {
-        x: Math.min(x + 14, canvasSize.value.width - 240),
-        y: Math.min(y + 14, canvasSize.value.height - 130),
+        x: Math.min(x + 14, canvasSize.value.width - 250),
+        y: Math.min(y + 14, canvasSize.value.height - 160),
         title: systemName(target.system),
-        subtitle: `${regionLayout.value ? regionName(regionLayout.value) : ''} · ${t('galaxyMap.system')}`,
-        lines
+        subtitle: `${visual?.biome ?? ''} · ${t('galaxyMap.system')}`,
+        lines,
+        image: visual?.image,
+        accent: visual?.accent
       }
     }
+    const visual = visualForRegion(target.region)
     const lines = [
       `${target.region.systems.length} ${t('galaxyMap.systems')}`,
       `${regionScannedCount(target.region)} ${t('galaxyMap.scannedSystems')}`,
       target.region.region === currentRegion.value ? t('galaxyMap.currentRegion') : t('galaxyMap.region')
     ]
     return {
-      x: Math.min(x + 14, canvasSize.value.width - 240),
-      y: Math.min(y + 14, canvasSize.value.height - 130),
+      x: Math.min(x + 14, canvasSize.value.width - 250),
+      y: Math.min(y + 14, canvasSize.value.height - 160),
       title: regionName(target.region),
-      subtitle: t('galaxyMap.region'),
-      lines
+      subtitle: visual?.biome ?? t('galaxyMap.region'),
+      lines,
+      image: visual?.image,
+      accent: visual?.accent
     }
   }
 

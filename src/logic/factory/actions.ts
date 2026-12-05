@@ -42,7 +42,7 @@ import {
   type SlotConfigSnapshot
 } from './engine'
 import { shipCargoCapacity } from './ships'
-import { BUILDINGS, SHIP_COSTS, INFINITE_RESEARCH, TECH_MAP, RECIPE_MAP, SOLAR_SATELLITE_MAX_COUNT } from '@/config/factory'
+import { BUILDINGS, SHIP_COSTS, INFINITE_RESEARCH, TECH_MAP, RECIPE_MAP, SOLAR_SATELLITE_MAX_COUNT } from '@/content/gameContent'
 import { createOutpost, MAX_OUTPOSTS } from './outposts'
 import {
   cancelAllOrders as cancelAllMarketOrders,
@@ -53,7 +53,7 @@ import {
 } from './market'
 import { createBattle, maxWave, stepBattle, waveHp } from './waves'
 import { nextCycle, resetFactory, resetMarket } from './cycle'
-import { QUEST_MAP } from '@/config/factory/campaign'
+import { QUEST_MAP } from '@/content/gameContent'
 import { applyReward, isQuestComplete } from './campaign'
 import {
   blueprintPrice,

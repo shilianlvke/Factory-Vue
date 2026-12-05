@@ -78,7 +78,7 @@ for (const id of BUILDING_IDS) {
 }
 
 // ---------- 科技 ----------
-check(TECHS.length === 42, `科技应为 42 项，实际 ${TECHS.length}`)
+check(TECHS.length === 44, `科技应为 44 项，实际 ${TECHS.length}`)
 TECHS.forEach((t, i) => {
   check(t.index === i + 1, `科技编号不连续：${t.name} 期望 ${i + 1}，实际 ${t.index}`)
   for (const r of t.requires) check(Boolean(TECH_MAP[r]), `科技 ${t.name} 前置 ${r} 不存在`)
@@ -90,7 +90,7 @@ TECHS.forEach((t, i) => {
 })
 const byLayer: Record<number, number> = {}
 for (const t of TECHS) byLayer[t.layer] = (byLayer[t.layer] ?? 0) + 1
-assert.deepEqual(byLayer, { 1: 8, 2: 8, 3: 9, 4: 7, 5: 6, 6: 4 }, '分层数量应为 8/8/9/7/6/4')
+assert.deepEqual(byLayer, { 1: 8, 2: 8, 3: 9, 4: 7, 5: 6, 6: 6 }, '分层数量应为 8/8/9/7/6/6')
 
 // ---------- 解锁覆盖 ----------
 const techOfRecipe = new Map<string, number>()
@@ -139,6 +139,8 @@ for (const [layerStr, packs] of Object.entries(LAYER_PACKS)) {
 const produced = new Set<string>()
 for (const r of RECIPES) for (const m of Object.keys(r.outputs)) produced.add(m)
 if (RECIPES.some(r => r.randomOutput)) for (const m of RECIPES.find(r => r.randomOutput)!.randomOutput!.pool) produced.add(m)
+// 核反应堆在引擎里直接产出乏燃料棒，不是普通配方产物
+produced.add('depletedNuclearFuelCell')
 const orphan = MATERIAL_IDS.filter(id => {
   const def = MATERIALS[id]
   return !def.raw && !def.drop && !produced.has(id)

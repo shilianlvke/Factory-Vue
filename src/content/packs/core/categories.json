@@ -1,0 +1,62 @@
+[
+  {
+    "id": "smelt",
+    "name": "冶炼",
+    "order": 1,
+    "process": "高温熔炼"
+  },
+  {
+    "id": "craft",
+    "name": "制造",
+    "order": 2,
+    "process": "机械装配"
+  },
+  {
+    "id": "chem",
+    "name": "化工",
+    "order": 3,
+    "process": "化学反应"
+  },
+  {
+    "id": "oil",
+    "name": "炼油",
+    "order": 4,
+    "process": "分馏与裂解"
+  },
+  {
+    "id": "centrifuge",
+    "name": "离心",
+    "order": 5,
+    "process": "同位素分离"
+  },
+  {
+    "id": "science",
+    "name": "科技包",
+    "order": 6,
+    "process": "科研打包"
+  },
+  {
+    "id": "military",
+    "name": "军事",
+    "order": 7,
+    "process": "军工制造"
+  },
+  {
+    "id": "salvage",
+    "name": "拆解",
+    "order": 8,
+    "process": "逆向拆解"
+  },
+  {
+    "id": "payload",
+    "name": "载荷",
+    "order": 9,
+    "process": "载荷总装"
+  },
+  {
+    "id": "equipment",
+    "name": "装备",
+    "order": 10,
+    "process": "个人装备"
+  }
+]

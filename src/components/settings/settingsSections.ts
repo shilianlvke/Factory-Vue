@@ -3,6 +3,7 @@ import {
   Bell,
   Database,
   Gamepad2,
+  Boxes,
   Image as ImageIcon,
   Info,
   Keyboard,
@@ -22,6 +23,7 @@ export type SettingsSectionId =
   | 'notifications'
   | 'hints'
   | 'game'
+  | 'mods'
   | 'data'
   | 'online'
   | 'about'
@@ -99,6 +101,14 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     group: '游戏',
     icon: Gamepad2,
     keywords: '游戏 倍率 速度 暂停 恢复 锈群 袭击 间隔 供电 电力 优先级'
+  },
+  {
+    id: 'mods',
+    label: '内容包',
+    hint: '导入、启停和删除数据型模组，查看内容哈希与加载顺序。',
+    group: '游戏',
+    icon: Boxes,
+    keywords: '模组 内容包 mod 导入 zip json 启用 禁用 删除 物品 配方 建筑 科技 哈希 hash'
   },
   {
     id: 'data',

@@ -7,6 +7,7 @@ import { PROTOCOL_VERSION } from '@/core/protocol'
 import type { ClientMessage, ServerMessage } from '@/core/protocol'
 import type { CommandResult, GameCommand } from '@/core/commands'
 import type { Locale } from '@/locales'
+import { contentMetaOf, getActiveContent } from '@/content/active'
 
 export type NetStatus = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'error'
 
@@ -68,13 +69,16 @@ export class OnlineClient {
 
     socket.onopen = () => {
       this.reconnectAttempt = 0
+      const meta = contentMetaOf(getActiveContent())
       this.send({
         t: 'hello',
         protocolVersion: PROTOCOL_VERSION,
         name: this.options.name,
         password: this.options.password,
         locale: this.options.locale,
-        token: this.token
+        token: this.token,
+        contentHash: meta.hash,
+        contentPacks: meta.packs
       })
       this.startPing()
     }

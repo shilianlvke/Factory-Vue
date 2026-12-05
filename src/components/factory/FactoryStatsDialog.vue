@@ -227,8 +227,8 @@
   import { useGameStore } from '@/stores/gameStore'
   import { liveMaterialRatesOfAccount } from '@/logic/factory/account'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { MATERIALS } from '@/config/factory/materials'
-  import { BUILDINGS } from '@/config/factory/buildings'
+  import { MATERIALS } from '@/content/gameContent'
+  import { BUILDINGS } from '@/content/gameContent'
   import { onlinePowerHistoryOf, statsHistoryOf } from '@/logic/factory/statsHistory'
   import type { BuildingId, MaterialId, PowerSourceKey, SlotStatus } from '@/types/factory'
 

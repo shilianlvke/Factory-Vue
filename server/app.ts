@@ -14,6 +14,7 @@ import type { WebSocket } from 'ws'
 import type { Locale } from '@/locales'
 import { PROTOCOL_VERSION } from '@/core/protocol'
 import type { ClientMessage, ServerMessage, VisibilityMode } from '@/core/protocol'
+import { contentMetaOf, getActiveContent } from '@/content/active'
 import { Room } from './room'
 import type { ClientConnection } from './room'
 import { createStaticHandler, sendJson } from './http'
@@ -59,6 +60,11 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     console.log('[server] 创建新世界：NPC 已按工厂版 §14.2 下线，星图地点由信号系统生成')
   } else {
     console.log(`[server] 读取存档：${Object.keys(state.players).length} 名玩家`)
+    const activeContent = contentMetaOf(getActiveContent())
+    if (state.content && state.content.hash !== activeContent.hash) {
+      console.warn(`[content] 存档内容 hash=${state.content.hash} 与当前 hash=${activeContent.hash} 不一致，按当前内容包继续`)
+    }
+    state.content = activeContent
   }
 
   const room = new Room(state, {
@@ -99,6 +105,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     if (pathname === '/api/info') {
       sendJson(res, 200, {
         protocolVersion: PROTOCOL_VERSION,
+        content: contentMetaOf(getActiveContent()),
         gameSpeed: state.gameSpeed,
         visibility: room.visibility,
         players: room.playerCount,
@@ -177,6 +184,21 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           return
         }
 
+        const serverContent = contentMetaOf(getActiveContent())
+        if (message.contentHash !== serverContent.hash) {
+          const clientIds = new Set((message.contentPacks ?? []).map(pack => pack.id))
+          const serverIds = new Set(serverContent.packs.map(pack => pack.id))
+          const missing = serverContent.packs.filter(pack => !clientIds.has(pack.id)).map(pack => pack.id)
+          const extra = (message.contentPacks ?? []).filter(pack => !serverIds.has(pack.id)).map(pack => pack.id)
+          const detail = [
+            missing.length ? `客户端缺少：${missing.join(', ')}` : '',
+            extra.length ? `客户端多出：${extra.join(', ')}` : ''
+          ].filter(Boolean).join('；')
+          sendError(`content mismatch${detail ? `（${detail}）` : ''}`)
+          connection.close('content mismatch')
+          return
+        }
+
         try {
           const result = await room.join(
             { name: message.name, password: message.password, token: message.token, locale: message.locale },
@@ -195,7 +217,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             token: result.account.token,
             tick: room.tickCount,
             serverTime: Date.now(),
-            snapshot: result.snapshot
+            snapshot: result.snapshot,
+            content: serverContent
           })
           console.log(`[server] ${result.account.name}(${result.player.id}) 加入，在线 ${room.onlineCount} 人`)
         } catch (error) {

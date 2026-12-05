@@ -21,7 +21,7 @@
       </div>
       <div class="app-stat">
         <div class="lb"><FlaskConical />科技</div>
-        <div class="val">{{ techCount }} <small>/ 42</small></div>
+        <div class="val">{{ techCount }} <small>/ {{ techTotal }}</small></div>
         <div class="sub">已完成研究</div>
       </div>
       <div class="app-stat">
@@ -143,7 +143,7 @@
               </div>
               <div class="app-kv">
                 <div class="k">科技完成</div>
-                <div class="v">{{ techCount }} / 42</div>
+                <div class="v">{{ techCount }} / {{ techTotal }}</div>
               </div>
             </div>
             <button type="button" class="app-btn sm w-full" @click="go('factory')">进入生产</button>
@@ -267,11 +267,11 @@
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { useGameStore } from '@/stores/gameStore'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { ACHIEVEMENTS } from '@/config/factory/achievements'
-  import { BUILDINGS } from '@/config/factory/buildings'
-  import { CAMPAIGN_QUESTS } from '@/config/factory/campaign'
-  import { MATERIALS } from '@/config/factory/materials'
-  import { TECH_MAP } from '@/config/factory/techs'
+  import { ACHIEVEMENTS } from '@/content/gameContent'
+  import { BUILDINGS } from '@/content/gameContent'
+  import { CAMPAIGN_QUESTS } from '@/content/gameContent'
+  import { MATERIALS } from '@/content/gameContent'
+  import { TECH_MAP } from '@/content/gameContent'
   import { goalProgress, isGoalMet, questGuidance, questStatus, type QuestStatus } from '@/logic/factory/campaign'
   import { storageCap } from '@/logic/factory/engine'
   import { formatNumber } from '@/utils/format'
@@ -304,6 +304,7 @@
   const buildingCount = computed(() => store.factory.buildings.length)
   const runningCount = computed(() => store.factory.buildings.filter(building => building.enabled).length)
   const techCount = computed(() => store.factory.techs.length)
+  const techTotal = computed(() => Object.keys(TECH_MAP).length)
   const shipsTotal = computed(() => Object.values(store.ships).reduce((sum, count) => sum + (count ?? 0), 0))
   const storage = computed(() => storageCap(store.factory))
   const routeCapacity = computed(() => store.outposts.reduce((sum, outpost) => sum + outpost.cargo, 0))

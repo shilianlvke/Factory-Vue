@@ -64,7 +64,7 @@
   import { toast } from 'vue-sonner'
   import { Button } from '@/components/ui/button'
   import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-  import { BUILDINGS, MATERIALS } from '@/config/factory'
+  import { BUILDINGS, MATERIALS } from '@/content/gameContent'
   import { useFactoryStore } from '@/stores/factoryStore'
   import type { FactoryZone } from '@/types/factory'
 

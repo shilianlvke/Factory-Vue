@@ -100,7 +100,7 @@
   import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { MATERIALS } from '@/config/factory/materials'
+  import { MATERIALS } from '@/content/gameContent'
   import type { MarketOrder } from '@/logic/factory/market'
 
   const store = useFactoryStore()

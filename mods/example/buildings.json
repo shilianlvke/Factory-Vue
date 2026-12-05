@@ -1,0 +1,15 @@
+[
+  {
+    "id": "example:furnace",
+    "name": "示例熔炉",
+    "nameKey": "building.example.furnace",
+    "description": "内容包提供的示例熔炉，复用 core:crafter 行为。",
+    "behavior": "core:crafter",
+    "categories": ["example:smelt"],
+    "cost": { "core:ironPlate": 10 },
+    "speed": 1.2,
+    "powerPerSlot": 30,
+    "icon": "stoneFurnace",
+    "unlock": { "type": "always" }
+  }
+]

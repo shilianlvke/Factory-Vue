@@ -94,7 +94,7 @@
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
   import MaterialToken from '@/components/factory/MaterialToken.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { TECHS } from '@/config/factory/techs'
+  import { TECHS } from '@/content/gameContent'
   import { blueprintPrice, BLUEPRINT_TOTAL, EVENT_MAX_ACTIVE, eventMeta, hasCombatShip, type FactionId, type FreeFleetEventType } from '@/logic/factory/factions'
   import type { MaterialId, TechId } from '@/types/factory'
 

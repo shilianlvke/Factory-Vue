@@ -18,7 +18,7 @@
 <script setup lang="ts">
   import { Infinity as InfinityIcon } from 'lucide-vue-next'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
-  import { MATERIALS } from '@/config/factory/materials'
+  import { MATERIALS } from '@/content/gameContent'
   import type { MaterialId } from '@/types/factory'
 
   withDefaults(

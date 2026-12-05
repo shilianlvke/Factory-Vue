@@ -1,0 +1,19 @@
+[
+  {
+    "id": "example:ore",
+    "kind": "material",
+    "name": "示例矿",
+    "nameKey": "item.example.ore",
+    "tier": "T0",
+    "raw": true,
+    "icon": "stone"
+  },
+  {
+    "id": "example:ingot",
+    "kind": "material",
+    "name": "示例锭",
+    "nameKey": "item.example.ingot",
+    "tier": "T1",
+    "icon": "ironPlate"
+  }
+]

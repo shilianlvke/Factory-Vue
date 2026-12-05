@@ -101,9 +101,9 @@
   import { Input } from '@/components/ui/input'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { BUILDINGS } from '@/config/factory/buildings'
-  import { MATERIALS, MINEABLE } from '@/config/factory/materials'
-  import { RECIPES } from '@/config/factory/recipes'
+  import { BUILDINGS } from '@/content/gameContent'
+  import { MATERIALS, MINEABLE } from '@/content/gameContent'
+  import { RECIPES } from '@/content/gameContent'
   import { isOreAllowedForBuilding, isRecipeUnlocked } from '@/logic/factory/engine'
   import type { BuildingInstance, MaterialId, ModuleType } from '@/types/factory'
 

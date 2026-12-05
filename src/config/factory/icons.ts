@@ -1,69 +1,32 @@
 /**
- * 工厂图标：图片位于 public/icons/factory/。
+ * 工厂图标解析：资源清单优先，其次按内容 id 推导文件名。
  *
- * 支持混合格式：png / svg / webp / jpg / jpeg / avif / gif。
- * 文件名必须与材料 / 建筑 id 完全一致，例如 ironPlate.png、electricFurnace.svg。
- * 同一 id 有多个格式时按 ICON_EXTENSIONS 的顺序取第一个。
- * 缺失时回退到 placeholder.png。
+ * 内容包可以在 item/building 的 icon 字段里写资源 id、包内相对路径或绝对 URL。
+ * `ContentIndex.iconCandidates()` 会先查包内资产表，再回退 core 的 public 图标目录。
+ * 缺失时统一回退 placeholder。
  */
-const ICON_IDS = new Set([
-  'ironOre', 'copperOre', 'coal', 'stone', 'crudeOil', 'water',
-  'ironPlate', 'copperPlate', 'steel', 'stoneBrick', 'solidFuel',
-  'ironGear', 'copperCable', 'circuit', 'pipe', 'ironStick',
-  'petroleumGas', 'heavyOil', 'lightOil', 'plastic', 'sulfur',
-  'sulfuricAcid', 'advancedCircuit', 'processingUnit', 'engineUnit',
-  'electricEngine', 'battery', 'explosives', 'lubricant',
-  'speedModule', 'productivityModule', 'efficiencyModule',
-  'lowDensityStructure', 'rocketFuel', 'rocketControlUnit', 'rocketPart',
-  'solarPanel', 'accumulator', 'nuclearFuelCell', 'depletedNuclearFuelCell', 'uraniumProcessing', 'kovarexEnrichmentProcess', 'nuclearFuelReprocessing', 'uraniumOre',
-  'uranium238', 'uranium235', 'automationPack', 'logisticPack',
-  'chemicalPack', 'militaryPack', 'productionPack', 'utilityPack',
-  'magazine', 'piercingMagazine', 'artilleryShell', 'wallSegment',
-  'hullFrame', 'thrusterAssembly', 'weaponAssembly', 'shieldAssembly',
-  'rustAlloy', 'neuralCord', 'damagedBlueprint', 'cycleShard',
-  'rustCore', 'rustWreck',
-  'mine', 'waterPump', 'oilWell', 'stoneFurnace', 'electricFurnace',
-  'assembler', 'chemicalPlant', 'oilRefinery', 'centrifuge', 'salvager',
-  'boiler', 'solarArray', 'accumulatorBank', 'nuclearReactor', 'lab',
-  'steamEngine', 'steamTurbine',
-  'turret', 'wall', 'radar', 'warehouse', 'logisticsTower',
-  'rocketSilo', 'ventValve', 'fluidTank',
-  // 工程服装备（独立图标）
-  'portableSolarPanel', 'personalBattery', 'exoskeleton', 'personalRobot',
-  'portableFissionReactor',
-  // 工程服等级与载荷
-  'basicSuit', 'reinforcedSuit', 'modularSuit',
-  'seedPod', 'dataCore', 'industrialSeed', 'cargoPod', 'starChart'
-])
+import { getActiveContent } from '@/content/active'
+import { liveArray } from '@/content/compat'
 
 /** 混合图片格式的尝试顺序；同一 id 有多个格式时排在前面的优先 */
 export const ICON_EXTENSIONS = ['png', 'svg', 'webp', 'jpg', 'jpeg', 'avif', 'gif'] as const
-
-const BASE = import.meta.env.BASE_URL
-const ICON_DIR = `${BASE}icons/factory/`
 
 /**
  * 把内部 camelCase id 转成投放文件名：
  * ironOre -> Iron_ore，water -> Water，rocketSilo -> Rocket_silo
  */
 export function iconFileName(id: string): string {
-  const base = ICON_IDS.has(id) ? id : 'placeholder'
-  return base
+  return id
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .split('_')
     .map((part, index) => (index === 0 ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : part.toLowerCase()))
     .join('_')
 }
 
-/** 取得一组候选地址：先找该 id 的各个格式，最后回退到 Placeholder 的各个格式 */
+/** 取得一组候选地址：内容包资产优先，最后回退 Placeholder 的各个格式 */
 export function iconCandidates(id: string): string[] {
-  const base = iconFileName(id)
-  const urls = ICON_EXTENSIONS.map(ext => `${ICON_DIR}${base}.${ext}`)
-  // 兼容旧的 camelCase 文件名，例如 ironOre.png
-  if (ICON_IDS.has(id)) urls.push(...ICON_EXTENSIONS.map(ext => `${ICON_DIR}${id}.${ext}`))
-  if (base !== 'Placeholder') {
-    const placeholder = iconFileName('placeholder')
-    urls.push(...ICON_EXTENSIONS.map(ext => `${ICON_DIR}${placeholder}.${ext}`))
-  }
-  return urls
+  return getActiveContent().iconCandidates(id)
 }
+
+/** 兼容旧代码：需要按当前内容包枚举图标文件时使用 */
+export const ICON_FILES = liveArray(() => getActiveContent().assets.files)

@@ -16,8 +16,14 @@ import { allPlayers, inCurrentCycle, positionKey } from './world'
 import { factoryScoreOf, type FactoryScore } from '@/logic/factory/leaderboard'
 import { diffFactory, applyFactoryDelta, type FactoryDelta } from './factoryDelta'
 
-/** 协议版本：客户端与服务端不一致时拒绝连接（v4：focus + progress 按需下发） */
-export const PROTOCOL_VERSION = 4
+/** 内容包元数据：联机握手与存档外层共用 */
+export interface ContentHandshake {
+  hash: string
+  packs: Array<{ id: string; version: string }>
+}
+
+/** 协议版本：客户端与服务端不一致时拒绝连接（v5：内容包哈希握手） */
+export const PROTOCOL_VERSION = 5
 
 /**
  * 可见性模式
@@ -54,6 +60,10 @@ export interface HelloMessage {
   /** 重连令牌：服务端在 welcome 中下发 */
   token?: string
   locale?: Locale
+  /** 当前客户端活动内容包的稳定哈希 */
+  contentHash?: string
+  /** 当前客户端已装配的内容包清单（用于不一致时给出可读提示） */
+  contentPacks?: Array<{ id: string; version: string }>
 }
 
 /** 派发命令 */
@@ -146,6 +156,8 @@ export interface WelcomeMessage {
   tick: number
   serverTime: number
   snapshot: WorldSnapshot
+  /** 服务端当前内容包清单；客户端应在进入世界前核对 */
+  content?: ContentHandshake
 }
 
 /** 从主菜单恢复时的全量快照（不重新认证、不换令牌） */

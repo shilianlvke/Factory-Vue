@@ -53,10 +53,10 @@ import {
   DEMOLISH_REFUND,
   ROCKET_PARTS,
   ROCKET_ASSEMBLY_SECONDS
-} from '@/config/factory'
-import { MATERIALS, MINEABLE } from '@/config/factory/materials'
-import { RECIPE_MAP, RECIPES } from '@/config/factory/recipes'
-import { TECH_MAP } from '@/config/factory/techs'
+} from '@/content/gameContent'
+import { MATERIALS, MINEABLE } from '@/content/gameContent'
+import { RECIPE_MAP, RECIPES } from '@/content/gameContent'
+import { TECH_MAP } from '@/content/gameContent'
 import { equipmentEffects } from './equipment'
 
 /** 引擎外部上下文 */

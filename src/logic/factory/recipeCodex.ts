@@ -6,15 +6,16 @@ import type {
   PlanetFactory,
   RecipeCategory,
   RecipeDef,
-  SuitTier,
   TechDef
 } from '@/types/factory'
-import { RECIPES, RECIPE_MAP } from '@/config/factory/recipes'
-import { MATERIALS } from '@/config/factory/materials'
-import { BUILDINGS, BUILDING_IDS } from '@/config/factory/buildings'
-import { EQUIPMENT_ICON, EQUIPMENT_META, SUIT_ICON } from '@/config/factory/equipment'
-import { PAYLOAD_ICON, PAYLOAD_NAME } from '@/config/factory/payloads'
-import { TECH_MAP } from '@/config/factory/techs'
+import { RECIPE_MAP } from '@/content/gameContent'
+import { MATERIALS } from '@/content/gameContent'
+import { BUILDINGS, BUILDING_IDS } from '@/content/gameContent'
+import { EQUIPMENT_ICON, EQUIPMENT_META, SUIT_ICON, SUIT_NAME } from '@/content/gameContent'
+import { PAYLOAD_ICON, PAYLOAD_NAME } from '@/content/gameContent'
+import { TECH_MAP } from '@/content/gameContent'
+import { getActiveContent } from '@/content/active'
+import { liveArray, liveRecord } from '@/content/compat'
 
 /**
  * 配方图鉴的派生数据层。
@@ -24,45 +25,15 @@ import { TECH_MAP } from '@/config/factory/techs'
  * 任何产能或成本常量。
  */
 
-export const RECIPE_CATEGORY_ORDER: RecipeCategory[] = [
-  'smelt',
-  'craft',
-  'chem',
-  'oil',
-  'centrifuge',
-  'science',
-  'military',
-  'salvage',
-  'payload',
-  'equipment'
-]
+export const RECIPE_CATEGORY_ORDER = liveArray(() => getActiveContent().categoryOrder) as RecipeCategory[]
 
-export const RECIPE_CATEGORY_NAME: Record<RecipeCategory, string> = {
-  smelt: '冶炼',
-  craft: '制造',
-  chem: '化工',
-  oil: '炼油',
-  centrifuge: '离心',
-  science: '科技包',
-  military: '军事',
-  salvage: '拆解',
-  payload: '载荷',
-  equipment: '装备'
-}
+export const RECIPE_CATEGORY_NAME = liveRecord(() => getActiveContent().categoryName) as Record<RecipeCategory, string>
 
 /** 配方的“工艺”说明，用于详情页区别于制作站名 */
-export const RECIPE_CATEGORY_PROCESS: Record<RecipeCategory, string> = {
-  smelt: '高温熔炼',
-  craft: '机械装配',
-  chem: '化学反应',
-  oil: '分馏与裂解',
-  centrifuge: '同位素分离',
-  science: '科研打包',
-  military: '军工制造',
-  salvage: '逆向拆解',
-  payload: '载荷总装',
-  equipment: '个人装备'
-}
+export const RECIPE_CATEGORY_PROCESS = liveRecord(() => getActiveContent().categoryProcess) as Record<
+  RecipeCategory,
+  string
+>
 
 export type CodexProductKind = 'material' | 'payload' | 'equipment' | 'suit'
 
@@ -100,12 +71,6 @@ export interface CodexRawMaterial {
   icon: string
   amount: number
   fluid: boolean
-}
-
-const SUIT_NAME: Record<SuitTier, string> = {
-  basic: '基础工程服',
-  reinforced: '强化工程服',
-  modular: '模块化工程服'
 }
 
 /** 每个配方只对应一个主产物（第一个产出或特殊产出） */
@@ -238,33 +203,45 @@ export function craftableRounds(state: PlanetFactory, recipe: RecipeDef): number
 
 /* -------------------------------- 正反向索引 -------------------------------- */
 
-const producers = new Map<MaterialId, RecipeDef[]>()
-const consumers = new Map<MaterialId, RecipeDef[]>()
+let producers = new Map<MaterialId, RecipeDef[]>()
+let consumers = new Map<MaterialId, RecipeDef[]>()
+let indexHash = ''
 
-for (const recipe of RECIPES) {
-  for (const [id, amount] of Object.entries(recipe.outputs)) {
-    if (!amount || amount <= 0) continue
-    const materialId = id as MaterialId
-    const list = producers.get(materialId) ?? []
-    list.push(recipe)
-    producers.set(materialId, list)
+function ensureRecipeIndexes(): void {
+  const hash = getActiveContent().hash
+  if (hash === indexHash) return
+  indexHash = hash
+  producers = new Map<MaterialId, RecipeDef[]>()
+  consumers = new Map<MaterialId, RecipeDef[]>()
+  for (const recipe of getActiveContent().recipeList) {
+    for (const [id, amount] of Object.entries(recipe.outputs)) {
+      if (!amount || amount <= 0) continue
+      const materialId = id as MaterialId
+      const list = producers.get(materialId) ?? []
+      list.push(recipe)
+      producers.set(materialId, list)
+    }
+    for (const [id, amount] of Object.entries(recipe.inputs)) {
+      if (!amount || amount <= 0) continue
+      const materialId = id as MaterialId
+      const list = consumers.get(materialId) ?? []
+      list.push(recipe)
+      consumers.set(materialId, list)
+    }
   }
-  for (const [id, amount] of Object.entries(recipe.inputs)) {
-    if (!amount || amount <= 0) continue
-    const materialId = id as MaterialId
-    const list = consumers.get(materialId) ?? []
-    list.push(recipe)
-    consumers.set(materialId, list)
-  }
+  rawCache.clear()
+  searchIndex.clear()
 }
 
 /** 能生产该材料的全部配方，按图鉴顺序 */
 export function recipesProducing(materialId: MaterialId): RecipeDef[] {
+  ensureRecipeIndexes()
   return producers.get(materialId) ?? []
 }
 
 /** 消耗该材料的全部配方，按图鉴顺序 */
 export function recipesConsuming(materialId: MaterialId): RecipeDef[] {
+  ensureRecipeIndexes()
   return consumers.get(materialId) ?? []
 }
 
@@ -293,9 +270,10 @@ const rawCache = new Map<string, CodexRawMaterial[]>()
  * 材料当作上游输入，避免无限递归。结果按数量降序，缓存到本模块生命周期。
  */
 export function totalRawOf(recipeId: string): CodexRawMaterial[] {
-  const cached = rawCache.get(recipeId)
+  const cacheKey = `${getActiveContent().hash}:${recipeId}`
+  const cached = rawCache.get(cacheKey)
   if (cached) return cached
-  const recipe = RECIPE_MAP[recipeId]
+  const recipe = getActiveContent().recipeMap[recipeId]
   if (!recipe) return []
 
   const totals = new Map<MaterialId, number>()
@@ -334,7 +312,7 @@ export function totalRawOf(recipeId: string): CodexRawMaterial[] {
       }
     })
     .sort((a, b) => b.amount - a.amount)
-  rawCache.set(recipeId, result)
+  rawCache.set(cacheKey, result)
   return result
 }
 
@@ -343,7 +321,8 @@ export function totalRawOf(recipeId: string): CodexRawMaterial[] {
 const searchIndex = new Map<string, string>()
 
 export function recipeSearchText(recipe: RecipeDef): string {
-  const cached = searchIndex.get(recipe.id)
+  const cacheKey = `${getActiveContent().hash}:${recipe.id}`
+  const cached = searchIndex.get(cacheKey)
   if (cached) return cached
   const parts = [
     recipe.name,
@@ -356,7 +335,7 @@ export function recipeSearchText(recipe: RecipeDef): string {
     recipe.unlockedBy ? TECH_MAP[recipe.unlockedBy]?.name ?? recipe.unlockedBy : ''
   ]
   const text = parts.join(' ').toLowerCase()
-  searchIndex.set(recipe.id, text)
+  searchIndex.set(cacheKey, text)
   return text
 }
 

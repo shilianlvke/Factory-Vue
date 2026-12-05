@@ -10,6 +10,8 @@ import { useGameStore } from '@/stores/gameStore'
 import { loadLocalGame, saveLocalGame } from '@/services/gamePersistence'
 import { initSaveStorage } from '@/services/saveStorage'
 import { createInitialPlanet } from '@/logic/planetLogic'
+import { APP_ID } from '@/config/brand'
+import { decryptData, encryptData } from '@/utils/crypto'
 
 const main = async (): Promise<void> => {
   const memory = new Map<string, string>()
@@ -63,7 +65,28 @@ const main = async (): Promise<void> => {
   assert.equal(restored.player.factory.darkMatter, 77)
   assert.equal(restored.isUnstartedLocalGame, false)
 
-  console.log('✅ 单机存档回归通过：10s 节流写入 / 加密 / 新实例水合 / 关键字段一致')
+  // 存档外层必须带内容元数据
+  const envelope = JSON.parse(memory.get(APP_ID)!) as { content?: { hash?: string; packs?: unknown[] }; data: string }
+  assert.ok(envelope.content?.hash, '新存档缺少内容哈希')
+  assert.ok((envelope.content?.packs?.length ?? 0) >= 1, '新存档缺少内容包清单')
+
+  // 旧格式（裸加密字符串）必须仍可加载；未知材料进入 orphaned
+  const plain = decryptData(envelope.data) as Record<string, unknown> & {
+    player: { factory: { factory: { stock: Record<string, number>; orphaned?: Record<string, number> } } }
+  }
+  plain.player.factory.factory.stock['gone:old' as never] = 9
+  const legacy = encryptData(plain)
+  assert.ok(legacy, '旧格式加密失败')
+  memory.set(APP_ID, legacy!)
+
+  setActivePinia(createPinia())
+  const legacyStore = useGameStore()
+  assert.equal(loadLocalGame(legacyStore), true, '旧格式存档应能加载')
+  assert.equal(legacyStore.player.factory.factory.stock.ironPlate, 1234, '旧格式存档库存应保留')
+  assert.equal(legacyStore.player.factory.factory.stock['gone:old' as never], undefined, '未知材料应被清理')
+  assert.equal(legacyStore.player.factory.factory.orphaned?.['material:gone:old'], 9, '未知材料应进入 orphaned')
+
+  console.log('✅ 单机存档回归通过：10s 节流写入 / 加密 / 新实例水合 / 内容元数据 / 旧格式迁移 / 孤儿内容清理')
 }
 
 void main()

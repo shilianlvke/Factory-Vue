@@ -12,7 +12,7 @@
     <span class="app-sb-item app-hide-1360"><StatusIcon name="power" /> {{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</span>
     <span class="app-sb-item app-hide-1360"><StatusIcon name="box" /> {{ formatNumber(storage) }}</span>
     <span class="app-sb-item app-hide-1100"><StatusIcon name="factory" /> {{ buildingCount }}</span>
-    <span class="app-sb-item app-hide-1100"><StatusIcon name="flask" /> {{ techCount }} / 42</span>
+    <span class="app-sb-item app-hide-1100"><StatusIcon name="flask" /> {{ techCount }} / {{ techTotal }}</span>
     <span class="app-sb-item app-hide-680">
       <StatusIcon :name="netStore.isOnline ? 'wifi' : 'wifi-off'" />
       {{ netLabel }}
@@ -43,7 +43,7 @@
   import { useUiStore } from '@/stores/uiStore'
   import { useLogStore } from '@/stores/logStore'
   import { storageCap } from '@/logic/factory/engine'
-  import { DAY_SECONDS, NIGHT_SECONDS } from '@/config/factory/balance'
+  import { DAY_SECONDS, NIGHT_SECONDS, TECH_MAP } from '@/content/gameContent'
   import { formatNumber } from '@/utils/format'
   import ToolDock from './ToolDock.vue'
   import StatusIcon from './StatusIcon.vue'
@@ -78,6 +78,7 @@
   const storage = computed(() => storageCap(store.factory))
   const buildingCount = computed(() => store.factory.buildings.length)
   const techCount = computed(() => store.factory.techs.length)
+  const techTotal = computed(() => Object.keys(TECH_MAP).length)
 
   const netLabel = computed(() => {
     if (!netStore.enabled) return '本地'

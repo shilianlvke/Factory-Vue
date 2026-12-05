@@ -2,7 +2,7 @@
  * 工厂系统的数据结构定义。
  * 对应规划书 doc/DESIGN_FACTORY.md 的 §3 材料、§4 建筑、§5 配方、§7 研究。
  */
-import type { OrePreset } from '@/config/factory/balance'
+import type { OrePreset } from '@/content/gameContent'
 import type { ActiveBattle, WaveDrops } from '@/logic/factory/waves'
 import type { MarketState } from '@/logic/factory/market'
 import type { CycleState } from '@/logic/factory/cycle'
@@ -427,6 +427,8 @@ export interface PlanetFactory {
   recipeBonus?: Record<string, number>
   /** 任务奖励的全建筑模块槽位 +N */
   moduleSlotBonus?: number
+  /** 当前内容包无法解析的旧内容；按原 ID 暂存，避免静默丢失 */
+  orphaned?: Record<string, number>
 }
 
 /** 锈群波次状态（随账户存档） */

@@ -5,7 +5,7 @@ import {
   SOLAR_SATELLITE_POWER,
   SPY_SATELLITE_SCAN_BONUS,
   SPY_SATELLITE_SCAN_FLOOR
-} from '@/config/factory/balance'
+} from '@/content/gameContent'
 
 /** 所有货舱可用的舰船总运力 */
 export function shipCargoCapacity(ships: Record<string, number>): number {

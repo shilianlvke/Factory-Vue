@@ -16,6 +16,9 @@ import { setupBackgroundRuntime } from './features/background/runtime'
 import { initSaveStorage } from './services/saveStorage'
 import { loadLocalGame, setupGamePersistence } from './services/gamePersistence'
 import { initRouteModeFromEnv } from './config/routeMode'
+import { bootstrapBrowserContent } from './content/loaderBrowser'
+import { setActiveContent } from './content/active'
+import { provideContent } from './content/vue'
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -31,6 +34,13 @@ setActivePinia(pinia)
 initRouteModeFromEnv()
 
 void (async () => {
+  try {
+    const activeContent = await bootstrapBrowserContent()
+    setActiveContent(activeContent)
+    provideContent(app, activeContent)
+  } catch (error) {
+    console.error('[content] 内容包初始化失败，使用 core', error)
+  }
   try {
     await initSaveStorage()
   } catch (error) {

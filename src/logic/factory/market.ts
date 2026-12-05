@@ -1,5 +1,5 @@
 import type { MaterialId, PlanetFactory } from '@/types/factory'
-import { MATERIALS } from '@/config/factory/materials'
+import { MATERIALS } from '@/content/gameContent'
 import {
   MARKET_MATCH_INTERVAL,
   MARKET_ORDER_TTL_DAYS,
@@ -12,7 +12,7 @@ import {
   marketFeeRate,
   tradableMaterials,
   withinPriceBand
-} from '@/config/factory/market'
+} from '@/content/gameContent'
 
 /**
  * 异步市场撮合引擎，对应规划书 §9.2。

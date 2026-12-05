@@ -161,9 +161,9 @@
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
   import FactoryMetric from '@/components/factory/FactoryMetric.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { BUILDINGS } from '@/config/factory/buildings'
-  import { TECH_MAP } from '@/config/factory/techs'
-  import { ROCKET_ASSEMBLY_SECONDS, ROCKET_PARTS } from '@/config/factory/balance'
+  import { BUILDINGS } from '@/content/gameContent'
+  import { TECH_MAP } from '@/content/gameContent'
+  import { ROCKET_ASSEMBLY_SECONDS, ROCKET_PARTS } from '@/content/gameContent'
   import { nextCycle } from '@/logic/factory/cycle'
   import type { MaterialId, PayloadId, TechId } from '@/types/factory'
 

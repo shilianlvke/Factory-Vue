@@ -36,8 +36,8 @@
   import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
   import { Progress } from '@/components/ui/progress'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { ACHIEVEMENTS } from '@/config/factory/achievements'
-  import { MATERIALS } from '@/config/factory/materials'
+  import { ACHIEVEMENTS } from '@/content/gameContent'
+  import { MATERIALS } from '@/content/gameContent'
   import type { MaterialId } from '@/types/factory'
 
   const store = useFactoryStore()

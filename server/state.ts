@@ -3,11 +3,14 @@
  */
 import type { DebrisField, Planet, Player } from '@/types/game'
 import type { Locale } from '@/locales'
+import type { ContentHandshake } from '@/core/protocol'
+import { contentMetaOf, getActiveContent } from '@/content/active'
+import { sanitizeFactoryAccount } from '@/content/saveCompat'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
 import type { GlobalMarketState } from '@/logic/factory/globalMarket'
 
-/** 存档格式版本 */
-export const STATE_VERSION = 1
+/** 存档格式版本（v2：记录内容包哈希，可迁移 v1） */
+export const STATE_VERSION = 2
 
 /** 账号（令牌用于断线重连，密码用于换设备登录） */
 export interface Account {
@@ -37,6 +40,8 @@ export interface ServerState {
   gates?: Record<string, import('@/logic/gateCaptureLogic').GateState>
   /** 全局异步市场订单簿 */
   globalMarket?: GlobalMarketState
+  /** 世界创建/最近一次加载时使用的内容包快照 */
+  content?: ContentHandshake
   /** 上次服务端 tick 的墙钟时间（ms），用于重启后的离线快进 */
   lastTickAt?: number
 }
@@ -44,6 +49,7 @@ export interface ServerState {
 export interface CreateStateOptions {
   gameSpeed?: number
   locale?: Locale
+  content?: ContentHandshake
 }
 
 /** 创建一份全新的世界状态（NPC 已下线，星球由玩家前哨/信号系统承载） */
@@ -58,6 +64,7 @@ export const createState = (options: CreateStateOptions = {}): ServerState => {
     players: {},
     planets: {},
     debrisFields: {},
+    content: options.content ?? contentMetaOf(getActiveContent()),
     lastTickAt: Date.now()
   }
 }
@@ -70,17 +77,25 @@ export const parseState = (raw: string): ServerState | null => {
   try {
     const parsed = JSON.parse(raw) as ServerState
     if (!parsed || typeof parsed !== 'object') return null
-    if (parsed.version !== STATE_VERSION) {
+    if (parsed.version !== 1 && parsed.version !== STATE_VERSION) {
       console.warn(`[state] 存档版本不匹配：${parsed.version} != ${STATE_VERSION}`)
       return null
     }
+    if (parsed.version === 1) {
+      console.log('[state] 迁移 v1 存档：补写内容包元数据')
+      parsed.version = STATE_VERSION
+    }
+    parsed.content ??= contentMetaOf(getActiveContent())
     parsed.accounts ??= {}
     parsed.players ??= {}
     parsed.planets ??= {}
     parsed.debrisFields ??= {}
     for (const player of Object.values(parsed.players)) {
       if (!player.factory) player.factory = createFactoryAccount()
-      else normalizeFactoryAccount(player.factory)
+      else {
+        sanitizeFactoryAccount(player.factory, getActiveContent())
+        normalizeFactoryAccount(player.factory)
+      }
     }
     return parsed
   } catch (error) {

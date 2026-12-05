@@ -23,10 +23,17 @@ import type { Locale } from '@/locales'
 import { startServer } from './app'
 import { setRouteMode } from '@/config/routeMode'
 import type { VisibilityMode } from '@/core/protocol'
+import { loadServerContent } from './contentNode'
+import { setActiveContent } from '@/content/active'
 
 const env = process.env
 // 航线距离口径：legacy（默认）/ v2（方案 C）
 setRouteMode(env.ROUTE_DISTANCE_MODE)
+
+// 内容包必须在任何游戏逻辑/存档读取之前装配。
+const loadedContent = loadServerContent()
+setActiveContent(loadedContent.index)
+console.log(`[content] 已加载内容包：${loadedContent.packs.map(pack => `${pack.id}@${pack.version}`).join(', ')}（hash=${loadedContent.index.hash}）`)
 
 const num = (value: string | undefined, fallback: number): number => {
   const parsed = Number(value)

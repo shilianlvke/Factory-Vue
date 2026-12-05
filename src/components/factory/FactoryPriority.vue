@@ -60,8 +60,8 @@
   import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
   import MaterialToken from '@/components/factory/MaterialToken.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { MATERIALS } from '@/config/factory/materials'
-  import { RECIPES } from '@/config/factory/recipes'
+  import { MATERIALS } from '@/content/gameContent'
+  import { RECIPES } from '@/content/gameContent'
   import type { MaterialId } from '@/types/factory'
 
   const store = useFactoryStore()

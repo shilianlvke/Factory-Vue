@@ -194,7 +194,7 @@
   import { Button } from '@/components/ui/button'
   import { Progress } from '@/components/ui/progress'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
-  import { MATERIALS } from '@/config/factory/materials'
+  import { MATERIALS } from '@/content/gameContent'
   import type { InfiniteResearchId, MaterialId, TechDef, TechId } from '@/types/factory'
 
   interface TechStatusView {

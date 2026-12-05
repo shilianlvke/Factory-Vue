@@ -476,9 +476,9 @@
   } from 'lucide-vue-next'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-  import { MATERIALS } from '@/config/factory/materials'
-  import { RECIPES, RECIPE_MAP } from '@/config/factory/recipes'
-  import { TECH_MAP } from '@/config/factory/techs'
+  import { MATERIALS } from '@/content/gameContent'
+  import { RECIPES, RECIPE_MAP } from '@/content/gameContent'
+  import { TECH_MAP } from '@/content/gameContent'
   import { isRecipeUnlocked } from '@/logic/factory/engine'
   import {
     craftableRounds,

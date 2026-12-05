@@ -1,5 +1,5 @@
 import type { PlanetFactory } from '@/types/factory'
-import { MATERIALS, MATERIAL_IDS } from '@/config/factory/materials'
+import { MATERIALS, MATERIAL_IDS } from '@/content/gameContent'
 import { recipeDiagnostics, type ProductionWindow } from './diagnostics'
 import type { Outpost } from './outposts'
 

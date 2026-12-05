@@ -81,8 +81,8 @@
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import MaterialToken from '@/components/factory/MaterialToken.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { BUILDINGS, BUILDING_GROUP, MAX_INSTANCES, TECH_MAP } from '@/config/factory'
-  import { MATERIALS } from '@/config/factory/materials'
+  import { BUILDINGS, BUILDING_GROUP, MAX_INSTANCES, TECH_MAP } from '@/content/gameContent'
+  import { MATERIALS } from '@/content/gameContent'
   import type { BuildingId, MaterialId } from '@/types/factory'
 
   const store = useFactoryStore()

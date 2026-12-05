@@ -14,6 +14,8 @@
 import { toRaw } from 'vue'
 import { APP_ID } from '@/config/brand'
 import { encryptData, decryptData } from '@/utils/crypto'
+import { contentMetaOf, getActiveContent } from '@/content/active'
+import { sanitizeFactoryAccount } from '@/content/saveCompat'
 import { flushSaveStorage, saveStorage } from './saveStorage'
 import { markFactoryRaw } from './factoryState'
 import type { useGameStore } from '@/stores/gameStore'
@@ -21,6 +23,27 @@ import type { useGameStore } from '@/stores/gameStore'
 type GameStore = ReturnType<typeof useGameStore>
 
 const AUTOSAVE_INTERVAL_MS = 10_000
+const SAVE_ENVELOPE_VERSION = 1
+
+interface SaveEnvelope {
+  version: number
+  content: ReturnType<typeof contentMetaOf>
+  data: string
+}
+
+/** 解析新旧两种存档：旧格式是加密字符串，新格式是带内容元数据的外层 JSON。 */
+function readSaveEnvelope(raw: string): { data: unknown; content?: ReturnType<typeof contentMetaOf> } | null {
+  try {
+    const parsed = JSON.parse(raw) as Partial<SaveEnvelope>
+    if (parsed && typeof parsed === 'object' && typeof parsed.data === 'string') {
+      return { data: decryptData(parsed.data), content: parsed.content }
+    }
+  } catch {
+    // 不是 JSON，按旧版加密字符串处理
+  }
+  const data = decryptData(raw)
+  return data ? { data } : null
+}
 
 /** 启动时水合单机存档；返回是否读到了有效存档 */
 export function loadLocalGame(store: GameStore): boolean {
@@ -28,9 +51,17 @@ export function loadLocalGame(store: GameStore): boolean {
   const localRaw = typeof localStorage !== 'undefined' ? localStorage.getItem(APP_ID) : null
   const candidates = [localRaw, saveStorage.getItem(APP_ID)].filter((value): value is string => Boolean(value))
   for (const raw of candidates) {
-    const data = decryptData(raw)
-    if (!data || typeof data !== 'object' || !('player' in data)) continue
-    store.$patch(data as Parameters<GameStore['$patch']>[0])
+    const parsed = readSaveEnvelope(raw)
+    if (!parsed || !parsed.data || typeof parsed.data !== 'object' || !('player' in parsed.data)) continue
+    const activeMeta = contentMetaOf(getActiveContent())
+    if (parsed.content && parsed.content.hash !== activeMeta.hash) {
+      console.warn('[save] 存档内容包与当前内容包不一致，将按当前内容包加载', {
+        save: parsed.content.hash,
+        current: activeMeta.hash
+      })
+    }
+    store.$patch(parsed.data as Parameters<GameStore['$patch']>[0])
+    if (store.player?.factory) sanitizeFactoryAccount(store.player.factory, getActiveContent())
     markFactoryRaw(store)
     // 把兜底值同步回内存/IDB，避免设置页立即导出时读到旧值
     if (raw === localRaw) saveStorage.setItem(APP_ID, raw)
@@ -48,8 +79,14 @@ export function loadLocalGame(store: GameStore): boolean {
  */
 export function saveLocalGame(store: GameStore): boolean {
   if (store.isUnstartedLocalGame && store.player.planets.length === 0) return false
-  const value = encryptData(toRaw(store.$state))
-  if (!value) return false
+  const data = encryptData(toRaw(store.$state))
+  if (!data) return false
+  const envelope: SaveEnvelope = {
+    version: SAVE_ENVELOPE_VERSION,
+    content: contentMetaOf(getActiveContent()),
+    data
+  }
+  const value = JSON.stringify(envelope)
   saveStorage.setItem(APP_ID, value)
   if (typeof localStorage !== 'undefined') {
     try {

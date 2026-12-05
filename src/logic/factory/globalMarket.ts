@@ -9,8 +9,8 @@ import {
   marketFeeRate,
   tradableMaterials,
   withinPriceBand
-} from '@/config/factory/market'
-import { MATERIALS } from '@/config/factory/materials'
+} from '@/content/gameContent'
+import { MATERIALS } from '@/content/gameContent'
 import type { MarketLogEntry, MarketNotice, MarketOrder, OrderSide } from './market'
 
 /**

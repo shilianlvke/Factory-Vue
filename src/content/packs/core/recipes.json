@@ -1,0 +1,1900 @@
+[
+  {
+    "id": "ironPlate",
+    "name": "铁板",
+    "nameKey": "recipe.ironPlate",
+    "category": "smelt",
+    "inputs": [
+      {
+        "item": "ironOre",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "ironPlate",
+        "amount": 1
+      }
+    ],
+    "duration": 3.2,
+    "power": 90,
+    "unlock": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "copperPlate",
+    "name": "铜板",
+    "nameKey": "recipe.copperPlate",
+    "category": "smelt",
+    "inputs": [
+      {
+        "item": "copperOre",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "copperPlate",
+        "amount": 1
+      }
+    ],
+    "duration": 3.2,
+    "power": 90,
+    "unlock": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "steel",
+    "name": "钢材",
+    "nameKey": "recipe.steel",
+    "category": "smelt",
+    "inputs": [
+      {
+        "item": "ironPlate",
+        "amount": 5
+      }
+    ],
+    "outputs": [
+      {
+        "item": "steel",
+        "amount": 1
+      }
+    ],
+    "duration": 16,
+    "power": 180,
+    "unlock": {
+      "type": "tech",
+      "tech": "steelSmelting"
+    }
+  },
+  {
+    "id": "stoneBrick",
+    "name": "石砖",
+    "nameKey": "recipe.stoneBrick",
+    "category": "smelt",
+    "inputs": [
+      {
+        "item": "stone",
+        "amount": 2
+      }
+    ],
+    "outputs": [
+      {
+        "item": "stoneBrick",
+        "amount": 1
+      }
+    ],
+    "duration": 3.2,
+    "power": 90,
+    "unlock": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "ironGear",
+    "name": "铁齿轮",
+    "nameKey": "recipe.ironGear",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "ironPlate",
+        "amount": 2
+      }
+    ],
+    "outputs": [
+      {
+        "item": "ironGear",
+        "amount": 1
+      }
+    ],
+    "duration": 0.5,
+    "power": 75,
+    "unlock": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "copperCable",
+    "name": "铜线",
+    "nameKey": "recipe.copperCable",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "copperPlate",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "copperCable",
+        "amount": 2
+      }
+    ],
+    "duration": 0.5,
+    "power": 75,
+    "unlock": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "circuit",
+    "name": "电路板",
+    "nameKey": "recipe.circuit",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "ironPlate",
+        "amount": 1
+      },
+      {
+        "item": "copperCable",
+        "amount": 3
+      }
+    ],
+    "outputs": [
+      {
+        "item": "circuit",
+        "amount": 1
+      }
+    ],
+    "duration": 0.5,
+    "power": 75,
+    "unlock": {
+      "type": "tech",
+      "tech": "assembly"
+    }
+  },
+  {
+    "id": "pipe",
+    "name": "管道",
+    "nameKey": "recipe.pipe",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "ironPlate",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "pipe",
+        "amount": 1
+      }
+    ],
+    "duration": 0.5,
+    "power": 75,
+    "unlock": {
+      "type": "tech",
+      "tech": "mechanics"
+    }
+  },
+  {
+    "id": "ironStick",
+    "name": "铁棍",
+    "nameKey": "recipe.ironStick",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "ironPlate",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "ironStick",
+        "amount": 2
+      }
+    ],
+    "duration": 0.5,
+    "power": 75,
+    "unlock": {
+      "type": "tech",
+      "tech": "mechanics"
+    }
+  },
+  {
+    "id": "advancedCircuit",
+    "name": "高级电路",
+    "nameKey": "recipe.advancedCircuit",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "circuit",
+        "amount": 2
+      },
+      {
+        "item": "plastic",
+        "amount": 2
+      },
+      {
+        "item": "copperCable",
+        "amount": 4
+      }
+    ],
+    "outputs": [
+      {
+        "item": "advancedCircuit",
+        "amount": 2
+      }
+    ],
+    "duration": 6,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "advancedCircuit"
+    }
+  },
+  {
+    "id": "processingUnit",
+    "name": "处理单元",
+    "nameKey": "recipe.processingUnit",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "circuit",
+        "amount": 12
+      },
+      {
+        "item": "advancedCircuit",
+        "amount": 2
+      },
+      {
+        "item": "sulfuricAcid",
+        "amount": 3
+      }
+    ],
+    "outputs": [
+      {
+        "item": "processingUnit",
+        "amount": 1
+      }
+    ],
+    "duration": 10,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "processingUnit"
+    }
+  },
+  {
+    "id": "engineUnit",
+    "name": "引擎单元",
+    "nameKey": "recipe.engineUnit",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "steel",
+        "amount": 1
+      },
+      {
+        "item": "ironGear",
+        "amount": 1
+      },
+      {
+        "item": "pipe",
+        "amount": 2
+      }
+    ],
+    "outputs": [
+      {
+        "item": "engineUnit",
+        "amount": 1
+      }
+    ],
+    "duration": 10,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "engineEngineering"
+    }
+  },
+  {
+    "id": "electricEngine",
+    "name": "电引擎单元",
+    "nameKey": "recipe.electricEngine",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "engineUnit",
+        "amount": 1
+      },
+      {
+        "item": "advancedCircuit",
+        "amount": 2
+      },
+      {
+        "item": "lubricant",
+        "amount": 15
+      }
+    ],
+    "outputs": [
+      {
+        "item": "electricEngine",
+        "amount": 1
+      }
+    ],
+    "duration": 10,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "electricEngine"
+    }
+  },
+  {
+    "id": "lowDensityStructure",
+    "name": "低密度结构",
+    "nameKey": "recipe.lowDensityStructure",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "copperPlate",
+        "amount": 20
+      },
+      {
+        "item": "steel",
+        "amount": 5
+      },
+      {
+        "item": "plastic",
+        "amount": 2
+      }
+    ],
+    "outputs": [
+      {
+        "item": "lowDensityStructure",
+        "amount": 1
+      }
+    ],
+    "duration": 15,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "precision"
+    }
+  },
+  {
+    "id": "solarPanel",
+    "name": "太阳能板",
+    "nameKey": "recipe.solarPanel",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "copperPlate",
+        "amount": 5
+      },
+      {
+        "item": "circuit",
+        "amount": 3
+      }
+    ],
+    "outputs": [
+      {
+        "item": "solarPanel",
+        "amount": 1
+      }
+    ],
+    "duration": 10,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "solarPower"
+    }
+  },
+  {
+    "id": "accumulator",
+    "name": "蓄电器",
+    "nameKey": "recipe.accumulator",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "battery",
+        "amount": 5
+      },
+      {
+        "item": "ironPlate",
+        "amount": 2
+      }
+    ],
+    "outputs": [
+      {
+        "item": "accumulator",
+        "amount": 1
+      }
+    ],
+    "duration": 10,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "batteryTech"
+    }
+  },
+  {
+    "id": "rocketFuel",
+    "name": "火箭燃料",
+    "nameKey": "recipe.rocketFuel",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "solidFuel",
+        "amount": 10
+      },
+      {
+        "item": "lightOil",
+        "amount": 10
+      }
+    ],
+    "outputs": [
+      {
+        "item": "rocketFuel",
+        "amount": 1
+      }
+    ],
+    "duration": 15,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "rocketTech"
+    }
+  },
+  {
+    "id": "rocketControlUnit",
+    "name": "火箭控制单元",
+    "nameKey": "recipe.rocketControlUnit",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "processingUnit",
+        "amount": 1
+      },
+      {
+        "item": "speedModule",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "rocketControlUnit",
+        "amount": 1
+      }
+    ],
+    "duration": 30,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "rocketTech"
+    }
+  },
+  {
+    "id": "rocketPart",
+    "name": "火箭部件",
+    "nameKey": "recipe.rocketPart",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "lowDensityStructure",
+        "amount": 10
+      },
+      {
+        "item": "rocketFuel",
+        "amount": 10
+      },
+      {
+        "item": "rocketControlUnit",
+        "amount": 10
+      }
+    ],
+    "outputs": [
+      {
+        "item": "rocketPart",
+        "amount": 1
+      }
+    ],
+    "duration": 3,
+    "power": 420,
+    "unlock": {
+      "type": "tech",
+      "tech": "rocketTech"
+    }
+  },
+  {
+    "id": "plastic",
+    "name": "塑料",
+    "nameKey": "recipe.plastic",
+    "category": "chem",
+    "inputs": [
+      {
+        "item": "petroleumGas",
+        "amount": 10
+      }
+    ],
+    "outputs": [
+      {
+        "item": "plastic",
+        "amount": 4
+      }
+    ],
+    "duration": 1,
+    "power": 90,
+    "unlock": {
+      "type": "tech",
+      "tech": "plasticTech"
+    }
+  },
+  {
+    "id": "sulfur",
+    "name": "硫磺",
+    "nameKey": "recipe.sulfur",
+    "category": "chem",
+    "inputs": [
+      {
+        "item": "water",
+        "amount": 30
+      },
+      {
+        "item": "petroleumGas",
+        "amount": 30
+      }
+    ],
+    "outputs": [
+      {
+        "item": "sulfur",
+        "amount": 4
+      }
+    ],
+    "duration": 1,
+    "power": 90,
+    "unlock": {
+      "type": "tech",
+      "tech": "sulfurTech"
+    }
+  },
+  {
+    "id": "sulfuricAcid",
+    "name": "硫酸",
+    "nameKey": "recipe.sulfuricAcid",
+    "category": "chem",
+    "inputs": [
+      {
+        "item": "ironPlate",
+        "amount": 1
+      },
+      {
+        "item": "sulfur",
+        "amount": 1
+      },
+      {
+        "item": "water",
+        "amount": 50
+      }
+    ],
+    "outputs": [
+      {
+        "item": "sulfuricAcid",
+        "amount": 50
+      }
+    ],
+    "duration": 1,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "sulfurTech"
+    }
+  },
+  {
+    "id": "battery",
+    "name": "电池",
+    "nameKey": "recipe.battery",
+    "category": "chem",
+    "inputs": [
+      {
+        "item": "sulfur",
+        "amount": 1
+      },
+      {
+        "item": "ironPlate",
+        "amount": 1
+      },
+      {
+        "item": "copperPlate",
+        "amount": 1
+      },
+      {
+        "item": "sulfuricAcid",
+        "amount": 10
+      }
+    ],
+    "outputs": [
+      {
+        "item": "battery",
+        "amount": 1
+      }
+    ],
+    "duration": 4,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "batteryTech"
+    }
+  },
+  {
+    "id": "explosives",
+    "name": "爆炸物",
+    "nameKey": "recipe.explosives",
+    "category": "chem",
+    "inputs": [
+      {
+        "item": "sulfur",
+        "amount": 1
+      },
+      {
+        "item": "coal",
+        "amount": 1
+      },
+      {
+        "item": "water",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "explosives",
+        "amount": 2
+      }
+    ],
+    "duration": 4,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "explosionTech"
+    }
+  },
+  {
+    "id": "uraniumEnrich",
+    "name": "铀处理",
+    "nameKey": "recipe.uraniumEnrich",
+    "icon": "uraniumProcessing",
+    "category": "centrifuge",
+    "inputs": [
+      {
+        "item": "uraniumOre",
+        "amount": 1000
+      }
+    ],
+    "outputs": [
+      {
+        "item": "uranium238",
+        "amount": 993
+      },
+      {
+        "item": "uranium235",
+        "amount": 7
+      }
+    ],
+    "duration": 120,
+    "power": 350,
+    "unlock": {
+      "type": "tech",
+      "tech": "nuclear"
+    }
+  },
+  {
+    "id": "kovarexEnrich",
+    "name": "铀增殖处理",
+    "nameKey": "recipe.kovarexEnrich",
+    "icon": "kovarexEnrichmentProcess",
+    "category": "centrifuge",
+    "inputs": [
+      {
+        "item": "uranium235",
+        "amount": 40
+      },
+      {
+        "item": "uranium238",
+        "amount": 5
+      }
+    ],
+    "outputs": [
+      {
+        "item": "uranium235",
+        "amount": 41
+      },
+      {
+        "item": "uranium238",
+        "amount": 2
+      }
+    ],
+    "duration": 60,
+    "power": 350,
+    "unlock": {
+      "type": "tech",
+      "tech": "kovarex"
+    }
+  },
+  {
+    "id": "nuclearFuelReprocessing",
+    "name": "乏燃料后处理",
+    "nameKey": "recipe.nuclearFuelReprocessing",
+    "icon": "nuclearFuelReprocessing",
+    "category": "centrifuge",
+    "inputs": [
+      {
+        "item": "depletedNuclearFuelCell",
+        "amount": 5
+      }
+    ],
+    "outputs": [
+      {
+        "item": "uranium238",
+        "amount": 3
+      }
+    ],
+    "duration": 60,
+    "power": 350,
+    "unlock": {
+      "type": "tech",
+      "tech": "nuclearReprocessing"
+    }
+  },
+  {
+    "id": "nuclearFuelCell",
+    "name": "铀燃料棒",
+    "nameKey": "recipe.nuclearFuelCell",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "uranium235",
+        "amount": 1
+      },
+      {
+        "item": "uranium238",
+        "amount": 19
+      },
+      {
+        "item": "ironPlate",
+        "amount": 10
+      }
+    ],
+    "outputs": [
+      {
+        "item": "nuclearFuelCell",
+        "amount": 10
+      }
+    ],
+    "duration": 10,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "nuclear"
+    }
+  },
+  {
+    "id": "basicRefining",
+    "name": "基础炼油",
+    "nameKey": "recipe.basicRefining",
+    "category": "oil",
+    "inputs": [
+      {
+        "item": "crudeOil",
+        "amount": 100
+      }
+    ],
+    "outputs": [
+      {
+        "item": "petroleumGas",
+        "amount": 60
+      }
+    ],
+    "duration": 5,
+    "power": 180,
+    "unlock": {
+      "type": "tech",
+      "tech": "refining"
+    }
+  },
+  {
+    "id": "advancedRefining",
+    "name": "高级炼油",
+    "nameKey": "recipe.advancedRefining",
+    "category": "oil",
+    "inputs": [
+      {
+        "item": "crudeOil",
+        "amount": 100
+      },
+      {
+        "item": "water",
+        "amount": 50
+      }
+    ],
+    "outputs": [
+      {
+        "item": "heavyOil",
+        "amount": 25
+      },
+      {
+        "item": "lightOil",
+        "amount": 45
+      },
+      {
+        "item": "petroleumGas",
+        "amount": 55
+      }
+    ],
+    "duration": 5,
+    "power": 240,
+    "byproduct": true,
+    "unlock": {
+      "type": "tech",
+      "tech": "advancedRefining"
+    }
+  },
+  {
+    "id": "heavyCracking",
+    "name": "重油裂解",
+    "nameKey": "recipe.heavyCracking",
+    "category": "oil",
+    "inputs": [
+      {
+        "item": "heavyOil",
+        "amount": 40
+      },
+      {
+        "item": "water",
+        "amount": 30
+      }
+    ],
+    "outputs": [
+      {
+        "item": "lightOil",
+        "amount": 30
+      }
+    ],
+    "duration": 2,
+    "power": 210,
+    "byproduct": true,
+    "unlock": {
+      "type": "tech",
+      "tech": "advancedRefining"
+    }
+  },
+  {
+    "id": "lightCracking",
+    "name": "轻油裂解",
+    "nameKey": "recipe.lightCracking",
+    "category": "oil",
+    "inputs": [
+      {
+        "item": "lightOil",
+        "amount": 30
+      },
+      {
+        "item": "water",
+        "amount": 30
+      }
+    ],
+    "outputs": [
+      {
+        "item": "petroleumGas",
+        "amount": 20
+      }
+    ],
+    "duration": 2,
+    "power": 210,
+    "byproduct": true,
+    "unlock": {
+      "type": "tech",
+      "tech": "advancedRefining"
+    }
+  },
+  {
+    "id": "solidFuel",
+    "name": "固体燃料（轻油）",
+    "nameKey": "recipe.solidFuel",
+    "category": "oil",
+    "inputs": [
+      {
+        "item": "lightOil",
+        "amount": 10
+      }
+    ],
+    "outputs": [
+      {
+        "item": "solidFuel",
+        "amount": 1
+      }
+    ],
+    "duration": 1,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "advancedRefining"
+    }
+  },
+  {
+    "id": "solidFuelHeavy",
+    "name": "固体燃料（重油）",
+    "nameKey": "recipe.solidFuelHeavy",
+    "category": "oil",
+    "inputs": [
+      {
+        "item": "heavyOil",
+        "amount": 20
+      }
+    ],
+    "outputs": [
+      {
+        "item": "solidFuel",
+        "amount": 1
+      }
+    ],
+    "duration": 1,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "advancedRefining"
+    }
+  },
+  {
+    "id": "solidFuelGas",
+    "name": "固体燃料（石油气）",
+    "nameKey": "recipe.solidFuelGas",
+    "category": "oil",
+    "inputs": [
+      {
+        "item": "petroleumGas",
+        "amount": 20
+      }
+    ],
+    "outputs": [
+      {
+        "item": "solidFuel",
+        "amount": 1
+      }
+    ],
+    "duration": 1,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "advancedRefining"
+    }
+  },
+  {
+    "id": "coalLiquefaction",
+    "name": "煤液化",
+    "nameKey": "recipe.coalLiquefaction",
+    "category": "oil",
+    "inputs": [
+      {
+        "item": "coal",
+        "amount": 10
+      },
+      {
+        "item": "heavyOil",
+        "amount": 25
+      },
+      {
+        "item": "water",
+        "amount": 50
+      }
+    ],
+    "outputs": [
+      {
+        "item": "heavyOil",
+        "amount": 90
+      },
+      {
+        "item": "lightOil",
+        "amount": 20
+      },
+      {
+        "item": "petroleumGas",
+        "amount": 10
+      }
+    ],
+    "duration": 5,
+    "power": 240,
+    "byproduct": true,
+    "unlock": {
+      "type": "tech",
+      "tech": "advancedRefining"
+    }
+  },
+  {
+    "id": "lubricant",
+    "name": "润滑油",
+    "nameKey": "recipe.lubricant",
+    "category": "oil",
+    "inputs": [
+      {
+        "item": "heavyOil",
+        "amount": 10
+      }
+    ],
+    "outputs": [
+      {
+        "item": "lubricant",
+        "amount": 10
+      }
+    ],
+    "duration": 1,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "advancedRefining"
+    }
+  },
+  {
+    "id": "speedModule",
+    "name": "速度模块",
+    "nameKey": "recipe.speedModule",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "circuit",
+        "amount": 2
+      },
+      {
+        "item": "advancedCircuit",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "speedModule",
+        "amount": 1
+      }
+    ],
+    "duration": 15,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "modules"
+    }
+  },
+  {
+    "id": "efficiencyModule",
+    "name": "效率模块",
+    "nameKey": "recipe.efficiencyModule",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "circuit",
+        "amount": 2
+      },
+      {
+        "item": "advancedCircuit",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "efficiencyModule",
+        "amount": 1
+      }
+    ],
+    "duration": 15,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "modules"
+    }
+  },
+  {
+    "id": "productivityModule",
+    "name": "产能模块",
+    "nameKey": "recipe.productivityModule",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "circuit",
+        "amount": 2
+      },
+      {
+        "item": "advancedCircuit",
+        "amount": 1
+      },
+      {
+        "item": "processingUnit",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "productivityModule",
+        "amount": 1
+      }
+    ],
+    "duration": 20,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "productivityModule"
+    }
+  },
+  {
+    "id": "salvageWreck",
+    "name": "残骸拆解",
+    "nameKey": "recipe.salvageWreck",
+    "icon": "rustWreck",
+    "category": "salvage",
+    "inputs": [
+      {
+        "item": "rustWreck",
+        "amount": 10
+      }
+    ],
+    "outputs": [
+      {
+        "item": "ironOre",
+        "amount": 1,
+        "probability": 0.4
+      },
+      {
+        "item": "copperOre",
+        "amount": 1,
+        "probability": 0.3
+      },
+      {
+        "item": "coal",
+        "amount": 1,
+        "probability": 0.2
+      },
+      {
+        "item": "stone",
+        "amount": 1,
+        "probability": 0.1
+      }
+    ],
+    "duration": 5,
+    "power": 120,
+    "unlock": {
+      "type": "tech",
+      "tech": "basicMilitary"
+    }
+  },
+  {
+    "id": "seedPod",
+    "name": "种子舱",
+    "nameKey": "recipe.seedPod",
+    "category": "payload",
+    "inputs": [
+      {
+        "item": "steel",
+        "amount": 100
+      }
+    ],
+    "outputs": [
+      {
+        "item": "seedPod",
+        "kind": "payload",
+        "amount": 1
+      }
+    ],
+    "duration": 30,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "silo"
+    }
+  },
+  {
+    "id": "dataCore",
+    "name": "数据核心",
+    "nameKey": "recipe.dataCore",
+    "category": "payload",
+    "inputs": [
+      {
+        "item": "processingUnit",
+        "amount": 50
+      }
+    ],
+    "outputs": [
+      {
+        "item": "dataCore",
+        "kind": "payload",
+        "amount": 1
+      }
+    ],
+    "duration": 20,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "silo"
+    }
+  },
+  {
+    "id": "industrialSeed",
+    "name": "工业种子",
+    "nameKey": "recipe.industrialSeed",
+    "category": "payload",
+    "inputs": [
+      {
+        "item": "lowDensityStructure",
+        "amount": 50
+      }
+    ],
+    "outputs": [
+      {
+        "item": "industrialSeed",
+        "kind": "payload",
+        "amount": 1
+      }
+    ],
+    "duration": 20,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "silo"
+    }
+  },
+  {
+    "id": "cargoPod",
+    "name": "物资舱",
+    "nameKey": "recipe.cargoPod",
+    "category": "payload",
+    "inputs": [
+      {
+        "item": "steel",
+        "amount": 500
+      }
+    ],
+    "outputs": [
+      {
+        "item": "cargoPod",
+        "kind": "payload",
+        "amount": 1
+      }
+    ],
+    "duration": 30,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "silo"
+    }
+  },
+  {
+    "id": "starChart",
+    "name": "星图阵列",
+    "nameKey": "recipe.starChart",
+    "category": "payload",
+    "inputs": [
+      {
+        "item": "processingUnit",
+        "amount": 200
+      },
+      {
+        "item": "solarPanel",
+        "amount": 50
+      }
+    ],
+    "outputs": [
+      {
+        "item": "starChart",
+        "kind": "payload",
+        "amount": 1
+      }
+    ],
+    "duration": 60,
+    "power": 420,
+    "unlock": {
+      "type": "tech",
+      "tech": "silo"
+    }
+  },
+  {
+    "id": "personalSolar",
+    "name": "太阳能板（个人）",
+    "nameKey": "recipe.personalSolar",
+    "category": "equipment",
+    "inputs": [
+      {
+        "item": "solarPanel",
+        "amount": 5
+      }
+    ],
+    "outputs": [
+      {
+        "item": "personalSolar",
+        "kind": "equipment",
+        "amount": 1
+      }
+    ],
+    "duration": 5,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "assembly"
+    }
+  },
+  {
+    "id": "personalBattery",
+    "name": "电池（个人）",
+    "nameKey": "recipe.personalBattery",
+    "category": "equipment",
+    "inputs": [
+      {
+        "item": "battery",
+        "amount": 5
+      }
+    ],
+    "outputs": [
+      {
+        "item": "personalBattery",
+        "kind": "equipment",
+        "amount": 1
+      }
+    ],
+    "duration": 5,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "batteryTech"
+    }
+  },
+  {
+    "id": "exoskeleton",
+    "name": "外骨骼",
+    "nameKey": "recipe.exoskeleton",
+    "category": "equipment",
+    "inputs": [
+      {
+        "item": "steel",
+        "amount": 100
+      },
+      {
+        "item": "electricEngine",
+        "amount": 5
+      }
+    ],
+    "outputs": [
+      {
+        "item": "exoskeleton",
+        "kind": "equipment",
+        "amount": 1
+      }
+    ],
+    "duration": 20,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "electricEngine"
+    }
+  },
+  {
+    "id": "personalRobot",
+    "name": "个人机器人",
+    "nameKey": "recipe.personalRobot",
+    "category": "equipment",
+    "inputs": [
+      {
+        "item": "processingUnit",
+        "amount": 20
+      },
+      {
+        "item": "circuit",
+        "amount": 50
+      }
+    ],
+    "outputs": [
+      {
+        "item": "personalRobot",
+        "kind": "equipment",
+        "amount": 1
+      }
+    ],
+    "duration": 30,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "robotLogistics"
+    }
+  },
+  {
+    "id": "portableReactor",
+    "name": "便携核反应堆",
+    "nameKey": "recipe.portableReactor",
+    "category": "equipment",
+    "inputs": [
+      {
+        "item": "nuclearFuelCell",
+        "amount": 5
+      },
+      {
+        "item": "processingUnit",
+        "amount": 50
+      }
+    ],
+    "outputs": [
+      {
+        "item": "portableReactor",
+        "kind": "equipment",
+        "amount": 1
+      }
+    ],
+    "duration": 40,
+    "power": 420,
+    "unlock": {
+      "type": "tech",
+      "tech": "nuclear"
+    }
+  },
+  {
+    "id": "reinforcedSuit",
+    "name": "强化工程服",
+    "nameKey": "recipe.reinforcedSuit",
+    "category": "equipment",
+    "inputs": [
+      {
+        "item": "steel",
+        "amount": 50
+      },
+      {
+        "item": "advancedCircuit",
+        "amount": 20
+      }
+    ],
+    "outputs": [
+      {
+        "item": "reinforced",
+        "kind": "suit",
+        "amount": 1
+      }
+    ],
+    "duration": 20,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "advancedCircuit"
+    }
+  },
+  {
+    "id": "modularSuit",
+    "name": "模块化工程服",
+    "nameKey": "recipe.modularSuit",
+    "category": "equipment",
+    "inputs": [
+      {
+        "item": "lowDensityStructure",
+        "amount": 20
+      },
+      {
+        "item": "processingUnit",
+        "amount": 20
+      }
+    ],
+    "outputs": [
+      {
+        "item": "modular",
+        "kind": "suit",
+        "amount": 1
+      }
+    ],
+    "duration": 30,
+    "power": 420,
+    "unlock": {
+      "type": "tech",
+      "tech": "precision"
+    }
+  },
+  {
+    "id": "magazine",
+    "name": "机枪弹匣",
+    "nameKey": "recipe.magazine",
+    "category": "military",
+    "inputs": [
+      {
+        "item": "ironPlate",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "magazine",
+        "amount": 10
+      }
+    ],
+    "duration": 1,
+    "power": 75,
+    "unlock": {
+      "type": "tech",
+      "tech": "basicMilitary"
+    }
+  },
+  {
+    "id": "piercingMagazine",
+    "name": "穿甲弹匣",
+    "nameKey": "recipe.piercingMagazine",
+    "category": "military",
+    "inputs": [
+      {
+        "item": "steel",
+        "amount": 1
+      },
+      {
+        "item": "copperPlate",
+        "amount": 5
+      },
+      {
+        "item": "magazine",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "piercingMagazine",
+        "amount": 1
+      }
+    ],
+    "duration": 6,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "ballistics"
+    }
+  },
+  {
+    "id": "artilleryShell",
+    "name": "炮弹",
+    "nameKey": "recipe.artilleryShell",
+    "category": "military",
+    "inputs": [
+      {
+        "item": "steel",
+        "amount": 2
+      },
+      {
+        "item": "plastic",
+        "amount": 2
+      },
+      {
+        "item": "explosives",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "artilleryShell",
+        "amount": 1
+      }
+    ],
+    "duration": 8,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "artillery"
+    }
+  },
+  {
+    "id": "wallSegment",
+    "name": "城墙段",
+    "nameKey": "recipe.wallSegment",
+    "category": "military",
+    "inputs": [
+      {
+        "item": "stoneBrick",
+        "amount": 5
+      }
+    ],
+    "outputs": [
+      {
+        "item": "wallSegment",
+        "amount": 1
+      }
+    ],
+    "duration": 0.5,
+    "power": 75,
+    "unlock": {
+      "type": "tech",
+      "tech": "armour"
+    }
+  },
+  {
+    "id": "automationPack",
+    "name": "自动化包",
+    "nameKey": "recipe.automationPack",
+    "category": "science",
+    "inputs": [
+      {
+        "item": "copperPlate",
+        "amount": 1
+      },
+      {
+        "item": "ironGear",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "automationPack",
+        "amount": 1
+      }
+    ],
+    "duration": 5,
+    "power": 75,
+    "unlock": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "logisticPack",
+    "name": "物流包",
+    "nameKey": "recipe.logisticPack",
+    "category": "science",
+    "inputs": [
+      {
+        "item": "ironPlate",
+        "amount": 1
+      },
+      {
+        "item": "ironGear",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "logisticPack",
+        "amount": 1
+      }
+    ],
+    "duration": 6,
+    "power": 75,
+    "unlock": {
+      "type": "tech",
+      "tech": "logistics"
+    }
+  },
+  {
+    "id": "militaryPack",
+    "name": "军事包",
+    "nameKey": "recipe.militaryPack",
+    "category": "science",
+    "inputs": [
+      {
+        "item": "copperPlate",
+        "amount": 1
+      },
+      {
+        "item": "stoneBrick",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "militaryPack",
+        "amount": 1
+      }
+    ],
+    "duration": 6,
+    "power": 75,
+    "unlock": {
+      "type": "tech",
+      "tech": "basicMilitary"
+    }
+  },
+  {
+    "id": "chemicalPack",
+    "name": "化工包",
+    "nameKey": "recipe.chemicalPack",
+    "category": "science",
+    "inputs": [
+      {
+        "item": "circuit",
+        "amount": 2
+      },
+      {
+        "item": "engineUnit",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "chemicalPack",
+        "amount": 1
+      }
+    ],
+    "duration": 24,
+    "power": 150,
+    "unlock": {
+      "type": "tech",
+      "tech": "engineEngineering"
+    }
+  },
+  {
+    "id": "productionPack",
+    "name": "生产包",
+    "nameKey": "recipe.productionPack",
+    "category": "science",
+    "inputs": [
+      {
+        "item": "electricEngine",
+        "amount": 1
+      },
+      {
+        "item": "processingUnit",
+        "amount": 1
+      },
+      {
+        "item": "steel",
+        "amount": 2
+      }
+    ],
+    "outputs": [
+      {
+        "item": "productionPack",
+        "amount": 1
+      }
+    ],
+    "duration": 24,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "electricEngine"
+    }
+  },
+  {
+    "id": "utilityPack",
+    "name": "效能包",
+    "nameKey": "recipe.utilityPack",
+    "category": "science",
+    "inputs": [
+      {
+        "item": "processingUnit",
+        "amount": 1
+      },
+      {
+        "item": "speedModule",
+        "amount": 1
+      }
+    ],
+    "outputs": [
+      {
+        "item": "utilityPack",
+        "amount": 1
+      }
+    ],
+    "duration": 21,
+    "power": 210,
+    "unlock": {
+      "type": "tech",
+      "tech": "modules"
+    }
+  },
+  {
+    "id": "hullFrame",
+    "name": "舰体框架",
+    "nameKey": "recipe.hullFrame",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "steel",
+        "amount": 50
+      },
+      {
+        "item": "copperPlate",
+        "amount": 20
+      }
+    ],
+    "outputs": [
+      {
+        "item": "hullFrame",
+        "amount": 1
+      }
+    ],
+    "duration": 60,
+    "power": 420,
+    "unlock": {
+      "type": "tech",
+      "tech": "engineEngineering"
+    }
+  },
+  {
+    "id": "thrusterAssembly",
+    "name": "推进器组件",
+    "nameKey": "recipe.thrusterAssembly",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "engineUnit",
+        "amount": 2
+      },
+      {
+        "item": "pipe",
+        "amount": 20
+      },
+      {
+        "item": "steel",
+        "amount": 10
+      }
+    ],
+    "outputs": [
+      {
+        "item": "thrusterAssembly",
+        "amount": 1
+      }
+    ],
+    "duration": 45,
+    "power": 420,
+    "unlock": {
+      "type": "tech",
+      "tech": "engineEngineering"
+    }
+  },
+  {
+    "id": "weaponAssembly",
+    "name": "武器组件",
+    "nameKey": "recipe.weaponAssembly",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "processingUnit",
+        "amount": 5
+      },
+      {
+        "item": "steel",
+        "amount": 30
+      }
+    ],
+    "outputs": [
+      {
+        "item": "weaponAssembly",
+        "amount": 1
+      }
+    ],
+    "duration": 45,
+    "power": 420,
+    "unlock": {
+      "type": "tech",
+      "tech": "shipWeapons"
+    }
+  },
+  {
+    "id": "shieldAssembly",
+    "name": "护盾组件",
+    "nameKey": "recipe.shieldAssembly",
+    "category": "craft",
+    "inputs": [
+      {
+        "item": "advancedCircuit",
+        "amount": 20
+      },
+      {
+        "item": "battery",
+        "amount": 10
+      }
+    ],
+    "outputs": [
+      {
+        "item": "shieldAssembly",
+        "amount": 1
+      }
+    ],
+    "duration": 40,
+    "power": 420,
+    "unlock": {
+      "type": "tech",
+      "tech": "shipWeapons"
+    }
+  }
+]

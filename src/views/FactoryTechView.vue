@@ -260,8 +260,8 @@
     type TechNodePlacement
   } from '@/components/factory/tech-tree/techTreeLayout'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { INFINITE_RESEARCH, LAYER_PACKS, TECH_MAP, TECHS } from '@/config/factory/techs'
-  import { MATERIALS } from '@/config/factory/materials'
+  import { INFINITE_RESEARCH, LAYER_PACKS, TECH_MAP, TECHS } from '@/content/gameContent'
+  import { MATERIALS } from '@/content/gameContent'
   import { materialToastIcon } from '@/utils/toastIcons'
   import type { InfiniteResearchId, MaterialId, SlotStatus, TechDef, TechId } from '@/types/factory'
 

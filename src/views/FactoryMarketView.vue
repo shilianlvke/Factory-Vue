@@ -249,8 +249,8 @@
   import FactoryToolDialog from '@/components/factory/FactoryToolDialog.vue'
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { MATERIALS } from '@/config/factory/materials'
-  import { basePrice, factionBuyPrice, factionSellPrice, tradableMaterials } from '@/config/factory/market'
+  import { MATERIALS } from '@/content/gameContent'
+  import { basePrice, factionBuyPrice, factionSellPrice, tradableMaterials } from '@/content/gameContent'
   import type { MaterialId } from '@/types/factory'
   import type { OrderSide } from '@/logic/factory/market'
 

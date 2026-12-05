@@ -16,7 +16,7 @@
 <script setup lang="ts">
   import { computed } from 'vue'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
-  import { BUILDINGS } from '@/config/factory/buildings'
+  import { BUILDINGS } from '@/content/gameContent'
   import type { BuildingInstance } from '@/types/factory'
 
   const props = withDefaults(

@@ -79,6 +79,12 @@ const solve = (): void => {
       changed = true
     }
 
+    // 核反应堆运行后会产出乏燃料棒，供离心机后处理
+    if (buildings.has('nuclearReactor') && techs.has('nuclear') && !materials.has('depletedNuclearFuelCell')) {
+      materials.add('depletedNuclearFuelCell')
+      changed = true
+    }
+
     // 3. 通电：火力发电厂 + 抽水站 + 水 + 煤（蒸汽机安装不消耗材料）
     if (!power && buildings.has('boiler') && buildings.has('waterPump') && materials.has('water') && materials.has('coal')) {
       power = true

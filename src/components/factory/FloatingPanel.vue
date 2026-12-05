@@ -4,7 +4,7 @@
       <div
         v-if="open"
         class="factory-float-panel fixed z-50 flex max-h-[calc(100svh-6rem)] flex-col overflow-hidden rounded-xl border border-border bg-card text-foreground shadow-2xl"
-        :style="{ width: 'min(460px, calc(100vw - 5rem))' }"
+        :style="{ width: props.width }"
       >
         <div class="flex h-10 shrink-0 items-center justify-between border-b bg-muted/60 px-3">
           <span class="flex items-center gap-2 text-sm font-medium">
@@ -32,11 +32,16 @@
   import { Button } from '@/components/ui/button'
   import { useFloatingPanel } from '@/composables/useFloatingPanel'
 
-  const props = defineProps<{
-    id: string
-    title: string
-    icon: Component
-  }>()
+  const props = withDefaults(
+    defineProps<{
+      id: string
+      title: string
+      icon: Component
+      /** 面板宽度；图鉴等宽内容可覆盖默认窄栏 */
+      width?: string
+    }>(),
+    { width: 'min(460px, calc(100vw - 5rem))' }
+  )
 
   const { activeId, close } = useFloatingPanel()
   const open = computed(() => activeId.value === props.id)
@@ -54,6 +59,7 @@
       right: 8px;
       bottom: calc(56px + var(--status-h) + 8px);
       width: calc(100vw - 16px) !important;
+      max-width: calc(100vw - 16px);
       max-height: calc(100svh - 140px);
     }
   }

@@ -73,6 +73,7 @@ export const RECIPES: RecipeDef[] = [
   {
     id: 'salvageWreck',
     name: '残骸拆解',
+    icon: 'rustWreck',
     category: 'salvage',
     inputs: { rustWreck: 10 },
     outputs: {},

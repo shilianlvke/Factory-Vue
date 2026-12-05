@@ -11,12 +11,6 @@
         <span class="app-badge">第 {{ store.cycle.cycle }} 周目</span>
         <span class="app-badge ok"><Zap />{{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</span>
       </div>
-      <div class="ph-acts">
-        <button type="button" class="app-btn primary sm" @click="go('factory')"><Factory />进入生产</button>
-        <button type="button" class="app-btn sm" @click="go('tech')"><FlaskConical />继续研究</button>
-        <button type="button" class="app-btn sm" @click="go('combat')"><Swords />前线</button>
-        <button type="button" class="app-btn sm" @click="go('market')"><Store />市场</button>
-      </div>
     </header>
 
     <div class="app-stat-grid">

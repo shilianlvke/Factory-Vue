@@ -25,6 +25,7 @@
           {{ tab.label }}
           <span class="app-cnt">{{ tabCount(tab.key) }}</span>
         </button>
+        <div class="app-mini-info"><span>固定入口</span><b>生产 / 科技 / 前线 / 市场</b></div>
       </div>
 
       <div v-else-if="isOverview" class="app-drawer-group">
@@ -40,6 +41,7 @@
           {{ tab.label }}
           <span class="app-cnt">{{ tabCount(tab.key) }}</span>
         </button>
+        <div class="app-mini-info"><span>固定入口</span><b>生产 / 科技 / 前线 / 市场</b></div>
       </div>
 
       <div v-else-if="isGalaxy" class="app-drawer-group">
@@ -165,7 +167,7 @@
   const { t } = useI18n()
   const { isGuideRunning, hasRunningRecord, startGuide, resumeGuide } = useGuide()
 
-  const baseTabs = BASE_TABS
+  const baseTabs = BASE_TABS.filter(tab => !['factory', 'tech', 'combat', 'market'].includes(tab.key))
   const version = pkg.version
   const isBase = computed(() => route.path === '/base')
   const isOverview = computed(() => route.path === '/overview')

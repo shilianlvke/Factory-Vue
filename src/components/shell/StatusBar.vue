@@ -5,20 +5,19 @@
       {{ gameStore.isPaused ? '已暂停' : netStore.isOnline ? '联机运行中' : '基座运行中' }}
     </span>
     <span class="app-sb-item app-hide-680">
-      <Zap /> 第 {{ gameDay }} 天 {{ gameClock }} · {{ isNight ? '夜' : '昼' }}
+      <StatusIcon name="clock" /> 第 {{ gameDay }} 天 {{ gameClock }} · {{ isNight ? '夜' : '昼' }}
     </span>
     <span class="app-sb-item app-hide-1100">速度 x{{ gameStore.gameSpeed }}</span>
     <span class="app-sb-spacer" />
-    <span class="app-sb-item app-hide-1360"><Gauge /> {{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</span>
-    <span class="app-sb-item app-hide-1360"><Warehouse /> {{ formatNumber(storage) }}</span>
-    <span class="app-sb-item app-hide-1100"><Factory /> {{ buildingCount }}</span>
-    <span class="app-sb-item app-hide-1100"><FlaskConical /> {{ techCount }} / 42</span>
+    <span class="app-sb-item app-hide-1360"><StatusIcon name="power" /> {{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</span>
+    <span class="app-sb-item app-hide-1360"><StatusIcon name="box" /> {{ formatNumber(storage) }}</span>
+    <span class="app-sb-item app-hide-1100"><StatusIcon name="factory" /> {{ buildingCount }}</span>
+    <span class="app-sb-item app-hide-1100"><StatusIcon name="flask" /> {{ techCount }} / 42</span>
     <span class="app-sb-item app-hide-680">
-      <Wifi v-if="netStore.isOnline" />
-      <WifiOff v-else />
+      <StatusIcon :name="netStore.isOnline ? 'wifi' : 'wifi-off'" />
       {{ netLabel }}
     </span>
-    <span class="app-sb-item app-hide-1360"><HardDrive /> {{ saveLabel }}</span>
+    <span class="app-sb-item app-hide-1360"><StatusIcon name="drive" /> {{ saveLabel }}</span>
     <button
       type="button"
       class="app-sb-btn"
@@ -27,7 +26,7 @@
       title="活动日志"
       @click="ui.toggleBottom()"
     >
-      <Terminal />
+      <StatusIcon name="terminal" />
       活动
       <span class="app-cnt">{{ logStore.logs.length }}</span>
     </button>
@@ -38,7 +37,6 @@
 
 <script setup lang="ts">
   import { computed } from 'vue'
-  import { Factory, FlaskConical, Gauge, HardDrive, Terminal, Warehouse, Wifi, WifiOff, Zap } from 'lucide-vue-next'
   import { useGameStore } from '@/stores/gameStore'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { useNetStore } from '@/stores/netStore'
@@ -48,6 +46,7 @@
   import { DAY_SECONDS, NIGHT_SECONDS } from '@/config/factory/balance'
   import { formatNumber } from '@/utils/format'
   import ToolDock from './ToolDock.vue'
+  import StatusIcon from './StatusIcon.vue'
   import pkg from '../../../package.json'
 
   const gameStore = useGameStore()

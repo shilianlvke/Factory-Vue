@@ -106,10 +106,10 @@
       <aside
         class="min-h-0 flex-col gap-3 xl:flex xl:static xl:z-auto xl:max-h-none xl:translate-y-0 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none"
         :class="mobileTradeOpen
-          ? 'fixed inset-x-0 bottom-0 z-50 flex max-h-[86svh] translate-y-0 overflow-y-auto rounded-t-2xl border bg-card p-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl'
+          ? 'market-sheet fixed inset-x-0 bottom-0 z-50 flex max-h-[86svh] translate-y-0 overflow-y-auto rounded-t-2xl border bg-card p-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl'
           : 'hidden'"
       >
-        <Card class="shrink-0 gap-0 border-primary/20 p-0 shadow-lg">
+        <Card class="market-sheet-card shrink-0 gap-0 border-primary/20 p-0 shadow-lg">
           <CardHeader class="p-3 pb-2">
             <CardTitle class="flex items-center gap-2 text-base">
               <Zap class="h-4 w-4 text-primary" />快速交易

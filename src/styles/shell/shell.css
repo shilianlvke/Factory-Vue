@@ -1041,6 +1041,34 @@ html[data-material="on"] :where(.app-g-tt) {
   color: var(--text-2);
 }
 
+/* ===== 浮层材质 ===== */
+/* 弹窗、下拉、气泡、浮动工具面板与自定义菜单统一复用 popover 材质；
+   内容卡片和输入控件仍保持自身表面，避免整页失去可读性。 */
+html[data-material="on"] :where(
+  [data-slot='dialog-content'],
+  [data-slot='scrollable-dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='sheet-content'],
+  [data-slot='popover-content'],
+  [data-slot='select-content'],
+  .factory-float-panel,
+  .chat-float,
+  .tech-popover,
+  .factory-context-menu,
+  .market-sheet,
+  .guide-card,
+  .guide-toolbar,
+  .hint-toast
+) {
+  background: var(--pop-bg);
+  -webkit-backdrop-filter: var(--pop-blur);
+  backdrop-filter: var(--pop-blur);
+}
+
+html[data-material="on"] .market-sheet .market-sheet-card {
+  background: transparent;
+}
+
 html[data-material="off"] .app-main-card,
 html[data-material="off"] .app-right-card,
 html[data-material="off"] .app-titlebar,

@@ -249,7 +249,7 @@
     </Teleport>
     <Teleport to="body">
       <div v-if="contextMenu" class="fixed inset-0 z-[90]" @pointerdown.self="closeContextMenu">
-        <div class="fixed w-56 rounded-xl border bg-popover p-1 text-popover-foreground shadow-xl" :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }" @contextmenu.prevent>
+        <div class="factory-context-menu fixed w-56 rounded-xl border bg-popover p-1 text-popover-foreground shadow-xl" :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }" @contextmenu.prevent>
           <div class="flex items-center gap-1.5 px-2 py-1.5 text-[11px] font-medium">
             <FactoryIcon v-if="contextMenuInstance" :id="contextMenuInstance.type" size="sm" />
             <span class="truncate">{{ contextMenuInstance ? BUILDINGS[contextMenuInstance.type].name : '' }}</span>
@@ -334,7 +334,7 @@
     <!-- 空格右键菜单 -->
     <Teleport to="body">
       <div v-if="cellContextMenu" class="fixed inset-0 z-[90]" @pointerdown.self="closeCellContextMenu">
-        <div class="fixed w-52 rounded-xl border bg-popover p-1 text-popover-foreground shadow-xl" :style="{ left: `${cellContextMenu.x}px`, top: `${cellContextMenu.y}px` }" @contextmenu.prevent>
+        <div class="factory-context-menu fixed w-52 rounded-xl border bg-popover p-1 text-popover-foreground shadow-xl" :style="{ left: `${cellContextMenu.x}px`, top: `${cellContextMenu.y}px` }" @contextmenu.prevent>
           <div class="px-2 py-1.5 text-[11px] font-medium">空格 × {{ cellContextMenu.cells.length }}</div>
           <div class="my-1 h-px bg-border" />
           <button v-if="cellContextMenu.zone" type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="openZoneManager(cellContextMenu.zone)">

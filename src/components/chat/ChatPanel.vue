@@ -224,7 +224,7 @@
 
           <!-- 主区域 -->
           <section
-            class="min-w-0 flex-1 flex-col bg-card sm:flex"
+            class="min-w-0 flex-1 flex-col bg-transparent sm:flex"
             :class="mobilePane === 'main' ? 'flex' : 'hidden'"
           >
             <!-- 联系人 / 群聊资料 -->

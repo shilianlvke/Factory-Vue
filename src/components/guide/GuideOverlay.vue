@@ -137,7 +137,7 @@
     <!-- 断点/路由中断后的继续入口 -->
     <div
       v-if="showGuideChip"
-      class="fixed bottom-4 left-4 z-[97] flex items-center gap-1 rounded-full border bg-card px-1.5 py-1 text-card-foreground shadow-lg"
+      class="guide-toolbar fixed bottom-4 left-4 z-[97] flex items-center gap-1 rounded-full border bg-card px-1.5 py-1 text-card-foreground shadow-lg"
     >
       <button type="button" class="flex items-center gap-1.5 rounded-full px-1.5 py-0.5 text-xs hover:bg-muted" @click="handleChipAction">
         <Compass class="h-3.5 w-3.5 text-primary" />

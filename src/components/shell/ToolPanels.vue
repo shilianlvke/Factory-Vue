@@ -27,7 +27,15 @@
     <FactoryLeaderboard v-else bare />
   </FloatingPanel>
 
-  <FloatingPanel id="recipes" title="配方图鉴" :icon="BookOpen" width="min(920px, calc(100vw - 6rem))">
+  <FloatingPanel
+    id="recipes"
+    title="配方图鉴"
+    :icon="BookOpen"
+    width="min(920px, calc(100vw - 6rem))"
+    height="min(700px, calc(100svh - 6rem))"
+    :body-scroll="false"
+    flush
+  >
     <FactoryRecipeCatalog />
   </FloatingPanel>
 

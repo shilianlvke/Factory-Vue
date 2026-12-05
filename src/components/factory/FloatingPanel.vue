@@ -4,7 +4,7 @@
       <div
         v-if="open"
         class="factory-float-panel fixed z-50 flex max-h-[calc(100svh-6rem)] flex-col overflow-hidden rounded-xl border border-border bg-card text-foreground shadow-2xl"
-        :style="{ width: props.width }"
+        :style="{ width: props.width, height: props.height }"
       >
         <div class="flex h-10 shrink-0 items-center justify-between border-b bg-muted/60 px-3">
           <span class="flex items-center gap-2 text-sm font-medium">
@@ -18,7 +18,13 @@
         <div v-if="$slots.toolbar" class="shrink-0 border-b px-2 py-1.5">
           <slot name="toolbar" />
         </div>
-        <div class="min-h-0 flex-1 overflow-y-auto p-3">
+        <div
+          :class="[
+            'min-h-0 flex-1',
+            props.bodyScroll ? 'overflow-y-auto' : 'overflow-hidden',
+            props.flush ? 'p-0' : 'p-3'
+          ]"
+        >
           <slot :close="() => close(props.id)" />
         </div>
       </div>
@@ -39,8 +45,19 @@
       icon: Component
       /** 面板宽度；图鉴等宽内容可覆盖默认窄栏 */
       width?: string
+      /** 固定高度；不传时由内容撑开并受 max-height 限制 */
+      height?: string
+      /** 内容区是否允许纵向滚动 */
+      bodyScroll?: boolean
+      /** 内容区去掉默认内边距，由内容自行控制 */
+      flush?: boolean
     }>(),
-    { width: 'min(460px, calc(100vw - 5rem))' }
+    {
+      width: 'min(460px, calc(100vw - 5rem))',
+      height: '',
+      bodyScroll: true,
+      flush: false
+    }
   )
 
   const { activeId, close } = useFloatingPanel()

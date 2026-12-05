@@ -120,7 +120,7 @@ export function recipeProducts(recipe: RecipeDef): CodexProduct[] {
       kind: 'material',
       materialId,
       name: material?.name ?? materialId,
-      icon: material?.icon ?? 'placeholder',
+      icon: materialId,
       amount,
       fluid: material?.fluid ?? false
     })
@@ -168,8 +168,9 @@ export function recipePrimaryIcon(recipe: RecipeDef): string {
   if (recipe.equipmentOutput) return EQUIPMENT_ICON[recipe.equipmentOutput] ?? 'placeholder'
   if (recipe.payloadOutput) return PAYLOAD_ICON[recipe.payloadOutput] ?? 'placeholder'
   if (recipe.suitOutput) return SUIT_ICON[recipe.suitOutput] ?? 'placeholder'
-  if (recipe.randomOutput?.pool.length) return MATERIALS[recipe.randomOutput.pool[0]!]?.icon ?? 'placeholder'
-  return recipePrimaryProduct(recipe)?.icon ?? 'placeholder'
+  if (recipe.randomOutput?.pool.length) return recipe.randomOutput.pool[0]!
+  const product = recipePrimaryProduct(recipe)
+  return product?.materialId ?? product?.icon ?? 'placeholder'
 }
 
 export function recipeIngredients(recipe: RecipeDef): CodexIngredient[] {
@@ -182,7 +183,7 @@ export function recipeIngredients(recipe: RecipeDef): CodexIngredient[] {
     list.push({
       materialId,
       name: material.name,
-      icon: material.icon,
+      icon: materialId,
       amount,
       fluid: material.fluid ?? false,
       raw: material.raw ?? false,
@@ -327,7 +328,7 @@ export function totalRawOf(recipeId: string): CodexRawMaterial[] {
       return {
         materialId,
         name: material?.name ?? materialId,
-        icon: material?.icon ?? 'placeholder',
+        icon: materialId,
         amount: Math.round(amount * 1000) / 1000,
         fluid: material?.fluid ?? false
       }

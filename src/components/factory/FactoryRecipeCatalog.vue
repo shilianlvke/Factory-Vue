@@ -1,5 +1,5 @@
 <template>
-  <div ref="rootEl" class="codex" :class="{ 'has-selection': Boolean(selectedRecipe) }" @keydown="onKeydown">
+  <div ref="rootEl" class="codex" tabindex="-1" :class="{ 'has-selection': Boolean(selectedRecipe) }" @keydown="onKeydown">
     <div class="codex-toolbar">
       <!-- 搜索与结果计数 -->
       <div class="codex-search-row">
@@ -89,49 +89,98 @@
       </div>
     </div>
 
-    <div class="codex-body" :class="{ 'has-detail': Boolean(selectedRecipe) }">
+    <div class="codex-body">
       <!-- 图标墙 -->
-      <div v-show="isWide || !selectedRecipe" class="codex-browser">
-        <section v-for="section in sections" :key="section.key" class="codex-section">
-          <header class="codex-section-head">
-            <span class="codex-section-dot" aria-hidden="true" />
-            <h3>{{ section.label }}</h3>
-            <span class="codex-section-count">{{ section.items.length }}</span>
-          </header>
-          <div class="codex-grid">
-            <button
-              v-for="recipe in section.items"
-              :key="recipe.id"
-              type="button"
-              class="codex-tile"
-              :class="{
-                'is-selected': selectedId === recipe.id,
-                'is-locked': !unlockedMap[recipe.id],
-                'is-craftable': (craftRoundsMap[recipe.id] ?? 0) > 0
-              }"
-              :data-recipe-id="recipe.id"
-              :aria-pressed="selectedId === recipe.id"
-              :aria-label="tileLabel(recipe)"
-              :title="tileLabel(recipe)"
-              @click="selectRecipe(recipe.id)"
-            >
-              <span class="codex-tile-icon">
-                <FactoryIcon :id="RECIPE_ICON[recipe.id] ?? 'placeholder'" :size-px="34" />
-                <Lock v-if="!unlockedMap[recipe.id]" class="codex-tile-lock" aria-hidden="true" />
-                <span v-else-if="(craftRoundsMap[recipe.id] ?? 0) > 0" class="codex-tile-ready" aria-hidden="true" />
-              </span>
-              <span class="codex-tile-name">
-                <template v-for="(part, index) in highlightParts(recipe.name)" :key="index">
-                  <mark v-if="part.hit" class="codex-hit">{{ part.text }}</mark>
-                  <template v-else>{{ part.text }}</template>
-                </template>
-              </span>
-              <span class="codex-tile-meta">{{ tileMeta(recipe) }}</span>
-            </button>
-          </div>
-        </section>
+      <div v-show="!selectedRecipe" class="codex-browser">
+        <div v-if="visibleTips.length" class="codex-grid">
+          <Tooltip
+            v-for="tip in visibleTips"
+            :key="tip.recipe.id"
+            :delay-duration="120"
+            :ignore-non-keyboard-focus="true"
+          >
+            <TooltipTrigger as-child>
+              <button
+                type="button"
+                class="codex-tile"
+                :class="{
+                  'is-selected': selectedId === tip.recipe.id,
+                  'is-locked': !tip.unlocked,
+                  'is-craftable': tip.rounds > 0
+                }"
+                :data-recipe-id="tip.recipe.id"
+                :aria-pressed="selectedId === tip.recipe.id"
+                :aria-label="tileLabel(tip.recipe)"
+                @click="selectRecipe(tip.recipe.id)"
+              >
+                <span class="codex-tile-icon">
+                  <FactoryIcon
+                    :id="RECIPE_ICON[tip.recipe.id] ?? 'placeholder'"
+                    :size-px="0"
+                    class="codex-tile-img"
+                  />
+                  <Lock v-if="!tip.unlocked" class="codex-tile-lock" aria-hidden="true" />
+                  <span v-else-if="tip.rounds > 0" class="codex-tile-ready" aria-hidden="true" />
+                </span>
+              </button>
+            </TooltipTrigger>
 
-        <div v-if="!visibleRecipes.length" class="codex-empty">
+            <TooltipContent
+              side="top"
+              align="start"
+              :side-offset="8"
+              :collision-padding="8"
+              class="codex-tip !w-[310px] !rounded-lg !border !border-border !bg-card !p-0 !text-foreground"
+              arrow-class="!bg-card !fill-card"
+            >
+              <div class="codex-tip-head">
+                <span class="codex-tip-icon">
+                  <FactoryIcon :id="RECIPE_ICON[tip.recipe.id] ?? 'placeholder'" :size-px="30" />
+                </span>
+                <div class="codex-tip-title">
+                  <strong>{{ tip.recipe.name }}</strong>
+                  <span>{{ tip.category }} · {{ tip.process }}</span>
+                </div>
+                <span class="codex-tip-state" :class="tip.unlocked ? 'ok' : 'locked'">
+                  {{ tip.unlocked ? '已解锁' : '未解锁' }}
+                </span>
+              </div>
+
+              <div class="codex-tip-cols">
+                <div class="codex-tip-col">
+                  <div class="codex-tip-label">原料</div>
+                  <div v-for="ingredient in tip.ingredients.slice(0, 4)" :key="ingredient.materialId" class="codex-tip-row">
+                    <FactoryIcon :id="ingredient.icon" :size-px="14" />
+                    <span>{{ ingredient.name }}</span>
+                    <b :class="{ 'is-short': ingredient.stock < ingredient.amount }">×{{ formatAmount(ingredient.amount) }}</b>
+                  </div>
+                  <div v-if="tip.ingredients.length > 4" class="codex-tip-more">+{{ tip.ingredients.length - 4 }} 种</div>
+                  <div v-if="!tip.ingredients.length" class="codex-tip-more">无输入</div>
+                </div>
+
+                <div class="codex-tip-col">
+                  <div class="codex-tip-label">产出</div>
+                  <div v-for="product in tip.products.slice(0, 3)" :key="product.key" class="codex-tip-row">
+                    <FactoryIcon :id="product.icon" :size-px="14" />
+                    <span>{{ product.name }}</span>
+                    <b>×{{ formatAmount(product.amount) }}</b>
+                  </div>
+                  <div v-if="!tip.products.length" class="codex-tip-more">{{ tip.random ? '随机产出' : '无产出' }}</div>
+                  <div v-if="tip.products.length > 3" class="codex-tip-more">+{{ tip.products.length - 3 }} 种</div>
+                </div>
+              </div>
+
+              <div class="codex-tip-foot">
+                <span><Clock class="h-3 w-3" />{{ formatTime(tip.recipe.time) }}s</span>
+                <span><Hammer class="h-3 w-3" />{{ tip.station }}</span>
+                <span v-if="tip.rounds > 0" class="ok">可做 {{ formatRounds(tip.rounds) }} 轮</span>
+                <span class="codex-tip-call">点击查看</span>
+              </div>
+            </TooltipContent>
+          </Tooltip>
+        </div>
+
+        <div v-else class="codex-empty">
           <SearchX class="h-6 w-6" />
           <p>没有匹配的配方</p>
           <button type="button" class="codex-reset" @click="resetFilters">清除筛选</button>
@@ -139,13 +188,23 @@
       </div>
 
       <!-- 详情 -->
-      <aside v-if="selectedRecipe && detail" ref="inspectorEl" class="codex-inspector" aria-label="配方详情">
+      <aside v-if="selectedRecipe && detail" class="codex-inspector" aria-label="配方详情">
         <button v-if="!isWide" type="button" class="codex-back" @click="closeDetail">
           <ChevronLeft class="h-3.5 w-3.5" />
           返回图鉴
         </button>
 
         <header class="codex-detail-head">
+          <button
+            v-if="history.length"
+            type="button"
+            class="codex-icon-btn"
+            title="返回上一配方"
+            aria-label="返回上一配方"
+            @click="goBack"
+          >
+            <ChevronLeft class="h-3.5 w-3.5" />
+          </button>
           <span class="codex-detail-icon">
             <FactoryIcon :id="RECIPE_ICON[selectedRecipe.id] ?? 'placeholder'" :size-px="42" />
           </span>
@@ -171,10 +230,12 @@
           </button>
         </header>
 
-        <!-- 输入 → 产出 -->
-        <div class="codex-flow">
-          <div class="codex-flow-label">输入材料</div>
-          <ul class="codex-flow-list">
+        <div class="codex-detail-grid">
+          <div class="codex-detail-col">
+            <!-- 输入 → 产出 -->
+            <div class="codex-flow">
+          <div class="codex-flow-label codex-flow-label--in">输入材料</div>
+          <ul class="codex-flow-list codex-flow-list--in">
             <li v-for="ingredient in detail.ingredients" :key="ingredient.materialId">
               <component
                 :is="ingredient.producerId ? 'button' : 'div'"
@@ -203,8 +264,8 @@
             <span class="codex-flow-pill"><Clock class="h-3 w-3" />{{ formatTime(selectedRecipe.time) }} s / 轮</span>
           </div>
 
-          <div class="codex-flow-label">产出</div>
-          <ul class="codex-flow-list">
+          <div class="codex-flow-label codex-flow-label--out">产出</div>
+          <ul class="codex-flow-list codex-flow-list--out">
             <li v-for="product in detail.products" :key="product.key">
               <div class="codex-line">
                 <FactoryIcon :id="product.icon" :size-px="18" />
@@ -272,8 +333,9 @@
           </div>
           <p v-else class="codex-muted">该配方通过特殊建筑或发射流程执行。</p>
         </section>
+          </div>
 
-        <!-- 解锁条件 -->
+          <div class="codex-detail-col codex-detail-side">
         <section class="codex-block">
           <div class="codex-block-head"><Lock />解锁条件</div>
           <div class="codex-unlock" :class="detail.unlock.unlocked ? 'is-ready' : 'is-locked'">
@@ -298,10 +360,9 @@
         </section>
 
         <!-- 上游原料 -->
-        <section v-if="detail.raw.length" class="codex-block">
+        <section v-if="detail.raw.length" class="codex-block codex-block--raw">
           <div class="codex-block-head">
             <Layers />上游原料
-            <span class="codex-block-note">每轮递归展开</span>
           </div>
           <div class="codex-raw-list">
             <span v-for="raw in displayedRaw" :key="raw.materialId" class="codex-raw">
@@ -309,22 +370,16 @@
               {{ raw.name }}
               <strong>{{ formatAmount(raw.amount) }}</strong>
             </span>
-            <button
-              v-if="detail.raw.length > RAW_LIMIT"
-              type="button"
-              class="codex-raw codex-raw-more"
-              @click="showAllRaw = !showAllRaw"
-            >
-              {{ showAllRaw ? '收起' : `+${detail.raw.length - RAW_LIMIT}` }}
-            </button>
+            <span v-if="detail.raw.length > RAW_LIMIT" class="codex-raw codex-raw-more">
+              +{{ detail.raw.length - RAW_LIMIT }}
+            </span>
           </div>
         </section>
 
         <!-- 用途 -->
-        <section v-if="detail.products.some(product => product.materialId)" class="codex-block">
+        <section v-if="detail.products.some(product => product.materialId)" class="codex-block codex-block--use">
           <div class="codex-block-head">
             <ArrowRight />用途
-            <span class="codex-block-note">消耗此产物的配方</span>
           </div>
           <div v-if="detail.products.length > 1" class="codex-product-tabs">
             <button
@@ -354,42 +409,36 @@
               <span class="codex-link-amount">×{{ formatAmount(consumer.amount) }}</span>
               <ChevronRight class="codex-link-chev" />
             </button>
-            <button
-              v-if="productConsumers.length > CONSUMER_LIMIT"
-              type="button"
-              class="codex-more-link"
-              @click="showAllConsumers = !showAllConsumers"
-            >
-              {{ showAllConsumers ? '收起' : `还有 ${productConsumers.length - CONSUMER_LIMIT} 个用途` }}
-            </button>
+            <span v-if="productConsumers.length > CONSUMER_LIMIT" class="codex-more-link">
+              +{{ productConsumers.length - CONSUMER_LIMIT }} 个用途
+            </span>
           </div>
-          <p v-else class="codex-muted">该产物当前没有其他配方直接消耗。</p>
+          <p v-else class="codex-muted">暂无其他配方直接消耗。</p>
         </section>
 
-        <!-- 其他生产途径 -->
-        <section v-if="productAlternates.length" class="codex-block">
-          <div class="codex-block-head"><Boxes />其他生产途径</div>
-          <div class="codex-link-list">
-            <button
-              v-for="alternate in productAlternates"
-              :key="alternate.id"
-              type="button"
-              class="codex-link-row"
-              @click="openLinkedRecipe(alternate.id)"
-            >
-              <FactoryIcon :id="RECIPE_ICON[alternate.id] ?? 'placeholder'" :size-px="18" />
-              <span class="codex-link-name">{{ alternate.name }}</span>
-              <span class="codex-link-amount">{{ formatTime(alternate.time) }} s</span>
-              <ChevronRight class="codex-link-chev" />
-            </button>
-          </div>
-        </section>
+        <!-- 其他生产途径：压成一行，避免详情超高 -->
+        <div v-if="productAlternates.length" class="codex-alt-line">
+          <span class="codex-alt-label">其他途径</span>
+          <button
+            v-for="alternate in productAlternates.slice(0, 3)"
+            :key="alternate.id"
+            type="button"
+            class="codex-alt-chip"
+            :title="`打开「${alternate.name}」`"
+            @click="openLinkedRecipe(alternate.id)"
+          >
+            <FactoryIcon :id="RECIPE_ICON[alternate.id] ?? 'placeholder'" :size-px="13" />
+            {{ alternate.name }}
+          </button>
+          <span v-if="productAlternates.length > 3" class="codex-alt-more">
+            +{{ productAlternates.length - 3 }}
+          </span>
+        </div>
 
         <!-- 拆解随机产出 -->
-        <section v-if="randomOutputs.length" class="codex-block">
+        <section v-if="randomOutputs.length" class="codex-block codex-block--random">
           <div class="codex-block-head">
             <Sparkles />随机产出
-            <span class="codex-block-note">每轮随机 1 种</span>
           </div>
           <div class="codex-raw-list">
             <span v-for="item in randomOutputs" :key="item.materialId" class="codex-raw">
@@ -399,32 +448,7 @@
             </span>
           </div>
         </section>
-
-        <!-- 残骸来源 -->
-        <section v-if="salvageSources.length" class="codex-block">
-          <div class="codex-block-head"><Layers />残骸拆解来源</div>
-          <div class="codex-raw-list">
-            <span v-for="source in salvageSources" :key="source.materialId" class="codex-raw">
-              <FactoryIcon :id="source.icon" :size-px="13" />
-              {{ source.name }}
-              <strong>{{ source.weight }}%</strong>
-            </span>
           </div>
-          <p class="codex-muted">拆解锈群残骸时，按权重随机获得上述原料。</p>
-        </section>
-
-        <div class="codex-file-id">
-          <span>配方 ID</span>
-          <code>{{ selectedRecipe.id }}</code>
-        </div>
-
-        <div class="codex-hint">
-          <span><kbd>/</kbd> 搜索</span>
-          <span><kbd>↑↓</kbd> 切换</span>
-          <span><kbd>Esc</kbd> 关闭</span>
-          <button v-if="history.length" type="button" class="codex-hint-back" @click="goBack">
-            <ChevronLeft class="h-3 w-3" />返回上一配方
-          </button>
         </div>
       </aside>
     </div>
@@ -436,7 +460,6 @@
   import {
     ArrowRight,
     ArrowUpDown,
-    Boxes,
     CheckCircle2,
     ChevronLeft,
     ChevronRight,
@@ -452,6 +475,7 @@
     X
   } from 'lucide-vue-next'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
+  import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
   import { MATERIALS } from '@/config/factory/materials'
   import { RECIPES, RECIPE_MAP } from '@/config/factory/recipes'
   import { TECH_MAP } from '@/config/factory/techs'
@@ -472,7 +496,7 @@
     RECIPE_CATEGORY_NAME,
     RECIPE_CATEGORY_ORDER,
     RECIPE_CATEGORY_PROCESS,
-    salvageWeightOf,
+    stockOf,
     totalRawOf
   } from '@/logic/factory/recipeCodex'
   import type { CodexProduct } from '@/logic/factory/recipeCodex'
@@ -513,13 +537,6 @@
     amount: number
   }
 
-  interface DetailSalvage {
-    materialId: MaterialId
-    name: string
-    icon: string
-    weight: number
-  }
-
   interface DetailModel {
     categoryName: string
     categoryProcess: string
@@ -544,11 +561,8 @@
   const selectedId = ref<string | null>(null)
   const history = ref<string[]>([])
   const activeProductKey = ref<string | null>(null)
-  const showAllRaw = ref(false)
-  const showAllConsumers = ref(false)
 
   const rootEl = ref<HTMLElement | null>(null)
-  const inspectorEl = ref<HTMLElement | null>(null)
   const searchInput = ref<HTMLInputElement | null>(null)
   const isWide = ref(false)
   let resizeObserver: ResizeObserver | null = null
@@ -608,23 +622,28 @@
     return [...list].sort(compareRecipes)
   })
 
-  const sections = computed(() => {
-    const keyword = search.value.trim()
-    if (activeCategory.value !== 'all' || sortMode.value !== 'codex' || keyword) {
-      const title =
-        activeCategory.value === 'all'
-          ? keyword
-            ? '搜索结果'
-            : '全部配方'
-          : RECIPE_CATEGORY_NAME[activeCategory.value]
-      return [{ key: `${activeCategory.value}:${sortMode.value}:${keyword}`, label: title, items: visibleRecipes.value }]
-    }
-    return RECIPE_CATEGORY_ORDER.map(category => ({
-      key: category,
-      label: RECIPE_CATEGORY_NAME[category],
-      items: visibleRecipes.value.filter(recipe => recipe.category === category)
-    })).filter(group => group.items.length > 0)
-  })
+  const visibleTips = computed(() =>
+    visibleRecipes.value.map(recipe => {
+      const stations = recipeStations(recipe)
+      const state = store.factory
+      return {
+        recipe,
+        category: RECIPE_CATEGORY_NAME[recipe.category],
+        process: RECIPE_CATEGORY_PROCESS[recipe.category],
+        ingredients: recipeIngredients(recipe).map(ingredient => ({
+          ...ingredient,
+          stock: stockOf(state, ingredient.materialId)
+        })),
+        products: recipeProducts(recipe),
+        station: stations.length
+          ? `${stations[0]!.name}${stations.length > 1 ? ` 等 ${stations.length} 站` : ''}`
+          : '特殊流程',
+        unlocked: unlockedMap.value[recipe.id] ?? false,
+        rounds: craftRoundsMap.value[recipe.id] ?? 0,
+        random: Boolean(recipe.randomOutput)
+      }
+    })
+  )
 
   const selectedRecipe = computed(() => RECIPES.find(recipe => recipe.id === selectedId.value) ?? null)
 
@@ -703,44 +722,16 @@
     return random.pool.map((id, index) => ({
       materialId: id,
       name: MATERIALS[id]?.name ?? id,
-      icon: MATERIALS[id]?.icon ?? 'placeholder',
+      icon: id,
       weight: random.weights[index] ?? 0
     }))
   })
 
-  const salvageSources = computed<DetailSalvage[]>(() => {
-    const ingredients = detail.value?.ingredients ?? []
-    return ingredients.flatMap(ingredient => {
-      const weight = salvageWeightOf(ingredient.materialId)
-      return weight === null
-        ? []
-        : [
-            {
-              materialId: ingredient.materialId,
-              name: ingredient.name,
-              icon: ingredient.icon,
-              weight
-            }
-          ]
-    })
-  })
-
-  const displayedRaw = computed(() => (showAllRaw.value ? detail.value?.raw ?? [] : (detail.value?.raw ?? []).slice(0, RAW_LIMIT)))
-  const displayedConsumers = computed(() =>
-    showAllConsumers.value ? productConsumers.value : productConsumers.value.slice(0, CONSUMER_LIMIT)
-  )
+  const displayedRaw = computed(() => (detail.value?.raw ?? []).slice(0, RAW_LIMIT))
+  const displayedConsumers = computed(() => productConsumers.value.slice(0, CONSUMER_LIMIT))
 
   watch(selectedId, () => {
     activeProductKey.value = null
-    showAllRaw.value = false
-    showAllConsumers.value = false
-    void nextTick(() => inspectorEl.value?.scrollTo({ top: 0 }))
-  })
-
-  watch(isWide, wide => {
-    if (!wide && selectedId.value) {
-      void nextTick(() => rootEl.value?.scrollIntoView({ block: 'start' }))
-    }
   })
 
   function compareRecipes(a: RecipeDef, b: RecipeDef): number {
@@ -771,14 +762,6 @@
     return station?.name ?? ''
   }
 
-  function tileMeta(recipe: RecipeDef): string {
-    const hint = matchHint(recipe)
-    if (hint) return `${hint} · ${formatTime(recipe.time)}s`
-    const product = recipePrimaryProduct(recipe)
-    const amount = product && product.amount !== 1 ? ` ×${formatAmount(product.amount)}` : ''
-    return `${formatTime(recipe.time)}s${amount}`
-  }
-
   function tileLabel(recipe: RecipeDef): string {
     const product = recipePrimaryProduct(recipe)
     const state = unlockedMap.value[recipe.id] ? '已解锁' : '未解锁'
@@ -787,25 +770,9 @@
     return `${recipe.name} · ${RECIPE_CATEGORY_NAME[recipe.category]} · ${formatTime(recipe.time)} 秒${product ? ` · 产出 ${product.name} ×${formatAmount(product.amount)}` : ''} · ${state}${ready}${hint ? ` · 匹配 ${hint}` : ''}`
   }
 
-  function highlightParts(text: string): Array<{ text: string; hit: boolean }> {
-    const keyword = search.value.trim()
-    if (!keyword) return [{ text, hit: false }]
-    const index = text.toLowerCase().indexOf(keyword.toLowerCase())
-    if (index < 0) return [{ text, hit: false }]
-    return [
-      { text: text.slice(0, index), hit: false },
-      { text: text.slice(index, index + keyword.length), hit: true },
-      { text: text.slice(index + keyword.length), hit: false }
-    ].filter(part => part.text.length > 0)
-  }
-
   function selectRecipe(id: string): void {
     selectedId.value = id
     history.value = []
-    void nextTick(() => {
-      if (isWide.value) scrollToTile(id)
-      else rootEl.value?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
-    })
   }
 
   function openLinkedRecipe(id: string): void {
@@ -818,42 +785,20 @@
       onlyCraftable.value = false
     }
     selectedId.value = id
-    void nextTick(() => {
-      if (isWide.value) scrollToTile(id)
-      else rootEl.value?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
-    })
   }
 
   function goBack(): void {
     const previous = history.value.pop()
     if (!previous) return
     selectedId.value = previous
-    void nextTick(() => {
-      if (isWide.value) scrollToTile(previous)
-      else rootEl.value?.scrollIntoView({ block: 'start', behavior: 'auto' })
-    })
   }
 
   function closeDetail(): void {
-    const previous = selectedId.value
     selectedId.value = null
     history.value = []
     void nextTick(() => {
-      if (!previous) return
-      rootEl.value?.querySelector<HTMLElement>(`[data-recipe-id="${previous}"]`)?.focus()
+      rootEl.value?.focus({ preventScroll: true })
     })
-  }
-
-  function scrollToTile(id: string): void {
-    const tile = rootEl.value?.querySelector<HTMLElement>(`[data-recipe-id="${id}"]`)
-    tile?.scrollIntoView({
-      block: 'nearest',
-      behavior: prefersReducedMotion() ? 'auto' : 'smooth'
-    })
-  }
-
-  function prefersReducedMotion(): boolean {
-    return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   }
 
   function setSort(mode: 'codex' | 'name' | 'time'): void {
@@ -905,7 +850,6 @@
     if (!next) return
     selectedId.value = next.id
     history.value = []
-    void nextTick(() => scrollToTile(next.id))
   }
 
   function onWindowKeydown(event: KeyboardEvent): void {
@@ -981,35 +925,29 @@
     container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    height: 100%;
+    min-height: 0;
     min-width: 0;
+    overflow: hidden;
+    background: var(--surface-solid);
+  }
+
+  .codex:focus {
+    outline: none;
   }
 
   /* ------------------------------- 搜索与控制 ------------------------------- */
 
   .codex-toolbar {
-    position: sticky;
-    top: -12px;
     z-index: 3;
     display: flex;
+    flex: 0 0 auto;
     flex-direction: column;
-    gap: 8px;
-    margin: -12px -12px 0;
-    padding: 12px 12px 6px;
+    gap: 6px;
+    padding: 8px 12px 7px;
     background: var(--surface-solid);
     border-bottom: 1px solid var(--line);
-    box-shadow: 0 10px 14px -14px rgba(0, 0, 0, 0.55);
   }
-
-  /* 宽屏详情为独立粘性栏，工具栏不再吸顶，避免盖住详情头部 */
-  @container (min-width: 700px) {
-    .codex.has-selection .codex-toolbar {
-      position: static;
-      box-shadow: none;
-    }
-  }
-
-  /* 搜索与控制区结束 */
 
   .codex-search-row {
     display: flex;
@@ -1023,7 +961,7 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
-    height: 32px;
+    height: 30px;
     padding: 0 8px;
     border: 1px solid var(--line);
     border-radius: var(--r-ctl);
@@ -1103,9 +1041,9 @@
 
   .codex-controls {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
+    min-height: 24px;
   }
 
   .codex-seg {
@@ -1150,8 +1088,8 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 25px;
-    padding: 0 7px;
+    height: 23px;
+    padding: 0 6px;
     border: 1px solid transparent;
     border-radius: 6px;
     color: var(--text-2);
@@ -1174,27 +1112,24 @@
 
   .codex-cats {
     display: flex;
-    gap: 3px;
-    overflow-x: auto;
-    padding-bottom: 1px;
-    scrollbar-width: none;
-  }
-
-  .codex-cats::-webkit-scrollbar {
-    display: none;
+    flex-wrap: wrap;
+    gap: 2px;
+    row-gap: 2px;
+    padding-bottom: 0;
+    overflow: visible;
   }
 
   .codex-cat {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
-    gap: 4px;
-    height: 26px;
-    padding: 0 8px;
+    gap: 3px;
+    height: 24px;
+    padding: 0 7px;
     border: 1px solid transparent;
     border-radius: 6px;
     color: var(--text-2);
-    font-size: 10.5px;
+    font-size: 10px;
     white-space: nowrap;
     transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
   }
@@ -1225,70 +1160,73 @@
   /* --------------------------------- 图标墙 --------------------------------- */
 
   .codex-body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    align-items: start;
-    gap: 10px;
+    flex: 1;
+    min-height: 0;
     min-width: 0;
-  }
-
-  @container (min-width: 700px) {
-    .codex-body.has-detail {
-      grid-template-columns: minmax(0, 1fr) 318px;
-    }
+    overflow: hidden;
   }
 
   .codex-browser {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .codex-section-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 16px;
-    margin-bottom: 5px;
-  }
-
-  .codex-section-dot {
-    width: 2px;
-    height: 10px;
-    border-radius: 1px;
-    background: var(--accent);
-    opacity: 0.8;
-  }
-
-  .codex-section-head h3 {
-    color: var(--text-1);
-    font-size: 10.5px;
-    font-weight: 600;
-  }
-
-  .codex-section-count {
-    color: var(--text-3);
-    font-size: 9px;
-    font-variant-numeric: tabular-nums;
+    height: 100%;
+    min-height: 0;
+    padding: 8px 12px 12px;
+    overflow: hidden;
   }
 
   .codex-grid {
+    --tile-size: 70px;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
-    gap: 5px;
+    grid-template-columns: repeat(auto-fill, minmax(var(--tile-size), var(--tile-size)));
+    grid-auto-rows: var(--tile-size);
+    justify-content: center;
+    align-content: start;
+    gap: 4px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  @container (max-width: 760px) {
+    .codex-grid {
+      --tile-size: 56px;
+    }
+  }
+
+  @container (max-width: 620px) {
+    .codex-grid {
+      --tile-size: 48px;
+    }
+  }
+
+  @container (max-width: 480px) {
+    .codex-browser {
+      padding: 6px 8px 8px;
+    }
+
+    .codex-grid {
+      --tile-size: 44px;
+      gap: 3px;
+    }
+  }
+
+  @container (max-width: 400px) {
+    .codex-grid {
+      --tile-size: 34px;
+      gap: 3px;
+    }
   }
 
   .codex-tile {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-    padding: 6px 5px 5px;
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 4px;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: color-mix(in srgb, var(--surface-solid) 62%, transparent);
-    text-align: center;
     transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease),
       transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
   }
@@ -1297,6 +1235,7 @@
     border-color: var(--line-strong);
     background: var(--surface-2);
     transform: translateY(-1px);
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.16);
   }
 
   .codex-tile.is-selected {
@@ -1309,7 +1248,16 @@
     position: relative;
     display: grid;
     place-items: center;
-    height: 39px;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .codex-tile-icon :deep(.codex-tile-img) {
+    width: 66%;
+    height: 66%;
+    object-fit: contain;
   }
 
   .codex-tile.is-locked .codex-tile-icon :deep(img) {
@@ -1319,10 +1267,10 @@
 
   .codex-tile-lock {
     position: absolute;
-    top: -1px;
+    top: 0;
     right: 0;
-    width: 13px;
-    height: 13px;
+    width: 12px;
+    height: 12px;
     padding: 2px;
     border-radius: 50%;
     background: var(--surface-solid);
@@ -1341,46 +1289,13 @@
     box-shadow: 0 0 0 2px var(--surface-solid);
   }
 
-  .codex-tile-name {
-    display: -webkit-box;
-    min-height: 27px;
-    overflow: hidden;
-    color: var(--text-1);
-    font-size: 10.5px;
-    line-height: 1.3;
-    word-break: break-word;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
-
-  .codex-tile.is-locked .codex-tile-name {
-    color: var(--text-2);
-  }
-
-  .codex-hit {
-    padding: 0 0.5px;
-    border-radius: 2px;
-    background: color-mix(in oklab, var(--accent) 24%, transparent);
-    color: inherit;
-  }
-
-  .codex-tile-meta {
-    overflow: hidden;
-    color: var(--text-3);
-    font-size: 9px;
-    font-variant-numeric: tabular-nums;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   .codex-empty {
     display: flex;
+    flex: 1;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: 6px;
-    padding: 28px 12px;
-    border: 1px dashed var(--line);
-    border-radius: 9px;
     color: var(--text-3);
     font-size: 11px;
   }
@@ -1399,28 +1314,196 @@
     background: var(--hover);
   }
 
+  /* --------------------------------- 悬浮配方卡 --------------------------------- */
+
+  .codex-tip {
+    overflow: hidden;
+    box-shadow: 0 16px 38px rgba(0, 0, 0, 0.34);
+  }
+
+  .codex-tip-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-2);
+  }
+
+  .codex-tip-icon {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface-solid);
+  }
+
+  .codex-tip-title {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .codex-tip-title strong {
+    overflow: hidden;
+    color: var(--text-1);
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .codex-tip-title span {
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: 9.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .codex-tip-state {
+    flex: 0 0 auto;
+    padding: 2px 4px;
+    border-radius: 4px;
+    font-size: 9px;
+    line-height: 1;
+  }
+
+  .codex-tip-state.ok {
+    background: var(--success-soft);
+    color: var(--success);
+  }
+
+  .codex-tip-state.locked {
+    background: var(--surface-3);
+    color: var(--text-3);
+  }
+
+  .codex-tip-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    padding: 8px 10px;
+  }
+
+  .codex-tip-col {
+    min-width: 0;
+  }
+
+  .codex-tip-label {
+    margin-bottom: 3px;
+    color: var(--text-3);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  .codex-tip-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    min-width: 0;
+    font-size: 10.5px;
+  }
+
+  .codex-tip-row span {
+    flex: 1;
+    overflow: hidden;
+    color: var(--text-2);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .codex-tip-row b {
+    flex: 0 0 auto;
+    color: var(--text-1);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .codex-tip-row b.is-short {
+    color: var(--danger);
+  }
+
+  .codex-tip-more {
+    height: 18px;
+    color: var(--text-3);
+    font-size: 9.5px;
+    line-height: 18px;
+  }
+
+  .codex-tip-foot {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 10px;
+    border-top: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-size: 9.5px;
+  }
+
+  .codex-tip-foot span {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+  }
+
+  .codex-tip-foot .ok {
+    color: var(--success);
+  }
+
+  .codex-tip-call {
+    margin-left: auto;
+    color: var(--accent-ink) !important;
+    font-weight: 600;
+  }
+
   /* --------------------------------- 详情 --------------------------------- */
 
   .codex-inspector {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 9px;
+    height: 100%;
+    min-height: 0;
     min-width: 0;
-    padding-top: 10px;
-    border-top: 1px solid var(--line);
+    padding: 9px 13px 13px;
+    overflow: hidden;
   }
 
-  @container (min-width: 700px) {
+  .codex-detail-grid {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+    align-content: start;
+    gap: 9px 16px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .codex-detail-col {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-width: 0;
+  }
+
+  @container (max-width: 700px) {
+    .codex-detail-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+    }
+
     .codex-inspector {
-      position: sticky;
-      top: 0;
-      max-height: calc(100svh - 10rem);
-      padding-top: 0;
-      padding-left: 12px;
-      border-top: 0;
-      border-left: 1px solid var(--line);
-      overflow-y: auto;
-      scrollbar-width: thin;
+      overflow: hidden;
     }
   }
 
@@ -1443,8 +1526,9 @@
 
   .codex-detail-head {
     display: flex;
-    align-items: flex-start;
-    gap: 8px;
+    align-items: center;
+    gap: 7px;
+    flex: 0 0 auto;
     min-width: 0;
   }
 
@@ -1452,10 +1536,10 @@
     display: grid;
     flex-shrink: 0;
     place-items: center;
-    width: 46px;
-    height: 46px;
+    width: 42px;
+    height: 42px;
     border: 1px solid var(--line);
-    border-radius: 9px;
+    border-radius: 8px;
     background: var(--surface-2);
   }
 
@@ -1477,7 +1561,7 @@
   .codex-detail-name h3 {
     overflow: hidden;
     color: var(--text-1);
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1486,7 +1570,7 @@
   .codex-detail-title > p {
     overflow: hidden;
     color: var(--text-3);
-    font-size: 9.5px;
+    font-size: 10px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -1502,10 +1586,10 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    height: 17px;
+    height: 18px;
     padding: 0 5px;
     border-radius: 4px;
-    font-size: 9px;
+    font-size: 9.5px;
     font-weight: 600;
     white-space: nowrap;
   }
@@ -1530,16 +1614,16 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
-    padding: 6px;
+    padding: 7px;
     border: 1px solid var(--line);
-    border-radius: 9px;
+    border-radius: 8px;
     background: var(--surface-2);
   }
 
   .codex-flow-label {
     padding: 1px 5px;
     color: var(--text-3);
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 600;
     letter-spacing: 0.04em;
   }
@@ -1555,8 +1639,8 @@
     align-items: center;
     gap: 6px;
     width: 100%;
-    min-height: 30px;
-    padding: 3px 5px;
+    min-height: 27px;
+    padding: 2px 5px;
     border-radius: 5px;
     text-align: left;
   }
@@ -1573,15 +1657,16 @@
   .codex-line-text {
     display: flex;
     flex: 1;
-    flex-direction: column;
-    gap: 1px;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 4px;
     min-width: 0;
   }
 
   .codex-line-name {
     overflow: hidden;
     color: var(--text-1);
-    font-size: 11px;
+    font-size: 11.5px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -1598,7 +1683,7 @@
   .codex-line-amount {
     flex-shrink: 0;
     color: var(--text-1);
-    font-size: 10.5px;
+    font-size: 11.5px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
@@ -1630,13 +1715,13 @@
     flex-shrink: 0;
     align-items: center;
     gap: 3px;
-    height: 18px;
-    padding: 0 6px;
+    height: 20px;
+    padding: 0 7px;
     border: 1px solid var(--line);
     border-radius: 999px;
     background: var(--surface-solid);
     color: var(--text-2);
-    font-size: 9px;
+    font-size: 10px;
     font-variant-numeric: tabular-nums;
   }
 
@@ -1648,22 +1733,22 @@
 
   .codex-stat {
     min-width: 0;
-    padding: 5px 7px;
+    padding: 6px 8px;
     border: 1px solid var(--line);
-    border-radius: 7px;
+    border-radius: 6px;
     background: var(--surface-2);
   }
 
   .codex-stat dt {
     color: var(--text-3);
-    font-size: 9px;
+    font-size: 9.5px;
   }
 
   .codex-stat dd {
-    margin: 0;
+    margin: 1px 0 0;
     overflow: hidden;
     color: var(--text-1);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
@@ -1674,6 +1759,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+    min-width: 0;
   }
 
   .codex-block-head {
@@ -1681,14 +1767,14 @@
     align-items: center;
     gap: 4px;
     color: var(--text-3);
-    font-size: 9.5px;
+    font-size: 10px;
     font-weight: 600;
     letter-spacing: 0.02em;
   }
 
   .codex-block-head :deep(svg) {
-    width: 11px;
-    height: 11px;
+    width: 12px;
+    height: 12px;
   }
 
   .codex-block-note {
@@ -1707,7 +1793,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    min-height: 32px;
+    min-height: 29px;
     padding: 3px 4px;
     border-radius: 5px;
   }
@@ -1730,22 +1816,22 @@
     align-items: center;
     gap: 3px;
     color: var(--text-1);
-    font-size: 10.5px;
+    font-size: 11.5px;
   }
 
   .codex-station-sub {
     color: var(--text-3);
-    font-size: 9px;
+    font-size: 9.5px;
     font-variant-numeric: tabular-nums;
   }
 
   .codex-unlock {
     display: flex;
     align-items: flex-start;
-    gap: 7px;
-    padding: 6px 7px;
+    gap: 6px;
+    padding: 5px 6px;
     border: 1px solid var(--line);
-    border-radius: 7px;
+    border-radius: 6px;
     background: var(--surface-2);
   }
 
@@ -1780,7 +1866,7 @@
     align-items: center;
     gap: 4px;
     color: var(--text-1);
-    font-size: 10.5px;
+    font-size: 11.5px;
     font-weight: 600;
   }
 
@@ -1796,14 +1882,14 @@
   .codex-unlock-sub {
     margin-top: 1px;
     color: var(--text-3);
-    font-size: 9px;
+    font-size: 9.5px;
     line-height: 1.45;
   }
 
   .codex-raw-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 3px;
+    gap: 4px;
   }
 
   .codex-raw {
@@ -1837,13 +1923,8 @@
 
   .codex-product-tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 3px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .codex-product-tabs::-webkit-scrollbar {
-    display: none;
   }
 
   .codex-product-tab {
@@ -1851,12 +1932,12 @@
     flex: 0 0 auto;
     align-items: center;
     gap: 3px;
-    height: 21px;
+    height: 22px;
     padding: 0 6px;
     border: 1px solid var(--line);
     border-radius: 5px;
     color: var(--text-2);
-    font-size: 9.5px;
+    font-size: 10px;
     white-space: nowrap;
   }
 
@@ -1883,8 +1964,8 @@
     align-items: center;
     gap: 6px;
     width: 100%;
-    min-height: 28px;
-    padding: 3px 4px;
+    min-height: 27px;
+    padding: 2px 4px;
     border-radius: 5px;
     text-align: left;
     transition: background-color var(--dur) var(--ease);
@@ -1898,7 +1979,7 @@
     flex: 1;
     overflow: hidden;
     color: var(--text-1);
-    font-size: 10.5px;
+    font-size: 11.5px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -1906,7 +1987,7 @@
   .codex-link-amount {
     flex-shrink: 0;
     color: var(--text-3);
-    font-size: 9px;
+    font-size: 9.5px;
     font-variant-numeric: tabular-nums;
   }
 
@@ -1921,73 +2002,382 @@
     align-self: flex-start;
     padding: 2px 4px;
     color: var(--accent-ink);
-    font-size: 9.5px;
+    font-size: 10px;
   }
 
   .codex-more-link:hover {
     text-decoration: underline;
   }
 
-  .codex-muted {
-    color: var(--text-3);
-    font-size: 9.5px;
-    line-height: 1.5;
-  }
-
-  .codex-file-id {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    color: var(--text-3);
-    font-size: 9px;
-  }
-
-  .codex-file-id code {
-    padding: 1px 4px;
-    border-radius: 3px;
-    background: var(--surface-3);
-    color: var(--text-2);
-    font-family: ui-monospace, SFMono-Regular, 'Cascadia Mono', Consolas, monospace;
-    font-size: 9px;
-  }
-
-  .codex-hint {
+  .codex-alt-line {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    padding-top: 6px;
-    border-top: 1px solid var(--line);
+    gap: 4px;
+    min-height: 24px;
     color: var(--text-3);
-    font-size: 9px;
+    font-size: 10px;
   }
 
-  .codex-hint kbd {
+  .codex-alt-label {
+    margin-right: 1px;
+  }
+
+  .codex-alt-chip {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    min-width: 14px;
-    height: 15px;
-    margin-right: 2px;
-    padding: 0 3px;
+    gap: 3px;
+    height: 21px;
+    padding: 0 6px;
     border: 1px solid var(--line);
-    border-radius: 3px;
-    background: var(--surface-solid);
-    font-family: var(--font-ui);
-    font-size: 8.5px;
+    border-radius: 4px;
+    color: var(--text-2);
+    font-size: 9.5px;
+    white-space: nowrap;
   }
 
-  .codex-hint-back {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    margin-left: auto;
-    color: var(--accent-ink);
-    font-size: 9px;
+  .codex-alt-chip:hover {
+    border-color: var(--line-strong);
+    background: var(--hover);
+    color: var(--text-1);
   }
 
-  .codex-hint-back:hover {
-    text-decoration: underline;
+  .codex-alt-more {
+    color: var(--text-3);
+    font-size: 9.5px;
+  }
+
+  .codex-muted {
+    color: var(--text-3);
+    font-size: 10px;
+    line-height: 1.5;
+  }
+
+  /* 窄屏详情：输入与产出并排，优先展示关键数值与制作站 */
+  @container (max-width: 700px) {
+    .codex-flow {
+      display: grid;
+      grid-template-areas:
+        'in-label out-label'
+        'in-list out-list';
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 2px 9px;
+      padding: 5px 6px;
+    }
+
+    .codex-flow-label--in {
+      grid-area: in-label;
+    }
+
+    .codex-flow-list--in {
+      grid-area: in-list;
+    }
+
+    .codex-flow-label--out {
+      grid-area: out-label;
+    }
+
+    .codex-flow-list--out {
+      grid-area: out-list;
+    }
+
+    .codex-flow-mid {
+      display: none;
+    }
+  }
+
+  /* 窄屏详情：优先展示输入产出、数值与制作站，隐藏次级关联，保证无滚动 */
+  @container (max-width: 700px) {
+    .codex-block--raw,
+    .codex-block--use,
+    .codex-block--random,
+    .codex-alt-line {
+      display: none;
+    }
+  }
+
+  @container (max-width: 480px) {
+    .codex-inspector {
+      gap: 5px;
+      padding: 7px 10px 9px;
+    }
+
+    .codex-back {
+      height: 20px;
+      font-size: 9.5px;
+    }
+
+    .codex-detail-head {
+      gap: 6px;
+    }
+
+    .codex-detail-title > p {
+      display: none;
+    }
+
+    .codex-detail-icon {
+      width: 36px;
+      height: 36px;
+    }
+
+    .codex-detail-name h3 {
+      font-size: 12.5px;
+    }
+
+    .codex-detail-title > p {
+      font-size: 9px;
+    }
+
+    .codex-badges {
+      gap: 2px;
+    }
+
+    .codex-badge {
+      height: 16px;
+      font-size: 8.5px;
+    }
+
+    .codex-detail-grid {
+      gap: 5px;
+    }
+
+    .codex-detail-col {
+      gap: 5px;
+    }
+
+    .codex-flow-label {
+      font-size: 9px;
+    }
+
+    .codex-flow-list {
+      gap: 0;
+    }
+
+    .codex-line {
+      gap: 4px;
+      min-height: 22px;
+      padding: 1px 4px;
+    }
+
+    .codex-line-name,
+    .codex-line-amount {
+      font-size: 10.5px;
+    }
+
+    .codex-line-sub {
+      font-size: 8px;
+    }
+
+    .codex-stats {
+      gap: 3px;
+    }
+
+    .codex-stat {
+      padding: 4px 6px;
+    }
+
+    .codex-stat dt {
+      font-size: 8.5px;
+    }
+
+    .codex-stat dd {
+      font-size: 10.5px;
+    }
+
+    .codex-block {
+      gap: 3px;
+    }
+
+    .codex-block-head {
+      font-size: 9px;
+    }
+
+    .codex-block-head :deep(svg) {
+      width: 11px;
+      height: 11px;
+    }
+
+    .codex-station {
+      min-height: 23px;
+      padding: 1px 3px;
+    }
+
+    .codex-station-name {
+      font-size: 10.5px;
+    }
+
+    .codex-station-sub {
+      font-size: 8.5px;
+    }
+  }
+
+  @container (max-width: 380px) {
+    .codex-detail-side {
+      display: none;
+    }
+  }
+
+  /* 矮窗口：压缩详情，避免固定面板内出现裁切 */
+  @media (max-height: 740px) {
+    .codex-inspector {
+      gap: 6px;
+      padding: 7px 11px 9px;
+    }
+
+    .codex-detail-head {
+      gap: 6px;
+    }
+
+    .codex-detail-icon {
+      width: 36px;
+      height: 36px;
+    }
+
+    .codex-detail-name h3 {
+      font-size: 12.5px;
+    }
+
+    .codex-detail-title > p {
+      font-size: 9px;
+    }
+
+    .codex-detail-grid {
+      gap: 6px 14px;
+    }
+
+    .codex-detail-col {
+      gap: 6px;
+    }
+
+    .codex-flow {
+      gap: 2px;
+      padding: 5px;
+    }
+
+    .codex-flow-label {
+      font-size: 9px;
+    }
+
+    .codex-flow-mid {
+      display: none;
+    }
+
+    .codex-line {
+      gap: 4px;
+      min-height: 22px;
+      padding: 1px 4px;
+    }
+
+    .codex-line-name,
+    .codex-line-amount {
+      font-size: 10.5px;
+    }
+
+    .codex-line-sub {
+      font-size: 8px;
+    }
+
+    .codex-stats {
+      gap: 3px;
+    }
+
+    .codex-stat {
+      padding: 4px 6px;
+    }
+
+    .codex-stat dt {
+      font-size: 8.5px;
+    }
+
+    .codex-stat dd {
+      font-size: 10.5px;
+    }
+
+    .codex-block {
+      gap: 3px;
+    }
+
+    .codex-block-head {
+      font-size: 9px;
+    }
+
+    .codex-block-head :deep(svg) {
+      width: 11px;
+      height: 11px;
+    }
+
+    .codex-station {
+      min-height: 23px;
+      padding: 1px 3px;
+    }
+
+    .codex-station-name {
+      font-size: 10.5px;
+    }
+
+    .codex-station-sub {
+      font-size: 8.5px;
+    }
+
+    .codex-unlock {
+      gap: 5px;
+      padding: 4px 5px;
+    }
+
+    .codex-unlock-name {
+      font-size: 10.5px;
+    }
+
+    .codex-unlock-sub {
+      font-size: 8.5px;
+    }
+
+    .codex-raw {
+      height: 18px;
+      font-size: 9px;
+    }
+
+    .codex-link-row {
+      min-height: 23px;
+      padding: 1px 3px;
+    }
+
+    .codex-link-name {
+      font-size: 10.5px;
+    }
+
+    .codex-link-amount {
+      font-size: 9px;
+    }
+
+    .codex-alt-line {
+      min-height: 20px;
+      font-size: 9px;
+    }
+
+    .codex-alt-chip {
+      height: 19px;
+      font-size: 9px;
+    }
+
+    .codex-product-tab {
+      height: 20px;
+      font-size: 9px;
+    }
+  }
+
+  @media (max-height: 740px) {
+    @container (max-width: 700px) {
+      .codex-detail-side {
+        display: none;
+      }
+    }
+  }
+
+  @media (hover: none) {
+    .codex-tip {
+      display: none !important;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

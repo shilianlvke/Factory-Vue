@@ -1,7 +1,8 @@
 <template>
   <div
     ref="wrapRef"
-    class="relative h-full min-h-[360px] w-full touch-none overflow-hidden bg-background text-foreground select-none"
+    class="relative h-full min-h-[360px] w-full touch-none overflow-hidden text-foreground select-none"
+    :class="transparentBackground ? 'bg-transparent' : 'bg-background'"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
@@ -22,20 +23,14 @@
       <div v-if="hover.subtitle" class="truncate text-[10px] text-muted-foreground">{{ hover.subtitle }}</div>
       <div v-for="line in hover.lines" :key="line" class="mt-0.5 text-[10px] text-muted-foreground">{{ line }}</div>
     </div>
-
-    <!-- 小地图说明 -->
-    <div class="pointer-events-none absolute bottom-3 left-3 rounded-md border border-border bg-background/70 px-2 py-1 text-[10px] text-muted-foreground">
-      <span class="sm:hidden">{{ t('galaxyMap.dragHint') }}</span>
-      <span class="hidden sm:inline">{{ t('galaxyMap.hoverHint') }}</span>
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { useGameStore } from '@/stores/gameStore'
+  import { usePrefsStore } from '@/stores/prefsStore'
   import { useI18n } from '@/composables/useI18n'
-  import { useTheme } from '@/composables/useTheme'
   import { DEFAULT_LAYOUT_SEED, LAYOUT_CONFIG, regionOfGalaxy } from '@/config/galaxyConfig'
   import { buildCycleLayout } from '@/logic/galaxyGen'
   import { generateRegionName, generateStellarName } from '@/logic/nameGenerator'
@@ -71,6 +66,7 @@
     selectedSystemId?: string | null
     selectedRegion?: number | null
     focusedSlotPosition?: number | null
+    transparentBackground?: boolean
   }>()
 
   const emit = defineEmits<{
@@ -81,8 +77,9 @@
   }>()
 
   const gameStore = useGameStore()
+  const prefsStore = usePrefsStore()
   const { t } = useI18n()
-  const { isDark } = useTheme()
+  const isDark = computed(() => prefsStore.resolvedTheme === 'dark')
 
   const wrapRef = ref<HTMLElement | null>(null)
   const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -444,12 +441,14 @@
   }
 
   const drawSpaceBackground = (context: CanvasRenderingContext2D, width: number, height: number): void => {
-    const gradient = context.createRadialGradient(width * 0.5, height * 0.48, 0, width * 0.5, height * 0.5, Math.max(width, height) * 0.75)
-    gradient.addColorStop(0, COLORS.backgroundTop)
-    gradient.addColorStop(0.5, COLORS.backgroundMid)
-    gradient.addColorStop(1, COLORS.background)
-    context.fillStyle = gradient
-    context.fillRect(0, 0, width, height)
+    if (!props.transparentBackground) {
+      const gradient = context.createRadialGradient(width * 0.5, height * 0.48, 0, width * 0.5, height * 0.5, Math.max(width, height) * 0.75)
+      gradient.addColorStop(0, COLORS.backgroundTop)
+      gradient.addColorStop(0.5, COLORS.backgroundMid)
+      gradient.addColorStop(1, COLORS.background)
+      context.fillStyle = gradient
+      context.fillRect(0, 0, width, height)
+    }
 
     // 确定性星尘，避免每帧闪烁
     const count = Math.max(80, Math.floor((width * height) / 11000))
@@ -465,18 +464,20 @@
     }
     context.globalAlpha = 1
 
-    const vignette = context.createRadialGradient(
-      width / 2,
-      height / 2,
-      Math.min(width, height) * 0.2,
-      width / 2,
-      height / 2,
-      Math.max(width, height) * 0.75
-    )
-    vignette.addColorStop(0, COLORS.vignetteStart)
-    vignette.addColorStop(1, COLORS.vignetteEnd)
-    context.fillStyle = vignette
-    context.fillRect(0, 0, width, height)
+    if (!props.transparentBackground) {
+      const vignette = context.createRadialGradient(
+        width / 2,
+        height / 2,
+        Math.min(width, height) * 0.2,
+        width / 2,
+        height / 2,
+        Math.max(width, height) * 0.75
+      )
+      vignette.addColorStop(0, COLORS.vignetteStart)
+      vignette.addColorStop(1, COLORS.vignetteEnd)
+      context.fillStyle = vignette
+      context.fillRect(0, 0, width, height)
+    }
   }
 
   const drawSystem = (state: MapState, interactive: boolean): void => {
@@ -709,7 +710,6 @@
     ctx.setLineDash([])
 
     const homePosition = gameStore.player.planets[0]?.position
-    const scannedCount = regionScannedCount(region)
 
     for (const system of region.systems) {
       const p = project(system.coords)
@@ -761,11 +761,6 @@
       if (interactive) hitTargets.push({ kind: 'system', x: p.x, y: p.y, radius: 16, system })
     }
 
-    drawCenteredLabel(`${regionName(region)} · ${t('galaxyMap.regionLabel')}`, cx, 96, 15, COLORS.label, '600')
-    ctx.fillStyle = COLORS.labelMuted
-    ctx.font = '11px ui-sans-serif, system-ui, sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText(`${scannedCount} / ${region.systems.length} ${t('galaxyMap.scannedSystems')}`, cx, 115)
     drawCompass(ctx, width - 36, height - 36, 13, -Math.PI / 2)
   }
 
@@ -856,11 +851,6 @@
       if (interactive) hitTargets.push({ kind: 'region', x: p.x, y: p.y, radius: 17, region })
     }
 
-    drawCenteredLabel(t('galaxyMap.galaxyLabel'), cx, 96, 15, COLORS.label, '600')
-    ctx.fillStyle = COLORS.labelMuted
-    ctx.font = '11px ui-sans-serif, system-ui, sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText(t('galaxyMap.galaxyHint'), cx, 115)
     drawCompass(ctx, width - 36, height - 36, 13, -Math.PI / 2)
   }
 

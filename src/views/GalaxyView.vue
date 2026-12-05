@@ -1,7 +1,15 @@
 <template>
-  <div class="galaxy-view absolute inset-0 overflow-hidden bg-background" @contextmenu.prevent="closeFocus">
+  <div class="galaxy-view absolute inset-0 overflow-hidden" @contextmenu.prevent="closeFocus">
+    <div class="galaxy-ambient pointer-events-none" aria-hidden="true">
+      <span class="galaxy-aurora galaxy-aurora--primary" />
+      <span class="galaxy-aurora galaxy-aurora--warm" />
+      <span class="galaxy-grid" />
+      <span class="galaxy-vignette" />
+    </div>
+
     <Galaxy25DMap
       ref="mapRef"
+      class="galaxy-map"
       :view="mapView"
       :galaxy="currentGalaxy"
       :system="currentSystem"
@@ -10,227 +18,166 @@
       :selected-planet-id="focusKind === 'planet' ? selectedSlot?.planet?.id ?? null : null"
       :selected-system-id="focusKind === 'system' ? selectedSystemId : null"
       :selected-region="focusKind === 'region' ? selectedRegion : null"
+      :transparent-background="true"
       @select-slot="onSelectSlot"
       @select-system="onSelectSystem"
       @select-region="onSelectRegion"
       @exit-focus="closeFocus"
     />
 
-    <!-- 沉浸式顶部渐隐层 -->
-    <div class="pointer-events-none absolute inset-x-0 top-0 h-44 bg-gradient-to-b from-black/70 via-black/25 to-transparent" />
-    <div class="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/60 to-transparent" />
-
-    <!-- 左上：返回 + 位置 -->
-    <div class="absolute left-4 top-4 z-20 flex items-center gap-3 sm:left-6 sm:top-6">
-      <Button
-        size="icon"
-        variant="ghost"
-        class="h-9 w-9 border border-white/15 bg-black/30 text-white backdrop-blur hover:bg-black/50 hover:text-white"
-        :title="t('nav.overview')"
-        @click="exitGalaxy"
-      >
-        <ArrowLeft class="h-4 w-4" />
-      </Button>
-      <div class="hidden min-w-0 text-white drop-shadow sm:block">
-        <div class="truncate text-sm font-semibold sm:text-base">{{ t('galaxyView.title') }}</div>
-        <div class="truncate text-[10px] text-white/65 sm:text-xs">
-          {{ generateGalaxyName(currentCycle) }} · [{{ currentGalaxy }}:{{ currentSystem }}] · {{ currentRegionName }}
+    <header class="galaxy-topbar">
+      <div class="galaxy-brand">
+        <button
+          type="button"
+          class="galaxy-icon-btn"
+          :title="t('nav.overview')"
+          :aria-label="t('nav.overview')"
+          @click="exitGalaxy"
+        >
+          <ArrowLeft class="h-4 w-4" />
+        </button>
+        <div class="min-w-0">
+          <div class="galaxy-kicker">{{ t('galaxyView.title') }}</div>
+          <div class="truncate text-sm font-semibold">{{ generateGalaxyName(currentCycle) }}</div>
+          <div class="galaxy-coords">[{{ currentGalaxy }}:{{ currentSystem }}] · {{ currentRegionName }}</div>
         </div>
       </div>
-    </div>
 
-    <!-- 顶部中央：三级视图切换 -->
-    <div class="absolute left-1/2 top-4 z-20 -translate-x-1/2 sm:top-6">
-      <div class="flex items-center gap-1 rounded-full border border-white/15 bg-black/35 p-1 shadow-2xl backdrop-blur-md">
+      <div class="galaxy-switch" role="tablist" :aria-label="t('galaxyView.title')">
         <button
           v-for="view in viewTabs"
           :key="view.key"
           type="button"
+          role="tab"
           :title="t(view.labelKey)"
           :aria-label="t(view.labelKey)"
-          class="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-medium transition-all sm:px-4 sm:py-2 sm:text-xs"
-          :class="
-            mapView === view.key
-              ? 'bg-white/90 text-slate-950 shadow-md'
-              : 'text-white/70 hover:bg-white/10 hover:text-white'
-          "
+          :aria-selected="mapView === view.key"
+          class="galaxy-tab"
+          :class="{ 'is-active': mapView === view.key }"
           @click="setView(view.key)"
         >
           <component :is="view.icon" class="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-          <span class="hidden xs:inline sm:inline">{{ t(view.labelKey) }}</span>
+          <span class="galaxy-tab-label">{{ t(view.labelKey) }}</span>
         </button>
       </div>
+
+      <div class="galaxy-controls">
+        <button type="button" class="galaxy-icon-btn" :title="t('galaxyMap.zoomIn')" :aria-label="t('galaxyMap.zoomIn')" @click="mapRef?.zoomIn()">
+          <Plus class="h-4 w-4" />
+        </button>
+        <button type="button" class="galaxy-icon-btn" :title="t('galaxyMap.zoomOut')" :aria-label="t('galaxyMap.zoomOut')" @click="mapRef?.zoomOut()">
+          <Minus class="h-4 w-4" />
+        </button>
+        <span class="galaxy-control-divider" />
+        <button type="button" class="galaxy-icon-btn" :title="t('galaxyMap.resetView')" :aria-label="t('galaxyMap.resetView')" @click="mapRef?.resetView()">
+          <Maximize2 class="h-4 w-4" />
+        </button>
+      </div>
+    </header>
+
+    <div class="galaxy-legend">
+      <span class="galaxy-legend-item"><i class="galaxy-legend-dot galaxy-legend-dot--own" />{{ t('galaxyMap.legendOwn') }}</span>
+      <span class="galaxy-legend-item"><i class="galaxy-legend-dot galaxy-legend-dot--signal" />{{ t('galaxyMap.signal') }}</span>
+      <span class="galaxy-legend-item"><i class="galaxy-legend-dot galaxy-legend-dot--scanned" />{{ t('galaxyMap.legendScanned') }}</span>
     </div>
 
-    <!-- 右上：缩放与重置 -->
-    <div class="absolute right-4 top-4 z-20 flex gap-1.5 sm:right-6 sm:top-6">
-      <Button size="icon" variant="ghost" class="h-8 w-8 border border-white/15 bg-black/30 text-white backdrop-blur hover:bg-black/50 hover:text-white" @click="mapRef?.zoomIn()">
-        <Plus class="h-4 w-4" />
-      </Button>
-      <Button size="icon" variant="ghost" class="h-8 w-8 border border-white/15 bg-black/30 text-white backdrop-blur hover:bg-black/50 hover:text-white" @click="mapRef?.zoomOut()">
-        <Minus class="h-4 w-4" />
-      </Button>
-      <Button size="icon" variant="ghost" class="h-8 w-8 border border-white/15 bg-black/30 text-white backdrop-blur hover:bg-black/50 hover:text-white" @click="mapRef?.resetView()">
-        <Maximize2 class="h-4 w-4" />
-      </Button>
-    </div>
-
-    <!-- 底部提示与图例 -->
-    <div class="pointer-events-none absolute bottom-4 left-4 z-20 hidden items-center gap-4 text-[10px] text-white/75 sm:flex">
-      <span class="flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-[#5aa9ff]" />{{ t('galaxyMap.legendOwn') }}</span>
-      <span class="flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-[var(--warn)]" />{{ t('galaxyMap.signal') }}</span>
-      <span class="flex items-center gap-1.5"><span class="h-1.5 w-1.5 rounded-full bg-[#67e8f9]" />{{ t('galaxyMap.legendScanned') }}</span>
-      <span class="text-white/55">·</span>
-      <span>{{ t('galaxyMap.rightClickHint') }}</span>
-    </div>
-
-    <!-- 聚焦后的上下文面板：渐显，不占固定布局 -->
     <Transition name="galaxy-panel">
-      <aside
-        v-if="contextOpen"
-        class="absolute z-30 overflow-hidden rounded-2xl border border-white/15 bg-background/80 shadow-2xl backdrop-blur-xl
-          inset-x-3 bottom-3 max-h-[45vh]
-          sm:inset-x-auto sm:right-4 sm:top-20 sm:bottom-auto sm:w-[380px] sm:max-h-[calc(100vh-7rem)]
-          lg:right-6 lg:top-24 lg:max-h-[calc(100vh-8rem)]"
-      >
-        <div class="flex items-center justify-between border-b border-border/60 px-4 py-3">
-          <div class="truncate text-sm font-semibold">
-            {{ mapView === 'system' ? slotDisplayName : mapView === 'region' ? selectedSystemName : selectedRegionInfo ? regionName(selectedRegionInfo) : '' }}
+      <aside v-if="contextOpen" class="galaxy-panel">
+        <div class="galaxy-panel-head">
+          <div class="min-w-0">
+            <div class="galaxy-panel-title">{{ panelTitle }}</div>
+            <div class="galaxy-panel-sub">{{ panelSubtitle }}</div>
           </div>
-          <Button size="icon" variant="ghost" class="h-7 w-7" :title="t('common.close')" @click="closeFocus">
-            <X class="h-4 w-4" />
-          </Button>
-        </div>
-        <div class="max-h-[calc(45vh-3rem)] space-y-3 overflow-y-auto p-3 sm:max-h-[calc(100vh-11rem)]">
-        <!-- 恒星系视图：选中轨道/星球 -->
-        <Card v-if="mapView === 'system'">
-          <CardHeader class="pb-2">
-            <CardTitle class="flex items-center justify-between gap-2 text-base">
-              <span class="flex items-center gap-2">
-                <Orbit class="h-4 w-4 text-primary" />
-                {{ t('galaxyMap.systemView') }}
-              </span>
-              <Badge variant="secondary" class="text-[10px]">{{ currentSystemLabel }}</Badge>
-            </CardTitle>
-            <CardDescription class="text-xs">
-              {{ systemScan ? t('galaxyMap.scanned') : t('galaxyMap.unscanned') }} · {{ t('galaxyView.totalPositions') }}
-            </CardDescription>
-          </CardHeader>
-          <CardContent v-if="selectedSlot" class="space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="truncate text-sm font-semibold">
-                  {{ slotDisplayName }}
-                </div>
-                <div class="text-[11px] text-muted-foreground">
-                  {{ t('galaxyMap.orbit') }} {{ selectedSlot.position }} · {{ formatCoords({ galaxy: currentGalaxy, system: currentSystem, position: selectedSlot.position }) }}
-                </div>
-              </div>
-              <Badge v-if="selectedSlot.planet" :variant="slotOwnerBadgeVariant" class="shrink-0 text-[10px]">
-                {{ slotOwnerLabel }}
-              </Badge>
-            </div>
-
-            <div v-if="selectedSlot.planet" class="grid grid-cols-2 gap-2 text-xs">
-              <div class="rounded-lg bg-muted/50 p-2">
-                <div class="text-muted-foreground">{{ t('galaxyMap.planet') }}</div>
-                <div class="truncate font-medium">{{ slotDisplayName }}</div>
-              </div>
-              <div class="rounded-lg bg-muted/50 p-2">
-                <div class="text-muted-foreground">{{ t('galaxyMap.scanStatus') }}</div>
-                <div class="font-medium">{{ systemScan ? t('galaxyMap.scanned') : t('galaxyMap.unscanned') }}</div>
-              </div>
-            </div>
-
-            <Button
-              v-if="!systemScan"
-              variant="outline"
-              class="w-full"
-              :disabled="scanInFlight"
-              @click="scanSelectedSystem"
+          <div class="galaxy-panel-tools">
+            <button
+              v-if="mapView === 'region' && selectedSystem"
+              type="button"
+              class="galaxy-icon-btn galaxy-icon-btn--compact"
+              :title="t('galaxyMap.rename')"
+              :aria-label="t('galaxyMap.rename')"
+              @click="renameOpen = !renameOpen"
             >
-              <Radar class="mr-2 h-4 w-4" />{{ t('galaxyMap.scan') }} {{ t('galaxyMap.system') }}
-            </Button>
+              <Pencil class="h-3.5 w-3.5" />
+            </button>
+            <button type="button" class="galaxy-icon-btn galaxy-icon-btn--compact" :title="t('common.close')" :aria-label="t('common.close')" @click="closeFocus">
+              <X class="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
 
-            <div class="grid grid-cols-2 gap-2">
-              <Button v-if="isOwnPlanet(selectedSlot.planet)" class="col-span-2" @click="switchToPlanet(selectedSlot.planet!.id)">
-                <Home class="mr-2 h-4 w-4" />
-                {{ t('galaxyMap.goToPlanet') }}
-              </Button>
-              <Button v-if="selectedSlot.moon" variant="outline" class="col-span-2" @click="switchToPlanet(selectedSlot.moon.id)">
-                <Moon class="mr-2 h-4 w-4" />{{ t('galaxyMap.goToMoon') }}
-              </Button>
-            </div>
-          </CardContent>
-          <CardContent v-else class="py-6 text-center text-xs text-muted-foreground">
-            {{ t('galaxyMap.selectHint') }}
-          </CardContent>
-        </Card>
-
-        <!-- 星系级视图：选中恒星系 -->
-        <Card v-else-if="mapView === 'region'">
-          <CardHeader class="pb-2">
-            <CardTitle class="flex items-center justify-between gap-2 text-base">
-              <span class="flex items-center gap-2"><Orbit class="h-4 w-4 text-primary" />{{ t('galaxyMap.regionView') }}</span>
-              <Badge variant="secondary" class="text-[10px]">{{ currentRegionName }}</Badge>
-            </CardTitle>
-            <CardDescription class="text-xs">{{ t('galaxyMap.regionHint') }}</CardDescription>
-          </CardHeader>
-          <CardContent v-if="selectedSystem" class="space-y-3">
-            <div>
-              <div class="text-sm font-semibold">{{ selectedSystemName }}</div>
-              <div class="text-[11px] text-muted-foreground">
-                [{{ selectedSystem.galaxy }}:{{ selectedSystem.index }}] · {{ t(`galaxy.economy.${selectedSystem.economy}`) }}
+        <div class="galaxy-panel-body">
+          <template v-if="mapView === 'system'">
+            <template v-if="selectedSlot">
+              <div class="galaxy-chiprow">
+                <span class="galaxy-chip" :class="{ 'is-ok': systemScan }">
+                  <i class="galaxy-chip-dot" :class="{ 'is-ok': systemScan }" />
+                  {{ systemScan ? t('galaxyMap.scanned') : t('galaxyMap.unscanned') }}
+                </span>
+                <span class="galaxy-chip">{{ slotOwnerLabel }}</span>
               </div>
-            </div>
-            <div class="flex flex-wrap gap-1.5">
-              <Badge variant="outline" class="text-[10px]">{{ t('galaxyMap.danger') }} {{ selectedSystem.danger }}</Badge>
-              <Badge variant="outline" class="text-[10px]">{{ t('galaxyMap.wealth') }} {{ selectedSystem.wealth }}</Badge>
-              <Badge v-if="selectedSystem.hasStation" variant="secondary" class="text-[10px]">{{ t('galaxyMap.station') }}</Badge>
-              <Badge :variant="selectedSystemScan ? 'default' : 'outline'" class="text-[10px]">
-                {{ selectedSystemScan ? t('galaxyMap.scanned') : t('galaxyMap.unscanned') }}
-              </Badge>
-            </div>
 
-            <div class="space-y-1 rounded-lg bg-muted/50 p-2 text-xs">
-              <div v-if="selectedGate" class="flex justify-between gap-2">
-                <span class="text-muted-foreground">{{ t('galaxyMap.gate') }}</span>
-                <span>{{ selectedGate.owner === 'neutral' ? t('galaxyMap.neutral') : selectedGate.owner }} · {{ selectedGate.toll }}</span>
+              <div class="galaxy-actions">
+                <Button
+                  v-if="!systemScan"
+                  class="galaxy-action flex-1"
+                  :variant="isOwnPlanet(selectedSlot.planet) ? 'outline' : 'default'"
+                  @click="scanSelectedSystem"
+                >
+                  <Radar class="mr-2 h-4 w-4" />{{ t('galaxyMap.scan') }}
+                </Button>
+                <Button v-if="isOwnPlanet(selectedSlot.planet)" class="galaxy-action flex-1" @click="goToSlotPlanet">
+                  <Home class="mr-2 h-4 w-4" />{{ t('galaxyMap.goToPlanet') }}
+                </Button>
+                <Button v-if="selectedSlot.moon" variant="outline" class="galaxy-action flex-1" @click="goToSlotMoon">
+                  <Moon class="mr-2 h-4 w-4" />{{ t('galaxyMap.goToMoon') }}
+                </Button>
               </div>
-              <div v-if="selectedSignal" class="space-y-1 rounded-lg bg-muted/50 p-2 text-xs">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-muted-foreground">
-                    {{ t('galaxyMap.signal') }} · {{ signalKindLabel(selectedSignal.kind) }}
-                  </span>
-                  <Button
-                    v-if="selectedSignal.kind === 'wormhole'"
-                    size="sm"
-                    variant="outline"
-                    class="h-6 px-2 text-[10px]"
-                    @click="handleSignal"
-                  >
-                    {{ t('galaxyMap.warp') }}
-                  </Button>
-                  <Button
-                    v-else-if="selectedSignal.kind === 'derelict' || selectedSignal.kind === 'ruin'"
-                    size="sm"
-                    variant="outline"
-                    class="h-6 px-2 text-[10px]"
-                    :disabled="signalClaimed"
-                    @click="handleSignal"
-                  >
-                    {{ signalClaimed ? t('galaxyMap.cleared') : t('galaxyMap.collect') }}
-                  </Button>
+            </template>
+            <div v-else class="galaxy-empty">{{ t('galaxyMap.selectHint') }}</div>
+          </template>
+
+          <template v-else-if="mapView === 'region'">
+            <template v-if="selectedSystem">
+              <div class="galaxy-chiprow">
+                <span class="galaxy-chip">{{ t(`galaxy.economy.${selectedSystem.economy}`) }}</span>
+                <span class="galaxy-chip">{{ t('galaxyMap.danger') }} {{ selectedSystem.danger }}</span>
+                <span class="galaxy-chip">{{ t('galaxyMap.wealth') }} {{ selectedSystem.wealth }}</span>
+                <span v-if="selectedSystem.hasStation" class="galaxy-chip">{{ t('galaxyMap.station') }}</span>
+                <span class="galaxy-chip" :class="{ 'is-ok': selectedSystemScan }">{{ selectedSystemScan ? t('galaxyMap.scanned') : t('galaxyMap.unscanned') }}</span>
+              </div>
+
+              <div v-if="selectedGate" class="galaxy-row">
+                <span>{{ t('galaxyMap.gate') }}</span>
+                <span class="text-right">{{ selectedGate.owner === 'neutral' ? t('galaxyMap.neutral') : selectedGate.owner }} · {{ selectedGate.toll }}</span>
+              </div>
+
+              <div v-if="selectedSignal" class="galaxy-signal">
+                <div class="galaxy-signal-head">
+                  <span>{{ t('galaxyMap.signal') }} · {{ signalKindLabel(selectedSignal.kind) }}</span>
                 </div>
 
-                <div v-if="selectedSignal.kind === 'tradingPost' && selectedSignal.goods" class="space-y-1">
-                  <div
-                    v-for="(good, index) in selectedSignal.goods"
-                    :key="index"
-                    class="flex items-center justify-between gap-2"
-                  >
-                    <span>
-                      <FactoryIcon :id="good.material" size="sm" class="mr-1 inline align-[-2px]" />
+                <Button
+                  v-if="selectedSignal.kind === 'wormhole'"
+                  size="sm"
+                  variant="outline"
+                  @click="handleSignal"
+                >
+                  {{ t('galaxyMap.warp') }}
+                </Button>
+                <Button
+                  v-else-if="selectedSignal.kind === 'derelict' || selectedSignal.kind === 'ruin'"
+                  size="sm"
+                  variant="outline"
+                  :disabled="signalClaimed"
+                  @click="handleSignal"
+                >
+                  {{ signalClaimed ? t('galaxyMap.cleared') : t('galaxyMap.collect') }}
+                </Button>
+
+                <div v-else-if="selectedSignal.kind === 'tradingPost' && selectedSignal.goods" class="galaxy-trades">
+                  <div v-for="(good, index) in selectedSignal.goods" :key="index" class="galaxy-trade-row">
+                    <span class="flex items-center gap-1">
+                      <FactoryIcon :id="good.material" size="sm" />
                       {{ good.amount.toLocaleString() }}
                     </span>
                     <Button
@@ -243,108 +190,61 @@
                       {{ isTradeSold(index) ? t('galaxyMap.soldOut') : t('galaxyMap.buyForDarkMatter', { price: good.price }) }}
                     </Button>
                   </div>
-                  <div class="text-[10px] text-muted-foreground">{{ t('galaxyMap.tradeRefresh') }}</div>
                 </div>
 
-                <div v-else-if="selectedSignal.kind === 'lair'" class="space-y-1">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-muted-foreground">
-                      {{ t('galaxyMap.lairPower', { power: selectedSignal.lairPower ?? 0 }) }}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      class="h-6 px-2 text-[10px]"
-                      :disabled="lairCleared"
-                      @click="handleLair"
-                    >
-                      {{ lairCleared ? t('galaxyMap.cleared') : t('galaxyMap.challenge') }}
-                    </Button>
-                  </div>
-                  <div class="text-[10px] text-muted-foreground">{{ t('galaxyMap.lairHint') }}</div>
+                <div v-else-if="selectedSignal.kind === 'lair'" class="galaxy-trade-row">
+                  <span>{{ t('galaxyMap.lairPower', { power: selectedSignal.lairPower ?? 0 }) }}</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    :disabled="lairCleared"
+                    @click="handleLair"
+                  >
+                    {{ lairCleared ? t('galaxyMap.cleared') : t('galaxyMap.challenge') }}
+                  </Button>
                 </div>
               </div>
-              <div v-if="selectedSystemScan" class="flex justify-between gap-2">
-                <span class="text-muted-foreground">{{ t('galaxyMap.scanCount') }}</span>
-                <span>{{ selectedSystemScan.scans }}</span>
-              </div>
-            </div>
 
-            <div class="flex gap-2">
-              <Button class="flex-1" @click="enterSelectedSystem">
-                <Navigation class="mr-2 h-4 w-4" />{{ t('galaxyMap.enterSystem') }}
+              <div class="galaxy-actions">
+                <Button class="galaxy-action flex-1" @click="enterSelectedSystem">
+                  <Navigation class="mr-2 h-4 w-4" />{{ t('galaxyMap.enterSystem') }}
+                </Button>
+                <Button variant="outline" class="galaxy-action" :disabled="scanInFlight" @click="scanSelectedSystem">
+                  <Radar class="mr-2 h-4 w-4" />{{ t('galaxyMap.scan') }}
+                </Button>
+              </div>
+
+              <div v-if="renameOpen" class="galaxy-rename-row">
+                <Input
+                  v-model="renameDraft"
+                  :maxlength="24"
+                  :placeholder="t('galaxyMap.renamePlaceholder')"
+                  class="h-8"
+                  @keydown.enter="renameSelectedSystem"
+                />
+                <Button size="sm" variant="outline" @click="renameSelectedSystem">{{ t('galaxyMap.rename') }}</Button>
+              </div>
+            </template>
+            <div v-else class="galaxy-empty">{{ t('galaxyMap.selectSystemHint') }}</div>
+          </template>
+
+          <template v-else>
+            <template v-if="selectedRegionInfo">
+              <div class="galaxy-chiprow">
+                <span class="galaxy-chip">{{ t('galaxyMap.systems') }} {{ selectedRegionInfo.systems.length }}</span>
+                <span class="galaxy-chip">{{ t('galaxyMap.scannedSystems') }} {{ selectedRegionScanned }}</span>
+              </div>
+              <Button class="galaxy-action w-full" @click="enterSelectedRegion">
+                <Navigation class="mr-2 h-4 w-4" />{{ t('galaxyMap.enterRegion') }}
               </Button>
-              <Button variant="outline" :disabled="scanInFlight" @click="scanSelectedSystem">
-                <Radar class="mr-2 h-4 w-4" />{{ t('galaxyMap.scan') }}
-              </Button>
-            </div>
-
-            <div class="flex gap-2">
-              <Input v-model="renameDraft" :maxlength="24" :placeholder="t('galaxyMap.renamePlaceholder')" class="h-8" />
-              <Button size="sm" variant="outline" @click="renameSelectedSystem">{{ t('galaxyMap.rename') }}</Button>
-            </div>
-
-            <div class="border-t pt-3">
-              <div class="mb-1 text-xs font-medium">{{ t('galaxyMap.orbits') }}</div>
-              <div class="max-h-40 space-y-1 overflow-y-auto pr-1 text-[11px]">
-                <div v-for="orbit in selectedOrbits" :key="orbit.position" class="flex items-center justify-between gap-2 rounded px-1.5 py-1" :class="orbit.own ? 'bg-primary/10' : 'bg-muted/40'">
-                  <span class="text-muted-foreground">{{ t('galaxyMap.orbit') }} {{ orbit.position }}</span>
-                  <span class="truncate">{{ orbit.label }}</span>
-                </div>
-              </div>
-            </div>
-          </CardContent>
-          <CardContent v-else class="py-6 text-center text-xs text-muted-foreground">{{ t('galaxyMap.selectSystemHint') }}</CardContent>
-        </Card>
-
-        <!-- 银河全景：选中星区 -->
-        <Card v-else>
-          <CardHeader class="pb-2">
-            <CardTitle class="flex items-center gap-2 text-base"><Globe class="h-4 w-4 text-primary" />{{ t('galaxyMap.galaxyView') }}</CardTitle>
-            <CardDescription class="text-xs">{{ t('galaxyMap.galaxyHint') }}</CardDescription>
-          </CardHeader>
-          <CardContent v-if="selectedRegionInfo" class="space-y-3">
-            <div>
-              <div class="text-sm font-semibold">{{ regionName(selectedRegionInfo) }}</div>
-              <div class="text-[11px] text-muted-foreground">
-                {{ t('galaxyMap.region') }} {{ selectedRegionInfo.region }} / {{ GALAXY_CONFIG.REGIONS_PER_CYCLE }}
-              </div>
-            </div>
-            <div class="grid grid-cols-2 gap-2 text-xs">
-              <div class="rounded-lg bg-muted/50 p-2">
-                <div class="text-muted-foreground">{{ t('galaxyMap.systems') }}</div>
-                <div class="font-medium">{{ selectedRegionInfo.systems.length }}</div>
-              </div>
-              <div class="rounded-lg bg-muted/50 p-2">
-                <div class="text-muted-foreground">{{ t('galaxyMap.scannedSystems') }}</div>
-                <div class="font-medium">{{ selectedRegionScanned }}</div>
-              </div>
-            </div>
-            <div class="max-h-48 space-y-1 overflow-y-auto text-[11px]">
-              <button
-                v-for="system in selectedRegionInfo.systems.slice(0, 12)"
-                :key="system.id"
-                type="button"
-                class="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-muted"
-                @click="focusRegionSystem(system)"
-              >
-                <span class="truncate">{{ systemName(system) }}</span>
-                <span class="text-muted-foreground">{{ system.index }}</span>
-              </button>
-            </div>
-            <Button class="w-full" @click="enterSelectedRegion">
-              <Navigation class="mr-2 h-4 w-4" />{{ t('galaxyMap.enterRegion') }}
-            </Button>
-          </CardContent>
-        </Card>
-
+            </template>
+            <div v-else class="galaxy-empty">{{ t('galaxyMap.selectHint') }}</div>
+          </template>
         </div>
       </aside>
     </Transition>
-
   </div>
 </template>
-
 <script setup lang="ts">
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
@@ -354,8 +254,6 @@
   import { useUiStore } from '@/stores/uiStore'
   import { useI18n } from '@/composables/useI18n'
   import { Button } from '@/components/ui/button'
-  import { Badge } from '@/components/ui/badge'
-  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
   import { Input } from '@/components/ui/input'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import Galaxy25DMap from '@/components/galaxy/Galaxy25DMap.vue'
@@ -379,6 +277,7 @@
     Moon,
     Navigation,
     Orbit,
+    Pencil,
     Plus,
     Radar,
     X
@@ -405,8 +304,13 @@
   const selectedRegion = ref<number | null>(null)
   const focusKind = ref<'planet' | 'system' | 'region' | null>(null)
   const renameDraft = ref('')
+  const renameOpen = ref(false)
   const scanInFlight = ref(false)
   let scanInFlightTimer: number | undefined
+
+  watch(selectedSystemId, () => {
+    renameOpen.value = false
+  })
 
   const contextOpen = computed(() => focusKind.value !== null)
   const currentCycle = computed(() => gameStore.player.cycle ?? 1)
@@ -415,7 +319,6 @@
   const currentRegionLayout = computed(() => layout.value.regions.find(region => region.region === currentRegion.value))
   const currentSystemId = computed(() => `${currentCycle.value}:${currentRegion.value}:${currentSystem.value}`)
   const currentStar = computed(() => currentRegionLayout.value?.systems.find(system => system.index === currentSystem.value))
-  const currentSystemLabel = computed(() => (currentStar.value ? systemName(currentStar.value) : `${currentGalaxy.value}:${currentSystem.value}`))
   const currentRegionName = computed(() => (currentRegionLayout.value ? regionName(currentRegionLayout.value) : ''))
 
   const systemSlots = computed<GalaxyMapSlot[]>(() => getSystemPlanets(currentGalaxy.value, currentSystem.value))
@@ -433,11 +336,6 @@
     if (isOwnPlanet(selectedSlot.value.planet)) return t('galaxyView.mine')
     if (slotIsUnknown.value) return t('galaxyMap.unscanned')
     return t('galaxyMap.other')
-  })
-  const slotOwnerBadgeVariant = computed<'default' | 'secondary' | 'destructive' | 'outline'>(() => {
-    if (!selectedSlot.value?.planet || slotIsUnknown.value) return 'outline'
-    if (isOwnPlanet(selectedSlot.value.planet)) return 'default'
-    return 'secondary'
   })
   const systemScan = computed(() => gameStore.player.discoveredSystems?.[currentSystemId.value])
 
@@ -476,18 +374,6 @@
     const translated = t(key)
     return translated === key ? kind : translated
   }
-  const selectedOrbits = computed(() => {
-    if (!selectedSystem.value) return []
-    return getSystemPlanets(selectedSystem.value.galaxy, selectedSystem.value.index).map(slot => {
-      const scanned = !!selectedSystemScan.value
-      return {
-        position: slot.position,
-        own: isOwnPlanet(slot.planet),
-        label: slot.planet ? (isOwnPlanet(slot.planet) || scanned ? slot.planet.name : t('galaxyMap.unknown')) : t('galaxyMap.empty')
-      }
-    })
-  })
-
   const selectedRegionInfo = computed(() => {
     const regionNumber = selectedRegion.value ?? currentRegion.value
     return layout.value.regions.find(region => region.region === regionNumber) ?? null
@@ -498,12 +384,39 @@
       : 0
   )
 
+  const panelTitle = computed(() => {
+    if (mapView.value === 'system') {
+      return selectedSlot.value ? slotDisplayName.value : t('galaxyMap.unknownOrbit')
+    }
+    if (mapView.value === 'region') {
+      return selectedSystemName.value || t('galaxyMap.selectSystemHint')
+    }
+    return selectedRegionInfo.value ? regionName(selectedRegionInfo.value) : t('galaxyMap.region')
+  })
+
+  const panelSubtitle = computed(() => {
+    if (mapView.value === 'system' && selectedSlot.value) {
+      return `${t('galaxyMap.orbit')} ${selectedSlot.value.position} · ${formatCoords({
+        galaxy: currentGalaxy.value,
+        system: currentSystem.value,
+        position: selectedSlot.value.position
+      })}`
+    }
+    if (mapView.value === 'region' && selectedSystem.value) {
+      return `[${selectedSystem.value.galaxy}:${selectedSystem.value.index}] · ${t(`galaxy.economy.${selectedSystem.value.economy}`)}`
+    }
+    if (mapView.value === 'galaxy' && selectedRegionInfo.value) {
+      return `${t('galaxyMap.region')} ${selectedRegionInfo.value.region} / ${GALAXY_CONFIG.REGIONS_PER_CYCLE}`
+    }
+    return ''
+  })
+
   const homePlanet = computed(() => gameStore.player.planets[0])
 
   const viewTabs: Array<{ key: GalaxyMapView; labelKey: string; icon: typeof Orbit }> = [
-    { key: 'system', labelKey: 'galaxyMap.systemView', icon: Orbit },
-    { key: 'region', labelKey: 'galaxyMap.regionView', icon: Globe },
-    { key: 'galaxy', labelKey: 'galaxyMap.galaxyView', icon: Navigation }
+    { key: 'system', labelKey: 'galaxyMap.system', icon: Orbit },
+    { key: 'region', labelKey: 'galaxyMap.region', icon: Globe },
+    { key: 'galaxy', labelKey: 'galaxyMap.galaxyLabel', icon: Navigation }
   ]
 
   const regionOf = (galaxy: number): number => regionOfGalaxy(galaxy)
@@ -536,6 +449,7 @@
 
   const closeFocus = (): void => {
     focusKind.value = null
+    renameOpen.value = false
   }
 
   const exitGalaxy = (): void => {
@@ -596,17 +510,19 @@
     mapView.value = 'region'
   }
 
-  const focusRegionSystem = (system: StarSystem): void => {
-    currentGalaxy.value = system.galaxy
-    currentSystem.value = system.index
-    selectedSystemId.value = system.id
-    focusKind.value = 'system'
-    mapView.value = 'region'
-  }
-
   const switchToPlanet = (planetId: string): void => {
     gameStore.currentPlanetId = planetId
     router.push('/overview')
+  }
+
+  const goToSlotPlanet = (): void => {
+    const planet = selectedSlot.value?.planet
+    if (planet) switchToPlanet(planet.id)
+  }
+
+  const goToSlotMoon = (): void => {
+    const moon = selectedSlot.value?.moon
+    if (moon) switchToPlanet(moon.id)
   }
 
   const scanSelectedSystem = (): void => {
@@ -634,6 +550,7 @@
     else {
       toast.success(t('galaxyMap.renameSuccess', { name }))
       renameDraft.value = ''
+      renameOpen.value = false
     }
   }
 
@@ -712,24 +629,505 @@
 </script>
 
 <style scoped>
+  .galaxy-view {
+    --galaxy-panel-bg: color-mix(in srgb, var(--surface-solid) 74%, transparent);
+    --galaxy-panel-border: color-mix(in srgb, var(--line) 82%, transparent);
+    isolation: isolate;
+    color: var(--text-1);
+  }
+
+  .galaxy-ambient {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    background:
+      radial-gradient(1100px 760px at 12% 8%, color-mix(in oklab, var(--primary) 18%, transparent), transparent 64%),
+      radial-gradient(900px 660px at 88% 92%, color-mix(in oklab, #f7bb83 14%, transparent), transparent 62%),
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--window-solid) 68%, transparent),
+        color-mix(in srgb, var(--window-solid) 42%, transparent) 48%,
+        color-mix(in srgb, var(--window-solid) 78%, transparent)
+      );
+  }
+
+  html[data-theme='light'] .galaxy-ambient {
+    background:
+      radial-gradient(1100px 760px at 12% 6%, color-mix(in oklab, var(--primary) 22%, transparent), transparent 64%),
+      radial-gradient(900px 660px at 88% 94%, color-mix(in oklab, #f7bb83 16%, transparent), transparent 62%),
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, #e8f1fc 72%, transparent),
+        color-mix(in srgb, #f3f7fc 46%, transparent) 48%,
+        color-mix(in srgb, #e7eef8 78%, transparent)
+      );
+  }
+
+  html[data-plugin-bg='image'] .galaxy-ambient,
+  html[data-plugin-bg='slideshow'] .galaxy-ambient {
+    -webkit-backdrop-filter: blur(18px) saturate(1.08);
+    backdrop-filter: blur(18px) saturate(1.08);
+  }
+
+  .galaxy-aurora {
+    position: absolute;
+    border-radius: 9999px;
+    pointer-events: none;
+    opacity: 0.65;
+    will-change: transform;
+  }
+
+  .galaxy-aurora--primary {
+    top: -18%;
+    left: -10%;
+    width: 34rem;
+    height: 34rem;
+    background: radial-gradient(circle, color-mix(in oklab, var(--primary) 22%, transparent), transparent 70%);
+    animation: galaxy-drift 20s ease-in-out infinite alternate;
+  }
+
+  .galaxy-aurora--warm {
+    right: -12%;
+    bottom: 2%;
+    width: 28rem;
+    height: 28rem;
+    background: radial-gradient(circle, color-mix(in oklab, #f7bb83 18%, transparent), transparent 70%);
+    animation: galaxy-drift 26s ease-in-out -7s infinite alternate-reverse;
+  }
+
+  .galaxy-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--text-1) 7%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--text-1) 7%, transparent) 1px, transparent 1px);
+    background-size: 64px 64px;
+    -webkit-mask-image: radial-gradient(ellipse 72% 68% at 50% 46%, #000 20%, transparent 80%);
+    mask-image: radial-gradient(ellipse 72% 68% at 50% 46%, #000 20%, transparent 80%);
+    opacity: 0.5;
+  }
+
+  .galaxy-vignette {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at 50% 46%, transparent 34%, color-mix(in srgb, var(--window-solid) 40%, transparent) 100%);
+  }
+
+  .galaxy-map {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+
+  .galaxy-topbar {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+    padding: 18px 22px;
+    pointer-events: none;
+  }
+
+  .galaxy-brand,
+  .galaxy-switch,
+  .galaxy-controls {
+    pointer-events: auto;
+  }
+
+  .galaxy-brand {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 11px;
+  }
+
+  .galaxy-kicker {
+    color: var(--text-3);
+    font-family: var(--font-ui);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    line-height: 1.2;
+    text-transform: uppercase;
+  }
+
+  .galaxy-coords {
+    margin-top: 2px;
+    color: var(--text-3);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    line-height: 1.3;
+  }
+
+  .galaxy-icon-btn {
+    display: inline-flex;
+    width: 34px;
+    height: 34px;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--galaxy-panel-border);
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--surface-solid) 58%, transparent);
+    color: var(--text-2);
+    box-shadow: 0 8px 24px -18px rgba(0, 0, 0, 0.65);
+    -webkit-backdrop-filter: blur(14px) saturate(1.08);
+    backdrop-filter: blur(14px) saturate(1.08);
+    transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+  }
+
+  .galaxy-icon-btn:hover {
+    border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
+    background: color-mix(in srgb, var(--surface-solid) 80%, transparent);
+    color: var(--text-1);
+  }
+
+  .galaxy-icon-btn--compact {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+
+  .galaxy-switch {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    justify-self: center;
+    padding: 3px;
+    border: 1px solid var(--galaxy-panel-border);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface-solid) 54%, transparent);
+    box-shadow: 0 12px 34px -22px rgba(0, 0, 0, 0.7);
+    -webkit-backdrop-filter: blur(16px) saturate(1.1);
+    backdrop-filter: blur(16px) saturate(1.1);
+  }
+
+  .galaxy-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 999px;
+    padding: 7px 12px;
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 600;
+    transition: background-color 150ms var(--ease), color 150ms var(--ease), box-shadow 150ms var(--ease);
+  }
+
+  .galaxy-tab:hover {
+    background: color-mix(in srgb, var(--surface-solid) 36%, transparent);
+    color: var(--text-1);
+  }
+
+  .galaxy-tab.is-active {
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: 0 6px 16px -10px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+
+  .galaxy-controls {
+    display: flex;
+    align-items: center;
+    justify-self: end;
+    gap: 5px;
+  }
+
+  .galaxy-control-divider {
+    width: 1px;
+    height: 18px;
+    margin: 0 2px;
+    background: var(--galaxy-panel-border);
+  }
+
+  .galaxy-legend {
+    position: absolute;
+    bottom: 18px;
+    left: 22px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 7px 10px;
+    border: 1px solid var(--galaxy-panel-border);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface-solid) 50%, transparent);
+    color: var(--text-3);
+    font-size: 10px;
+    -webkit-backdrop-filter: blur(14px) saturate(1.08);
+    backdrop-filter: blur(14px) saturate(1.08);
+  }
+
+  .galaxy-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .galaxy-legend-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+  }
+
+  .galaxy-legend-dot--own {
+    background: #60a5fa;
+  }
+
+  .galaxy-legend-dot--signal {
+    background: var(--warn);
+  }
+
+  .galaxy-legend-dot--scanned {
+    background: #67e8f9;
+  }
+
+  .galaxy-panel {
+    position: absolute;
+    top: 86px;
+    right: 18px;
+    z-index: 30;
+    display: flex;
+    width: min(360px, calc(100vw - 36px));
+    max-height: calc(100vh - 120px);
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--galaxy-panel-border);
+    border-radius: 16px;
+    background: var(--galaxy-panel-bg);
+    box-shadow: 0 28px 80px -30px rgba(0, 0, 0, 0.7);
+    -webkit-backdrop-filter: blur(22px) saturate(1.12);
+    backdrop-filter: blur(22px) saturate(1.12);
+  }
+
+  .galaxy-panel-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--galaxy-panel-border);
+  }
+
+  .galaxy-panel-title {
+    overflow: hidden;
+    color: var(--text-1);
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .galaxy-panel-sub {
+    margin-top: 3px;
+    color: var(--text-3);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    line-height: 1.35;
+  }
+
+  .galaxy-panel-tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .galaxy-panel-body {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    padding: 14px 16px 16px;
+  }
+
+  .galaxy-chiprow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .galaxy-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--galaxy-panel-border);
+    border-radius: 999px;
+    padding: 3px 7px;
+    background: color-mix(in srgb, var(--surface-2) 52%, transparent);
+    color: var(--text-2);
+    font-size: 10px;
+    line-height: 1.3;
+  }
+
+  .galaxy-chip.is-ok {
+    border-color: color-mix(in srgb, var(--success) 32%, var(--line));
+    color: var(--success);
+  }
+
+  .galaxy-chip-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--text-3);
+  }
+
+  .galaxy-chip-dot.is-ok {
+    background: var(--success);
+  }
+
+  .galaxy-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .galaxy-action {
+    min-height: 32px;
+  }
+
+  .galaxy-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-top: 1px solid var(--galaxy-panel-border);
+    padding-top: 9px;
+    color: var(--text-2);
+    font-size: 11px;
+  }
+
+  .galaxy-signal {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: 1px solid var(--galaxy-panel-border);
+    border-radius: 10px;
+    padding: 10px;
+    background: color-mix(in srgb, var(--surface-2) 42%, transparent);
+  }
+
+  .galaxy-signal-head {
+    color: var(--text-1);
+    font-size: 11px;
+    font-weight: 650;
+  }
+
+  .galaxy-trades {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .galaxy-trade-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    color: var(--text-2);
+    font-size: 10px;
+  }
+
+  .galaxy-rename-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .galaxy-empty {
+    padding: 8px 0;
+    color: var(--text-3);
+    font-size: 12px;
+  }
+
   .galaxy-panel-enter-active,
   .galaxy-panel-leave-active {
     transition:
-      opacity 0.42s ease,
+      opacity 0.36s ease,
       transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .galaxy-panel-enter-from,
   .galaxy-panel-leave-to {
     opacity: 0;
-    transform: translateX(26px) scale(0.98);
+    transform: translateX(22px) scale(0.985);
   }
 
-  @media (max-width: 639px) {
+  @keyframes galaxy-drift {
+    from {
+      transform: translate3d(-2%, -1%, 0) scale(1);
+    }
+    to {
+      transform: translate3d(3%, 2%, 0) scale(1.06);
+    }
+  }
+
+  @media (max-width: 720px) {
+    .galaxy-topbar {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px;
+      padding: 12px;
+    }
+
+    .galaxy-switch {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      justify-self: center;
+      margin-top: 2px;
+    }
+
+    .galaxy-kicker {
+      display: none;
+    }
+
+    .galaxy-coords {
+      max-width: 42vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .galaxy-panel {
+      inset: auto 12px 12px;
+      width: auto;
+      max-height: 58vh;
+      border-radius: 16px;
+    }
+
+    .galaxy-legend {
+      display: none;
+    }
+
     .galaxy-panel-enter-from,
     .galaxy-panel-leave-to {
-      transform: translateY(26px) scale(0.98);
+      transform: translateY(20px) scale(0.985);
+    }
+  }
+
+  @media (max-width: 460px) {
+    .galaxy-tab {
+      padding: 7px 9px;
+    }
+
+    .galaxy-tab-label {
+      display: none;
+    }
+
+    .galaxy-panel-body {
+      padding: 12px 14px 14px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .galaxy-aurora {
+      animation: none;
     }
   }
 </style>
-

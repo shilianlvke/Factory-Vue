@@ -351,7 +351,9 @@
 
   // ---------------------------------------------------------------- 科技树画布
   const FLOW_ID = 'factory-tech-tree'
-  const FIT_PADDING = 0.035
+  const FIT_PADDING = 0.02
+  // 顶部标题、研究中标签与底部 HUD 都浮在画布上，fitView 必须给它们留出安全区。
+  const FIT_INSETS = { top: 86, right: 24, bottom: 76, left: 24 }
   const MIN_ZOOM = 0.18
   // 手机首屏不能把整棵树缩成不可读的“地图”；保留可横向浏览的最小倍率。
   const MOBILE_MIN_ZOOM = 0.34
@@ -453,7 +455,9 @@
     const { width, height } = dimensions.value
     if (!width || !height) return MIN_ZOOM
     const floor = isDesktop.value ? MIN_ZOOM : MOBILE_MIN_ZOOM
-    return getTransformForBounds(TECH_TREE_BOUNDS, width, height, floor, 1, FIT_PADDING).zoom
+    const usableWidth = Math.max(1, width - FIT_INSETS.left - FIT_INSETS.right)
+    const usableHeight = Math.max(1, height - FIT_INSETS.top - FIT_INSETS.bottom)
+    return getTransformForBounds(TECH_TREE_BOUNDS, usableWidth, usableHeight, floor, 1, FIT_PADDING).zoom
   })
   const atMinZoom = computed(() => viewport.value.zoom <= fitZoom.value + 0.001)
 
@@ -475,7 +479,17 @@
       return
     }
     // 显式传入 minZoom，避免容器缩小时被上一个较大的最小缩放值钳住
-    void fitView({ padding: FIT_PADDING, minZoom: MIN_ZOOM, maxZoom: 1, duration: viewportDuration })
+    void fitView({
+      padding: {
+        top: `${FIT_INSETS.top}px`,
+        right: `${FIT_INSETS.right}px`,
+        bottom: `${FIT_INSETS.bottom}px`,
+        left: `${FIT_INSETS.left}px`
+      },
+      minZoom: MIN_ZOOM,
+      maxZoom: 1,
+      duration: viewportDuration
+    })
   }
 
   /** 手机端首屏从当前研究/可研究节点开始，而不是把整棵树压成缩略图 */
@@ -728,6 +742,9 @@
 
   watch(isDesktop, value => {
     if (value) mobileDetailOpen.value = false
+    // 跨过桌面/移动断点时同步切换布局策略，避免保留上一档的缩放与中心点。
+    if (value) fitBoard()
+    else focusMobileStart()
   })
 
   function selectNode(key: string) {
@@ -955,6 +972,27 @@
     --tech-node-selected-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
     --tech-popover-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.85);
     --tech-edge-opacity: 0.68;
+  }
+
+  /* 材质开启时让画布成为玻璃层，保留少量顶部光晕而不是整块底色。 */
+  html[data-material="on"] .tech-page {
+    --tech-page-bg: transparent;
+  }
+
+  html[data-material="on"][data-theme="light"] .tech-page {
+    --tech-page-gradient: radial-gradient(
+      ellipse at 50% 0%,
+      color-mix(in srgb, var(--surface-solid) 16%, transparent) 0%,
+      transparent 68%
+    );
+  }
+
+  html[data-material="on"][data-theme="dark"] .tech-page {
+    --tech-page-gradient: radial-gradient(
+      ellipse at 50% 0%,
+      color-mix(in srgb, #071024 38%, transparent) 0%,
+      transparent 70%
+    );
   }
 
   .tech-canvas-gradient {

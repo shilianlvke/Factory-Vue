@@ -648,6 +648,39 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
   min-height: 100%;
 }
 
+/* ===== 星系页全屏模式 ===== */
+/* 星图需要完整画布：隐藏壳层导航、标题栏、状态栏与右侧抽屉，页面本身提供返回入口。 */
+.app-desktop.is-galaxy .app-rail,
+.app-desktop.is-galaxy .app-drawer,
+.app-desktop.is-galaxy .app-titlebar,
+.app-desktop.is-galaxy .app-topdrawer,
+.app-desktop.is-galaxy .app-log,
+.app-desktop.is-galaxy .app-statusbar,
+.app-desktop.is-galaxy .app-right-card {
+  display: none !important;
+}
+
+.app-desktop.is-galaxy .app-main {
+  padding: 0;
+  gap: 0;
+}
+
+.app-desktop.is-galaxy .app-content {
+  gap: 0;
+}
+
+.app-desktop.is-galaxy .app-main-card {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.app-desktop.is-galaxy .app-page-scroll {
+  padding: 0;
+  scrollbar-gutter: auto;
+  overflow: hidden;
+}
+
 .app-right-card {
   flex: none;
   width: var(--right-w);

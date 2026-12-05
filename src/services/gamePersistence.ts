@@ -23,16 +23,18 @@ const AUTOSAVE_INTERVAL_MS = 10_000
 
 /** 启动时水合单机存档；返回是否读到了有效存档 */
 export function loadLocalGame(store: GameStore): boolean {
-  // 每次保存都会同步写 localStorage；优先读它，只有兜底缺失时才回退到 IDB 内存。
+  // 每次保存都会同步写 localStorage；优先读它，只有兜底缺失/损坏时才回退到 IDB 内存。
   const localRaw = typeof localStorage !== 'undefined' ? localStorage.getItem(APP_ID) : null
-  const raw = localRaw ?? saveStorage.getItem(APP_ID)
-  if (!raw) return false
-  const data = decryptData(raw)
-  if (!data || typeof data !== 'object' || !('player' in data)) return false
-  store.$patch(data as Parameters<GameStore['$patch']>[0])
-  // 把兜底值同步回内存/IDB，避免设置页立即导出时读到旧值
-  if (localRaw) saveStorage.setItem(APP_ID, localRaw)
-  return true
+  const candidates = [localRaw, saveStorage.getItem(APP_ID)].filter((value): value is string => Boolean(value))
+  for (const raw of candidates) {
+    const data = decryptData(raw)
+    if (!data || typeof data !== 'object' || !('player' in data)) continue
+    store.$patch(data as Parameters<GameStore['$patch']>[0])
+    // 把兜底值同步回内存/IDB，避免设置页立即导出时读到旧值
+    if (raw === localRaw) saveStorage.setItem(APP_ID, raw)
+    return true
+  }
+  return false
 }
 
 /**
@@ -52,6 +54,12 @@ export function saveLocalGame(store: GameStore): boolean {
       localStorage.setItem(APP_ID, value)
     } catch (error) {
       console.warn('[save] localStorage 兜底写入失败（可能超出配额）', error)
+      // 清掉旧兜底，避免下次启动拿旧值覆盖更新的 IDB 存档
+      try {
+        localStorage.removeItem(APP_ID)
+      } catch {
+        // 忽略清理失败
+      }
     }
   }
   void flushSaveStorage()

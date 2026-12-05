@@ -929,7 +929,7 @@
     min-height: 0;
     min-width: 0;
     overflow: hidden;
-    background: var(--surface-solid);
+    background: transparent;
   }
 
   .codex:focus {
@@ -945,7 +945,7 @@
     flex-direction: column;
     gap: 6px;
     padding: 8px 12px 7px;
-    background: var(--surface-solid);
+    background: transparent;
     border-bottom: 1px solid var(--line);
   }
 

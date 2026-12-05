@@ -978,21 +978,21 @@ html[data-material="on"] .app-main-card,
 html[data-material="on"] .app-right-card {
   -webkit-backdrop-filter: blur(var(--win-blur)) saturate(1.12);
   backdrop-filter: blur(var(--win-blur)) saturate(1.12);
-  background: color-mix(in srgb, var(--surface-solid) calc(var(--win-opacity) * 0.84%), transparent);
+  background: color-mix(in srgb, var(--surface-solid) calc(var(--win-opacity) * var(--material-main-mix)), transparent);
 }
 
 html[data-material="on"] .app-rail,
 html[data-material="on"] .app-drawer {
   -webkit-backdrop-filter: blur(var(--win-blur)) saturate(1.12);
   backdrop-filter: blur(var(--win-blur)) saturate(1.12);
-  background: color-mix(in srgb, var(--glass-nav) calc(var(--win-opacity) * 0.78%), transparent);
+  background: color-mix(in srgb, var(--glass-nav) calc(var(--win-opacity) * var(--material-nav-mix)), transparent);
 }
 
 html[data-material="on"] .app-titlebar,
 html[data-material="on"] .app-statusbar {
   -webkit-backdrop-filter: blur(var(--win-blur)) saturate(1.12);
   backdrop-filter: blur(var(--win-blur)) saturate(1.12);
-  background: color-mix(in srgb, var(--chrome-solid) calc(var(--win-opacity) * 0.84%), transparent);
+  background: color-mix(in srgb, var(--chrome-solid) calc(var(--win-opacity) * var(--material-chrome-mix)), transparent);
 }
 
 html[data-material="on"] :where(.app-titlebar, .app-statusbar) {

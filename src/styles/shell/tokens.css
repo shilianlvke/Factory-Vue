@@ -24,6 +24,10 @@
   --ease: cubic-bezier(0.2, 0.75, 0.25, 1);
   --dur: 150ms;
   --motion-duration: 220ms;
+  /* 材质浓度：浅色底需要更低的白色覆盖率，才能和深色玻璃保持相近的透视感。 */
+  --material-main-mix: 0.84%;
+  --material-chrome-mix: 0.84%;
+  --material-nav-mix: 0.78%;
   --font-ui: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
 }
 
@@ -75,6 +79,8 @@ html[data-theme="light"] {
   --chrome-solid: #fcfdff;
   --shadow-pop: 0 14px 38px rgba(22, 31, 44, 0.22), 0 2px 8px rgba(22, 31, 44, 0.1);
   --scrim: rgba(18, 25, 34, 0.3);
+  /* 浅色主题下白色面板会放大“实心”观感，材质强度需低于深色主题。 */
+  --material-main-mix: 0.70%;
 }
 
 html[data-theme="dark"] {
@@ -224,6 +230,11 @@ html[data-material="on"] {
   --ctl-danger-border: color-mix(in srgb, var(--danger) 56%, transparent);
   --pop-bg: color-mix(in srgb, var(--surface-solid) calc(var(--win-opacity) * 0.84%), transparent);
   --pop-blur: blur(var(--win-blur)) saturate(1.12);
+}
+
+/* 浅色卡片表面跟随窗口材质浓度，避免固定 88% 白底把壁纸完全盖住。 */
+html[data-theme="light"][data-material="on"] {
+  --surface-2: color-mix(in srgb, var(--surface-solid) calc(var(--win-opacity) * 0.34%), transparent);
 }
 
 

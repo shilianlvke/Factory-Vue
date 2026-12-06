@@ -4,7 +4,7 @@
  * 只负责「连接 / 重连 / 收发消息」，不碰任何游戏状态，便于单独测试与复用。
  */
 import { PROTOCOL_VERSION } from '@/core/protocol'
-import type { ClientMessage, ServerMessage } from '@/core/protocol'
+import type { AccountRequestMessage, AccountResultMessage, ClientMessage, ServerMessage } from '@/core/protocol'
 import type { CommandResult, GameCommand } from '@/core/commands'
 import type { Locale } from '@/locales'
 import { contentMetaOf, getActiveContent } from '@/content/active'
@@ -19,11 +19,16 @@ export interface OnlineClientOptions {
   password?: string
   locale: Locale
   token?: string
+  /** 本机设备身份（v7 设备绑定账号） */
+  deviceId: string
+  deviceLabel?: string
+  deviceSecret?: string
   onWelcome: (message: Extract<ServerMessage, { t: 'welcome' }>) => void
   onPatch: (message: Extract<ServerMessage, { t: 'patch' }>) => void
   onSnapshot?: (message: Extract<ServerMessage, { t: 'snapshot' }>) => void
   onReject: (message: Extract<ServerMessage, { t: 'reject' }>) => void
   onScan?: (message: Extract<ServerMessage, { t: 'scan' }>) => void
+  onAccount?: (message: AccountResultMessage) => void
   onError: (message: string) => void
   onStatus: (status: NetStatus, detail?: string) => void
 }
@@ -45,6 +50,11 @@ export class OnlineClient {
   private paused = false
   /** 当前打开的建筑；服务端只为它下发槽位 progress */
   private focusBuildingId: string | undefined
+  private accountSeq = 0
+  private readonly accountWaiters = new Map<string, {
+    resolve: (message: AccountResultMessage) => void
+    timer: ReturnType<typeof setTimeout>
+  }>()
 
   constructor(options: OnlineClientOptions) {
     this.options = options
@@ -79,6 +89,9 @@ export class OnlineClient {
         password: this.options.password,
         locale: this.options.locale,
         token: this.token,
+        deviceId: this.options.deviceId,
+        deviceLabel: this.options.deviceLabel,
+        deviceSecret: this.options.deviceSecret,
         contentHash: meta.hash,
         contentPacks: meta.packs,
         simHash: plugins?.simHash,
@@ -118,6 +131,16 @@ export class OnlineClient {
         case 'scan':
           this.options.onScan?.(message)
           break
+        case 'account': {
+          const waiter = message.requestId ? this.accountWaiters.get(message.requestId) : undefined
+          if (waiter && message.requestId) {
+            clearTimeout(waiter.timer)
+            this.accountWaiters.delete(message.requestId)
+            waiter.resolve(message)
+          }
+          this.options.onAccount?.(message)
+          break
+        }
         case 'error':
           this.options.onError(message.message)
           break
@@ -131,14 +154,23 @@ export class OnlineClient {
     socket.onclose = event => {
       this.stopPing()
       this.ws = null
+      this.rejectAccountWaiters('connection_closed')
       if (this.manuallyClosed) {
         this.options.onStatus('idle')
         return
       }
-      // 被服务端顶号（同一账号在别处登录）：不要自动重连，否则两个客户端会互相踢
-      if (event.reason === 'replaced') {
+      // 以下关闭原因代表账号状态已变化，不能自动重连
+      const stopReasons = new Set([
+        'replaced',
+        'device_replaced',
+        'device_unbound',
+        'account_closed',
+        'account_disabled',
+        'password_reset'
+      ])
+      if (stopReasons.has(event.reason)) {
         this.manuallyClosed = true
-        this.options.onError('session:replaced')
+        this.options.onError(`session:${event.reason}`)
         this.options.onStatus('error')
         return
       }
@@ -156,6 +188,7 @@ export class OnlineClient {
     this.manuallyClosed = true
     this.clearReconnect()
     this.stopPing()
+    this.rejectAccountWaiters('client_closed')
     if (this.ws) {
       try {
         this.ws.close()
@@ -165,6 +198,37 @@ export class OnlineClient {
       this.ws = null
     }
     this.options.onStatus('idle')
+  }
+
+  /**
+   * 账号管理请求（登录后可用）。
+   * 同一时间允许多个请求；按 requestId 匹配响应，超时 reject。
+   */
+  accountRequest(request: Omit<AccountRequestMessage, 't' | 'requestId'>, timeoutMs = 10_000): Promise<AccountResultMessage> {
+    const requestId = `acc_${++this.accountSeq}_${Date.now().toString(36)}`
+    if (!this.send({ ...request, t: 'account', requestId })) {
+      return Promise.reject(new Error('not_connected'))
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.accountWaiters.delete(requestId)
+        reject(new Error('account_timeout'))
+      }, timeoutMs)
+      this.accountWaiters.set(requestId, { resolve, timer })
+    })
+  }
+
+  private rejectAccountWaiters(reason: string): void {
+    for (const [id, waiter] of this.accountWaiters) {
+      clearTimeout(waiter.timer)
+      this.accountWaiters.delete(id)
+      waiter.resolve({
+        t: 'account',
+        action: 'get',
+        ok: false,
+        error: reason
+      })
+    }
   }
 
   /** 发送命令；未连接时立即失败 */

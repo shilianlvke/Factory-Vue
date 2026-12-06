@@ -1,0 +1,466 @@
+# 联机账号、设备绑定与后台管理
+
+> 本文记录 v2.0.0 账号体系重构的现状梳理、设计、接口、配置、兼容性与验收标准。协议版本：**v7**。
+
+## 1. 目标与结论
+
+本次重构解决四个问题：
+
+1. **每台设备只能绑定一个账号**：设备 ID 是账号归属的第一判据，不再只靠昵称；
+2. **账号管理从 `Room` 中拆出**：注册、登录、设备、资料、密码、解绑、注销集中到 `AccountService`；
+3. **“个人资料”成为账号资料**：昵称、头像、简介由服务端保存，登录后自动关联本机资料缓存；
+4. **独立后台管理地址**：默认 `25123` 端口，不占用游戏端口，可热改联机配置、管理在线存档及其模组快照。
+
+核心约束：
+
+- 设备表 `ServerState.devices` 以 `deviceId` 为主键，每个设备最多指向一个账号；
+- 一个账号可绑定多台设备，默认上限为 1；达到上限时自动解绑最早绑定的设备；
+- 每个设备有独立令牌；换设备登录不会让旧设备令牌“静默共享”；
+- 旧存档（v1/v2）首次加载自动迁移到 v3，不丢账号、不丢玩家分片；
+- 后台与游戏同进程、不同端口，后台故障不影响游戏服务。
+
+## 2. 重构前现状
+
+### 2.1 账号注册
+
+- `Room.join()` 内嵌账号逻辑：按昵称查找账号；不存在则用昵称 + 密码创建；
+- 账号字段只有 `id / name / token / locale / createdAt / lastSeenAt / passwordHash / passwordSalt`；
+- 一个账号只有一个 `token`，换设备登录会覆盖旧令牌；
+- 没有设备概念，无法判断“这台设备已绑定哪个账号”。
+
+### 2.2 个人资料
+
+- `src/stores/profileStore.ts` 的 `LocalProfile` 仅存本机：`userId / nickname / bio / avatarUrl / createdAt / customized`；
+- 联机时昵称禁止编辑，头像/简介也不会上传到服务器；
+- 换设备后资料丢失，其他玩家也看不到简介/头像。
+
+### 2.3 在线存档与模组
+
+- `data/world.json` 存全局账号/市场/星门/残骸；
+- `data/players/<id>.json` 存单个玩家工厂、聊天等；
+- 玩家分片没有统一的存档元信息（保存时间、内容哈希、插件清单），后台无法判断存档与当前模组是否匹配；
+- 没有后台管理入口，`MAX_ACCOUNT` 环境变量未实现，`docker-compose.yml` 只暴露 `25122`。
+
+## 3. 模块结构
+
+```text
+server/
+  accounts.ts              账号领域服务：注册/登录/设备/资料/密码/解绑/注销
+  config.ts                联机运行时配置：默认值 ← 环境变量 ← data/server-config.json
+  state.ts                 ServerState v3：Account.tokens / devices / profile
+  persist.ts               分片存档 + saveMeta + 备份/恢复/删除
+  audit.ts                 data/audit.log（JSONL，2MB 轮转）
+  room.ts                  Room：会话、命令、tick、补丁；调用 AccountService
+  app.ts                   HTTP + /ws + /api/server-info + /api/info
+  main.ts                  启动游戏服务 + 独立后台服务
+  admin/
+    adminAuth.ts           后台密码、Cookie 会话、CSRF、登录限流
+    adminServer.ts         后台 HTTP API 与安全头
+    adminUi.ts             单文件后台页面（原生 JS，无额外构建依赖）
+
+src/
+  net/deviceIdentity.ts    设备 ID / 设备密钥 / 设备展示名
+  net/onlineClient.ts      握手带设备信息；账号请求按 requestId 匹配
+  net/messages.ts          错误码 → 文案
+  stores/netStore.ts       联机状态、账号状态、账号操作
+  stores/profileStore.ts   本机资料 ↔ 账号资料关联
+  components/settings/pages/AccountPage.vue   账号管理页
+  components/settings/pages/ProfilePage.vue   个人资料页（联机时写账号）
+```
+
+## 4. 数据模型（STATE_VERSION = 3）
+
+### 4.1 Account
+
+```ts
+interface Account {
+  id: string                    // 同时作为 playerId，形如 p_xxx
+  name: string                  // 昵称，账号内唯一（忽略大小写）
+  token?: string                // 旧版单令牌，仅迁移期使用
+  tokens?: Record<string, AccountToken>  // deviceId -> 设备令牌
+  locale: 'zh-CN'
+  createdAt: number
+  lastSeenAt: number
+  passwordHash?: string         // 旧账号可能没有
+  passwordSalt?: string
+  profile?: AccountProfile      // { bio, avatarUrl }
+  status?: 'active' | 'disabled'
+  role?: 'player' | 'admin'
+  failedAttempts?: number
+  lockedUntil?: number
+  lastDeviceId?: string
+}
+
+interface AccountToken {
+  token: string
+  issuedAt: number
+  lastUsedAt: number
+}
+```
+
+### 4.2 DeviceBinding
+
+```ts
+interface DeviceBinding {
+  id: string                    // 客户端持久化的随机设备 ID
+  accountId: string             // 独占：一个设备只能指向一个账号
+  label: string                 // “Windows · Chrome”，仅展示
+  secret: string                // 服务端下发的设备密钥
+  boundAt: number
+  lastSeenAt: number
+  lastAddress?: string          // 仅审计
+}
+```
+
+`ServerState.devices: Record<deviceId, DeviceBinding>`。设备表与账号表分离，删除账号时必须清理其全部设备绑定。
+
+### 4.3 AccountSummary（下发给客户端）
+
+只包含可公开/本人可见字段，不含密码哈希与令牌：
+
+```ts
+interface AccountSummary {
+  id: string
+  name: string
+  role: 'player' | 'admin'
+  status: 'active' | 'disabled'
+  createdAt: number
+  lastSeenAt: number
+  hasPassword: boolean
+  profile: { bio: string; avatarUrl: string }
+  devices: Array<{
+    id: string
+    label: string
+    boundAt: number
+    lastSeenAt: number
+    current: boolean
+  }>
+}
+```
+
+### 4.4 存档元信息
+
+`Player.saveMeta`：
+
+```ts
+interface PlayerSaveMeta {
+  savedAt: number
+  stateVersion: number
+  gameVersion: string
+  contentHash: string
+  contentPacks: Array<{ id: string; version: string }>
+  plugins: Array<{ id: string; version: string }>
+}
+```
+
+每次 `saveWorld()` 写入玩家分片前刷新。后台据此显示“内容一致 / 内容不一致 / 旧档”以及缺失模组。
+
+## 5. 注册、登录与设备绑定
+
+### 5.1 首次连接（自动注册）
+
+客户端 `hello` 必须携带：
+
+```ts
+{
+  t: 'hello',
+  protocolVersion: 7,
+  name: string,
+  password?: string,
+  token?: string,
+  deviceId: string,       // 8–80 位 [a-zA-Z0-9:_-]
+  deviceLabel?: string,
+  deviceSecret?: string,
+  contentHash, contentPacks, simHash, plugins, uiHash
+}
+```
+
+服务端 `AccountService.authenticate()` 顺序：
+
+1. 校验 `deviceId`，缺失返回 `auth:device_required`；
+2. 如果设备表指向不存在的账号，删除孤儿绑定；
+3. 有令牌：按令牌找账号；若令牌与昵称不匹配，按“新登录”处理；
+4. 有令牌且设备已绑定其它账号 → `auth:device_bound`；
+5. 有令牌但 `deviceSecret` 不匹配 → `auth:device_verification_failed`；
+6. 无令牌但昵称已存在：必须用密码登录；密码错误累计 5 次锁定 5 分钟；
+7. 设备未绑定且昵称不存在：校验注册开关 / 账号上限 / 密码长度后创建账号；
+8. 绑定设备，签发该设备令牌，返回 `welcome.account` 与 `welcome.device.secret`。
+
+### 5.2 边界情况
+
+| 场景 | 行为 |
+| --- | --- |
+| 同一设备注册第二个账号 | 拒绝：`auth:device_bound` |
+| 同一昵称在新设备用密码登录 | 登录同一账号；达到设备上限时解绑最早设备，旧连接以 `device_replaced` 断开 |
+| 同一昵称在新设备不用密码 | 拒绝：`auth:password_required`（旧无密码账号为 `auth:name_taken`） |
+| 同一浏览器多窗口 | 共享 `deviceId` / `deviceSecret` / 令牌，表现为同一登录态 |
+| 设备密钥丢失但密码正确 | 允许恢复，轮换该设备 secret，写审计 `device.secret_recovered` |
+| 密码连续错误 5 次 | 锁定 5 分钟：`auth:account_locked` |
+| 账号被管理员禁用 | 令牌全部失效；登录返回 `auth:account_disabled` |
+| 当前设备被管理员解绑 | 连接被关闭：`session:device_unbound` |
+| 管理员重置密码 | 全部令牌失效，连接被关闭：`session:password_reset` |
+| 注销账号 | 删除账号、设备绑定、玩家数据；连接关闭 |
+
+### 5.3 令牌模型
+
+- `Account.tokens[deviceId]` 是该设备的独立令牌；
+- 令牌重连保留原令牌；密码登录会轮换该设备令牌；
+- 修改密码：保留当前设备令牌，删除其它设备令牌；
+- 管理员禁用 / 重置密码：清空全部令牌；
+- 旧版 `Account.token` 在首次令牌登录时迁移到 `tokens[deviceId]`。
+
+## 6. 个人资料关联
+
+### 6.1 字段与约束
+
+| 字段 | 约束 |
+| --- | --- |
+| 昵称 | 1–24 字符，账号内唯一（忽略大小写），同步到 `Player.name` |
+| 简介 | 0–80 字符，去除控制字符 |
+| 头像 | `data:image/(png|jpeg|jpg|webp);base64,...`，≤ 160,000 字符，客户端压缩到最长边 512px |
+
+### 6.2 关联链路
+
+```text
+ProfilePage 编辑
+  └─ profileStore.save()
+       ├─ 单机：写 localStorage + gameStore.player.name
+       └─ 联机：netStore.updateAccountProfile()
+                └─ AccountService.updateProfile()
+                     ├─ Account.profile
+                     └─ Player.profile（公开档案）
+```
+
+登录 / 改名 / 换头像后：
+
+- `main.ts` 监听 `netStore.account.id/name`，调用 `profile.syncFromAccount()`；
+- `ProfilePage` 监听账号资料变化，刷新编辑草稿；
+- `profileStore.displayName/avatarUrl/dirty` 联机时优先使用账号数据；
+- 本机 `LocalProfile.accountId/accountName` 只记录“最近关联账号”，不上传。
+
+### 6.3 原子性
+
+`updateProfile()` 先校验全部字段，再一次性提交；避免“昵称已改、简介校验失败”的半更新状态。
+
+## 7. 协议变更（v6 → v7）
+
+### 7.1 客户端 → 服务端
+
+| 消息 | 变更 |
+| --- | --- |
+| `hello` | 新增 `deviceId`、`deviceLabel`、`deviceSecret` |
+| `account` | 新增账号管理请求：`get / profile / password / unbind / delete` |
+
+`account` 请求字段：
+
+```ts
+{
+  t: 'account'
+  requestId?: string
+  action: 'get' | 'profile' | 'password' | 'unbind' | 'delete'
+  nickname?: string
+  bio?: string
+  avatarUrl?: string
+  current?: string
+  next?: string
+  password?: string
+  deviceId?: string
+}
+```
+
+### 7.2 服务端 → 客户端
+
+| 消息 | 变更 |
+| --- | --- |
+| `welcome` | 新增 `account: AccountSummary`、`device: { id, secret, replaced? }`、`motd` |
+| `account` | 新增账号管理结果：`ok / error / message / account / device` |
+
+`PlayerPublicProfile` 新增可选 `bio`、`avatarUrl`，用于其他玩家查看公开资料。
+
+### 7.3 错误码
+
+认证错误（服务端以 `auth:<code>` 下发）：
+
+`device_required`、`device_bound`、`device_verification_failed`、`name_taken`、`wrong_password`、`password_required`、`registration_closed`、`server_full`、`account_disabled`、`account_locked`。
+
+账号操作错误：
+
+`not_found`、`wrong_password`、`password_required`、`password_too_short`、`password_too_long`、`name_taken`、`name_invalid`、`bio_too_long`、`avatar_invalid`、`avatar_too_large`、`device_not_found`、`self_unbind_disabled`、`last_device`、`account_disabled`。
+
+会话关闭原因：
+
+`replaced`、`device_replaced`、`device_unbound`、`account_closed`、`account_disabled`、`password_reset`、`save_reset`、`save_deleted`、`save_restored`。
+
+## 8. 后台管理服务
+
+### 8.1 启动方式
+
+- 与游戏服务同进程，默认端口 `25123`；
+- `ADMIN_ENABLED=0` 可关闭；
+- `ADMIN_PORT` 与游戏端口相同则跳过后台启动并打印错误；
+- 后台启动失败只影响后台，游戏服务继续运行；
+- 首次启动无 `data/admin.json` 且未设置 `ADMIN_PASSWORD` 时，生成随机密码并打印一次。
+
+### 8.2 鉴权
+
+- 密码使用 scrypt 哈希，写入 `data/admin.json`；
+- 登录成功：`fv_admin` HttpOnly + SameSite=Strict Cookie，8 小时会话；
+- 所有写请求要求 `x-admin-csrf`，与登录返回的 CSRF token 做定时安全比较；
+- 登录限流：同一 IP 每分钟 5 次；
+- 安全头：CSP、`X-Frame-Options: DENY`、`nosniff`、`no-referrer`。
+
+### 8.3 API
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/` | 后台单页 |
+| GET | `/api/session` | 当前会话 / CSRF |
+| POST | `/api/login` | 登录 |
+| POST | `/api/logout` | 退出 |
+| GET | `/api/overview` | 总览（端口、在线、账号、存档、内容、插件、审计） |
+| GET/PUT | `/api/config` | 读取 / 更新联机配置 |
+| GET | `/api/saves` | 在线存档列表（含 `saveMeta`、缺失模组） |
+| GET | `/api/saves/:id` | 存档详情 + 备份列表 |
+| GET | `/api/saves/:id/download` | 下载玩家分片 |
+| GET | `/api/saves/:id/backups` | 备份列表 |
+| POST | `/api/saves/:id/backup` | 手动备份（在线时取内存态） |
+| POST | `/api/saves/:id/reset` | 重置进度（先自动备份） |
+| POST | `/api/saves/:id/restore` | 用备份恢复（先自动备份当前档） |
+| DELETE | `/api/saves/:id` | 删除存档（先自动备份） |
+| GET | `/api/accounts` | 账号列表（含设备、存档大小） |
+| POST | `/api/accounts/:id/unbind` | 解绑指定设备 |
+| POST | `/api/accounts/:id/status` | 启用 / 禁用 |
+| POST | `/api/accounts/:id/password` | 重置密码 |
+| DELETE | `/api/accounts/:id` | 注销账号并删除存档（先备份） |
+| GET | `/api/mods` | 内容包 / 插件目录、启用状态、诊断 |
+| GET | `/api/audit?limit=200` | 审计日志 |
+| POST | `/api/admin-password` | 修改后台密码（会使所有后台会话失效） |
+
+### 8.4 存档备份布局
+
+```text
+data/backups/<playerId>/
+  <timestamp>-<reason>.json    # 玩家分片
+  <timestamp>-<reason>.meta.json
+```
+
+`reason`：`manual`、`before_reset`、`before_restore`、`before_delete`、`before_account_delete`。
+
+## 9. 配置项
+
+### 9.1 环境变量
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `PORT` | `25122` | 游戏端口 |
+| `HOST` | `0.0.0.0` | 游戏监听地址 |
+| `ADMIN_PORT` | `25123` | 后台端口 |
+| `ADMIN_HOST` | `HOST` | 后台监听地址 |
+| `ADMIN_ENABLED` | 开启 | `0` 关闭后台 |
+| `ADMIN_PASSWORD` | 空 | ≥6 位；优先级高于 `data/admin.json`。设置后每次启动都会把文件密码覆盖成该值；空则读取文件或生成随机密码 |
+| `MAX_ACCOUNT` | `0` | 账号总数上限，0 = 不限 |
+| `GAME_SPEED` | `1` | 游戏倍速，0.1–100 |
+| `VISIBILITY` | `public` | `public` / `full` |
+| `COMMAND_RATE_LIMIT` | `30` | 每秒每人命令上限 |
+| `TICK_MS` | `1000` | tick 间隔，需重启 |
+| `AUTOSAVE_MS` | `30000` | 自动存档间隔，需重启 |
+| `FACTORY_DISABLED_PLUGINS` | 空 | 逗号分隔的禁用插件 ID |
+| `FACTORY_SAFE_MODE` | 空 | `1` 只加载纯数据插件 |
+
+### 9.2 `data/server-config.json`
+
+后台写入，优先级高于环境变量：
+
+```json
+{
+  "registrationMode": "open",
+  "maxAccounts": 0,
+  "maxDevicesPerAccount": 1,
+  "allowDeviceSelfUnbind": true,
+  "gameSpeed": 1,
+  "visibility": "public",
+  "locale": "zh-CN",
+  "motd": "",
+  "commandRateLimit": 30,
+  "tickMs": 1000,
+  "autosaveMs": 30000,
+  "disabledMods": [],
+  "disabledPlugins": [],
+  "safeMode": false
+}
+```
+
+- 热生效：`registrationMode`、`maxAccounts`、`maxDevicesPerAccount`、`allowDeviceSelfUnbind`、`gameSpeed`、`visibility`、`locale`、`motd`、`commandRateLimit`；
+- `maxDevicesPerAccount` 收紧时立即解绑多余设备并断开对应在线会话，不需要等下次登录；
+- 需重启：`tickMs`、`autosaveMs`、`disabledMods`、`disabledPlugins`、`safeMode`。
+
+## 10. 改动范围
+
+| 范围 | 文件 |
+| --- | --- |
+| 协议 | `src/core/protocol.ts`、`src/types/game.ts` |
+| 服务端账号 | `server/accounts.ts`（新增）、`server/state.ts`、`server/room.ts` |
+| 服务端配置 | `server/config.ts`（新增）、`server/main.ts`、`server/pluginPolicy.ts` |
+| 服务端存档 | `server/persist.ts`、`server/audit.ts`（新增） |
+| 后台 | `server/admin/adminAuth.ts`、`adminServer.ts`、`adminUi.ts`（新增） |
+| 客户端联机 | `src/net/deviceIdentity.ts`（新增）、`onlineClient.ts`、`messages.ts`、`stores/netStore.ts` |
+| 客户端资料 | `src/stores/profileStore.ts`、`ProfilePage.vue`、`AccountPage.vue`、`AccountMenu.vue` |
+| 登录页 / 设置 | `HomeView.vue`、`OnlinePanel.vue`、`SettingsWindow.vue`、`settingsSections.ts`、`settings.css` |
+| 部署 | `Dockerfile`、`docker-compose.yml`、`deploy-fnos.sh` |
+| 测试 | `scripts/server-smoke.ts`、`scripts/plugin-server-smoke.ts`、`scripts/account-admin-smoke.ts`（新增） |
+
+## 11. 兼容性影响
+
+1. **协议 v7 不兼容 v6 客户端**：旧客户端 `hello` 缺少设备字段会收到 `auth:device_required`；部署后需同时刷新前端与 `server-dist`。
+2. **v1/v2 存档自动迁移**：`parseState()` 接受版本 1/2/3；迁移时补 `devices`、`tokens`、`profile`、玩家资料镜像。旧账号第一次令牌登录会把单 `token` 迁移到 `tokens[deviceId]`。
+3. **旧账号没有密码**：只能靠原设备令牌登录；建议管理员在后台重置密码后让玩家换设备。
+4. **本机资料缓存**：`factory-vue.profile.v1` 新增 `accountId/accountName`；旧数据缺少字段时按可选处理，不会丢失昵称/头像。
+5. **设备 ID 存储**：`${APP_ID}-device-id-v1`；设备密钥按服务器 origin 存 `${APP_ID}-device-secret-v1:<origin>`。清理浏览器站点数据会生成新设备，原绑定需管理员解绑。
+6. **多窗口**：同一浏览器共享 `deviceId`，因此共享一个账号登录态；要同时登录两个账号需不同浏览器 / 无痕窗口。
+7. **存档分片**：`world.json` 不再内嵌玩家；老版本内嵌玩家仍会在读取时合并。后台下载/恢复只操作单个玩家分片。
+8. **Docker**：新增 `25123` 暴露；仅映射 `25122` 时后台不可访问。后台默认对所有网卡开放，公网部署必须改密码、限制来源或关闭 `ADMIN_ENABLED`。
+9. **端口冲突**：`ADMIN_PORT` 与游戏端口相同会跳过后台，不影响游戏。
+
+## 12. 验收标准
+
+### 12.1 自动化
+
+```bash
+pnpm typecheck
+pnpm build
+pnpm check:i18n
+pnpm build:node-server
+pnpm smoke:server
+pnpm smoke:account-admin
+```
+
+验收点：
+
+- 类型检查、前端构建、i18n 检查通过；
+- `smoke:server` 覆盖旧流程：双人登录、令牌重连、存档重启、顶号；
+- `smoke:account-admin` 覆盖：
+  - 同设备注册第二个账号 → `auth:device_bound`；
+  - 同名密码换设备 → 同一 `playerId`，旧连接 `device_replaced`；
+  - 资料更新 → `AccountSummary` 与 `Player.profile` 同步；
+  - v2 存档迁移 → `STATE_VERSION=3`、`profile/tokens/devices` 补齐；
+  - 后台登录 / CSRF / 总览 / 存档备份 / 重置 / 恢复 / 配置热更新；
+  - 关闭注册 → `auth:registration_closed`；
+  - 禁用账号 → 旧令牌登录 `auth:account_disabled`。
+
+### 12.2 手工
+
+1. 启动 `pnpm dev:server`，访问 `http://localhost:25122`，首次连接创建账号；
+2. 设置 → 个人资料：改昵称/头像/简介，保存后重新登录，资料仍在；
+3. 设置 → 账号管理：看到账号 ID、当前设备、设备数；修改密码后其它设备令牌失效；
+4. 另一浏览器用同昵称 + 密码登录：进入同一账号，旧设备收到 `device_replaced`；
+5. 后台 `http://localhost:25123`：用日志中的初始密码登录，修改公告/注册开关，刷新登录页可见；
+6. 后台在线存档：备份 → 重置 → 恢复，玩家数据恢复且在线玩家被踢下线；
+7. 后台模组：禁用示例插件，重启后 `/api/info` 的插件清单纯净；存档列表标记缺失模组。
+
+## 13. 已知边界
+
+- 设备 ID 是浏览器本地随机值，不是硬件指纹；清站点数据 / 换浏览器会变成“新设备”。这是隐私与可执行性之间的折中，不能用于反作弊。
+- 同一账号同一时间只保留一个在线会话（`sessions` 以 `playerId` 为键）；多设备绑定只用于登录与设备管理。
+- 后台是单进程内存会话，重启后需重新登录；没有多管理员 / 角色权限系统。
+- 后台默认监听 `0.0.0.0`，公网部署必须自行加防火墙、HTTPS 反向代理与强密码。
+- 账号注销是硬删除；虽然后台注销会先备份，玩家自助注销当前不会自动备份，界面已明确提示不可撤销。

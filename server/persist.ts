@@ -4,18 +4,32 @@
  * 目录结构：
  *   data/world.json             全局：账号、市场、星门、残骸
  *   data/players/<id>.json      每个玩家一份（工厂 + 聊天等）
+ *   data/backups/<id>/          后台管理生成的单档备份
  *
  * 保存时只重写脏玩家；读取时合并全局与玩家分片。
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { dirname, join } from 'node:path'
-import { parseState, serializeState } from './state'
+import { parseState, serializeState, STATE_VERSION } from './state'
 import type { ServerState } from './state'
+import { contentMetaOf, getActiveContent } from '@/content/active'
+import { getActivePlugins } from '@/plugins/active'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
 import type { Player } from '@/types/game'
 
+const safeId = (playerId: string): string => playerId.replace(/[^a-zA-Z0-9._-]/g, '_')
+
 const playerFile = (playersDir: string, playerId: string): string =>
-  join(playersDir, `${playerId.replace(/[^a-zA-Z0-9._-]/g, '_')}.json`)
+  join(playersDir, `${safeId(playerId)}.json`)
 
 /** 原子写入（先写临时文件再重命名，避免写一半断电损坏） */
 const writeAtomic = (file: string, content: string): void => {
@@ -64,6 +78,20 @@ export const loadWorld = (file: string): ServerState | null => {
   }
 }
 
+/** 给玩家分片打上内容/插件快照，后台可据此判断存档所需模组 */
+export const stampPlayerSaveMeta = (player: Player): void => {
+  const content = contentMetaOf(getActiveContent())
+  const plugins = getActivePlugins()
+  player.saveMeta = {
+    savedAt: Date.now(),
+    stateVersion: STATE_VERSION,
+    gameVersion: '2.0.0',
+    contentHash: content.hash,
+    contentPacks: content.packs,
+    plugins: plugins?.simulationPlugins() ?? []
+  }
+}
+
 /**
  * 原子写入存档。
  *
@@ -75,10 +103,15 @@ export const saveWorld = (file: string, state: ServerState, dirtyPlayerIds?: rea
     const playersDir = join(dataDir, 'players')
     mkdirSync(playersDir, { recursive: true })
 
+    const ids = dirtyPlayerIds ?? Object.keys(state.players)
+    for (const id of ids) {
+      const player = state.players[id]
+      if (player) stampPlayerSaveMeta(player)
+    }
+
     const { players, ...global } = state
     writeAtomic(file, serializeState({ ...global, players: {} } as ServerState))
 
-    const ids = dirtyPlayerIds ?? Object.keys(players)
     for (const id of ids) {
       const player = players[id]
       if (player) writeAtomic(playerFile(playersDir, id), JSON.stringify(player))
@@ -87,5 +120,120 @@ export const saveWorld = (file: string, state: ServerState, dirtyPlayerIds?: rea
   } catch (error) {
     console.error('[persist] 写入存档失败', error)
     return false
+  }
+}
+
+/* ------------------------------ 后台存档文件操作 ------------------------------ */
+
+export const playerShardPath = (dataDir: string, playerId: string): string =>
+  playerFile(join(dataDir, 'players'), playerId)
+
+export const playerShardInfo = (dataDir: string, playerId: string): { exists: boolean; sizeBytes: number; mtime: number } => {
+  const path = playerShardPath(dataDir, playerId)
+  if (!existsSync(path)) return { exists: false, sizeBytes: 0, mtime: 0 }
+  const stat = statSync(path)
+  return { exists: true, sizeBytes: stat.size, mtime: stat.mtimeMs }
+}
+
+/** 删除玩家分片；用于后台删除存档，避免自动存档不再重写后残留旧文件 */
+export const removePlayerShard = (dataDir: string, playerId: string): boolean => {
+  const path = playerShardPath(dataDir, playerId)
+  if (!existsSync(path)) return false
+  try {
+    unlinkSync(path)
+    return true
+  } catch (error) {
+    console.error('[persist] 删除玩家分片失败', error)
+    return false
+  }
+}
+
+export const readPlayerShard = (dataDir: string, playerId: string): Player | null => {
+  const path = playerShardPath(dataDir, playerId)
+  if (!existsSync(path)) return null
+  try {
+    const player = JSON.parse(readFileSync(path, 'utf8')) as Player
+    return player && player.id === playerId ? player : null
+  } catch {
+    return null
+  }
+}
+
+export interface PlayerBackupMeta {
+  id: string
+  playerId: string
+  playerName: string
+  createdAt: number
+  reason: string
+  sizeBytes: number
+}
+
+const backupsDir = (dataDir: string): string => join(dataDir, 'backups')
+
+const backupIdOf = (playerId: string): string => {
+  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)
+  const rand = Math.random().toString(36).slice(2, 6)
+  return `${stamp}-${safeId(playerId)}-${rand}`
+}
+
+/** 备份单个玩家分片（后台删除/重置前自动调用）；可传入内存中的最新玩家数据 */
+export const backupPlayerShard = (
+  dataDir: string,
+  playerId: string,
+  reason: string,
+  livePlayer?: Player
+): PlayerBackupMeta | null => {
+  const player = livePlayer ?? readPlayerShard(dataDir, playerId)
+  if (!player) return null
+  const id = backupIdOf(playerId)
+  const dir = join(backupsDir(dataDir), id)
+  try {
+    mkdirSync(dir, { recursive: true })
+    const raw = JSON.stringify(player)
+    writeAtomic(join(dir, 'player.json'), raw)
+    const meta: PlayerBackupMeta = {
+      id,
+      playerId,
+      playerName: player.name,
+      createdAt: Date.now(),
+      reason,
+      sizeBytes: Buffer.byteLength(raw)
+    }
+    writeAtomic(join(dir, 'meta.json'), JSON.stringify(meta, null, 2))
+    return meta
+  } catch (error) {
+    console.error('[persist] 备份玩家分片失败', error)
+    return null
+  }
+}
+
+/** 列出某个玩家的备份（按时间倒序） */
+export const listPlayerBackups = (dataDir: string, playerId: string): PlayerBackupMeta[] => {
+  const root = backupsDir(dataDir)
+  if (!existsSync(root)) return []
+  const out: PlayerBackupMeta[] = []
+  for (const name of readdirSync(root)) {
+    const metaFile = join(root, name, 'meta.json')
+    if (!existsSync(metaFile)) continue
+    try {
+      const meta = JSON.parse(readFileSync(metaFile, 'utf8')) as PlayerBackupMeta
+      if (meta.playerId === playerId) out.push(meta)
+    } catch {
+      // 损坏的备份忽略
+    }
+  }
+  return out.sort((a, b) => b.createdAt - a.createdAt)
+}
+
+/** 读取备份中的玩家分片 */
+export const readPlayerBackup = (dataDir: string, backupId: string): Player | null => {
+  if (!/^[a-zA-Z0-9._-]{1,80}$/.test(backupId)) return null
+  const file = join(backupsDir(dataDir), backupId, 'player.json')
+  if (!existsSync(file)) return null
+  try {
+    const player = JSON.parse(readFileSync(file, 'utf8')) as Player
+    return player && typeof player.id === 'string' ? player : null
+  } catch {
+    return null
   }
 }

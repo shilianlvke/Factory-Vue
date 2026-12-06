@@ -56,6 +56,16 @@
 
         <p class="sw-note span-2">{{ t('online.backupHint') }}</p>
 
+        <div v-if="net.serverInfo" class="sw-note span-2 sw-online-info">
+          <span v-if="net.serverInfo.motd" class="sw-online-motd">“{{ net.serverInfo.motd }}”</span>
+          <span class="sw-badge" :class="net.serverInfo.registrationMode === 'open' ? 'ok' : 'warn'">
+            {{ net.serverInfo.registrationMode === 'open' ? t('online.registrationOpen') : t('online.registrationClosed') }}
+          </span>
+          <span class="sw-badge">
+            {{ t('online.serverPlayers', { online: net.serverInfo.online, players: net.serverInfo.players }) }}
+          </span>
+        </div>
+
         <p v-if="errorText" class="sw-error span-2" role="alert">{{ errorText }}</p>
 
         <div class="span-2">
@@ -71,7 +81,7 @@
           </SettingsButton>
         </div>
 
-        <p class="sw-field-hint span-2">{{ t('online.multiWindowHint') }}</p>
+        <p class="sw-field-hint span-2">{{ t('online.devicePolicy') }}</p>
       </div>
     </SettingsCard>
 
@@ -86,11 +96,29 @@
       </div>
       <div class="sw-info-row">
         <span>{{ t('online.player') }}</span>
-        <b>{{ net.name || net.playerId || '-' }}</b>
+        <b>{{ net.account?.name || net.name || net.playerId || '-' }}</b>
+      </div>
+      <div v-if="net.accountId" class="sw-info-row">
+        <span>{{ t('online.account.accountId') }}</span>
+        <b class="sw-account-code">{{ net.accountId }}</b>
+      </div>
+      <div v-if="net.account" class="sw-info-row">
+        <span>{{ t('online.account.devices') }}</span>
+        <b>{{ net.account.devices.length }} 台</b>
       </div>
       <div class="sw-info-row">
         <span>{{ t('online.players') }}</span>
         <b>{{ net.playerCount }} / {{ net.totalPlayerCount }}</b>
+      </div>
+
+      <div v-if="net.deviceReplaced" class="sw-note">
+        设备上限已满，旧设备「{{ net.deviceReplaced.label }}」已被自动解绑。
+      </div>
+
+      <div class="sw-account-actions">
+        <SettingsButton size="sm" variant="ghost" @click="openAccount">
+          {{ t('online.moveToAccount') }}
+        </SettingsButton>
       </div>
 
       <div v-if="onlinePlayers.length" class="sw-block">
@@ -127,10 +155,11 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref } from 'vue'
+  import { computed, onMounted, ref } from 'vue'
   import { Link2, Loader2, RotateCcw } from 'lucide-vue-next'
   import { toast } from 'vue-sonner'
   import { defaultServerUrl, useNetStore } from '@/stores/netStore'
+  import { useUiStore } from '@/stores/uiStore'
   import { useI18n } from '@/composables/useI18n'
   import { describeNetError, describeNetStatus } from '@/net/messages'
   import SettingsCard from './ui/SettingsCard.vue'
@@ -138,9 +167,14 @@
   import SettingsButton from './ui/SettingsButton.vue'
 
   const net = useNetStore()
+  const ui = useUiStore()
   const { t } = useI18n()
   const confirmRestore = ref(false)
   const defaultUrl = defaultServerUrl()
+
+  onMounted(() => {
+    void net.loadServerInfo()
+  })
 
   const statusText = computed(() => describeNetStatus(net.status, t))
   const errorText = computed(() => describeNetError(net.error, t, net.serverUrl))
@@ -155,6 +189,11 @@
 
   function useCurrentAddress(): void {
     net.serverUrl = defaultUrl
+    void net.loadServerInfo()
+  }
+
+  function openAccount(): void {
+    ui.openSettings('account')
   }
 
   function handleConnect(): void {

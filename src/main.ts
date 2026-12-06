@@ -1,4 +1,4 @@
-import { createApp } from 'vue'
+import { createApp, watch } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import piniaPluginPersistedstate from 'pinia-plugin-persistedstate'
 import './style.css'
@@ -11,6 +11,7 @@ import { hasLocalSave, useGameStore } from './stores/gameStore'
 import { bindFactoryGameStore } from './stores/factoryStore'
 import { useNetStore } from './stores/netStore'
 import { usePrefsStore } from './stores/prefsStore'
+import { useProfileStore } from './stores/profileStore'
 import { useUiStore } from './stores/uiStore'
 import { setupBackgroundRuntime } from './features/background/runtime'
 import { initSaveStorage } from './services/saveStorage'
@@ -74,6 +75,18 @@ void (async () => {
   // 恢复联机配置但不自动连接：登录页必须由用户点击后才加载游戏
   const netStore = useNetStore(pinia)
   netStore.init()
+  // 本机资料 ↔ 联机账号关联：账号登录/改名后同步资料缓存
+  const profile = useProfileStore(pinia)
+  profile.init()
+  watch(
+    () => [netStore.account?.id, netStore.account?.name] as const,
+    () => {
+      if (!netStore.enabled || !netStore.account) return
+      profile.syncFromAccount()
+      profile.syncAccountLink(netStore.account.id, netStore.account.name)
+    },
+    { immediate: true }
+  )
   // 单机每 10 秒节流保存；联机进度由服务端负责，不写本地单机存档
   setupGamePersistence(gameStore, () => !netStore.enabled)
   const prefs = usePrefsStore(pinia)

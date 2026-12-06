@@ -1,6 +1,6 @@
 # 飞牛 fnOS Docker 部署
 
-项目使用「Vue 静态前端 + Node.js WebSocket 服务端」一体化镜像，只暴露 **25122** 一个端口。
+项目使用「Vue 静态前端 + Node.js WebSocket 服务端」一体化镜像，默认暴露 **25122**（游戏）和 **25123**（后台管理）两个端口。
 
 当前仓库只维护飞牛 fnOS 的 Docker 部署方式，不再提供 Electron、Android、Go 服务端、旧版 Pages 静态站点、静态 nginx 镜像等部署文件。
 
@@ -51,7 +51,8 @@ chmod +x deploy-fnos.sh
 ./deploy-fnos.sh --restart       # 重启
 ./deploy-fnos.sh --logs          # 跟踪日志
 ./deploy-fnos.sh --status        # 查看状态
-./deploy-fnos.sh --port 8080     # 修改宿主机端口
+./deploy-fnos.sh --port 8080     # 修改游戏宿主机端口
+./deploy-fnos.sh --admin-port 8081  # 修改后台宿主机端口
 ./deploy-fnos.sh --registry https://registry.npmmirror.com
 ./deploy-fnos.sh --base-image docker.m.daocloud.io/library/node:22-alpine
 ./deploy-fnos.sh --china         # 国内 npm + 基础镜像源
@@ -101,6 +102,7 @@ docker compose up -d
 ```yaml
 ports:
   - "${FACTORIO_PORT:-25122}:25122"
+  - "${FACTORY_ADMIN_PORT:-25123}:25123"
 volumes:
   - ./data:/app/data
 ```
@@ -108,14 +110,23 @@ volumes:
 修改宿主机端口：
 
 ```bash
-FACTORIO_PORT=8080 docker compose up -d
+FACTORIO_PORT=8080 FACTORY_ADMIN_PORT=8081 docker compose up -d
+```
+
+后台默认地址：`http://<NAS IP>:25123/`。首次启动未设置 `FACTORY_ADMIN_PASSWORD` 时，随机密码会打印在容器日志：
+
+```bash
+docker compose logs noskyman | grep '后台初始密码'
 ```
 
 ## 环境变量
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `PORT` | 25122 | 容器内端口，需与端口映射右侧一致 |
+| `PORT` | 25122 | 容器内游戏端口，需与端口映射右侧一致 |
+| `ADMIN_PORT` | 25123 | 容器内后台端口，需与端口映射右侧一致 |
+| `ADMIN_PASSWORD` | 空 | 后台密码（≥6 位）；空则读取 `data/admin.json` 或生成随机密码 |
+| `ADMIN_ENABLED` | 开启 | `0` 关闭后台 |
 | `HOST` | 0.0.0.0 | 监听地址 |
 | `STATIC_DIR` | docs | 前端构建产物目录 |
 | `DATA_DIR` | data | 存档目录（`world.json` + `players/*.json`） |
@@ -126,6 +137,7 @@ FACTORIO_PORT=8080 docker compose up -d
 | `COMMAND_RATE_LIMIT` | 30 | 每秒每人命令上限 |
 | `TICK_MS` | 1000 | tick 间隔 |
 | `AUTOSAVE_MS` | 30000 | 自动存档间隔 |
+| `MAX_ACCOUNT` | 0 | 账号总数上限，0 = 不限 |
 | `FACTORY_ALLOW_UNSIGNED` | 空 | 仅本地 / 受信任环境允许未签名插件；正式服务器应移除 |
 | `FACTORY_PLUGIN_TRUST` | 有 allowlist 时 `required`，否则 `optional` | 插件信任模式：`required` / `optional` / `off` |
 | `FACTORY_PLUGIN_ALLOWLIST` | 空 | 插件白名单，支持 `id` 或 `id@version#codeHash#contentHash~publisherKeyId` |
@@ -133,7 +145,7 @@ FACTORIO_PORT=8080 docker compose up -d
 | `FACTORY_PLUGIN_CONTENT_POLICY` | strict | `strict` 清理禁用插件内容；`compat` 仅禁用代码 |
 | `FACTORY_SAFE_MODE` | 空 | `1` 时只加载纯数据插件，禁用所有 WASM |
 
-> `docker-compose.yml` 中仍保留 `NPC_COUNT`、`NEWBIE_PROTECTION_HOURS`、`MAX_ACCOUNT` 等旧变量；当前服务端已不使用它们。插件信任与内容策略的完整说明见 [插件 SDK](PLUGIN_SDK.md) 第 7 节。
+> `docker-compose.yml` 中仍保留 `NPC_COUNT`、`NEWBIE_PROTECTION_HOURS` 等旧变量；当前服务端已不使用它们。`MAX_ACCOUNT` 已接入联机配置。插件信任与内容策略的完整说明见 [插件 SDK](PLUGIN_SDK.md) 第 7 节。
 
 ## 反向代理 / HTTPS
 

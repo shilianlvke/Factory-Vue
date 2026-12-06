@@ -1,0 +1,705 @@
+/**
+ * 账号管理模块（服务端）
+ *
+ * 把「注册 / 登录 / 设备绑定 / 资料 / 密码 / 解绑 / 注销」从 Room 中拆出来，
+ * 统一保证：
+ * - 每台设备最多绑定一个账号（设备表独占）；
+ * - 一个账号可绑定多台设备，超过上限时自动解绑最早的一台（设备变更）；
+ * - 每个设备有独立令牌，登录新设备不会让旧设备令牌立刻失效；
+ * - 旧存档（无设备表 / 单令牌 / 无资料）首次登录时自动迁移。
+ */
+import { createToken, hashPassword, verifyPassword } from './auth'
+import type { Account, AccountToken, DeviceBinding, ServerState } from './state'
+import { defaultAccountProfile, normalizeAccount } from './state'
+import type { AccountProfile, AccountSummary } from '@/core/protocol'
+import type { Locale } from '@/locales'
+
+export const MAX_NAME_LENGTH = 24
+export const MIN_PASSWORD_LENGTH = 4
+export const MAX_PASSWORD_LENGTH = 64
+export const MAX_BIO_LENGTH = 80
+/** 头像 data URL 上限（约 120KB base64，512px JPEG 足够） */
+export const MAX_AVATAR_CHARS = 160_000
+const MAX_FAILED_ATTEMPTS = 5
+const LOCK_MS = 5 * 60_000
+const MAX_DEVICE_LABEL = 48
+
+export type AccountAuthError =
+  | 'device_required'
+  | 'device_bound'
+  | 'device_verification_failed'
+  | 'name_taken'
+  | 'wrong_password'
+  | 'password_required'
+  | 'registration_closed'
+  | 'server_full'
+  | 'account_disabled'
+  | 'account_locked'
+
+export type AccountActionError =
+  | 'not_found'
+  | 'wrong_password'
+  | 'password_required'
+  | 'password_too_short'
+  | 'password_too_long'
+  | 'name_taken'
+  | 'name_invalid'
+  | 'bio_too_long'
+  | 'avatar_invalid'
+  | 'avatar_too_large'
+  | 'device_not_found'
+  | 'self_unbind_disabled'
+  | 'account_disabled'
+  | 'last_device'
+
+export interface AccountPolicy {
+  registrationMode: 'open' | 'closed'
+  /** 0 表示不限制 */
+  maxAccounts: number
+  /** 每个账号最多绑定几台设备，>=1 */
+  maxDevicesPerAccount: number
+  allowDeviceSelfUnbind: boolean
+}
+
+export interface AccountAuditEvent {
+  type: string
+  accountId?: string
+  accountName?: string
+  deviceId?: string
+  deviceLabel?: string
+  detail?: string
+}
+
+export interface AccountAuthInput {
+  name?: string
+  password?: string
+  token?: string
+  locale?: Locale
+  deviceId?: string
+  deviceLabel?: string
+  deviceSecret?: string
+  address?: string
+}
+
+export interface AccountAuthSuccess {
+  ok: true
+  account: Account
+  isNew: boolean
+  token: string
+  summary: AccountSummary
+  device: {
+    id: string
+    secret: string
+    replaced?: { id: string; label: string }
+  }
+}
+
+export type AccountAuthResult = AccountAuthSuccess | { ok: false; error: AccountAuthError }
+
+export type ProfilePatch = {
+  nickname?: string
+  bio?: string
+  avatarUrl?: string
+}
+
+export type AccountActionResult<T = AccountSummary> =
+  | { ok: true; account?: T; message?: string }
+  | { ok: false; error: AccountActionError }
+
+export interface AccountServiceOptions {
+  policy: () => AccountPolicy
+  audit?: (event: AccountAuditEvent) => void
+}
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g
+
+/** 昵称清洗：去掉控制字符、首尾空格，最长 24 字符；空值回退 Commander。 */
+export const sanitizeName = (name?: string): string => {
+  const cleaned = (name ?? '').replace(CONTROL_CHARS, '').trim()
+  return cleaned.length > 0 ? Array.from(cleaned).slice(0, MAX_NAME_LENGTH).join('') : 'Commander'
+}
+
+export const sanitizeDeviceId = (value?: string): string => {
+  const cleaned = (value ?? '').trim()
+  return /^[a-zA-Z0-9:_-]{8,80}$/.test(cleaned) ? cleaned : ''
+}
+
+export const sanitizeDeviceLabel = (value?: string): string => {
+  const cleaned = (value ?? '').replace(CONTROL_CHARS, '').trim()
+  if (!cleaned) return '未知设备'
+  return Array.from(cleaned).slice(0, MAX_DEVICE_LABEL).join('')
+}
+
+export const normalizeAccountProfile = (raw: Partial<AccountProfile> | undefined): AccountProfile => {
+  const bio = typeof raw?.bio === 'string' ? Array.from(raw.bio.replace(CONTROL_CHARS, '').trim()).slice(0, MAX_BIO_LENGTH).join('') : ''
+  const avatarUrl = typeof raw?.avatarUrl === 'string' ? raw.avatarUrl.trim() : ''
+  return { bio, avatarUrl }
+}
+
+const isValidAvatar = (value: string): boolean => {
+  if (!value) return true
+  if (value.length > MAX_AVATAR_CHARS) return false
+  return /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(value)
+}
+
+export class AccountService {
+  private readonly state: ServerState
+  private readonly options: AccountServiceOptions
+
+  constructor(state: ServerState, options: AccountServiceOptions) {
+    this.state = state
+    this.options = options
+  }
+
+  private audit(event: AccountAuditEvent): void {
+    this.options.audit?.(event)
+  }
+
+  private policy(): AccountPolicy {
+    const policy = this.options.policy()
+    return {
+      registrationMode: policy.registrationMode === 'closed' ? 'closed' : 'open',
+      maxAccounts: Math.max(0, Math.floor(policy.maxAccounts) || 0),
+      maxDevicesPerAccount: Math.max(1, Math.floor(policy.maxDevicesPerAccount) || 1),
+      allowDeviceSelfUnbind: policy.allowDeviceSelfUnbind !== false
+    }
+  }
+
+  findById(accountId: string): Account | undefined {
+    return this.state.accounts[accountId]
+  }
+
+  findByName(name: string): Account | undefined {
+    const normalized = sanitizeName(name).toLowerCase()
+    return Object.values(this.state.accounts).find(account => account.name.toLowerCase() === normalized)
+  }
+
+  findAccountByToken(token?: string): Account | undefined {
+    if (!token) return undefined
+    for (const account of Object.values(this.state.accounts)) {
+      if (account.token === token) return account
+      for (const entry of Object.values(account.tokens ?? {})) {
+        if (entry.token === token) return account
+      }
+    }
+    return undefined
+  }
+
+  /** 账号摘要（供登录欢迎、账号管理界面使用） */
+  summary(account: Account, currentDeviceId?: string): AccountSummary {
+    const profile = account.profile ?? defaultAccountProfile()
+    const devices = Object.values(this.state.devices)
+      .filter(binding => binding.accountId === account.id)
+      .sort((a, b) => a.boundAt - b.boundAt)
+      .map(binding => ({
+        id: binding.id,
+        label: binding.label,
+        boundAt: binding.boundAt,
+        lastSeenAt: binding.lastSeenAt,
+        current: binding.id === currentDeviceId
+      }))
+    return {
+      id: account.id,
+      name: account.name,
+      role: account.role === 'admin' ? 'admin' : 'player',
+      status: account.status === 'disabled' ? 'disabled' : 'active',
+      createdAt: account.createdAt,
+      lastSeenAt: account.lastSeenAt,
+      hasPassword: Boolean(account.passwordHash && account.passwordSalt),
+      profile: { bio: profile.bio, avatarUrl: profile.avatarUrl },
+      devices
+    }
+  }
+
+  /* ------------------------------- 登录 / 注册 ------------------------------- */
+
+  authenticate(input: AccountAuthInput): AccountAuthResult {
+    const now = Date.now()
+    const policy = this.policy()
+    const deviceId = sanitizeDeviceId(input.deviceId)
+    if (!deviceId) return { ok: false, error: 'device_required' }
+    const deviceLabel = sanitizeDeviceLabel(input.deviceLabel)
+
+    let binding: DeviceBinding | undefined = this.state.devices[deviceId]
+    // 设备表里指向不存在的账号：视为未绑定
+    if (binding && !this.state.accounts[binding.accountId]) {
+      delete this.state.devices[deviceId]
+      binding = undefined
+    }
+
+    let tokenAccount = this.findAccountByToken(input.token)
+    // 令牌与请求昵称不一致：同一浏览器多窗口共享令牌时，按新登录处理
+    if (tokenAccount && input.name && sanitizeName(input.name) !== tokenAccount.name) {
+      tokenAccount = undefined
+    }
+
+    if (tokenAccount) {
+      const account = tokenAccount
+      const blocked = this.assertAccountUsable(account)
+      if (blocked) return { ok: false, error: blocked }
+      if (binding && binding.accountId !== account.id) {
+        return { ok: false, error: 'device_bound' }
+      }
+      if (binding && input.deviceSecret && binding.secret && binding.secret !== input.deviceSecret) {
+        return { ok: false, error: 'device_verification_failed' }
+      }
+      const bound = this.bindDevice(account, deviceId, deviceLabel, input.address, binding)
+      if (!bound.ok) return { ok: false, error: bound.error }
+      const token = this.migrateOrKeepToken(account, deviceId, input.token)
+      account.lastSeenAt = now
+      account.lastDeviceId = deviceId
+      this.audit({
+        type: bound.replaced ? 'device.rebind' : 'account.login',
+        accountId: account.id,
+        accountName: account.name,
+        deviceId,
+        deviceLabel
+      })
+      return {
+        ok: true,
+        account,
+        isNew: false,
+        token,
+        summary: this.summary(account, deviceId),
+        device: { id: deviceId, secret: bound.binding.secret, replaced: bound.replaced }
+      }
+    }
+
+    const name = sanitizeName(input.name)
+    const existing = this.findByName(name)
+    if (existing) {
+      const blocked = this.assertAccountUsable(existing)
+      if (blocked) return { ok: false, error: blocked }
+      if (!existing.passwordHash) {
+        // 老账号没有密码：只能靠原设备令牌登录，避免被同名抢占
+        return { ok: false, error: 'name_taken' }
+      }
+      if (binding && binding.accountId !== existing.id) {
+        return { ok: false, error: 'device_bound' }
+      }
+      if (!input.password) return { ok: false, error: 'password_required' }
+      if (existing.lockedUntil && existing.lockedUntil > now) {
+        return { ok: false, error: 'account_locked' }
+      }
+      if (!verifyPassword(input.password, existing.passwordHash, existing.passwordSalt)) {
+        existing.failedAttempts = (existing.failedAttempts ?? 0) + 1
+        if (existing.failedAttempts >= MAX_FAILED_ATTEMPTS) {
+          existing.failedAttempts = 0
+          existing.lockedUntil = now + LOCK_MS
+        }
+        this.audit({
+          type: 'account.login_failed',
+          accountId: existing.id,
+          accountName: existing.name,
+          deviceId,
+          deviceLabel
+        })
+        return { ok: false, error: 'wrong_password' }
+      }
+      existing.failedAttempts = 0
+      delete existing.lockedUntil
+      // 设备凭证丢失但密码正确：允许恢复，轮换 secret
+      if (binding && input.deviceSecret && binding.secret && binding.secret !== input.deviceSecret) {
+        this.audit({
+          type: 'device.secret_recovered',
+          accountId: existing.id,
+          accountName: existing.name,
+          deviceId,
+          deviceLabel
+        })
+        binding.secret = createToken(18)
+      }
+      const bound = this.bindDevice(existing, deviceId, deviceLabel, input.address, binding)
+      if (!bound.ok) return { ok: false, error: bound.error }
+      const token = this.rotateToken(existing, deviceId)
+      existing.lastSeenAt = now
+      existing.lastDeviceId = deviceId
+      existing.locale = input.locale ?? existing.locale
+      this.audit({
+        type: bound.replaced ? 'device.rebind' : 'account.login',
+        accountId: existing.id,
+        accountName: existing.name,
+        deviceId,
+        deviceLabel
+      })
+      return {
+        ok: true,
+        account: existing,
+        isNew: false,
+        token,
+        summary: this.summary(existing, deviceId),
+        device: { id: deviceId, secret: bound.binding.secret, replaced: bound.replaced }
+      }
+    }
+
+    // 新账号注册
+    if (binding) return { ok: false, error: 'device_bound' }
+    if (policy.registrationMode === 'closed') return { ok: false, error: 'registration_closed' }
+    if (policy.maxAccounts > 0 && Object.keys(this.state.accounts).length >= policy.maxAccounts) {
+      return { ok: false, error: 'server_full' }
+    }
+    if (!input.password || input.password.length < MIN_PASSWORD_LENGTH) {
+      return { ok: false, error: 'password_required' }
+    }
+    if (input.password.length > MAX_PASSWORD_LENGTH) {
+      return { ok: false, error: 'password_required' }
+    }
+
+    const newAccount = this.createAccount(name, input.locale ?? 'zh-CN', input.password, deviceId)
+    const bound = this.bindDevice(newAccount, deviceId, deviceLabel, input.address)
+    if (!bound.ok) {
+      delete this.state.accounts[newAccount.id]
+      return { ok: false, error: bound.error }
+    }
+    const token = this.rotateToken(newAccount, deviceId)
+    this.audit({
+      type: 'account.register',
+      accountId: newAccount.id,
+      accountName: newAccount.name,
+      deviceId,
+      deviceLabel
+    })
+    return {
+      ok: true,
+      account: newAccount,
+      isNew: true,
+      token,
+      summary: this.summary(newAccount, deviceId),
+      device: { id: deviceId, secret: bound.binding.secret }
+    }
+  }
+
+  private assertAccountUsable(account: Account): AccountAuthError | null {
+    if (account.status === 'disabled') return 'account_disabled'
+    return null
+  }
+
+  private createAccount(name: string, locale: Locale, password: string, deviceId: string): Account {
+    let id = ''
+    do {
+      id = `p_${createToken(6)}`
+    } while (this.state.accounts[id])
+    const { hash, salt } = hashPassword(password)
+    const account: Account = {
+      id,
+      name,
+      tokens: {},
+      locale,
+      createdAt: Date.now(),
+      lastSeenAt: Date.now(),
+      passwordHash: hash,
+      passwordSalt: salt,
+      profile: defaultAccountProfile(),
+      status: 'active',
+      role: 'player',
+      lastDeviceId: deviceId
+    }
+    this.state.accounts[id] = account
+    return account
+  }
+
+  /** 设备绑定；超过上限时自动解绑最早绑定的设备（设备变更） */
+  private bindDevice(
+    account: Account,
+    deviceId: string,
+    label: string,
+    address: string | undefined,
+    existing?: DeviceBinding
+  ): { ok: true; binding: DeviceBinding; replaced?: { id: string; label: string } } | { ok: false; error: 'device_bound' } {
+    const now = Date.now()
+    if (existing) {
+      if (existing.accountId !== account.id) return { ok: false, error: 'device_bound' }
+      existing.label = label
+      existing.lastSeenAt = now
+      if (address) existing.lastAddress = address
+      return { ok: true, binding: existing }
+    }
+
+    const owned = Object.values(this.state.devices)
+      .filter(binding => binding.accountId === account.id)
+      .sort((a, b) => a.boundAt - b.boundAt)
+    const limit = this.policy().maxDevicesPerAccount
+    let replaced: { id: string; label: string } | undefined
+    if (owned.length >= limit) {
+      const oldest = owned[0]!
+      replaced = { id: oldest.id, label: oldest.label }
+      delete this.state.devices[oldest.id]
+      if (account.tokens) delete account.tokens[oldest.id]
+      this.audit({
+        type: 'device.auto_unbind',
+        accountId: account.id,
+        accountName: account.name,
+        deviceId: oldest.id,
+        deviceLabel: oldest.label,
+        detail: '超过设备上限，自动解绑最早设备'
+      })
+    }
+
+    const binding: DeviceBinding = {
+      id: deviceId,
+      accountId: account.id,
+      label,
+      secret: createToken(18),
+      boundAt: now,
+      lastSeenAt: now,
+      lastAddress: address
+    }
+    this.state.devices[deviceId] = binding
+    this.audit({
+      type: 'device.bind',
+      accountId: account.id,
+      accountName: account.name,
+      deviceId,
+      deviceLabel: label
+    })
+    return { ok: true, binding, replaced }
+  }
+
+  /** 令牌登录：保留原令牌并迁移旧单令牌；没有则签发 */
+  private migrateOrKeepToken(account: Account, deviceId: string, presented?: string): string {
+    account.tokens ??= {}
+    const existing = account.tokens[deviceId]
+    if (existing && (!presented || existing.token === presented)) {
+      existing.lastUsedAt = Date.now()
+      return existing.token
+    }
+    if (presented && account.token === presented) {
+      const migrated: AccountToken = { token: presented, issuedAt: Date.now(), lastUsedAt: Date.now() }
+      account.tokens[deviceId] = migrated
+      delete account.token
+      return migrated.token
+    }
+    return this.rotateToken(account, deviceId)
+  }
+
+  private rotateToken(account: Account, deviceId: string): string {
+    account.tokens ??= {}
+    account.tokens[deviceId] = {
+      token: createToken(24),
+      issuedAt: Date.now(),
+      lastUsedAt: Date.now()
+    }
+    // 旧单令牌已经迁移到设备维度，不再保留
+    delete account.token
+    return account.tokens[deviceId]!.token
+  }
+
+  /* ------------------------------- 账号资料 ------------------------------- */
+
+  updateProfile(accountId: string, patch: ProfilePatch): AccountActionResult {
+    const account = this.state.accounts[accountId]
+    if (!account) return { ok: false, error: 'not_found' }
+
+    // 先完整校验，再一次性提交，避免昵称已改但简介/头像校验失败留下半更新状态
+    let nextName = account.name
+    if (patch.nickname !== undefined) {
+      const nickname = patch.nickname.replace(CONTROL_CHARS, '').trim()
+      const length = Array.from(nickname).length
+      if (length < 1 || length > MAX_NAME_LENGTH) return { ok: false, error: 'name_invalid' }
+      const duplicate = Object.values(this.state.accounts).find(
+        item => item.id !== account.id && item.name.toLowerCase() === nickname.toLowerCase()
+      )
+      if (duplicate) return { ok: false, error: 'name_taken' }
+      nextName = nickname
+    }
+
+    const nextBio = patch.bio !== undefined ? normalizeAccountProfile({ bio: patch.bio }).bio : (account.profile?.bio ?? '')
+    if (patch.bio !== undefined && Array.from(patch.bio).length > MAX_BIO_LENGTH) {
+      return { ok: false, error: 'bio_too_long' }
+    }
+    if (patch.avatarUrl !== undefined) {
+      if (patch.avatarUrl.length > MAX_AVATAR_CHARS) return { ok: false, error: 'avatar_too_large' }
+      if (!isValidAvatar(patch.avatarUrl)) return { ok: false, error: 'avatar_invalid' }
+    }
+    const nextAvatar = patch.avatarUrl !== undefined ? patch.avatarUrl.trim() : (account.profile?.avatarUrl ?? '')
+
+    account.name = nextName
+    account.profile = { bio: nextBio, avatarUrl: nextAvatar }
+    const player = this.state.players[account.id]
+    if (player) {
+      player.name = nextName
+      player.profile = { ...account.profile }
+    }
+    this.audit({
+      type: 'account.profile',
+      accountId: account.id,
+      accountName: account.name
+    })
+    return { ok: true, account: this.summary(account) }
+  }
+
+  changePassword(accountId: string, current: string, next: string, currentDeviceId?: string): AccountActionResult {
+    const account = this.state.accounts[accountId]
+    if (!account) return { ok: false, error: 'not_found' }
+    const hasPassword = Boolean(account.passwordHash && account.passwordSalt)
+    if (hasPassword) {
+      if (!current) return { ok: false, error: 'password_required' }
+      if (!verifyPassword(current, account.passwordHash, account.passwordSalt)) {
+        return { ok: false, error: 'wrong_password' }
+      }
+    }
+    if (!next || next.length < MIN_PASSWORD_LENGTH) return { ok: false, error: 'password_too_short' }
+    if (next.length > MAX_PASSWORD_LENGTH) return { ok: false, error: 'password_too_long' }
+    const { hash, salt } = hashPassword(next)
+    account.passwordHash = hash
+    account.passwordSalt = salt
+    account.failedAttempts = 0
+    delete account.lockedUntil
+    // 其它设备的令牌全部失效；当前会话使用的设备保留
+    const keep = currentDeviceId ? account.tokens?.[currentDeviceId] : undefined
+    account.tokens = keep ? { [currentDeviceId!]: keep } : {}
+    delete account.token
+    this.audit({
+      type: 'account.password',
+      accountId: account.id,
+      accountName: account.name,
+      deviceId: currentDeviceId
+    })
+    return { ok: true, account: this.summary(account, currentDeviceId) }
+  }
+
+  unbindDevice(accountId: string, deviceId: string, password: string, options: { requirePassword?: boolean } = {}): AccountActionResult {
+    const account = this.state.accounts[accountId]
+    if (!account) return { ok: false, error: 'not_found' }
+    if (!this.policy().allowDeviceSelfUnbind && options.requirePassword !== false) {
+      return { ok: false, error: 'self_unbind_disabled' }
+    }
+    if (options.requirePassword !== false) {
+      if (!account.passwordHash) return { ok: false, error: 'password_required' }
+      if (!password) return { ok: false, error: 'password_required' }
+      if (!verifyPassword(password, account.passwordHash, account.passwordSalt)) {
+        return { ok: false, error: 'wrong_password' }
+      }
+    }
+    const binding = this.state.devices[deviceId]
+    if (!binding || binding.accountId !== account.id) return { ok: false, error: 'device_not_found' }
+    delete this.state.devices[deviceId]
+    if (account.tokens) delete account.tokens[deviceId]
+    this.audit({
+      type: 'device.unbind',
+      accountId: account.id,
+      accountName: account.name,
+      deviceId,
+      deviceLabel: binding.label
+    })
+    return { ok: true, account: this.summary(account) }
+  }
+
+  /** 注销账号：返回被一并删除的玩家 ID，由 Room 清理世界数据 */
+  deleteAccount(accountId: string, password: string): { ok: true; playerId: string } | { ok: false; error: AccountActionError } {
+    const account = this.state.accounts[accountId]
+    if (!account) return { ok: false, error: 'not_found' }
+    if (account.passwordHash) {
+      if (!password) return { ok: false, error: 'password_required' }
+      if (!verifyPassword(password, account.passwordHash, account.passwordSalt)) {
+        return { ok: false, error: 'wrong_password' }
+      }
+    }
+    this.removeAccountInternal(account)
+    return { ok: true, playerId: accountId }
+  }
+
+  private removeAccountInternal(account: Account): void {
+    for (const [deviceId, binding] of Object.entries(this.state.devices)) {
+      if (binding.accountId === account.id) delete this.state.devices[deviceId]
+    }
+    delete this.state.accounts[account.id]
+    this.audit({
+      type: 'account.delete',
+      accountId: account.id,
+      accountName: account.name
+    })
+  }
+
+  /* ------------------------------- 后台管理 ------------------------------- */
+
+  listAccounts(): AccountSummary[] {
+    return Object.values(this.state.accounts)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map(account => this.summary(account))
+  }
+
+  setStatus(accountId: string, status: 'active' | 'disabled'): AccountActionResult {
+    const account = this.state.accounts[accountId]
+    if (!account) return { ok: false, error: 'not_found' }
+    account.status = status
+    if (status === 'disabled') {
+      // 禁用后所有设备令牌立即失效；设备绑定保留，避免设备被其它账号占用
+      account.tokens = {}
+      delete account.token
+    }
+    this.audit({
+      type: status === 'disabled' ? 'account.disable' : 'account.enable',
+      accountId: account.id,
+      accountName: account.name
+    })
+    return { ok: true, account: this.summary(account) }
+  }
+
+  adminResetPassword(accountId: string, password: string): AccountActionResult {
+    const account = this.state.accounts[accountId]
+    if (!account) return { ok: false, error: 'not_found' }
+    if (!password || password.length < MIN_PASSWORD_LENGTH) return { ok: false, error: 'password_too_short' }
+    if (password.length > MAX_PASSWORD_LENGTH) return { ok: false, error: 'password_too_long' }
+    const { hash, salt } = hashPassword(password)
+    account.passwordHash = hash
+    account.passwordSalt = salt
+    account.failedAttempts = 0
+    delete account.lockedUntil
+    account.tokens = {}
+    delete account.token
+    this.audit({
+      type: 'account.reset_password',
+      accountId: account.id,
+      accountName: account.name
+    })
+    return { ok: true, account: this.summary(account) }
+  }
+
+  adminUnbindDevice(accountId: string, deviceId: string): AccountActionResult {
+    const account = this.state.accounts[accountId]
+    if (!account) return { ok: false, error: 'not_found' }
+    return this.unbindDevice(accountId, deviceId, '', { requirePassword: false })
+  }
+
+  adminDeleteAccount(accountId: string): { ok: true; playerId: string } | { ok: false; error: AccountActionError } {
+    const account = this.state.accounts[accountId]
+    if (!account) return { ok: false, error: 'not_found' }
+    this.removeAccountInternal(account)
+    return { ok: true, playerId: accountId }
+  }
+
+  /** 供启动迁移 / 测试使用：确保旧账号结构完整 */
+  normalizeAll(): void {
+    for (const account of Object.values(this.state.accounts)) normalizeAccount(account)
+  }
+
+  /**
+   * 配置变更后收紧设备上限：按绑定时间从早到晚解绑多余设备。
+   * 返回被解绑的设备，供 Room 断开对应在线会话。
+   */
+  enforceDeviceLimits(): Array<{ accountId: string; accountName: string; deviceId: string; label: string }> {
+    const limit = this.policy().maxDevicesPerAccount
+    const removed: Array<{ accountId: string; accountName: string; deviceId: string; label: string }> = []
+    for (const account of Object.values(this.state.accounts)) {
+      const owned = Object.values(this.state.devices)
+        .filter(binding => binding.accountId === account.id)
+        .sort((a, b) => a.boundAt - b.boundAt)
+      while (owned.length > limit) {
+        const oldest = owned.shift()!
+        delete this.state.devices[oldest.id]
+        if (account.tokens) delete account.tokens[oldest.id]
+        removed.push({ accountId: account.id, accountName: account.name, deviceId: oldest.id, label: oldest.label })
+        this.audit({
+          type: 'device.auto_unbind',
+          accountId: account.id,
+          accountName: account.name,
+          deviceId: oldest.id,
+          deviceLabel: oldest.label,
+          detail: '配置收紧设备上限，自动解绑最早设备'
+        })
+      }
+    }
+    return removed
+  }
+}

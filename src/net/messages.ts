@@ -15,8 +15,32 @@ export const describeNetError = (raw: string | undefined | null, t: Translator, 
       return t('online.error.nameTaken')
     case 'auth:password_required':
       return t('online.error.passwordRequired')
+    case 'auth:device_required':
+      return t('online.error.deviceRequired')
+    case 'auth:device_bound':
+      return t('online.error.deviceBound')
+    case 'auth:device_verification_failed':
+      return t('online.error.deviceVerificationFailed')
+    case 'auth:registration_closed':
+      return t('online.error.registrationClosed')
+    case 'auth:server_full':
+      return t('online.error.serverFull')
+    case 'auth:account_disabled':
+      return t('online.error.accountDisabled')
+    case 'auth:account_locked':
+      return t('online.error.accountLocked')
     case 'session:replaced':
       return t('online.error.replaced')
+    case 'session:device_replaced':
+      return t('online.error.deviceReplaced')
+    case 'session:device_unbound':
+      return t('online.error.deviceUnbound')
+    case 'session:account_closed':
+      return t('online.error.accountClosed')
+    case 'session:account_disabled':
+      return t('online.error.accountDisabled')
+    case 'session:password_reset':
+      return t('online.error.passwordReset')
     case 'connection_failed': {
       let isLocal = false
       try {
@@ -36,3 +60,11 @@ export const describeNetError = (raw: string | undefined | null, t: Translator, 
 
 /** 联机状态 → 可读文案 */
 export const describeNetStatus = (status: string, t: Translator): string => t(`online.status.${status}`)
+
+/** 账号管理操作错误码 → 可读文案 */
+export const describeAccountError = (raw: string | undefined | null, t: Translator): string => {
+  if (!raw) return ''
+  const key = `online.account.error.${raw}`
+  const translated = t(key)
+  return translated === key ? raw : translated
+}

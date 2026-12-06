@@ -1,0 +1,428 @@
+/**
+ * 账号 / 设备绑定 / 后台管理冒烟
+ *
+ * 覆盖：
+ * - 每台设备只能绑定一个账号；同名密码登录可换设备并替换旧设备
+ * - 账号资料更新同步到玩家公开档案
+ * - v2 存档迁移到 v3（设备表 / 账号资料）
+ * - 独立后台登录、CSRF、总览、联机配置、在线存档备份/重置/恢复
+ * - 禁用账号后令牌登录被拒绝
+ */
+import './node-shims'
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import WebSocket from 'ws'
+import type { ClientMessage, ServerMessage } from '@/core/protocol'
+import { PROTOCOL_VERSION } from '@/core/protocol'
+import { contentMetaOf, getActiveContent } from '@/content/active'
+import { startServer } from '../server/app'
+import type { RunningServer } from '../server/app'
+import { startAdminServer } from '../server/admin/adminServer'
+import type { RunningAdminServer } from '../server/admin/adminServer'
+import { parseState } from '../server/state'
+import { playerShardPath, saveWorld } from '../server/persist'
+
+class TestClient {
+  readonly ws: WebSocket
+  readonly closed: Promise<{ code: number; reason: string }>
+  private readonly buffered: ServerMessage[] = []
+  private readonly waiters: Array<{ predicate: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }> = []
+
+  constructor(url: string) {
+    this.ws = new WebSocket(url)
+    this.closed = new Promise(resolveClose => {
+      this.ws.on('close', (code: number, reason: Buffer) => resolveClose({ code, reason: reason.toString() }))
+    })
+    this.ws.on('message', data => {
+      const message = JSON.parse(data.toString()) as ServerMessage
+      const index = this.waiters.findIndex(waiter => waiter.predicate(message))
+      if (index >= 0) {
+        const [waiter] = this.waiters.splice(index, 1)
+        waiter.resolve(message)
+      } else {
+        this.buffered.push(message)
+      }
+    })
+  }
+
+  ready(): Promise<void> {
+    if (this.ws.readyState === WebSocket.OPEN) return Promise.resolve()
+    return new Promise((resolveReady, rejectReady) => {
+      this.ws.once('open', () => resolveReady())
+      this.ws.once('error', rejectReady)
+    })
+  }
+
+  send(message: ClientMessage): void {
+    this.ws.send(JSON.stringify(message))
+  }
+
+  next(predicate: (m: ServerMessage) => boolean, timeoutMs = 5000, label = 'message'): Promise<ServerMessage> {
+    const index = this.buffered.findIndex(predicate)
+    if (index >= 0) {
+      const [message] = this.buffered.splice(index, 1)
+      return Promise.resolve(message)
+    }
+    return new Promise((resolveNext, rejectNext) => {
+      const timer = setTimeout(() => {
+        const at = this.waiters.findIndex(waiter => waiter.resolve === wrappedResolve)
+        if (at >= 0) this.waiters.splice(at, 1)
+        rejectNext(new Error(`等待 ${label} 超时`))
+      }, timeoutMs)
+      const wrappedResolve = (message: ServerMessage): void => {
+        clearTimeout(timer)
+        resolveNext(message)
+      }
+      this.waiters.push({ predicate, resolve: wrappedResolve })
+    })
+  }
+
+  close(): void {
+    this.ws.close()
+  }
+}
+
+const hello = (name: string, deviceId: string, password?: string, token?: string): ClientMessage => {
+  const content = contentMetaOf(getActiveContent())
+  return {
+    t: 'hello',
+    protocolVersion: PROTOCOL_VERSION,
+    name,
+    password,
+    token,
+    deviceId,
+    deviceLabel: '账号冒烟设备',
+    contentHash: content.hash,
+    contentPacks: content.packs
+  }
+}
+
+const connectPlayer = async (
+  port: number,
+  name: string,
+  deviceId: string,
+  options: { password?: string; token?: string } = {}
+): Promise<{ client: TestClient; welcome: Extract<ServerMessage, { t: 'welcome' }> }> => {
+  const client = new TestClient(`ws://127.0.0.1:${port}/ws`)
+  await client.ready()
+  client.send(hello(name, deviceId, options.password, options.token))
+  const welcome = (await client.next(m => m.t === 'welcome', 5000, `${name} welcome`)) as Extract<
+    ServerMessage,
+    { t: 'welcome' }
+  >
+  return { client, welcome }
+}
+
+const main = async (): Promise<void> => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'factorio-account-'))
+  // v2 存档迁移：账号没有 tokens/profile/devices，读入后必须补全
+  {
+    const legacy = {
+      version: 2,
+      createdAt: 1,
+      gameSpeed: 1,
+      locale: 'zh-CN',
+      accounts: {
+        p_legacy: {
+          id: 'p_legacy',
+          name: 'Legacy',
+          token: 'legacy-token',
+          locale: 'zh-CN',
+          createdAt: 1,
+          lastSeenAt: 2
+        }
+      },
+      players: {},
+      planets: {},
+      debrisFields: {}
+    }
+    const migrated = parseState(JSON.stringify(legacy))
+    assert.ok(migrated, 'v2 存档迁移失败')
+    assert.equal(migrated!.version, 3, 'v2 存档版本未升级到 3')
+    assert.ok(migrated!.accounts.p_legacy!.profile, '旧账号没有补齐资料')
+    assert.equal(migrated!.accounts.p_legacy!.profile!.bio, '')
+    assert.deepEqual(migrated!.devices, {}, '新存档设备表应为空')
+    assert.ok(migrated!.accounts.p_legacy!.tokens, '旧账号没有补齐设备令牌表')
+  }
+
+  let server: RunningServer | null = null
+  let admin: RunningAdminServer | null = null
+  const clients: TestClient[] = []
+  try {
+    server = await startServer({
+      port: 0,
+      host: '127.0.0.1',
+      staticDir: resolve('docs'),
+      serveStatic: false,
+      dataDir,
+      visibility: 'public',
+      tickMs: 3_600_000,
+      autosaveMs: 3_600_000
+    })
+    const gameBase = `http://127.0.0.1:${server.port}`
+    admin = await startAdminServer({
+      port: 0,
+      host: '127.0.0.1',
+      dataDir,
+      adminPassword: 'admin-test-pass',
+      context: {
+        dataDir,
+        serverPort: server.port,
+        startedAt: Date.now(),
+        contentDir: resolve('mods'),
+        room: server.room,
+        state: server.room.state,
+        config: server.config,
+        accounts: server.room.accounts,
+        content: () => contentMetaOf(getActiveContent()),
+        plugins: () => null,
+        pluginSimHash: () => null
+      }
+    })
+    const adminBase = `http://127.0.0.1:${admin.port}`
+
+    // 独立后台首页
+    const page = await fetch(`${adminBase}/`)
+    assert.equal(page.status, 200, '后台首页不可访问')
+    const html = await page.text()
+    assert.ok(html.includes('联机设置') && html.includes('在线存档'), '后台首页缺少管理模块')
+
+    // 登录 + CSRF
+    const unauthorized = await fetch(`${adminBase}/api/overview`)
+    assert.equal(unauthorized.status, 401, '未登录访问后台接口应 401')
+    const badLogin = await fetch(`${adminBase}/api/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'wrong' })
+    })
+    assert.equal(badLogin.status, 401, '错误后台密码未被拒绝')
+
+    const login = await fetch(`${adminBase}/api/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'admin-test-pass' })
+    })
+    assert.equal(login.status, 200, '后台登录失败')
+    const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0]!
+    const loginBody = (await login.json()) as { csrf: string }
+    assert.ok(cookie.startsWith('fv_admin='), '后台没有下发会话 Cookie')
+    assert.ok(loginBody.csrf, '后台没有返回 CSRF token')
+
+    const adminJson = async (
+      path: string,
+      init: { method?: string; body?: unknown } = {}
+    ): Promise<{ status: number; body: Record<string, unknown> }> => {
+      const method = init.method ?? 'GET'
+      const response = await fetch(`${adminBase}${path}`, {
+        method,
+        headers: {
+          cookie,
+          ...(method === 'GET' ? {} : { 'x-admin-csrf': loginBody.csrf, 'content-type': 'application/json' })
+        },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body)
+      })
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> }
+    }
+
+    const overview = await adminJson('/api/overview')
+    assert.equal(overview.status, 200, '后台总览接口失败')
+    assert.equal((overview.body.server as { port: number }).port, server.port, '后台总览游戏端口不正确')
+
+    const mods = await adminJson('/api/mods')
+    assert.equal(mods.status, 200, '后台模组接口失败')
+    assert.ok(Array.isArray(mods.body.packs), '后台模组接口缺少内容包列表')
+    assert.ok(Array.isArray(mods.body.plugins), '后台模组接口缺少插件列表')
+
+    // 每台设备只能绑定一个账号
+    const alice = await connectPlayer(server.port, 'Alice', 'device-alpha-0001', { password: 'alice-pass' })
+    clients.push(alice.client)
+    assert.equal(alice.welcome.device?.id, 'device-alpha-0001')
+    assert.ok(alice.welcome.device?.secret, '登录没有下发设备密钥')
+    assert.equal(alice.welcome.account?.name, 'Alice')
+
+    const intruder = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
+    clients.push(intruder)
+    await intruder.ready()
+    intruder.send(hello('Bob', 'device-alpha-0001', 'bob-pass'))
+    const boundError = (await intruder.next(m => m.t === 'error', 3000, '设备占用')) as Extract<
+      ServerMessage,
+      { t: 'error' }
+    >
+    assert.equal(boundError.message, 'auth:device_bound', '同一设备注册第二个账号未被拒绝')
+
+    // 同名密码换设备：默认设备上限 1，旧设备被替换
+    const aliceSecond = await connectPlayer(server.port, 'Alice', 'device-alpha-0002', { password: 'alice-pass' })
+    clients.push(aliceSecond.client)
+    assert.equal(aliceSecond.welcome.playerId, alice.welcome.playerId, '换设备登录没有回到同一玩家')
+    assert.equal(aliceSecond.welcome.device?.replaced?.id, 'device-alpha-0001', '未自动解绑旧设备')
+    const oldClosed = await alice.client.closed
+    assert.equal(oldClosed.reason, 'device_replaced', '旧设备连接未被断开')
+
+    // 账号资料：昵称 + 简介 + 头像同步到玩家档案
+    aliceSecond.client.send({
+      t: 'account',
+      requestId: 'profile-1',
+      action: 'profile',
+      nickname: 'Alice Prime',
+      bio: '联机测试档案',
+      avatarUrl: 'data:image/png;base64,AAAA'
+    })
+    const profileResult = (await aliceSecond.client.next(
+      m => m.t === 'account' && m.requestId === 'profile-1',
+      5000,
+      '资料更新'
+    )) as Extract<ServerMessage, { t: 'account' }>
+    assert.equal(profileResult.ok, true, `资料更新失败：${profileResult.error}`)
+    assert.equal(profileResult.account?.name, 'Alice Prime')
+    assert.equal(profileResult.account?.profile.bio, '联机测试档案')
+    assert.equal(server.room.profileOf(alice.welcome.playerId)?.name, 'Alice Prime', '玩家档案昵称未同步')
+    assert.equal(server.room.profileOf(alice.welcome.playerId)?.profile?.bio, '联机测试档案', '玩家档案简介未同步')
+
+    // 后台账号列表
+    const accounts = await adminJson('/api/accounts')
+    const listed = (accounts.body.accounts as Array<{ id: string; name: string; devices: unknown[] }>).find(
+      item => item.id === alice.welcome.playerId
+    )
+    assert.ok(listed, '后台账号列表缺少 Alice')
+    assert.equal(listed!.name, 'Alice Prime')
+    assert.equal(listed!.devices.length, 1, '账号设备数不正确')
+
+    // 设备上限热更新：放宽后允许第二台设备，收紧后立即解绑最早设备
+    const widen = await adminJson('/api/config', { method: 'PUT', body: { maxDevicesPerAccount: 2 } })
+    assert.equal(widen.status, 200, '放宽设备上限失败')
+    const aliceThird = await connectPlayer(server.port, 'Alice Prime', 'device-alpha-0003', { password: 'alice-pass' })
+    clients.push(aliceThird.client)
+    let devicesNow = (await adminJson('/api/accounts')).body.accounts as Array<{ id: string; devices: unknown[] }>
+    assert.equal(
+      devicesNow.find(item => item.id === alice.welcome.playerId)!.devices.length,
+      2,
+      '放宽设备上限后没有保留两台设备'
+    )
+    const tighten = await adminJson('/api/config', { method: 'PUT', body: { maxDevicesPerAccount: 1 } })
+    assert.equal(tighten.status, 200, '收紧设备上限失败')
+    devicesNow = (await adminJson('/api/accounts')).body.accounts as Array<{ id: string; devices: unknown[] }>
+    assert.equal(
+      devicesNow.find(item => item.id === alice.welcome.playerId)!.devices.length,
+      1,
+      '收紧设备上限后没有立即解绑多余设备'
+    )
+
+    // 在线存档：列表 / 备份 / 重置 / 恢复
+    const saves = await adminJson('/api/saves')
+    assert.equal(saves.status, 200, '后台存档列表失败')
+    const save = (saves.body.saves as Array<{ id: string; online: boolean }>).find(
+      item => item.id === alice.welcome.playerId
+    )
+    assert.ok(save, '后台存档列表缺少 Alice 的在线存档')
+    assert.equal(save!.online, true, 'Alice 在线状态不正确')
+    const beforeFactory = JSON.stringify(server.room.state.players[alice.welcome.playerId]!.factory)
+
+    const backup = await adminJson(`/api/saves/${alice.welcome.playerId}/backup`, { method: 'POST', body: {} })
+    assert.equal(backup.status, 200, `备份失败：${JSON.stringify(backup.body)}`)
+    const backupId = (backup.body.backup as { id: string }).id
+
+    const reset = await adminJson(`/api/saves/${alice.welcome.playerId}/reset`, { method: 'POST', body: {} })
+    assert.equal(reset.status, 200, '重置存档失败')
+    assert.equal(reset.body.wasOnline, true, '重置在线存档未报告在线状态')
+
+    const restore = await adminJson(`/api/saves/${alice.welcome.playerId}/restore`, {
+      method: 'POST',
+      body: { backupId }
+    })
+    assert.equal(restore.status, 200, `恢复存档失败：${JSON.stringify(restore.body)}`)
+    assert.equal(restore.body.ok, true, '恢复存档未成功')
+    assert.equal(restore.body.saved, true, '恢复后没有立即写回玩家分片')
+    const restoredPlayer = server.room.state.players[alice.welcome.playerId]!
+    assert.equal(JSON.stringify(restoredPlayer.factory), beforeFactory, '恢复后的工厂数据与备份不一致')
+
+    // 联机配置：关闭注册后新账号被拒绝
+    const configUpdate = await adminJson('/api/config', {
+      method: 'PUT',
+      body: { registrationMode: 'closed', motd: '后台维护公告' }
+    })
+    assert.equal(configUpdate.status, 200, '联机配置更新失败')
+    assert.ok((configUpdate.body.changed as string[]).includes('registrationMode'), '配置更新未报告变更字段')
+    assert.equal((configUpdate.body.config as { motd: string }).motd, '后台维护公告')
+
+    const charlie = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
+    clients.push(charlie)
+    await charlie.ready()
+    charlie.send(hello('Charlie', 'device-charlie-0001', 'charlie-pass'))
+    const closedRegistration = (await charlie.next(m => m.t === 'error', 3000, '关闭注册')) as Extract<
+      ServerMessage,
+      { t: 'error' }
+    >
+    assert.equal(closedRegistration.message, 'auth:registration_closed', '关闭注册后仍可注册')
+
+    // 禁用账号：即使持有旧令牌也不能登录
+    const disable = await adminJson(`/api/accounts/${alice.welcome.playerId}/status`, {
+      method: 'POST',
+      body: { status: 'disabled' }
+    })
+    assert.equal(disable.status, 200, '禁用账号失败')
+    const disabledLogin = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
+    clients.push(disabledLogin)
+    await disabledLogin.ready()
+    disabledLogin.send(hello('Alice Prime', 'device-alpha-0002', undefined, aliceThird.welcome.token))
+    const disabledError = (await disabledLogin.next(m => m.t === 'error', 3000, '禁用账号登录')) as Extract<
+      ServerMessage,
+      { t: 'error' }
+    >
+    assert.equal(disabledError.message, 'auth:account_disabled', '禁用账号仍可用旧令牌登录')
+
+    // 恢复启用，便于后续手动使用测试服
+    await adminJson(`/api/accounts/${alice.welcome.playerId}/status`, {
+      method: 'POST',
+      body: { status: 'active' }
+    })
+
+    // 自助注销：账号、设备与玩家分片都要删除，避免重启后“复活”
+    await adminJson('/api/config', { method: 'PUT', body: { registrationMode: 'open' } })
+    const dave = await connectPlayer(server.port, 'Dave', 'device-dave-0001', { password: 'dave-pass' })
+    clients.push(dave.client)
+    const daveShard = playerShardPath(dataDir, dave.welcome.playerId)
+    saveWorld(join(dataDir, 'world.json'), server.room.state, [dave.welcome.playerId])
+    assert.equal(existsSync(daveShard), true, '注销前玩家分片不存在')
+    dave.client.send({ t: 'account', requestId: 'delete-dave', action: 'delete', password: 'dave-pass' })
+    const deleted = (await dave.client.next(
+      m => m.t === 'account' && m.requestId === 'delete-dave',
+      5000,
+      '注销账号'
+    )) as Extract<ServerMessage, { t: 'account' }>
+    assert.equal(deleted.ok, true, `注销账号失败：${deleted.error}`)
+    assert.equal(existsSync(daveShard), false, '注销后玩家分片仍然存在')
+    assert.equal(server.room.state.accounts[dave.welcome.playerId], undefined, '注销后账号仍然存在')
+
+    // 修改后台密码后旧会话必须失效
+    const passwordChange = await adminJson('/api/admin-password', {
+      method: 'POST',
+      body: { current: 'admin-test-pass', next: 'admin-test-pass-2' }
+    })
+    assert.equal(passwordChange.status, 200, '修改后台密码失败')
+    const oldSession = await fetch(`${adminBase}/api/overview`, { headers: { cookie } })
+    assert.equal(oldSession.status, 401, '修改后台密码后旧会话仍然有效')
+    const relogin = await fetch(`${adminBase}/api/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'admin-test-pass-2' })
+    })
+    assert.equal(relogin.status, 200, '新后台密码无法登录')
+
+    const health = await fetch(`${gameBase}/health`).then(response => response.json()) as { ok: boolean }
+    assert.equal(health.ok, true, '游戏服务健康检查失败')
+    console.log('[account-admin] 设备独占 / 换设备 / 资料 / 存档 / 配置 / 账号禁用 全部正常')
+  } finally {
+    for (const client of clients) client.close()
+    if (admin) await admin.close()
+    if (server) await server.close()
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+}
+
+main().catch(error => {
+  console.error('❌ 账号 / 后台冒烟失败', error)
+  process.exit(1)
+})
+

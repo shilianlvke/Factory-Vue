@@ -109,13 +109,13 @@ pnpm build:node-server
 pnpm start:server
 ```
 
-默认端口 `25122`，可通过环境变量覆盖：
+默认端口 `25122`（游戏）与 `25123`（后台管理），可通过环境变量覆盖：
 
 ```bash
-PORT=8080 STATIC_DIR=docs DATA_DIR=data pnpm start:server
+PORT=8080 ADMIN_PORT=8081 STATIC_DIR=docs DATA_DIR=data pnpm start:server
 ```
 
-启动后：游戏页面 `http://localhost:25122`，健康检查 `/health`，WebSocket `ws://localhost:25122/ws`。
+启动后：游戏页面 `http://localhost:25122`，后台管理 `http://localhost:25123`，健康检查 `/health`，WebSocket `ws://localhost:25122/ws`。后台初始密码在首次启动日志中打印。
 
 > 生产环境请使用 HTTPS/WSS，并自行完成访问控制、备份与安全加固。环境要求、脚本与测试详见 [开发与测试](doc/DEVELOPMENT.md)。
 
@@ -128,6 +128,7 @@ PORT=8080 STATIC_DIR=docs DATA_DIR=data pnpm start:server
 | [项目架构](doc/ARCHITECTURE.md) | 分层、单机 / 联机链路、内容与插件运行时 |
 | [开发与测试](doc/DEVELOPMENT.md) | 环境要求、构建、脚本、测试与调试 |
 | [联机架构](doc/MULTIPLAYER.md) | 服务端权威世界、协议、可见性与持久化 |
+| [账号与后台](doc/ACCOUNT_ADMIN.md) | 设备绑定、账号资料、存档/模组管理、后台 API 与验收 |
 | [飞牛 fnOS Docker 部署](doc/DEPLOY_DOCKER.md) | 一键部署、镜像导入、环境变量与反代 |
 | [内容包与插件](doc/MODDING.md) | 模组分层、目录结构、构建命令与安全边界 |
 | [插件 SDK](doc/PLUGIN_SDK.md) | ABI v1、能力、Host imports、UI 与签名 |

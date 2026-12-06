@@ -10,6 +10,7 @@
  * 这里刻意不依赖 `ws`，只通过 `ClientConnection` 接口发送消息，便于测试。
  */
 import type { Planet, Position, Player } from '@/types/game'
+import { join } from 'node:path'
 import type { Locale } from '@/locales'
 import { loadLocale } from '@/locales'
 import type { EngineContext, EngineEvent, TranslateFn, World } from '@/core/types'
@@ -27,13 +28,17 @@ import { createTranslator } from '@/core/i18n'
 import * as gameLogic from '@/logic/gameLogic'
 import * as planetLogic from '@/logic/planetLogic'
 import { generatePlanetName } from '@/logic/nameGenerator'
-import { createToken, hashPassword, verifyPassword } from './auth'
 import { createGlobalMarketState, syncGlobalMarketMirror, tickGlobalMarket } from '@/logic/factory/globalMarket'
-import { tickFactoryAccountAsync } from '@/logic/factory/account'
+import { tickFactoryAccountAsync, createFactoryAccount } from '@/logic/factory/account'
 import { DISCONNECT_FREEZE_SECONDS, OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
 import { getActivePlugins } from '@/plugins/active'
+import { AccountService } from './accounts'
+import type { AccountAuditEvent } from './accounts'
+import { ONLINE_CONFIG_DEFAULTS } from './config'
+import type { OnlineConfig } from './config'
 import type { Account, ServerState } from './state'
-
+import type { AccountRequestMessage, AccountResultMessage, AccountSummary } from '@/core/protocol'
+import { removePlayerShard, saveWorld } from './persist'
 /** 与具体 WebSocket 实现解耦的连接抽象 */
 export interface ClientConnection {
   send(message: ServerMessage): void
@@ -44,6 +49,8 @@ export interface Session {
   playerId: string
   locale: Locale
   connection: ClientConnection
+  /** 当前连接使用的设备 ID（账号管理 / 解绑判断） */
+  deviceId?: string
   patchState: PatchState
   events: EngineEvent[]
   /** 当前秒剩余可派发命令数（简单限流） */
@@ -60,13 +67,38 @@ export interface JoinInput {
   password?: string
   token?: string
   locale?: Locale
+  /** 设备绑定信息（v7 起必填） */
+  deviceId?: string
+  deviceLabel?: string
+  deviceSecret?: string
+  /** 连接地址，用于设备审计 */
+  address?: string
 }
 
 /** 登录失败原因（客户端据此提示） */
-export type JoinFailure = 'name_taken' | 'wrong_password' | 'password_required'
+export type JoinFailure =
+  | 'name_taken'
+  | 'wrong_password'
+  | 'password_required'
+  | 'device_required'
+  | 'device_bound'
+  | 'device_verification_failed'
+  | 'registration_closed'
+  | 'server_full'
+  | 'account_disabled'
+  | 'account_locked'
 
 export type JoinResult =
-  | { ok: true; account: Account; player: Player; snapshot: WorldSnapshot; isNew: boolean }
+  | {
+      ok: true
+      account: Account
+      player: Player
+      snapshot: WorldSnapshot
+      isNew: boolean
+      token: string
+      accountSummary: AccountSummary
+      device: { id: string; secret: string; replaced?: { id: string; label: string } }
+    }
   | { ok: false; error: JoinFailure }
 
 export interface RoomOptions {
@@ -76,6 +108,12 @@ export interface RoomOptions {
   maxEventsPerSession?: number
   /** 每秒最多接受多少条命令 */
   commandRateLimit?: number
+  /** 联机运行时配置（可被后台热更新） */
+  config?: OnlineConfig
+  /** 存档目录；账号注销时用于删除玩家分片，避免重启后“复活” */
+  dataDir?: string
+  /** 账号审计回调 */
+  audit?: (event: AccountAuditEvent) => void
 }
 
 interface PendingCommand {
@@ -84,20 +122,12 @@ interface PendingCommand {
   command: GameCommand
 }
 
-const MAX_NAME_LENGTH = 24
-const MIN_PASSWORD_LENGTH = 4
-
-const sanitizeName = (name?: string): string => {
-  const cleaned = (name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim()
-  return cleaned.length > 0 ? cleaned.slice(0, MAX_NAME_LENGTH) : 'Commander'
-}
-
-const randomToken = (bytes: number): string => createToken(bytes)
-
 export class Room {
   readonly state: ServerState
   readonly world: World
-  private readonly options: Required<RoomOptions>
+  readonly accounts: AccountService
+  private readonly options: Required<Omit<RoomOptions, 'config' | 'audit'>>
+  private onlineConfig: OnlineConfig
   private readonly sessions = new Map<string, Session>()
   private readonly translators = new Map<Locale, TranslateFn>()
   private readonly pendingCommands: PendingCommand[] = []
@@ -131,12 +161,29 @@ export class Room {
 
   constructor(state: ServerState, options: RoomOptions = {}) {
     this.state = state
-    this.options = {
-      visibility: options.visibility ?? 'public',
-      defaultLocale: options.defaultLocale ?? state.locale,
-      maxEventsPerSession: options.maxEventsPerSession ?? 200,
-      commandRateLimit: options.commandRateLimit ?? 30
+    this.onlineConfig = {
+      ...ONLINE_CONFIG_DEFAULTS,
+      ...options.config,
+      visibility: options.visibility ?? options.config?.visibility ?? 'public',
+      locale: options.defaultLocale ?? options.config?.locale ?? state.locale,
+      commandRateLimit: options.commandRateLimit ?? options.config?.commandRateLimit ?? 30
     }
+    this.options = {
+      visibility: this.onlineConfig.visibility,
+      defaultLocale: this.onlineConfig.locale,
+      maxEventsPerSession: options.maxEventsPerSession ?? 200,
+      commandRateLimit: this.onlineConfig.commandRateLimit,
+      dataDir: options.dataDir ?? ''
+    }
+    this.accounts = new AccountService(state, {
+      policy: () => ({
+        registrationMode: this.onlineConfig.registrationMode,
+        maxAccounts: this.onlineConfig.maxAccounts,
+        maxDevicesPerAccount: this.onlineConfig.maxDevicesPerAccount,
+        allowDeviceSelfUnbind: this.onlineConfig.allowDeviceSelfUnbind
+      }),
+      audit: options.audit
+    })
 
     const players = Object.values(state.players)
     this.world = createWorld({
@@ -256,36 +303,6 @@ export class Room {
 
   /* -------------------------------- 登录 --------------------------------- */
 
-  private findAccountByToken(token?: string): Account | undefined {
-    if (!token) return undefined
-    return Object.values(this.state.accounts).find(account => account.token === token)
-  }
-
-  /** 按昵称查账号（不区分大小写，用于「换设备登录」与重名检测） */
-  private findAccountByName(name: string): Account | undefined {
-    const normalized = sanitizeName(name).toLowerCase()
-    return Object.values(this.state.accounts).find(account => account.name.toLowerCase() === normalized)
-  }
-
-  private createAccount(name: string, locale: Locale, password?: string): Account {
-    const id = `p_${randomToken(6)}`
-    const account: Account = {
-      id,
-      name: sanitizeName(name),
-      token: randomToken(24),
-      locale,
-      createdAt: Date.now(),
-      lastSeenAt: Date.now()
-    }
-    if (password) {
-      const { hash, salt } = hashPassword(password)
-      account.passwordHash = hash
-      account.passwordSalt = salt
-    }
-    this.state.accounts[id] = account
-    return account
-  }
-
   /** 找一个空闲坐标作为新玩家母星 */
   /**
    * 新玩家母星优先落在"乐土"（lush）：
@@ -396,53 +413,28 @@ export class Room {
     const locale = input.locale ?? this.options.defaultLocale
     await this.ensureTranslator(locale)
 
-    // 1) 令牌重连：不需要密码
-    let account = this.findAccountByToken(input.token)
-    let isNew = false
+    const auth = this.accounts.authenticate({
+      name: input.name,
+      password: input.password,
+      token: input.token,
+      locale,
+      deviceId: input.deviceId,
+      deviceLabel: input.deviceLabel,
+      deviceSecret: input.deviceSecret,
+      address: input.address
+    })
+    if (!auth.ok) return { ok: false, error: auth.error }
 
-    // 令牌与请求的昵称不一致时，说明这是另一个账号（典型场景：同一浏览器开了两个窗口，
-    // 共享同一份 localStorage 里的令牌）。此时忽略令牌按新登录处理，
-    // 否则两个窗口会互相顶号，表现为无限「断线-重连」。
-    if (account && input.name && sanitizeName(input.name) !== account.name) {
-      account = undefined
-    }
-
-    if (account) {
-      account.lastSeenAt = Date.now()
-    } else {
-      // 2) 按昵称登录：已存在账号必须校验密码
-      const existing = this.findAccountByName(input.name ?? '')
-      if (existing) {
-        if (!existing.passwordHash) {
-          // 老账号没有密码，只能靠令牌重连，避免被同名抢占
-          return { ok: false, error: 'name_taken' }
-        }
-        if (!input.password) {
-          return { ok: false, error: 'password_required' }
-        }
-        if (!verifyPassword(input.password, existing.passwordHash, existing.passwordSalt)) {
-          return { ok: false, error: 'wrong_password' }
-        }
-        // 换设备登录：续发新令牌
-        existing.token = randomToken(24)
-        existing.lastSeenAt = Date.now()
-        existing.locale = locale
-        account = existing
-      } else {
-        // 3) 新账号：必须设置密码
-        if (!input.password || input.password.length < MIN_PASSWORD_LENGTH) {
-          return { ok: false, error: 'password_required' }
-        }
-        account = this.createAccount(input.name ?? '', locale, input.password)
-        isNew = true
-      }
-    }
-
-    const resolvedAccount = account
+    const resolvedAccount = auth.account
+    resolvedAccount.lastSeenAt = Date.now()
 
     let player = this.state.players[resolvedAccount.id]
     if (!player) {
       player = this.createPlayer(resolvedAccount)
+    } else {
+      // 账号资料是昵称/头像/简介的权威来源；旧玩家分片登录时补齐
+      player.name = resolvedAccount.name
+      player.profile = { ...(resolvedAccount.profile ?? { bio: '', avatarUrl: '' }) }
     }
     // 旧存档登录时按当前战役版本迁移，新增章节不会被旧进度跳过
     this.syncPlayers()
@@ -451,7 +443,16 @@ export class Room {
     const existing = this.sessions.get(player.id)
     if (existing) {
       this.sessions.delete(player.id)
-      existing.connection.close('replaced')
+      existing.connection.close(auth.device.replaced?.id === existing.deviceId ? 'device_replaced' : 'replaced')
+    }
+    // 设备超过上限被替换时，若旧设备恰好还有会话，一并断开
+    if (auth.device.replaced) {
+      for (const [playerId, session] of this.sessions) {
+        if (session.deviceId === auth.device.replaced.id) {
+          this.sessions.delete(playerId)
+          session.connection.close('device_replaced')
+        }
+      }
     }
 
     // 冻结期间没有跑 tick，重连时按 180 秒上限一次性补算（最多一次加入耗时）
@@ -461,6 +462,7 @@ export class Room {
       playerId: player.id,
       locale: resolvedAccount.locale,
       connection,
+      deviceId: auth.device.id,
       patchState: createPatchState(),
       events: [],
       commandBudget: this.options.commandRateLimit,
@@ -483,7 +485,16 @@ export class Room {
     // 让其他在线玩家立即看到“某人上线”；若正在 tick，交给本轮末尾的 broadcast
     if (!this.ticking) this.broadcast(Date.now())
 
-    return { ok: true, account: resolvedAccount, player, snapshot, isNew }
+    return {
+      ok: true,
+      account: resolvedAccount,
+      player,
+      snapshot,
+      isNew: auth.isNew,
+      token: auth.token,
+      accountSummary: auth.summary,
+      device: auth.device
+    }
   }
 
   /** 连接断开（玩家数据保留，舰队继续飞行 = 离线进度） */
@@ -502,6 +513,236 @@ export class Room {
     if (player) player.lastSeenAt = Date.now()
     // 让其他在线玩家立即看到“某人离线”；若正在 tick，交给本轮末尾的 broadcast
     if (!this.ticking) this.broadcast(Date.now())
+  }
+
+  /* ----------------------------- 账号管理请求 ----------------------------- */
+
+  /**
+   * 处理登录后的账号管理请求。
+   *
+   * @returns `disconnect` 为 true 时，调用方在发送结果后关闭连接（解绑当前设备 / 注销）。
+   */
+  handleAccountRequest(playerId: string, request: AccountRequestMessage): { result: AccountResultMessage; disconnect: boolean } {
+    const account = this.state.accounts[playerId]
+    const session = this.sessions.get(playerId)
+    if (!account || !session) {
+      return {
+        result: { t: 'account', requestId: request.requestId, action: request.action, ok: false, error: 'not_found' },
+        disconnect: false
+      }
+    }
+    const currentDeviceId = session.deviceId
+
+    const respond = (result: Omit<AccountResultMessage, 't' | 'action' | 'requestId'>): { result: AccountResultMessage; disconnect: boolean } => ({
+      result: { t: 'account', requestId: request.requestId, action: request.action, ...result },
+      disconnect: false
+    })
+
+    switch (request.action) {
+      case 'get':
+        return respond({ ok: true, account: this.accounts.summary(account, currentDeviceId) })
+
+      case 'profile': {
+        const updated = this.accounts.updateProfile(account.id, {
+          nickname: request.nickname,
+          bio: request.bio,
+          avatarUrl: request.avatarUrl
+        })
+        if (!updated.ok) return respond({ ok: false, error: updated.error })
+        // 昵称 / 头像会进入公开玩家档案，立即广播
+        this.dirty = true
+        if (!this.ticking) this.broadcast(Date.now())
+        return respond({ ok: true, account: updated.account, message: '资料已更新' })
+      }
+
+      case 'password': {
+        const updated = this.accounts.changePassword(account.id, request.current ?? '', request.next ?? '', currentDeviceId)
+        if (!updated.ok) return respond({ ok: false, error: updated.error })
+        return respond({ ok: true, account: updated.account, message: '密码已更新' })
+      }
+
+      case 'unbind': {
+        const target = request.deviceId || currentDeviceId
+        if (!target) return respond({ ok: false, error: 'device_not_found' })
+        const updated = this.accounts.unbindDevice(account.id, target, request.password ?? '')
+        if (!updated.ok) return respond({ ok: false, error: updated.error })
+        const disconnect = target === currentDeviceId
+        if (!disconnect && session.deviceId === target) {
+          this.sessions.delete(playerId)
+          session.connection.close('device_unbound')
+        }
+        return {
+          result: {
+            t: 'account',
+            requestId: request.requestId,
+            action: request.action,
+            ok: true,
+            account: updated.account,
+            message: disconnect ? '已解绑当前设备，连接即将关闭' : '设备已解绑'
+          },
+          disconnect
+        }
+      }
+
+      case 'delete': {
+        const removed = this.accounts.deleteAccount(account.id, request.password ?? '')
+        if (!removed.ok) return respond({ ok: false, error: removed.error })
+        this.sessions.delete(playerId)
+        this.removePlayerData(playerId)
+        this.persistNow()
+        this.broadcast(Date.now())
+        return {
+          result: {
+            t: 'account',
+            requestId: request.requestId,
+            action: request.action,
+            ok: true,
+            message: '账号与在线存档已删除'
+          },
+          disconnect: true
+        }
+      }
+
+      default:
+        return respond({ ok: false, error: 'not_found' })
+    }
+  }
+
+  /* ----------------------------- 运行时配置 ----------------------------- */
+
+  /** 后台热更新联机配置（tick / autosave 等需重启的字段由调用方过滤） */
+  applyOnlineConfig(config: OnlineConfig): void {
+    this.onlineConfig = { ...config }
+    this.options.visibility = config.visibility
+    this.options.defaultLocale = config.locale
+    this.options.commandRateLimit = config.commandRateLimit
+    this.state.gameSpeed = config.gameSpeed
+    this.state.locale = config.locale
+    this.dirty = true
+    // 收紧设备上限时立即解绑多余设备，并断开仍在线的旧设备
+    const removed = this.accounts.enforceDeviceLimits()
+    for (const item of removed) {
+      for (const [playerId, session] of this.sessions) {
+        if (session.deviceId !== item.deviceId) continue
+        this.sessions.delete(playerId)
+        session.connection.close('device_replaced')
+      }
+    }
+  }
+
+  /* ----------------------------- 后台存档管理 ----------------------------- */
+
+  /** 玩家存档摘要（在线状态 + 存档元信息） */
+  playerSaveSummaries(): Array<{
+    id: string
+    name: string
+    accountId: string
+    online: boolean
+    points: number
+    cycle: number
+    planets: number
+    lastSeenAt?: number
+    saveMeta?: Player['saveMeta']
+  }> {
+    return Object.values(this.state.players)
+      .sort((a, b) => (b.lastSeenAt ?? 0) - (a.lastSeenAt ?? 0))
+      .map(player => ({
+        id: player.id,
+        name: player.name,
+        accountId: player.id,
+        online: this.sessions.has(player.id),
+        points: player.points,
+        cycle: player.cycle ?? 1,
+        planets: player.planets.length,
+        lastSeenAt: player.lastSeenAt,
+        saveMeta: player.saveMeta
+      }))
+  }
+
+  /** 重置玩家进度：保留账号、身份与母星，工厂/科技/发现等回到新档 */
+  resetPlayerSave(playerId: string): { ok: boolean; wasOnline: boolean } {
+    const player = this.state.players[playerId]
+    if (!player) return { ok: false, wasOnline: false }
+    const wasOnline = this.sessions.has(playerId)
+    this.kick(playerId, 'save_reset')
+    player.factory = createFactoryAccount()
+    player.points = 0
+    player.cycle = 1
+    player.fleetMissions = []
+    player.chatMessages = []
+    player.discoveredSystems = {}
+    player.lastSimulatedAt = Date.now()
+    player.lastSeenAt = Date.now()
+    delete player.saveMeta
+    const home = player.planets[0]
+    for (const planet of player.planets.slice(1)) {
+      const key = positionKey(planet.position)
+      if (this.state.planets[key]?.ownerId === playerId) delete this.state.planets[key]
+    }
+    player.planets = home ? [home] : []
+    this.dirtyPlayers.add(playerId)
+    this.dirty = true
+    this.syncPlayers()
+    return { ok: true, wasOnline }
+  }
+
+  /** 删除玩家在线存档（账号保留，下次登录创建新档） */
+  deletePlayerSave(playerId: string): { ok: boolean; wasOnline: boolean } {
+    if (!this.state.players[playerId]) return { ok: false, wasOnline: false }
+    const wasOnline = this.sessions.has(playerId)
+    this.kick(playerId, 'save_deleted')
+    this.removePlayerData(playerId)
+    this.dirty = true
+    this.syncPlayers()
+    return { ok: true, wasOnline }
+  }
+
+  /** 用备份覆盖玩家存档（仅内存；落盘由自动存档/退出时完成） */
+  replacePlayerSave(player: Player): boolean {
+    if (!player || typeof player.id !== 'string' || !player.id) return false
+    this.kick(player.id, 'save_restored')
+    for (const [key, planet] of Object.entries(this.state.planets)) {
+      if (planet.ownerId === player.id) delete this.state.planets[key]
+    }
+    const account = this.state.accounts[player.id]
+    if (account) {
+      player.name = account.name
+      player.profile = { ...(account.profile ?? { bio: '', avatarUrl: '' }) }
+    }
+    this.state.players[player.id] = player
+    this.dirtyPlayers.add(player.id)
+    this.dirty = true
+    this.syncPlayers()
+    return true
+  }
+
+  /** 踢下线（后台操作使用） */
+  kick(playerId: string, reason = 'kicked'): boolean {
+    const session = this.sessions.get(playerId)
+    if (!session) return false
+    this.sessions.delete(playerId)
+    session.connection.close(reason)
+    return true
+  }
+
+  /** 当前会话使用的设备 ID（后台解绑时判断是否需要断开） */
+  deviceOf(playerId: string): string | undefined {
+    return this.sessions.get(playerId)?.deviceId
+  }
+
+  private removePlayerData(playerId: string): void {
+    const player = this.state.players[playerId]
+    if (player) {
+      for (const planet of player.planets) {
+        const key = positionKey(planet.position)
+        if (this.state.planets[key]?.ownerId === playerId) delete this.state.planets[key]
+      }
+    }
+    delete this.state.players[playerId]
+    if (this.options.dataDir) removePlayerShard(this.options.dataDir, playerId)
+    this.dirtyPlayers.delete(playerId)
+    this.dirty = true
+    this.syncPlayers()
   }
 
   /* -------------------------------- 命令 --------------------------------- */
@@ -834,5 +1075,11 @@ export class Room {
   /** 仅用于测试/诊断：当前所有玩家 */
   players(): Player[] {
     return allPlayers(this.world)
+  }
+
+  /** 后台改档后立即落盘（全局 + 全部玩家分片），避免等待自动存档 */
+  persistNow(): boolean {
+    if (!this.options.dataDir) return false
+    return saveWorld(join(this.options.dataDir, 'world.json'), this.state)
   }
 }

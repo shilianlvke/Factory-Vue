@@ -1,6 +1,6 @@
 <template>
   <TooltipProvider :delay-duration="650" :skip-delay-duration="0">
-    <div class="app-desktop" :class="{ 'is-login': isLogin, 'is-galaxy': isGalaxy }">
+    <div class="app-desktop" :class="{ 'is-login': isLogin, 'is-galaxy': isGalaxy, 'is-overview': isOverview }">
     <div class="app-window">
       <NavRail />
       <NavDrawer v-if="!isLogin && !isGalaxy" />
@@ -65,6 +65,8 @@
   const isLogin = computed(() => route.path === '/')
   // 星图同样使用全屏画布，壳层只保留全局快捷键与非视觉服务。
   const isGalaxy = computed(() => route.path === '/galaxy')
+  // 总览页把氛围层铺到整个窗口，内容区不再作为一块深色面板盖住用户背景。
+  const isOverview = computed(() => route.path === '/overview')
 
   useGameRuntime()
   useShellShortcuts()

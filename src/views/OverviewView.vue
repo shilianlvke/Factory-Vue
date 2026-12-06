@@ -722,6 +722,11 @@
     --planet-size: clamp(220px, 48vmin, 560px);
   }
 
+  /* 全屏时页面脱离壳层，必须由甲板自己提供氛围底；普通模式交给壳层统一铺满窗口。 */
+  .overview-deck:fullscreen .deck-ambient {
+    display: block;
+  }
+
   .overview-deck:fullscreen .pod {
     width: clamp(220px, 20vw, 340px);
   }
@@ -735,6 +740,7 @@
     position: absolute;
     inset: 0;
     z-index: 0;
+    display: none;
     overflow: hidden;
     background:
       radial-gradient(1200px 820px at 50% 42%, color-mix(in srgb, var(--planet-accent) 10%, transparent), transparent 62%),

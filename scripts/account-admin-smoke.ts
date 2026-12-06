@@ -188,6 +188,8 @@ const main = async (): Promise<void> => {
     assert.equal(page.status, 200, '后台首页不可访问')
     const html = await page.text()
     assert.ok(html.includes('联机设置') && html.includes('在线存档'), '后台首页缺少管理模块')
+    assert.ok(html.includes('</script>'), '后台首页脚本标签未闭合')
+    assert.ok(!html.includes('<\\/script>'), '后台首页脚本闭合标签被构建转义')
 
     // 登录 + CSRF
     const unauthorized = await fetch(`${adminBase}/api/overview`)

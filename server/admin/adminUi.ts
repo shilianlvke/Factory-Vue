@@ -1022,4 +1022,4 @@ export const ADMIN_HTML = String.raw`<!doctype html>
 })();
 </script>
 </body>
-</html>`
+</html>`.replaceAll('<\\/script>', '</script>')

@@ -22,6 +22,7 @@ import type { RunningServer } from '../server/app'
 import { startAdminServer } from '../server/admin/adminServer'
 import type { RunningAdminServer } from '../server/admin/adminServer'
 import { AdminAuth } from '../server/admin/adminAuth'
+import { sanitizeName } from '../server/accounts'
 import { parseState } from '../server/state'
 import { playerShardPath, saveWorld } from '../server/persist'
 
@@ -401,7 +402,19 @@ const main = async (): Promise<void> => {
     assert.equal(existsSync(carolShard), false, '迁移后源分片仍然存在')
 
     // 重复 / 孤儿存档标记
+    assert.equal(sanitizeName('Ssss\u200b '), 'Ssss', '昵称清洗没有去掉零宽字符 / 首尾空格')
     const bobAccount = server.room.state.accounts[bob.welcome.playerId]!
+    server.room.state.accounts['p_legacy_space'] = {
+      ...bobAccount,
+      id: 'p_legacy_space',
+      name: 'Ssss\u200b ',
+      tokens: {}
+    }
+    try {
+      assert.equal(server.room.accounts.findByName('Ssss')?.id, 'p_legacy_space', '历史昵称的不可见字符绕过了查重')
+    } finally {
+      delete server.room.state.accounts['p_legacy_space']
+    }
     server.room.state.accounts['p_dupe_bob'] = {
       ...bobAccount,
       id: 'p_dupe_bob',

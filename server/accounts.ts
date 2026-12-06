@@ -112,10 +112,12 @@ export interface AccountServiceOptions {
 }
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g
+/** 零宽 / 方向控制字符：界面上不可见，但会让昵称查重误判为不同名字 */
+const INVISIBLE_NAME_CHARS = /[\u200b-\u200d\u202a-\u202e\u2060\ufeff]/g
 
-/** 昵称清洗：去掉控制字符、首尾空格，最长 24 字符；空值回退 Commander。 */
+/** 昵称清洗：去掉控制字符、零宽字符、首尾空格，最长 24 字符；空值回退 Commander。 */
 export const sanitizeName = (name?: string): string => {
-  const cleaned = (name ?? '').replace(CONTROL_CHARS, '').trim()
+  const cleaned = (name ?? '').replace(CONTROL_CHARS, '').replace(INVISIBLE_NAME_CHARS, '').trim()
   return cleaned.length > 0 ? Array.from(cleaned).slice(0, MAX_NAME_LENGTH).join('') : 'Commander'
 }
 
@@ -171,7 +173,10 @@ export class AccountService {
 
   findByName(name: string): Account | undefined {
     const normalized = sanitizeName(name).toLowerCase()
-    return Object.values(this.state.accounts).find(account => account.name.toLowerCase() === normalized)
+    // 历史昵称可能带尾随空格或零宽字符，比较时统一清洗，避免“看起来同名”却绕过查重
+    return Object.values(this.state.accounts).find(
+      account => sanitizeName(account.name).toLowerCase() === normalized
+    )
   }
 
   findAccountByToken(token?: string): Account | undefined {
@@ -493,11 +498,12 @@ export class AccountService {
     // 先完整校验，再一次性提交，避免昵称已改但简介/头像校验失败留下半更新状态
     let nextName = account.name
     if (patch.nickname !== undefined) {
-      const nickname = patch.nickname.replace(CONTROL_CHARS, '').trim()
+      const nickname = patch.nickname.replace(CONTROL_CHARS, '').replace(INVISIBLE_NAME_CHARS, '').trim()
       const length = Array.from(nickname).length
       if (length < 1 || length > MAX_NAME_LENGTH) return { ok: false, error: 'name_invalid' }
+      const key = sanitizeName(nickname).toLowerCase()
       const duplicate = Object.values(this.state.accounts).find(
-        item => item.id !== account.id && item.name.toLowerCase() === nickname.toLowerCase()
+        item => item.id !== account.id && sanitizeName(item.name).toLowerCase() === key
       )
       if (duplicate) return { ok: false, error: 'name_taken' }
       nextName = nickname

@@ -24,28 +24,39 @@
  *   FACTORY_ALLOW_UNSIGNED=1      仅本地/受信任环境允许无签名插件
  *   FACTORY_PLUGIN_CONTENT_POLICY=strict|compat  默认 strict；compat 仅用于旧存档兼容
  *   FACTORY_SAFE_MODE=1   只加载纯数据插件，禁用所有 WASM 行为
+ *   ADMIN_ENABLED=1       是否启动独立后台（默认 1）
+ *   ADMIN_PORT=25123      后台管理端口（必须与游戏端口不同）
+ *   ADMIN_HOST=0.0.0.0    后台监听地址
+ *   ADMIN_PASSWORD=...    后台管理密码；缺省时首次启动使用默认密码 123456 并打印
  */
 import { networkInterfaces } from 'node:os'
 import { resolve } from 'node:path'
-import type { Locale } from '@/locales'
 import { startServer } from './app'
 import { setRouteMode } from '@/config/routeMode'
-import type { VisibilityMode } from '@/core/protocol'
 import { loadServerContent } from './contentNode'
 import { readPluginDirectoryPackages } from './pluginNode'
+import { readModDirectoryEntries } from './modCatalog'
 import { parseServerPluginPolicy } from './pluginPolicy'
 import { createNodeSandbox } from './pluginSandboxNode'
-import { setActiveContent } from '@/content/active'
+import { contentMetaOf, getActiveContent, setActiveContent } from '@/content/active'
 import { setActivePlugins } from '@/plugins/active'
 import { PluginSupervisor } from '@/plugins/supervisor'
+import { loadServerConfig } from './config'
+import { appendAudit } from './audit'
+import { startAdminServer } from './admin/adminServer'
+import type { RunningAdminServer } from './admin/adminServer'
 
 const env = process.env
 // 航线距离口径：legacy（默认）/ v2（方案 C）
 setRouteMode(env.ROUTE_DISTANCE_MODE)
 
+const dataDir = resolve(env.DATA_DIR ?? 'data')
+// 联机配置：默认值 ← 环境变量 ← data/server-config.json（后台可改）
+const config = loadServerConfig(dataDir, env)
+
 // 插件包先于内容装配读取：allowlist 不仅要禁用代码，还要把未授权插件的
 // pack.json 数据排除在全局 ContentIndex 之外，避免其物品/配方/建筑继续影响官方房间。
-const pluginPolicy = parseServerPluginPolicy(env)
+const pluginPolicy = parseServerPluginPolicy(env, { disabledPlugins: config.get().disabledPlugins })
 const pluginAllowlist = pluginPolicy.allowlistIds
 const modsDir = resolve(env.CONTENT_DIR ?? 'mods')
 const allPluginPackages = readPluginDirectoryPackages(modsDir)
@@ -76,8 +87,26 @@ const disabledContentDirs = pluginPolicy.contentPolicy === 'strict'
       .map(pkg => pkg.dirName)
       .filter((name): name is string => Boolean(name))
   : []
-const excludedPackIds = [...new Set([...allowlistExcludedIds, ...disabledContentIds])]
-const excludedPackDirs = [...new Set([...allowlistExcludedDirs, ...disabledContentDirs])]
+// 后台按模组 ID / 目录名禁用内容包（重启生效）
+const adminDisabledMods = config.get().disabledMods
+const adminDisabledEntries = readModDirectoryEntries(modsDir).filter(
+  entry => adminDisabledMods.includes(entry.id) || adminDisabledMods.includes(entry.dirName)
+)
+const adminDisabledIds = [
+  ...allPluginPackages
+    .filter(pkg => adminDisabledMods.includes(pkg.manifest.id) || adminDisabledMods.includes(pkg.dirName ?? '') || (pkg.content ? adminDisabledMods.includes(pkg.content.manifest.id) : false))
+    .flatMap(pkg => [pkg.manifest.id, pkg.content?.manifest.id].filter((id): id is string => Boolean(id))),
+  ...adminDisabledEntries.map(entry => entry.id)
+]
+const adminDisabledDirs = [
+  ...allPluginPackages
+    .filter(pkg => adminDisabledMods.includes(pkg.manifest.id) || adminDisabledMods.includes(pkg.dirName ?? '') || (pkg.content ? adminDisabledMods.includes(pkg.content.manifest.id) : false))
+    .map(pkg => pkg.dirName)
+    .filter((name): name is string => Boolean(name)),
+  ...adminDisabledEntries.map(entry => entry.dirName)
+]
+const excludedPackIds = [...new Set([...allowlistExcludedIds, ...disabledContentIds, ...adminDisabledIds])]
+const excludedPackDirs = [...new Set([...allowlistExcludedDirs, ...disabledContentDirs, ...adminDisabledDirs])]
 
 // 内容包必须在任何游戏逻辑/存档读取之前装配。
 const loadedContent = loadServerContent({ contentDir: modsDir, excludePackIds: excludedPackIds, excludeDirs: excludedPackDirs })
@@ -99,7 +128,7 @@ const pluginSupervisor = await PluginSupervisor.create(pluginPackages, {
   content: loadedContent.index,
   gameVersion: '2.0.0',
   source: 'server',
-  safeMode: env.FACTORY_SAFE_MODE === '1',
+  safeMode: env.FACTORY_SAFE_MODE === '1' || config.get().safeMode,
   disabledPlugins: pluginPolicy.disabledPlugins,
   trust: pluginPolicy.trust,
   contentPolicy: pluginPolicy.contentPolicy,
@@ -129,20 +158,57 @@ const lanAddress = (): string => {
 }
 
 const port = num(env.PORT, 25122)
-const visibility = (env.VISIBILITY === 'full' ? 'full' : 'public') as VisibilityMode
+const visibility = config.get().visibility
 
 const running = await startServer({
   port,
   host: env.HOST ?? '0.0.0.0',
   staticDir: resolve(env.STATIC_DIR ?? 'docs'),
-  dataDir: resolve(env.DATA_DIR ?? 'data'),
+  dataDir,
   visibility,
-  gameSpeed: num(env.GAME_SPEED, 1),
-  locale: (env.LOCALE ?? 'zh-CN') as Locale,
-  commandRateLimit: num(env.COMMAND_RATE_LIMIT, 30),
-  tickMs: num(env.TICK_MS, 1000),
-  autosaveMs: num(env.AUTOSAVE_MS, 30_000)
+  gameSpeed: config.get().gameSpeed,
+  locale: config.get().locale,
+  commandRateLimit: config.get().commandRateLimit,
+  tickMs: config.get().tickMs,
+  autosaveMs: config.get().autosaveMs,
+  config,
+  audit: event => {
+    appendAudit(dataDir, 'system', event)
+  }
 })
+
+// ----------------------------- 独立后台管理 -----------------------------
+let admin: RunningAdminServer | null = null
+if (env.ADMIN_ENABLED !== '0') {
+  const adminPort = num(env.ADMIN_PORT, 25123)
+  if (adminPort === running.port) {
+    console.error(`[admin] ADMIN_PORT=${adminPort} 与游戏端口相同，已跳过后台启动；请换一个端口`)
+  } else {
+    try {
+      admin = await startAdminServer({
+        port: adminPort,
+        host: env.ADMIN_HOST ?? env.HOST ?? '0.0.0.0',
+        dataDir,
+        adminPassword: env.ADMIN_PASSWORD,
+        context: {
+          dataDir,
+          serverPort: running.port,
+          startedAt: Date.now(),
+          contentDir: modsDir,
+          room: running.room,
+          state: running.room.state,
+          config: running.config,
+          accounts: running.room.accounts,
+          content: () => contentMetaOf(getActiveContent()),
+          plugins: () => pluginSupervisor.diagnostics(),
+          pluginSimHash: () => pluginSupervisor.simHash
+        }
+      })
+    } catch (error) {
+      console.error('[admin] 后台管理启动失败（游戏服务不受影响）', error)
+    }
+  }
+}
 
 console.log('=======================================')
 console.log('Factorio Vue TS 联机服务已启动')
@@ -150,7 +216,15 @@ console.log(`本地访问:   http://localhost:${running.port}`)
 console.log(`局域网访问: http://${lanAddress()}:${running.port}`)
 console.log(`WebSocket:  ws://localhost:${running.port}/ws`)
 console.log(`健康检查:   http://localhost:${running.port}/health`)
-console.log(`可见性模式: ${visibility}`)
+console.log(`可见性模式: ${running.config.get().visibility}`)
+console.log(`注册模式:   ${running.config.get().registrationMode}（账号上限 ${running.config.get().maxAccounts || '不限'}）`)
+if (admin) {
+  console.log(`后台管理:   http://${env.ADMIN_HOST && env.ADMIN_HOST !== '0.0.0.0' ? env.ADMIN_HOST : lanAddress()}:${admin.port}/`)
+  if (admin.generatedPassword) {
+    console.log(`后台初始密码: ${admin.generatedPassword}`)
+    console.log('（首次部署默认密码；已写入 data/admin.json，请登录后立即修改，或用 ADMIN_PASSWORD 覆盖）')
+  }
+}
 console.log('=======================================')
 
 let shuttingDown = false
@@ -159,6 +233,7 @@ const shutdown = async (signal: string): Promise<void> => {
   shuttingDown = true
   console.log(`\n[server] 收到 ${signal}，正在保存并退出…`)
   try {
+    if (admin) await admin.close()
     await running.close()
   } finally {
     process.exit(0)

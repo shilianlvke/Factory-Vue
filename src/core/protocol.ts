@@ -29,8 +29,8 @@ export interface PluginHandshake {
   plugins: Array<{ id: string; version: string; codeHash: string; side: string }>
 }
 
-/** 协议版本：客户端与服务端不一致时拒绝连接（v6：插件 simHash 握手） */
-export const PROTOCOL_VERSION = 6
+/** 协议版本：客户端与服务端不一致时拒绝连接（v7：设备绑定账号 + 账号资料） */
+export const PROTOCOL_VERSION = 7
 
 /**
  * 可见性模式
@@ -38,6 +38,50 @@ export const PROTOCOL_VERSION = 6
  * - `public`：只下发公开字段（推荐，防止 F12 透视）
  */
 export type VisibilityMode = 'full' | 'public'
+
+/** 联机账号资料（服务端权威，随账号保存） */
+export interface AccountProfile {
+  bio: string
+  /** data:image/... 头像；空字符串表示未设置 */
+  avatarUrl: string
+}
+
+/** 账号绑定的设备摘要 */
+export interface AccountDeviceSummary {
+  id: string
+  label: string
+  boundAt: number
+  lastSeenAt: number
+  /** 是否是当前连接使用的设备 */
+  current: boolean
+}
+
+/** 账号管理界面可见的账号信息（不含密码哈希 / 令牌） */
+export interface AccountSummary {
+  id: string
+  name: string
+  role: 'player' | 'admin'
+  status: 'active' | 'disabled'
+  createdAt: number
+  lastSeenAt: number
+  /** 是否已设置密码；旧令牌账号可能为 false */
+  hasPassword: boolean
+  profile: AccountProfile
+  devices: AccountDeviceSummary[]
+}
+
+/** 公开服务器信息（登录页通过 HTTP 获取，不鉴权） */
+export interface ServerInfo {
+  protocolVersion: number
+  motd: string
+  registrationMode: 'open' | 'closed'
+  maxAccounts: number
+  maxDevicesPerAccount: number
+  allowDeviceSelfUnbind: boolean
+  content?: ContentHandshake
+  online: number
+  players: number
+}
 
 /** 公开玩家档案（排行榜、银河页展示用） */
 export interface PlayerPublicProfile {
@@ -49,6 +93,9 @@ export interface PlayerPublicProfile {
   online: boolean
   /** 最近一次离线/上线时间 */
   lastSeenAt?: number
+  /** 账号资料（可选，旧服务端不返回） */
+  bio?: string
+  avatarUrl?: string
   /** 工厂排行榜指标 */
   factory?: FactoryScore
 }
@@ -67,6 +114,15 @@ export interface HelloMessage {
   /** 重连令牌：服务端在 welcome 中下发 */
   token?: string
   locale?: Locale
+  /**
+   * 本机随机设备 ID（不含硬件指纹），用于「每台设备只绑定一个账号」。
+   * v7 起必填；缺失时服务端拒绝连接。
+   */
+  deviceId?: string
+  /** 设备展示名（如 Windows · Chrome），仅用于账号管理列表 */
+  deviceLabel?: string
+  /** 服务端首次绑定设备时下发的设备密钥，后续连接用于证明设备身份 */
+  deviceSecret?: string
   /** 当前客户端活动内容包的稳定哈希 */
   contentHash?: string
   /** 当前客户端已装配的内容包清单（用于不一致时给出可读提示） */
@@ -117,7 +173,32 @@ export interface FocusMessage {
   buildingId?: string
 }
 
-export type ClientMessage = HelloMessage | CommandMessage | PingMessage | PauseMessage | ResumeMessage | FocusMessage
+/**
+ * 账号管理请求（登录后可用）。
+ * 所有会改变账号状态的请求都必须带密码，避免令牌被盗后直接改密。
+ */
+export interface AccountRequestMessage {
+  t: 'account'
+  /** 请求序号；服务端原样回传，便于并发请求匹配 */
+  requestId?: string
+  action: 'get' | 'profile' | 'password' | 'unbind' | 'delete'
+  /** profile：新昵称 */
+  nickname?: string
+  /** profile：简介 */
+  bio?: string
+  /** profile：头像 data URL */
+  avatarUrl?: string
+  /** password：当前密码 */
+  current?: string
+  /** password：新密码 */
+  next?: string
+  /** password / unbind / delete：当前密码 */
+  password?: string
+  /** unbind：要解绑的设备 ID；省略表示当前设备 */
+  deviceId?: string
+}
+
+export type ClientMessage = HelloMessage | CommandMessage | PingMessage | PauseMessage | ResumeMessage | FocusMessage | AccountRequestMessage
 
 /* -------------------------------------------------------------------------- */
 /*                                    服务端                                   */
@@ -169,10 +250,37 @@ export interface WelcomeMessage {
   tick: number
   serverTime: number
   snapshot: WorldSnapshot
+  /** 账号信息（v7 起） */
+  account?: AccountSummary
+  /** 设备绑定结果（v7 起）：客户端必须持久化 secret */
+  device?: {
+    id: string
+    secret: string
+    /** 因设备上限被自动解绑的旧设备 */
+    replaced?: { id: string; label: string }
+  }
+  /** 服务端公告 */
+  motd?: string
   /** 服务端当前内容包清单；客户端应在进入世界前核对 */
   content?: ContentHandshake
   /** 服务端当前模拟插件清单 */
   plugins?: PluginHandshake
+}
+
+/** 账号管理结果 */
+export interface AccountResultMessage {
+  t: 'account'
+  requestId?: string
+  action: AccountRequestMessage['action']
+  ok: boolean
+  /** 失败码；成功时为空 */
+  error?: string
+  /** 成功提示（如「已解绑」） */
+  message?: string
+  /** 最新账号信息 */
+  account?: AccountSummary
+  /** 当前设备新的 secret（解绑/恢复后可能轮换） */
+  device?: { id: string; secret: string }
 }
 
 /** 从主菜单恢复时的全量快照（不重新认证、不换令牌） */
@@ -222,6 +330,7 @@ export type ServerMessage =
   | RejectMessage
   | PongMessage
   | ScanMessage
+  | AccountResultMessage
   | ErrorMessage
 
 /* -------------------------------------------------------------------------- */
@@ -262,9 +371,13 @@ export const collectVisiblePlanets = (world: World, viewer: Player): Record<stri
 }
 
 /** 公开玩家档案列表；onlineIds 由服务端会话列表提供 */
+/** 公开玩家档案的头像上限：超过则省略，避免多人大头像把补丁撑过 WebSocket 上限 */
+export const PUBLIC_AVATAR_MAX_CHARS = 16_000
+
 export const collectPlayerProfiles = (world: World, onlineIds?: readonly string[]): PlayerPublicProfile[] => {
   const onlineSet = new Set(onlineIds ?? [])
   return allPlayers(world).map(player => {
+    const avatar = player.profile?.avatarUrl
     return {
       id: player.id,
       name: player.name,
@@ -272,6 +385,8 @@ export const collectPlayerProfiles = (world: World, onlineIds?: readonly string[
       planetCount: player.planets.length,
       online: onlineSet.has(player.id),
       lastSeenAt: player.lastSeenAt,
+      bio: player.profile?.bio,
+      avatarUrl: avatar && avatar.length <= PUBLIC_AVATAR_MAX_CHARS ? avatar : undefined,
       factory: player.factory ? factoryScoreOf(player.factory) : undefined
     }
   })
@@ -289,6 +404,8 @@ const splitPlayer = (player: Player): { core: Record<string, unknown>; reports: 
   const reports: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(player)) {
     if (key === 'factory') continue
+    // 存档元信息只给服务端后台使用，不进入联机补丁 / 快照
+    if (key === 'saveMeta') continue
     if ((REPORT_KEYS as readonly string[]).includes(key)) {
       reports[key] = value
     } else {
@@ -310,6 +427,9 @@ export interface SnapshotOptions {
 export const buildSnapshot = (world: World, viewer: Player, options: SnapshotOptions = {}): WorldSnapshot => {
   const visibility = options.visibility ?? 'public'
   const visiblePlanets = collectVisiblePlanets(world, viewer)
+  const self = { ...viewer }
+  // 存档元信息只给服务端后台，不进入联机快照
+  delete self.saveMeta
 
   const planets: Record<string, Planet> = {}
   for (const [key, planet] of Object.entries(visiblePlanets)) {
@@ -319,7 +439,7 @@ export const buildSnapshot = (world: World, viewer: Player, options: SnapshotOpt
   return {
     tick: options.tick ?? 0,
     serverTime: options.now ?? Date.now(),
-    self: viewer,
+    self,
     planets,
     debrisFields: world.debrisFields,
     caravans: world.caravans?.map(caravan => ({

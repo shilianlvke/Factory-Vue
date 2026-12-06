@@ -3,27 +3,65 @@
  */
 import type { DebrisField, Planet, Player } from '@/types/game'
 import type { Locale } from '@/locales'
-import type { ContentHandshake } from '@/core/protocol'
+import type { AccountProfile, ContentHandshake } from '@/core/protocol'
 import { contentMetaOf, getActiveContent } from '@/content/active'
 import { sanitizeFactoryAccount } from '@/content/saveCompat'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
 import type { GlobalMarketState } from '@/logic/factory/globalMarket'
 import { getActivePlugins } from '@/plugins/active'
 
-/** 存档格式版本（v2：记录内容包哈希，可迁移 v1） */
-export const STATE_VERSION = 2
+/** 存档格式版本（v3：设备绑定账号 + 账号资料 + 每设备令牌） */
+export const STATE_VERSION = 3
 
-/** 账号（令牌用于断线重连，密码用于换设备登录） */
+/** 每个设备独立的重连令牌；换设备登录不会踢掉其它已绑定设备 */
+export interface AccountToken {
+  token: string
+  issuedAt: number
+  lastUsedAt: number
+}
+
+/**
+ * 账号。
+ *
+ * v3 起账号不再只靠昵称识别：设备绑定表 `ServerState.devices` 决定
+ * 「这台设备属于哪个账号」，账号本身可以绑定多台设备（上限由联机配置决定）。
+ */
 export interface Account {
   id: string
   name: string
-  token: string
+  /** 旧版单令牌（v2 及以前）；首次登录后迁移到 tokens[deviceId]，然后清空 */
+  token?: string
+  /** 设备 ID → 令牌（v3） */
+  tokens?: Record<string, AccountToken>
   locale: Locale
   createdAt: number
   lastSeenAt: number
   /** 密码哈希（scrypt）；老账号可能没有，只能靠令牌重连 */
   passwordHash?: string
   passwordSalt?: string
+  /** 联机账号资料（头像/简介）；昵称就是 name */
+  profile?: AccountProfile
+  status?: 'active' | 'disabled'
+  role?: 'player' | 'admin'
+  /** 连续登录失败次数 / 锁定截止时间 */
+  failedAttempts?: number
+  lockedUntil?: number
+  /** 最近一次登录使用的设备（诊断） */
+  lastDeviceId?: string
+}
+
+/** 设备 → 账号的独占绑定 */
+export interface DeviceBinding {
+  id: string
+  accountId: string
+  /** 展示名（Windows · Chrome），不参与身份判定 */
+  label: string
+  /** 服务端下发的设备密钥；客户端丢失时可用账号密码恢复 */
+  secret: string
+  boundAt: number
+  lastSeenAt: number
+  /** 最近一次连接地址，仅用于审计 */
+  lastAddress?: string
 }
 
 /** 服务端完整世界 */
@@ -33,6 +71,8 @@ export interface ServerState {
   gameSpeed: number
   locale: Locale
   accounts: Record<string, Account>
+  /** 设备绑定表；每台设备最多指向一个账号 */
+  devices: Record<string, DeviceBinding>
   players: Record<string, Player>
   /** 星球（key = galaxy:system:position），NPC 已下线后主要承载玩家前哨/星图记录 */
   planets: Record<string, Planet>
@@ -62,11 +102,67 @@ export const createState = (options: CreateStateOptions = {}): ServerState => {
     gameSpeed: options.gameSpeed ?? 1,
     locale,
     accounts: {},
+    devices: {},
     players: {},
     planets: {},
     debrisFields: {},
     content: options.content ?? contentMetaOf(getActiveContent()),
     lastTickAt: Date.now()
+  }
+}
+
+/** 账号资料默认值 */
+export const defaultAccountProfile = (): AccountProfile => ({ bio: '', avatarUrl: '' })
+
+/** 把旧账号补成 v3 结构（幂等） */
+export const normalizeAccount = (account: Account): Account => {
+  if (!account.tokens || typeof account.tokens !== 'object' || Array.isArray(account.tokens)) {
+    account.tokens = {}
+  } else {
+    for (const [deviceId, entry] of Object.entries(account.tokens)) {
+      if (!entry || typeof entry !== 'object' || typeof (entry as { token?: unknown }).token !== 'string') {
+        delete account.tokens[deviceId]
+      }
+    }
+  }
+  const rawProfile = (account.profile ?? {}) as Partial<AccountProfile>
+  account.profile = {
+    bio: typeof rawProfile.bio === 'string' ? rawProfile.bio : '',
+    avatarUrl: typeof rawProfile.avatarUrl === 'string' ? rawProfile.avatarUrl : ''
+  }
+  if (account.status !== 'disabled') account.status = 'active'
+  if (account.role !== 'admin') account.role = 'player'
+  return account
+}
+
+/**
+ * 迁移旧存档：补设备表、账号资料与玩家资料镜像。
+ * 旧账号没有设备绑定，第一次登录时由 AccountService 按密码/令牌补绑。
+ */
+export const migrateState = (state: ServerState): void => {
+  state.devices ??= {}
+  state.accounts ??= {}
+  for (const account of Object.values(state.accounts)) normalizeAccount(account)
+  // 清理指向不存在账号的孤儿设备绑定
+  for (const [deviceId, binding] of Object.entries(state.devices)) {
+    if (!binding || typeof binding !== 'object' || !state.accounts[binding.accountId]) {
+      delete state.devices[deviceId]
+      continue
+    }
+    binding.label = typeof binding.label === 'string' && binding.label ? binding.label : '未知设备'
+    binding.secret = typeof binding.secret === 'string' ? binding.secret : ''
+    binding.boundAt = typeof binding.boundAt === 'number' ? binding.boundAt : Date.now()
+    binding.lastSeenAt = typeof binding.lastSeenAt === 'number' ? binding.lastSeenAt : binding.boundAt
+  }
+  for (const player of Object.values(state.players)) {
+    const account = state.accounts[player.id]
+    if (account) {
+      player.name = account.name
+      account.profile ??= defaultAccountProfile()
+      player.profile = { ...account.profile }
+    } else {
+      player.profile ??= { bio: '', avatarUrl: '' }
+    }
   }
 }
 
@@ -86,16 +182,17 @@ export const parseState = (raw: string): ServerState | null => {
   try {
     const parsed = JSON.parse(raw) as ServerState
     if (!parsed || typeof parsed !== 'object') return null
-    if (parsed.version !== 1 && parsed.version !== STATE_VERSION) {
+    if (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== STATE_VERSION) {
       console.warn(`[state] 存档版本不匹配：${parsed.version} != ${STATE_VERSION}`)
       return null
     }
-    if (parsed.version === 1) {
-      console.log('[state] 迁移 v1 存档：补写内容包元数据')
+    if (parsed.version < STATE_VERSION) {
+      console.log(`[state] 迁移 v${parsed.version} 存档：补写设备绑定与账号资料`)
       parsed.version = STATE_VERSION
     }
     parsed.content ??= contentMetaOf(getActiveContent())
     parsed.accounts ??= {}
+    parsed.devices ??= {}
     parsed.players ??= {}
     parsed.planets ??= {}
     parsed.debrisFields ??= {}
@@ -107,6 +204,7 @@ export const parseState = (raw: string): ServerState | null => {
         if (player.factory.factory) getActivePlugins()?.restoreState(player.factory.factory)
       }
     }
+    migrateState(parsed)
     return parsed
   } catch (error) {
     console.error('[state] 存档解析失败', error)

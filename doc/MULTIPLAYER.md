@@ -28,11 +28,14 @@
 
 ```text
 server/
-  main.ts              CLI 入口：读取环境变量、启动、优雅退出
+  main.ts              CLI 入口：读取环境变量、启动游戏 + 独立后台、优雅退出
   app.ts               HTTP + WebSocket + tick 定时器 + 自动存档
   room.ts              Room：玩家、会话、命令队列、tick、补丁广播
-  state.ts             ServerState 定义、创建、序列化
-  persist.ts           原子写入 world.json 与 players/*.json
+  accounts.ts          账号领域服务：注册/登录/设备绑定/资料/密码/注销
+  config.ts            联机运行时配置（热配置 + 重启配置）
+  state.ts             ServerState v3 定义、创建、迁移、序列化
+  persist.ts           原子写入 world.json 与 players/*.json、备份/恢复
+  audit.ts             data/audit.log（JSONL）
   http.ts              静态资源、SPA 回退、目录穿越防护、/reset-sw
   auth.ts              scrypt 密码哈希与重连令牌
   contentNode.ts       服务端内容包装配
@@ -40,6 +43,10 @@ server/
   pluginPolicy.ts      信任 / allowlist / 内容策略解析
   pluginSandboxNode.ts Node Worker 沙箱
   pluginWorker.ts      插件 Worker 入口
+  admin/
+    adminAuth.ts       后台密码、Cookie 会话、CSRF、登录限流
+    adminServer.ts     后台 HTTP API 与安全头
+    adminUi.ts         单文件后台页面
 ```
 
 ## 3. tick 模型
@@ -63,39 +70,45 @@ server/
 - 重连时按最多 180 秒补算冻结期间的工厂产出；
 - 服务端停机后重启，最多补算 3 分钟，超过宽限不再追平。
 
-## 4. 账号与会话
+## 4. 账号、设备与会话
 
 - 账号首次登录使用昵称 + 密码注册；密码使用 Node 内置 `scrypt`，每个账号独立随机盐；
-- 登录成功后服务端下发 `token`，客户端可用令牌重连；
-- 换设备登录需要昵称 + 密码；
-- 玩家档案中的 `online` / `lastSeenAt` 由服务端会话实时维护，并通过补丁同步给其他玩家。
+- 每台设备持久化一个随机 `deviceId`，服务端 `devices` 表保证**一台设备只能绑定一个账号**；
+- 一个账号可绑定多台设备（默认上限 1）；达到上限时自动解绑最早设备，旧连接以 `device_replaced` 断开；
+- 每个设备有独立令牌；令牌重连保留原令牌，密码登录轮换该设备令牌；
+- 玩家档案中的 `online` / `lastSeenAt` 由服务端会话实时维护，并通过补丁同步给其他玩家；
+- 账号资料（昵称/头像/简介）以服务端为权威，登录后同步到 `Player.profile` 与本机资料缓存。
+
+完整设计见 [联机账号、设备绑定与后台管理](ACCOUNT_ADMIN.md)。
 
 ## 5. 协议
 
-协议版本：`PROTOCOL_VERSION = 6`。客户端与服务端版本不一致时直接断开。
+协议版本：`PROTOCOL_VERSION = 7`。客户端与服务端版本不一致时直接断开。
 
 ### 5.1 客户端 → 服务端
 
 | 消息 | 说明 |
 | --- | --- |
-| `hello` | 协议版本、昵称、密码或令牌、语言、`contentHash`、`simHash`、`uiHash` 与插件清单 |
+| `hello` | 协议版本、昵称、密码或令牌、`deviceId`、`deviceLabel`、`deviceSecret`、语言、`contentHash`、`simHash`、`uiHash` 与插件清单 |
 | `cmd` | `{ seq, command }`，服务端调用 `applyCommand` 二次校验 |
 | `ping` | 心跳 |
 | `pause` | 进入主菜单时暂停接收补丁 |
 | `resume` | 恢复接收补丁，服务端先回一份全量快照 |
 | `focus` | 声明当前打开的建筑，服务端只为该建筑下发槽位 progress |
+| `account` | 登录后的账号管理：`get / profile / password / unbind / delete` |
 
 ### 5.2 服务端 → 客户端
 
 | 消息 | 说明 |
 | --- | --- |
-| `welcome` | `playerId`、`token`、全量 `snapshot`、内容与插件握手信息 |
+| `welcome` | `playerId`、`token`、全量 `snapshot`、`account`、`device`、`motd`、内容与插件握手信息 |
 | `snapshot` | 从主菜单恢复时的全量快照（不重新认证、不换令牌） |
 | `patch` | 增量：自身字段、工厂路径增量、报告、可见星球、玩家档案、事件 |
 | `ack` / `reject` | 命令结果；`reject` 带可本地化的原因 |
 | `pong` | 心跳响应 |
 | `scan` | 传感器类命令的异步结果 |
-| `error` | 通用错误 |
+| `account` | 账号管理结果（按 `requestId` 匹配） |
+| `error` | 通用错误；认证失败以 `auth:<code>` 下发 |
 
 ### 5.3 握手校验
 
@@ -103,7 +116,8 @@ server/
 
 1. `protocolVersion`；
 2. `contentHash` 与服务端内容包清单；不一致时提示客户端缺少 / 多出的包；
-3. `simHash` 与模拟插件清单；不一致时提示缺少 / 多出插件或版本、代码哈希不一致。
+3. `simHash` 与模拟插件清单；不一致时提示缺少 / 多出插件或版本、代码哈希不一致；
+4. `deviceId` 与设备绑定表；设备已属于其它账号时返回 `auth:device_bound`。
 
 `uiHash` 仅用于 UI-only 插件，不阻塞进入服务器。运行期插件失败导致 `simHash` 变化时，服务端会断开旧客户端，让它们重新握手。
 
@@ -120,14 +134,19 @@ server/
 
 ```text
 data/
-  world.json             全局：账号、市场、星门、残骸、内容哈希
-  players/<id>.json      每个玩家一份：工厂、聊天等
+  world.json             全局：账号、设备绑定、市场、星门、残骸、内容哈希
+  players/<id>.json      每个玩家一份：工厂、聊天、saveMeta
+  server-config.json     后台可改的联机配置
+  admin.json             后台密码哈希
+  audit.log              审计日志（JSONL，2MB 轮转）
+  backups/<id>/          在线存档备份
 ```
 
 - 每 30 秒（`AUTOSAVE_MS`）自动落盘，退出时再存一次；
 - 只重写脏玩家分片，减少 IO；
 - 写入使用临时文件 + `rename`，避免写一半断电损坏；
 - 读取时合并全局文件与玩家分片，并兼容旧版内嵌玩家格式；
+- `saveMeta` 记录保存时间、`STATE_VERSION`、游戏版本、内容哈希与插件清单，后台据此判断模组匹配；
 - 内容哈希不一致时按当前内容包继续，并在控制台告警。
 
 ## 8. 全局市场、聊天与排行榜
@@ -145,15 +164,19 @@ data/
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `PORT` | `25122` | 监听端口 |
-| `HOST` | `0.0.0.0` | 监听地址 |
+| `PORT` | `25122` | 游戏监听端口 |
+| `HOST` | `0.0.0.0` | 游戏监听地址 |
+| `ADMIN_PORT` | `25123` | 后台管理端口 |
+| `ADMIN_HOST` | `HOST` | 后台监听地址 |
+| `ADMIN_ENABLED` | 开启 | `0` 关闭后台 |
+| `ADMIN_PASSWORD` | 空 | 后台密码；空则读取 `data/admin.json`，文件不存在时使用默认密码 `123456` |
 | `STATIC_DIR` | `docs` | 前端构建产物 |
 | `DATA_DIR` | `data` | 存档目录 |
 | `CONTENT_DIR` | `mods` | 内容包目录 |
 | `GAME_SPEED` | `1` | 游戏倍速 |
 | `VISIBILITY` | `public` | `public` / `full` |
-| `LOCALE` | `zh-CN` | 默认语言 |
 | `COMMAND_RATE_LIMIT` | `30` | 每秒每人命令上限 |
+| `MAX_ACCOUNT` | `0` | 账号总数上限，0 = 不限 |
 | `TICK_MS` | `1000` | tick 间隔 |
 | `AUTOSAVE_MS` | `30000` | 自动存档间隔 |
 | `FACTORY_PLUGIN_TRUST` | 有 allowlist 时 `required`，否则 `optional` | 插件信任模式 |
@@ -161,7 +184,7 @@ data/
 | `FACTORY_PLUGIN_CONTENT_POLICY` | `strict` | `strict` / `compat` 内容策略 |
 | `FACTORY_SAFE_MODE` | 空 | `1` 时只加载纯数据插件 |
 
-> `docker-compose.yml` 中仍保留 `NPC_COUNT`、`NEWBIE_PROTECTION_HOURS`、`MAX_ACCOUNT` 等旧变量；当前服务端已不使用它们。
+后台可改的 `data/server-config.json` 字段、热更新 / 重启边界见 [联机账号、设备绑定与后台管理](ACCOUNT_ADMIN.md) 第 9 节。
 
 ## 10. 反向代理
 
@@ -184,15 +207,21 @@ Lucky、SakuraFrp 等穿透工具同样需要开启 WebSocket，并保留 `/ws` 
 
 ```bash
 pnpm smoke:server
+pnpm smoke:account-admin
 pnpm smoke:plugin-server
 pnpm build:node-server && pnpm smoke:plugin-worker
 ```
 
 `smoke:server` 使用真实 WebSocket 客户端覆盖：健康检查、协议版本拒绝、双人登录、母星坐标不冲突、公开视图不泄露资源、命令接受 / 拒绝、增量补丁、令牌重连、存档重启恢复与在线人数。
 
+`smoke:account-admin` 覆盖：设备独占、同名密码换设备、资料同步、v2 存档迁移、后台登录 / CSRF、配置热更新、存档备份 / 重置 / 恢复、禁用账号。
+
 ## 12. 已知边界
 
 - 单进程运行，没有多节点分片或房间集群；
+- 设备 ID 是浏览器本地随机值，不是硬件指纹；清理站点数据后会变成新设备；
+- 同一账号同一时间只保留一个在线会话；多设备绑定用于登录与设备管理；
+- 后台默认监听所有网卡，公网部署必须改密码、限制来源或关闭后台；
 - 当前只维护 Web 端 + 飞牛 fnOS Docker 部署；Android、Electron、Go 服务端等旧形态已移除；
 - 旧舰队、PvP、军官、战斗模拟器与 NPC 外交不在联机玩法内；
 - 公网部署请自行完成 HTTPS/WSS、访问控制、备份与安全加固。

@@ -3,7 +3,7 @@
 # ============================================================
 #  All-in-one image: static frontend + Node game server (WebSocket)
 #  Build: docker build -t factorio-vue-ts .
-#  Run:   docker run -p 25122:25122 -v ./data:/app/data factorio-vue-ts
+#  Run:   docker run -p 25122:25122 -p 25123:25123 -v ./data:/app/data factorio-vue-ts
 # ============================================================
 
 # ---------- build stage ----------
@@ -32,6 +32,7 @@ ARG NPM_REGISTRY=https://registry.npmjs.org
 
 ENV NODE_ENV=production \
     PORT=25122 \
+    ADMIN_PORT=25123 \
     STATIC_DIR=/app/docs \
     DATA_DIR=/app/data
 
@@ -56,7 +57,7 @@ COPY --from=build /app/mods/example-arc-furnace ./mods/example-arc-furnace
 RUN mkdir -p /app/data
 VOLUME ["/app/data"]
 
-EXPOSE 25122
+EXPOSE 25122 25123
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD wget -qO- http://127.0.0.1:25122/health || exit 1

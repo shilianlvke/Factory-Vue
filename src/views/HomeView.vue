@@ -335,6 +335,27 @@
                         </span>
                       </p>
 
+                      <div
+                        v-if="netStore.serverInfo"
+                        class="rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-[10px] leading-relaxed text-muted-foreground"
+                      >
+                        <div v-if="netStore.serverInfo.motd" class="mb-1.5 text-foreground">
+                          “{{ netStore.serverInfo.motd }}”
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span
+                            class="rounded border px-1.5 py-0.5"
+                            :class="netStore.serverInfo.registrationMode === 'open'
+                              ? 'border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)]'
+                              : 'border-[var(--warn)]/40 bg-[var(--warn)]/10 text-[var(--warn)]'"
+                          >
+                            {{ netStore.serverInfo.registrationMode === 'open' ? t('online.registrationOpen') : t('online.registrationClosed') }}
+                          </span>
+                          <span>{{ t('online.serverPlayers', { online: netStore.serverInfo.online, players: netStore.serverInfo.players }) }}</span>
+                          <span class="opacity-70">{{ t('online.devicePolicy') }}</span>
+                        </div>
+                      </div>
+
                       <!-- 错误提示 -->
                       <div
                         v-if="errorText"
@@ -392,16 +413,28 @@
                     <div class="mt-5 space-y-2 rounded-xl border border-border/70 bg-muted/25 p-3 text-xs">
                       <div class="flex items-center justify-between gap-3">
                         <span class="text-muted-foreground">{{ t('online.player') }}</span>
-                        <span class="truncate font-medium">{{ netStore.name || netStore.playerId || '-' }}</span>
+                        <span class="truncate font-medium">{{ netStore.account?.name || netStore.name || netStore.playerId || '-' }}</span>
+                      </div>
+                      <div v-if="netStore.accountId" class="flex items-center justify-between gap-3">
+                        <span class="text-muted-foreground">{{ t('online.account.accountId') }}</span>
+                        <span class="truncate font-mono text-[10px]">{{ netStore.accountId }}</span>
                       </div>
                       <div class="flex items-center justify-between gap-3">
                         <span class="text-muted-foreground">{{ t('online.server') }}</span>
                         <span class="truncate font-mono text-[10px]">{{ netStore.serverUrl }}</span>
                       </div>
+                      <div v-if="netStore.account" class="flex items-center justify-between gap-3">
+                        <span class="text-muted-foreground">{{ t('online.account.devices') }}</span>
+                        <span class="tabular-nums">{{ netStore.account.devices.length }}</span>
+                      </div>
                       <div v-if="netStore.players.length" class="flex items-center justify-between gap-3">
                         <span class="text-muted-foreground">{{ t('online.players') }}</span>
                         <span class="tabular-nums">{{ netStore.playerCount }} / {{ netStore.totalPlayerCount }}</span>
                       </div>
+                    </div>
+
+                    <div v-if="netStore.deviceReplaced" class="mt-3 rounded-lg border border-[var(--warn)]/40 bg-[var(--warn)]/10 px-3 py-2 text-[11px] leading-relaxed text-[var(--warn)]">
+                      设备上限已满，旧设备「{{ netStore.deviceReplaced.label }}」已被自动解绑。
                     </div>
 
                     <div
@@ -430,6 +463,16 @@
                             class="ml-auto h-4 w-4 opacity-60 transition-transform group-hover:translate-x-0.5"
                           />
                         </span>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="lg"
+                        class="h-11 px-3"
+                        :title="t('online.moveToAccount')"
+                        :aria-label="t('online.moveToAccount')"
+                        @click="openAccountSettings"
+                      >
+                        <ShieldCheck class="h-4 w-4" />
                       </Button>
                       <Button
                         variant="outline"
@@ -512,6 +555,7 @@
   import { useRouter } from 'vue-router'
   import { hasLocalSave, useGameStore } from '@/stores/gameStore'
   import { defaultServerUrl, useNetStore } from '@/stores/netStore'
+  import { useUiStore } from '@/stores/uiStore'
   import { useI18n } from '@/composables/useI18n'
   import { describeNetError, describeNetStatus } from '@/net/messages'
   import { enterGameSession } from '@/core/gameSession'
@@ -560,6 +604,7 @@
   const router = useRouter()
   const gameStore = useGameStore()
   const netStore = useNetStore()
+  const ui = useUiStore()
   const { t } = useI18n()
   const defaultUrl = defaultServerUrl()
   const isDark = computed(() => gameStore.isDark === 'dark')
@@ -624,14 +669,18 @@
     cardRef.value?.style.setProperty('--spot-opacity', '0')
   }
 
+  let serverInfoTimer: number | undefined
+
   onBeforeUnmount(() => {
     if (pointerRaf) cancelAnimationFrame(pointerRaf)
+    if (serverInfoTimer) window.clearTimeout(serverInfoTimer)
   })
 
   onMounted(() => {
     // 从游戏内点「主菜单」回来时仍保持联机（暂停菜单），但清掉本机持久化令牌：
     // 当前页面还能直接「进入游戏」，刷新网页后必须重新输入密码。
     if (netStore.isOnline) netStore.forgetToken()
+    void netStore.loadServerInfo()
   })
 
   // 启动时不再自动联机；有上次登录过的账号则默认停在联机页，方便一键重连
@@ -662,7 +711,9 @@
   )
   const nameInvalid = computed(() => netStore.error === 'auth:name_taken')
   const passwordInvalid = computed(
-    () => netStore.error === 'auth:password_required' || netStore.error === 'auth:wrong_password'
+    () => netStore.error === 'auth:password_required'
+      || netStore.error === 'auth:wrong_password'
+      || netStore.error === 'auth:account_locked'
   )
 
   const modeTabs = computed(() => [
@@ -702,6 +753,8 @@
     () => netStore.serverUrl,
     () => {
       if (serverInvalid.value) netStore.error = ''
+      if (serverInfoTimer) window.clearTimeout(serverInfoTimer)
+      serverInfoTimer = window.setTimeout(() => { void netStore.loadServerInfo() }, 450)
     }
   )
   watch(
@@ -722,6 +775,10 @@
     if (focus) {
       void nextTick(() => document.getElementById(`mode-tab-${next}`)?.focus())
     }
+  }
+
+  function openAccountSettings(): void {
+    ui.openSettings('account')
   }
 
   function focusField(id: string) {

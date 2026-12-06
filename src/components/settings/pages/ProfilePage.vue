@@ -12,17 +12,26 @@
           {{ online ? '联机账号' : '本机身份' }}
         </span>
         <h3>{{ passportName }}</h3>
-        <p>{{ online ? '联机昵称由服务器账号管理；头像、简介与本机 ID 仅保存在此设备。' : '这台电脑上的本机资料，不上传，也不影响联机账号。' }}</p>
+        <p>{{ online ? '昵称、头像与简介由联机账号保存，对所有玩家可见；修改后会立即同步。' : '这台电脑上的本机资料，不上传，也不影响联机账号。' }}</p>
 
         <div class="sw-profile-id-line">
-          <span class="sw-profile-id-label">本机 ID</span>
-          <code>{{ profile.saved.userId }}</code>
+          <span class="sw-profile-id-label">{{ online ? '账号 ID' : '本机 ID' }}</span>
+          <code>{{ online ? (netStore.accountId || netStore.playerId || '—') : profile.saved.userId }}</code>
           <button type="button" class="sw-profile-copy" :disabled="copying" @click="copyId">
             <Check v-if="copied" />
             <Copy v-else />
             {{ copied ? '已复制' : '复制' }}
           </button>
         </div>
+        <div v-if="online" class="sw-profile-id-line">
+          <span class="sw-profile-id-label">本机 ID</span>
+          <code>{{ profile.saved.userId }}</code>
+          <span class="sw-profile-local-date">不上传，仅用于本机备份</span>
+        </div>
+        <button v-if="online" type="button" class="sw-profile-account-link" @click="openAccount">
+          <ShieldCheck />
+          设备绑定与密码
+        </button>
       </div>
 
       <div class="sw-profile-seal" aria-hidden="true">
@@ -34,13 +43,13 @@
     <div class="sw-profile-local-note">
       <span class="sw-profile-local-ic"><ShieldCheck /></span>
       <div class="sw-profile-local-copy">
-        <b>只在这台电脑上</b>
-        <span>昵称、简介与头像保存在本机；本机 ID 由随机值生成，不包含设备指纹，也不会上传到联机服务器。</span>
+        <b>{{ online ? '账号资料随账号保存' : '只在这台电脑上' }}</b>
+        <span>{{ online ? '头像与简介会随联机账号下发，换设备登录后仍然保留；本机 ID 由随机值生成，不包含设备指纹。' : '昵称、简介与头像保存在本机；本机 ID 由随机值生成，不包含设备指纹，也不会上传到联机服务器。' }}</span>
       </div>
       <span class="sw-profile-local-date">首次创建 {{ createdText }}</span>
     </div>
 
-    <SettingsCard title="资料" hint="昵称、简介与头像保存在本机；账户菜单会显示当前身份。">
+    <SettingsCard title="资料" :hint="online ? '头像与简介保存到联机账号；保存后立即对在线玩家生效。' : '昵称、简介与头像保存在本机；账户菜单会显示当前身份。'">
       <div class="sw-profile-form">
         <div class="sw-profile-field sw-profile-avatar-field">
           <div class="sw-profile-avatar-copy">
@@ -67,7 +76,6 @@
             <em>{{ nicknameCount }}/{{ PROFILE_NICKNAME_MAX }}</em>
           </span>
           <input
-            v-if="!online"
             class="sw-field sw-profile-input"
             :value="profile.draft.nickname"
             maxlength="24"
@@ -75,15 +83,8 @@
             placeholder="1–24 个字符"
             @input="onNicknameInput"
           />
-          <input
-            v-else
-            class="sw-field sw-profile-input"
-            :value="netStore.name"
-            disabled
-            aria-describedby="sw-profile-name-hint"
-          />
           <span id="sw-profile-name-hint" class="sw-profile-field-hint">
-            {{ online ? '联机昵称由联机账号决定；断开联机后可编辑本机昵称。' : '1–24 个字符，保存时同步到单机指挥官名。' }}
+            {{ online ? '联机昵称保存在账号中，修改后对所有玩家生效（1–24 个字符）。' : '1–24 个字符，保存时同步到单机指挥官名。' }}
           </span>
         </label>
 
@@ -109,10 +110,11 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onBeforeUnmount, ref } from 'vue'
+  import { computed, onBeforeUnmount, ref, watch } from 'vue'
   import { Check, Copy, ImagePlus, Loader2, ShieldCheck, Trash2 } from 'lucide-vue-next'
   import { toast } from 'vue-sonner'
   import { useNetStore } from '@/stores/netStore'
+  import { useUiStore } from '@/stores/uiStore'
   import {
     PROFILE_BIO_MAX,
     PROFILE_NICKNAME_MAX,
@@ -129,6 +131,7 @@
 
   const profile = useProfileStore()
   const netStore = useNetStore()
+  const ui = useUiStore()
 
   const fileInput = ref<HTMLInputElement | null>(null)
   const avatarBusy = ref(false)
@@ -142,12 +145,12 @@
 
   profile.init()
 
-  const online = computed(() => netStore.enabled)
+  const online = computed(() => Boolean(netStore.account))
   const passportName = computed(() => {
-    if (online.value) return profile.displayName
+    if (online.value) return netStore.account?.name || profile.displayName
     return profile.draft.nickname.trim() || profile.displayName
   })
-  const nicknameCount = computed(() => Array.from(online.value ? netStore.name : profile.draft.nickname).length)
+  const nicknameCount = computed(() => Array.from(profile.draft.nickname).length)
   const bioCount = computed(() => Array.from(profile.draft.bio).length)
   const avatarInitial = computed(() => {
     const name = passportName.value
@@ -158,6 +161,26 @@
     month: '2-digit',
     day: '2-digit'
   }))
+
+  // 登录/账号资料变化时，把服务端资料同步到编辑草稿；正在编辑时不覆盖
+  watch(
+    () => [
+      netStore.account?.id,
+      netStore.account?.name,
+      netStore.account?.profile.bio,
+      netStore.account?.profile.avatarUrl,
+      netStore.enabled
+    ] as const,
+    () => {
+      if (!netStore.enabled) return
+      profile.syncFromAccount()
+    },
+    { immediate: true }
+  )
+
+  function openAccount(): void {
+    ui.openSettings('account')
+  }
 
   function onNicknameInput(event: Event): void {
     profile.setDraftField('nickname', (event.target as HTMLInputElement).value)
@@ -195,15 +218,16 @@
   }
 
   async function copyId(): Promise<void> {
-    if (!profile.saved.userId || copying.value) return
+    const id = online.value ? (netStore.accountId || netStore.playerId) : profile.saved.userId
+    if (!id || copying.value) return
     copying.value = true
     try {
-      if (!await copyText(profile.saved.userId)) {
-        toast.error('复制失败，请手动选择本机 ID')
+      if (!await copyText(id)) {
+        toast.error('复制失败，请手动选择 ID')
         return
       }
       copied.value = true
-      toast.success('已复制本机 ID')
+      toast.success(online.value ? '已复制账号 ID' : '已复制本机 ID')
       if (copiedTimer) window.clearTimeout(copiedTimer)
       copiedTimer = window.setTimeout(() => { copied.value = false }, 1600)
     } finally {

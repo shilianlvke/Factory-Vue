@@ -11,11 +11,13 @@ import {
   Monitor,
   Palette,
   Plug,
+  ShieldCheck,
   UserRound
 } from 'lucide-vue-next'
 
 export type SettingsSectionId =
   | 'profile'
+  | 'account'
   | 'appearance'
   | 'background'
   | 'display'
@@ -41,10 +43,18 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
     id: 'profile',
     label: '个人资料',
-    hint: '本机身份、昵称、头像与简介。',
+    hint: '本机身份、昵称、头像与简介；联机时保存到账号。',
     group: '账户',
     icon: UserRound,
     keywords: '个人 资料 账户 本机 身份 昵称 头像 简介 用户 id 创建时间'
+  },
+  {
+    id: 'account',
+    label: '账号管理',
+    hint: '联机账号、设备绑定、密码与注销。',
+    group: '账户',
+    icon: ShieldCheck,
+    keywords: '账号 账号管理 设备 绑定 解绑 密码 注销 安全 令牌 登录 换设备'
   },
   {
     id: 'appearance',

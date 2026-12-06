@@ -23,8 +23,17 @@ import { setOnlineTransport } from '@/core/runtime'
 import { enterGameSession, leaveGameSession } from '@/core/gameSession'
 import type { EngineEvent } from '@/core/types'
 import type { CommandResult, GameCommand } from '@/core/commands'
-import type { PlayerPublicProfile, ScanMessage, ServerPatch, SnapshotMessage, WelcomeMessage } from '@/core/protocol'
+import type {
+  AccountSummary,
+  PlayerPublicProfile,
+  ScanMessage,
+  ServerInfo,
+  ServerPatch,
+  SnapshotMessage,
+  WelcomeMessage
+} from '@/core/protocol'
 import type { FleetMission, Player } from '@/types/game'
+import { clearDeviceSecret, getDeviceIdentity, getDeviceSecret, setDeviceSecret } from '@/net/deviceIdentity'
 
 /** 联机配置的独立存储键（与单机存档完全分开） */
 const NET_STORAGE_KEY = `${APP_ID}-online`
@@ -180,6 +189,19 @@ export const useNetStore = defineStore('net', {
       accountName: settings.accountName,
       /** 密码（只存在于内存，不落盘） */
       password: '',
+      /** 本机设备身份（不采集硬件指纹） */
+      deviceId: '',
+      deviceLabel: '',
+      /** 当前联机账号（服务端权威资料） */
+      accountId: '',
+      account: null as AccountSummary | null,
+      accountBusy: false,
+      accountError: '',
+      /** 因设备上限被自动解绑的旧设备（welcome 下发） */
+      deviceReplaced: null as { id: string; label: string } | null,
+      /** 登录页公开服务器信息 */
+      serverInfo: null as ServerInfo | null,
+      serverInfoError: '',
       status: 'idle' as NetStatus,
       playerId: '',
       error: '',
@@ -240,12 +262,20 @@ export const useNetStore = defineStore('net', {
      */
     init(): void {
       const settings = readSettings()
+      const identity = getDeviceIdentity()
       this.enabled = false
       this.status = 'idle'
       this.serverUrl = settings.serverUrl
       this.name = settings.name
       this.token = settings.token
       this.accountName = settings.accountName
+      this.deviceId = identity.id
+      this.deviceLabel = identity.label
+      this.account = null
+      this.accountId = ''
+      this.accountError = ''
+      this.serverInfo = null
+      this.serverInfoError = ''
       this.persist()
     },
 
@@ -268,8 +298,14 @@ export const useNetStore = defineStore('net', {
 
       this.enabled = true
       this.error = ''
+      this.accountError = ''
+      this.deviceReplaced = null
       this.status = 'connecting'
       this.persist()
+
+      const identity = getDeviceIdentity()
+      this.deviceId = identity.id
+      this.deviceLabel = identity.label
 
       const gameStore = useGameStore()
       const locale = gameStore.locale
@@ -286,6 +322,9 @@ export const useNetStore = defineStore('net', {
         password: this.password || undefined,
         locale,
         token: useToken,
+        deviceId: identity.id,
+        deviceLabel: identity.label,
+        deviceSecret: getDeviceSecret(url) || undefined,
         onStatus: (status, detail) => {
           this.status = status
           if (status === 'error' && detail) this.error = detail
@@ -294,6 +333,7 @@ export const useNetStore = defineStore('net', {
         onSnapshot: message => this.handleSnapshot(message),
         onPatch: message => this.handlePatch(message),
         onScan: message => this.handleScan(message),
+        onAccount: message => this.handleAccountResult(message),
         onReject: message => {
           if (message.reason) rejectHandler?.(message.reason)
           // 有扫描在等待时，拒绝意味着这次扫描不会再有结果（通常是重氢不足）
@@ -309,8 +349,8 @@ export const useNetStore = defineStore('net', {
         onError: message => {
           this.error = message
           errorHandler?.(message)
-          // 认证失败 / 被顶号时不要再无限重连，交给用户处理
-          if (message.startsWith('auth:') || message === 'session:replaced') {
+          // 认证失败 / 被顶号 / 账号状态变化时不要再无限重连，交给用户处理
+          if (message.startsWith('auth:') || message.startsWith('session:')) {
             client?.disconnect()
             client = null
             setOnlineTransport(null)
@@ -320,7 +360,19 @@ export const useNetStore = defineStore('net', {
               // 令牌已失效（例如服务器重置过世界），清掉避免下次仍用旧令牌重试
               this.token = ''
               this.accountName = ''
+              this.account = null
+              this.accountId = ''
+            } else {
+              // 顶号 / 设备解绑 / 账号禁用等：当前游戏会话已不再是权威连接。
+              // 存档被后台重置/删除/恢复时令牌仍然有效，保留令牌方便玩家手动重连。
+              this.account = null
+              this.accountId = ''
+              if (!message.startsWith('session:save_')) {
+                this.token = ''
+                this.accountName = ''
+              }
             }
+            leaveGameSession()
             this.persist()
           }
         }
@@ -381,8 +433,13 @@ export const useNetStore = defineStore('net', {
       this.players = []
       this.error = ''
       this.kicked = false
+      this.account = null
+      this.accountId = ''
+      this.accountError = ''
+      this.deviceReplaced = null
       // 退出登录：清除本机令牌与内存密码，下次必须重新输入密码。
-      // 保留 accountName，以便登录页提示「该昵称已在本设备登录过」。
+      // 保留 accountName，以便登录页提示「该昵称已在本设备登录过」；
+      // 设备绑定（deviceId + deviceSecret）保留，重新登录同账号时自动校验。
       this.token = ''
       this.password = ''
       this.persist()
@@ -408,6 +465,132 @@ export const useNetStore = defineStore('net', {
         token: this.token,
         accountName: this.accountName
       })
+    },
+
+    /* ----------------------------- 登录页公开信息 ----------------------------- */
+
+    /** 读取服务器公告 / 注册开关（不鉴权，失败静默） */
+    async loadServerInfo(): Promise<void> {
+      const raw = this.serverUrl.trim()
+      if (!/^wss?:\/\//.test(raw)) {
+        this.serverInfo = null
+        this.serverInfoError = ''
+        return
+      }
+      try {
+        const url = new URL(raw)
+        url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:'
+        url.pathname = '/api/server-info'
+        url.search = ''
+        url.hash = ''
+        const response = await fetch(url.toString(), { cache: 'no-store' })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        this.serverInfo = (await response.json()) as ServerInfo
+        this.serverInfoError = ''
+      } catch {
+        this.serverInfo = null
+        this.serverInfoError = 'unreachable'
+      }
+    },
+
+    /* -------------------------------- 账号管理 -------------------------------- */
+
+    async refreshAccount(): Promise<void> {
+      await this.performAccountRequest({ action: 'get' })
+    },
+
+    async updateAccountProfile(patch: {
+      nickname?: string
+      bio?: string
+      avatarUrl?: string
+    }): Promise<boolean> {
+      const result = await this.performAccountRequest({
+        action: 'profile',
+        nickname: patch.nickname,
+        bio: patch.bio,
+        avatarUrl: patch.avatarUrl
+      })
+      return Boolean(result?.ok)
+    },
+
+    async changeAccountPassword(current: string, next: string): Promise<boolean> {
+      const result = await this.performAccountRequest({ action: 'password', current, next })
+      return Boolean(result?.ok)
+    },
+
+    async unbindAccountDevice(deviceId: string, password: string): Promise<boolean> {
+      const isCurrent = !deviceId || deviceId === this.deviceId
+      const result = await this.performAccountRequest({ action: 'unbind', deviceId, password })
+      if (result?.ok && isCurrent) this.closeAccountSession()
+      return Boolean(result?.ok)
+    },
+
+    async deleteAccount(password: string): Promise<boolean> {
+      const result = await this.performAccountRequest({ action: 'delete', password })
+      if (result?.ok) this.closeAccountSession()
+      return Boolean(result?.ok)
+    },
+
+    /** 发送账号请求；失败时把错误码写入 accountError */
+    async performAccountRequest(
+      input: Parameters<OnlineClient['accountRequest']>[0]
+    ): Promise<{ ok: boolean; error?: string; message?: string } | null> {
+      if (!client || this.status !== 'online') {
+        this.accountError = 'not_connected'
+        return null
+      }
+      this.accountBusy = true
+      this.accountError = ''
+      try {
+        const result = await client.accountRequest(input)
+        this.handleAccountResult(result)
+        if (!result.ok) this.accountError = result.error ?? 'request_failed'
+        return { ok: result.ok, error: result.error, message: result.message }
+      } catch (error) {
+        this.accountError = error instanceof Error ? error.message : 'request_failed'
+        return null
+      } finally {
+        this.accountBusy = false
+      }
+    },
+
+    handleAccountResult(message: {
+      ok: boolean
+      error?: string
+      action?: string
+      account?: AccountSummary
+    }): void {
+      if (message.ok && message.account) {
+        this.account = message.account
+        this.accountId = message.account.id
+        this.name = message.account.name
+        this.accountName = message.account.name
+        this.persist()
+      }
+      if (!message.ok && message.error) {
+        this.accountError = message.error
+      }
+    },
+
+    /** 解绑当前设备 / 注销账号后，主动清理本地联机状态 */
+    closeAccountSession(): void {
+      client?.disconnect()
+      client = null
+      setOnlineTransport(null)
+      this.enabled = false
+      this.status = 'idle'
+      this.playerId = ''
+      this.players = []
+      this.account = null
+      this.accountId = ''
+      this.accountName = ''
+      this.token = ''
+      this.password = ''
+      this.error = ''
+      this.deviceReplaced = null
+      clearDeviceSecret(this.serverUrl.trim())
+      this.persist()
+      leaveGameSession()
     },
 
     /* --------------------------- 服务端消息处理 --------------------------- */
@@ -440,9 +623,15 @@ export const useNetStore = defineStore('net', {
       gameStore.currentPlanetId = currentPlanetId
       this.playerId = message.playerId
       this.token = message.token
+      // 账号是昵称/资料的权威来源；旧服务端没有 account 时退回快照里的玩家名
+      this.account = message.account ?? null
+      this.accountId = message.account?.id ?? message.playerId
+      this.deviceReplaced = message.device?.replaced ?? null
+      if (message.device?.secret) setDeviceSecret(this.serverUrl.trim(), message.device.secret)
+      this.accountError = ''
       // 记录令牌归属的账号名：服务端返回的玩家名就是账号名
-      this.accountName = message.snapshot.self.name
-      this.name = message.snapshot.self.name
+      this.accountName = message.account?.name ?? message.snapshot.self.name
+      this.name = this.accountName
       this.password = ''
       this.players = message.snapshot.players
       this.lastPatchAt = Date.now()

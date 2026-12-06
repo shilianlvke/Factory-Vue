@@ -57,7 +57,7 @@
                 <component :is="currentPage" />
               </div>
 
-              <footer v-if="currentMeta.id !== 'profile'" class="sw-foot">
+              <footer v-if="currentMeta.id !== 'profile' && currentMeta.id !== 'account'" class="sw-foot">
                 <div class="sw-dirty" :class="{ 'is-dirty': prefs.hasDirty }">
                   <span class="sw-dot" aria-hidden="true" />
                   <span>{{ dirtyText }}</span>
@@ -128,6 +128,7 @@
   import { NOTIFICATION_KEYS, usePrefsStore } from '@/stores/prefsStore'
   import { useProfileStore } from '@/stores/profileStore'
   import ProfilePage from '@/components/settings/pages/ProfilePage.vue'
+  import AccountPage from '@/components/settings/pages/AccountPage.vue'
   import AppearanceSettings from '@/components/settings/AppearanceSettings.vue'
   import BackgroundSettings from '@/features/background/BackgroundSettings.vue'
   import ShortcutsPage from '@/components/settings/pages/ShortcutsPage.vue'
@@ -151,6 +152,7 @@
 
   const PAGES: Record<SettingsSectionId, Component> = {
     profile: ProfilePage,
+    account: AccountPage,
     appearance: AppearanceSettings,
     background: BackgroundSettings,
     display: DisplayPage,
@@ -253,9 +255,9 @@
     }, 1800)
   }
 
-  function saveProfile(): void {
+  async function saveProfile(): Promise<void> {
     if (!profile.dirty) return
-    if (!profile.save()) return
+    if (!(await profile.save())) return
     savedFlash.value = true
     if (flashTimer) window.clearTimeout(flashTimer)
     flashTimer = window.setTimeout(() => {

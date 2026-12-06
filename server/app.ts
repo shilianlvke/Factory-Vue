@@ -22,6 +22,9 @@ import { createStaticHandler, sendJson } from './http'
 import { loadWorld, saveWorld } from './persist'
 import { createState } from './state'
 import type { ServerState } from './state'
+import { ServerConfigStore } from './config'
+import type { OnlineConfig } from './config'
+import type { AccountAuditEvent } from './accounts'
 
 export interface StartOptions {
   port?: number
@@ -41,22 +44,37 @@ export interface StartOptions {
   autosaveMs?: number
   /** 关闭静态资源服务（测试用） */
   serveStatic?: boolean
+  /** 联机运行时配置；不传时按上方选项构造内存配置 */
+  config?: ServerConfigStore
+  /** 账号审计（后台日志） */
+  audit?: (event: AccountAuditEvent) => void
 }
 
 export interface RunningServer {
   port: number
   room: Room
+  config: ServerConfigStore
   close: () => Promise<void>
 }
 
 export const startServer = async (options: StartOptions): Promise<RunningServer> => {
   const stateFile = options.dataDir ? join(options.dataDir, 'world.json') : null
 
+  const config = options.config ?? new ServerConfigStore({
+    gameSpeed: options.gameSpeed,
+    visibility: options.visibility,
+    locale: options.locale,
+    commandRateLimit: options.commandRateLimit,
+    tickMs: options.tickMs,
+    autosaveMs: options.autosaveMs
+  })
+  const initialConfig: OnlineConfig = { ...config.get() }
+
   let state: ServerState | null = stateFile ? loadWorld(stateFile) : null
   if (!state) {
     state = createState({
-      gameSpeed: options.gameSpeed,
-      locale: options.locale
+      gameSpeed: initialConfig.gameSpeed,
+      locale: initialConfig.locale
     })
     console.log('[server] 创建新世界：NPC 已按工厂版 §14.2 下线，星图地点由信号系统生成')
   } else {
@@ -66,14 +84,21 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       console.warn(`[content] 存档内容 hash=${state.content.hash} 与当前 hash=${activeContent.hash} 不一致，按当前内容包继续`)
     }
     state.content = activeContent
+    state.gameSpeed = initialConfig.gameSpeed
   }
 
   const room = new Room(state, {
-    visibility: options.visibility,
-    defaultLocale: options.locale,
-    commandRateLimit: options.commandRateLimit
+    visibility: initialConfig.visibility,
+    defaultLocale: initialConfig.locale,
+    commandRateLimit: initialConfig.commandRateLimit,
+    config: initialConfig,
+    dataDir: options.dataDir,
+    audit: options.audit
   })
   await room.settleServerRestart()
+
+  // 配置热更新：注册开关、人数/设备上限、倍速、可见性、限流、公告
+  const unsubscribeConfig = config.onChange(change => room.applyOnlineConfig(change.config))
 
   // 预加载默认语言（报告文案需要）
   await room.ensureTranslator(state.locale)
@@ -104,7 +129,31 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       return
     }
 
+    if (pathname === '/api/server-info') {
+      const cfg = config.get()
+      const body = JSON.stringify({
+        protocolVersion: PROTOCOL_VERSION,
+        motd: cfg.motd,
+        registrationMode: cfg.registrationMode,
+        maxAccounts: cfg.maxAccounts,
+        maxDevicesPerAccount: cfg.maxDevicesPerAccount,
+        allowDeviceSelfUnbind: cfg.allowDeviceSelfUnbind,
+        content: contentMetaOf(getActiveContent()),
+        online: room.onlineCount,
+        players: room.playerCount
+      })
+      res.statusCode = 200
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.setHeader('Content-Length', Buffer.byteLength(body))
+      // 登录页可能从其它源的静态站点访问，只开放只读公开信息
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(body)
+      return
+    }
+
     if (pathname === '/api/info') {
+      const cfg = config.get()
       sendJson(res, 200, {
         protocolVersion: PROTOCOL_VERSION,
         content: contentMetaOf(getActiveContent()),
@@ -112,6 +161,11 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         simHash: getActivePlugins()?.simHash,
         gameSpeed: state.gameSpeed,
         visibility: room.visibility,
+        locale: cfg.locale,
+        registrationMode: cfg.registrationMode,
+        maxAccounts: cfg.maxAccounts,
+        maxDevicesPerAccount: cfg.maxDevicesPerAccount,
+        motd: cfg.motd,
         players: room.playerCount,
         online: room.onlineCount
       })
@@ -222,7 +276,16 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
 
         try {
           const result = await room.join(
-            { name: message.name, password: message.password, token: message.token, locale: message.locale },
+            {
+              name: message.name,
+              password: message.password,
+              token: message.token,
+              locale: message.locale,
+              deviceId: message.deviceId,
+              deviceLabel: message.deviceLabel,
+              deviceSecret: message.deviceSecret,
+              address: request.socket.remoteAddress
+            },
             connection
           )
           if (!result.ok) {
@@ -235,10 +298,13 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             t: 'welcome',
             protocolVersion: PROTOCOL_VERSION,
             playerId: result.player.id,
-            token: result.account.token,
+            token: result.token,
             tick: room.tickCount,
             serverTime: Date.now(),
             snapshot: result.snapshot,
+            account: result.accountSummary,
+            device: result.device,
+            motd: config.get().motd,
             content: serverContent,
             plugins: serverPlugins
               ? { simHash: serverPlugins.simHash, uiHash: serverPlugins.uiHash, plugins: serverPlugins.simulationPlugins() }
@@ -252,7 +318,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         return
       }
 
-      // 已登录：命令 / 心跳 / 菜单暂停
+      // 已登录：命令 / 心跳 / 菜单暂停 / 账号管理
       if (message.t === 'cmd') {
         room.enqueueCommandFor(playerId, message.seq, message.command)
       } else if (message.t === 'ping') {
@@ -263,6 +329,15 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         room.resume(playerId)
       } else if (message.t === 'focus') {
         room.setFocus(playerId, message.buildingId)
+      } else if (message.t === 'account') {
+        const handled = room.handleAccountRequest(playerId, message)
+        connection.send(handled.result)
+        if (handled.disconnect) {
+          const closedPlayerId = playerId
+          playerId = null
+          room.leave(closedPlayerId, connection)
+          connection.close('account_closed')
+        }
       } else if (message.t === 'hello') {
         sendError('already joined')
       }
@@ -281,13 +356,13 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
   })
 
   // ----------------------------- tick 循环 -----------------------------
-  const tickMs = options.tickMs ?? 1000
+  const tickMs = options.tickMs ?? initialConfig.tickMs
   const tickTimer = setInterval(() => {
     room.tickOnce(Date.now()).catch(error => console.error('[server] tick 失败', error))
   }, tickMs)
 
   // ----------------------------- 自动存档 -----------------------------
-  const autosaveMs = options.autosaveMs ?? 30_000
+  const autosaveMs = options.autosaveMs ?? initialConfig.autosaveMs
   const saveTimer = stateFile
     ? setInterval(() => {
         if (!room.isDirty()) return
@@ -309,6 +384,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
   const port = typeof address === 'object' && address ? address.port : (options.port ?? 25122)
 
   const close = async (): Promise<void> => {
+    unsubscribeConfig()
     clearInterval(tickTimer)
     if (saveTimer) clearInterval(saveTimer)
     if (stateFile) saveWorld(stateFile, state)
@@ -323,5 +399,5 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 
-  return { port, room, close }
+  return { port, room, config, close }
 }

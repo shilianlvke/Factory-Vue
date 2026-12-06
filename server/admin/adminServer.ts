@@ -11,10 +11,8 @@
  */
 import http from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
 import type { ContentHandshake } from '@/core/protocol'
-import type { PluginDiagnostic, PluginManifest } from '@/plugins/schema'
+import type { PluginDiagnostic } from '@/plugins/schema'
 import type { ServerState } from '../state'
 import type { Room } from '../room'
 import type { ServerConfigStore } from '../config'
@@ -22,6 +20,7 @@ import { HOT_CONFIG_KEYS, RESTART_CONFIG_KEYS } from '../config'
 import type { OnlineConfig } from '../config'
 import type { AccountService } from '../accounts'
 import { appendAudit, readAudit } from '../audit'
+import { readModDirectoryEntries } from '../modCatalog'
 import {
   backupPlayerShard,
   listPlayerBackups,
@@ -135,66 +134,6 @@ const sanitizeId = (value: string): string => {
 
 const accountNameMap = (accounts: AccountService): Map<string, string> =>
   new Map(accounts.listAccounts().map(account => [account.id, account.name]))
-
-const readDirManifests = (dir: string): Array<{
-  dirName: string
-  kind: 'content' | 'plugin'
-  id: string
-  name: string
-  version: string
-  hasPack: boolean
-  hasPlugin: boolean
-}> => {
-  if (!existsSync(dir)) return []
-  const out: Array<{
-    dirName: string
-    kind: 'content' | 'plugin'
-    id: string
-    name: string
-    version: string
-    hasPack: boolean
-    hasPlugin: boolean
-  }> = []
-  const entries = readdirSync(dir)
-  for (const name of entries) {
-    const folder = join(dir, name)
-    if (!statSync(folder).isDirectory()) continue
-    let packId = ''
-    let packName = ''
-    let packVersion = '0.0.0'
-    let plugin: PluginManifest | null = null
-    const packFile = join(folder, 'pack.json')
-    if (existsSync(packFile)) {
-      try {
-        const pack = JSON.parse(readFileSync(packFile, 'utf8')) as { id?: string; name?: string; version?: string }
-        packId = pack.id ?? ''
-        packName = pack.name ?? packId
-        packVersion = pack.version ?? '0.0.0'
-      } catch {
-        // 坏包在插件诊断/启动日志里会体现
-      }
-    }
-    const manifestFile = join(folder, 'manifest.json')
-    if (existsSync(manifestFile)) {
-      try {
-        plugin = JSON.parse(readFileSync(manifestFile, 'utf8')) as PluginManifest
-      } catch {
-        plugin = null
-      }
-    }
-    const id = plugin?.id || packId || name
-    out.push({
-      dirName: name,
-      kind: plugin ? 'plugin' : 'content',
-      id,
-      name: plugin?.name || packName || name,
-      version: plugin?.version || packVersion,
-      hasPack: Boolean(packId),
-      hasPlugin: Boolean(plugin)
-    })
-  }
-  return out
-}
 
 const accountErrorStatus = (error: string): number => {
   if (error === 'not_found') return 404
@@ -554,6 +493,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           return
         }
         if (context.room.deviceOf(accountId) === deviceId) context.room.kick(accountId, 'device_unbound')
+        context.room.persistNow()
         appendAudit(options.dataDir, `admin:${address}`, {
           type: 'admin.device_unbind',
           accountId,
@@ -579,6 +519,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           return
         }
         if (status === 'disabled') context.room.kick(accountId, 'account_disabled')
+        context.room.persistNow()
         appendAudit(options.dataDir, `admin:${address}`, {
           type: status === 'disabled' ? 'admin.account_disable' : 'admin.account_enable',
           accountId,
@@ -603,6 +544,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           return
         }
         context.room.kick(accountId, 'password_reset')
+        context.room.persistNow()
         appendAudit(options.dataDir, `admin:${address}`, {
           type: 'admin.account_reset_password',
           accountId,
@@ -616,7 +558,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     // ------------------------------ 模组 ------------------------------
     if (pathname === '/api/mods' && method === 'GET') {
       const config = context.config.get()
-      const manifests = readDirManifests(context.contentDir)
+      const manifests = readModDirectoryEntries(context.contentDir)
       const plugins = context.plugins() ?? []
       const byId = new Map(plugins.map(plugin => [plugin.pluginId, plugin]))
       const packs = manifests.map(item => {

@@ -383,6 +383,8 @@ export class Room {
 
   private createPlayer(account: Account): Player {
     const player = gameLogic.initializePlayer(account.id, account.name)
+    // 账号资料是权威来源；新档（含删除存档后重建）也要带上头像/简介
+    player.profile = { ...(account.profile ?? { bio: '', avatarUrl: '' }) }
     player.lastSeenAt = Date.now()
     player.planets = [this.createHomePlanet(account)]
     player.points = 0
@@ -484,6 +486,8 @@ export class Room {
     this.dirty = true
     // 让其他在线玩家立即看到“某人上线”；若正在 tick，交给本轮末尾的 broadcast
     if (!this.ticking) this.broadcast(Date.now())
+    // 新账号 / 新设备绑定立即落盘，避免刚注册就宕机导致账号丢失
+    if (auth.isNew || auth.device.replaced) this.persistNow()
 
     return {
       ok: true,
@@ -547,30 +551,33 @@ export class Room {
           nickname: request.nickname,
           bio: request.bio,
           avatarUrl: request.avatarUrl
-        })
+        }, currentDeviceId)
         if (!updated.ok) return respond({ ok: false, error: updated.error })
         // 昵称 / 头像会进入公开玩家档案，立即广播
         this.dirty = true
         if (!this.ticking) this.broadcast(Date.now())
+        this.persistNow()
         return respond({ ok: true, account: updated.account, message: '资料已更新' })
       }
 
       case 'password': {
         const updated = this.accounts.changePassword(account.id, request.current ?? '', request.next ?? '', currentDeviceId)
         if (!updated.ok) return respond({ ok: false, error: updated.error })
+        this.persistNow()
         return respond({ ok: true, account: updated.account, message: '密码已更新' })
       }
 
       case 'unbind': {
         const target = request.deviceId || currentDeviceId
         if (!target) return respond({ ok: false, error: 'device_not_found' })
-        const updated = this.accounts.unbindDevice(account.id, target, request.password ?? '')
+        const updated = this.accounts.unbindDevice(account.id, target, request.password ?? '', {}, currentDeviceId)
         if (!updated.ok) return respond({ ok: false, error: updated.error })
         const disconnect = target === currentDeviceId
         if (!disconnect && session.deviceId === target) {
           this.sessions.delete(playerId)
           session.connection.close('device_unbound')
         }
+        this.persistNow()
         return {
           result: {
             t: 'account',
@@ -628,6 +635,7 @@ export class Room {
         session.connection.close('device_replaced')
       }
     }
+    if (removed.length > 0) this.persistNow()
   }
 
   /* ----------------------------- 后台存档管理 ----------------------------- */
@@ -709,6 +717,7 @@ export class Room {
       player.name = account.name
       player.profile = { ...(account.profile ?? { bio: '', avatarUrl: '' }) }
     }
+    if (player.factory?.factory) getActivePlugins()?.restoreState(player.factory.factory)
     this.state.players[player.id] = player
     this.dirtyPlayers.add(player.id)
     this.dirty = true

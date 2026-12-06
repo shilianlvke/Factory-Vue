@@ -113,6 +113,7 @@ export class OnlineClient {
       switch (message.t) {
         case 'welcome':
           this.token = message.token
+          if (message.device?.secret) this.options.deviceSecret = message.device.secret
           this.options.onStatus('online')
           this.options.onWelcome(message)
           // 如果重连发生在主菜单，握手完成后立刻恢复暂停状态
@@ -166,7 +167,10 @@ export class OnlineClient {
         'device_unbound',
         'account_closed',
         'account_disabled',
-        'password_reset'
+        'password_reset',
+        'save_reset',
+        'save_deleted',
+        'save_restored'
       ])
       if (stopReasons.has(event.reason)) {
         this.manuallyClosed = true
@@ -206,15 +210,17 @@ export class OnlineClient {
    */
   accountRequest(request: Omit<AccountRequestMessage, 't' | 'requestId'>, timeoutMs = 10_000): Promise<AccountResultMessage> {
     const requestId = `acc_${++this.accountSeq}_${Date.now().toString(36)}`
-    if (!this.send({ ...request, t: 'account', requestId })) {
-      return Promise.reject(new Error('not_connected'))
-    }
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.accountWaiters.delete(requestId)
         reject(new Error('account_timeout'))
       }, timeoutMs)
       this.accountWaiters.set(requestId, { resolve, timer })
+      if (!this.send({ ...request, t: 'account', requestId })) {
+        clearTimeout(timer)
+        this.accountWaiters.delete(requestId)
+        reject(new Error('not_connected'))
+      }
     })
   }
 

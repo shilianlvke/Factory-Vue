@@ -35,6 +35,7 @@ import { startServer } from './app'
 import { setRouteMode } from '@/config/routeMode'
 import { loadServerContent } from './contentNode'
 import { readPluginDirectoryPackages } from './pluginNode'
+import { readModDirectoryEntries } from './modCatalog'
 import { parseServerPluginPolicy } from './pluginPolicy'
 import { createNodeSandbox } from './pluginSandboxNode'
 import { contentMetaOf, getActiveContent, setActiveContent } from '@/content/active'
@@ -88,13 +89,22 @@ const disabledContentDirs = pluginPolicy.contentPolicy === 'strict'
   : []
 // 后台按模组 ID / 目录名禁用内容包（重启生效）
 const adminDisabledMods = config.get().disabledMods
-const adminDisabledIds = allPluginPackages
-  .filter(pkg => adminDisabledMods.includes(pkg.manifest.id) || adminDisabledMods.includes(pkg.dirName ?? '') || (pkg.content ? adminDisabledMods.includes(pkg.content.manifest.id) : false))
-  .flatMap(pkg => [pkg.manifest.id, pkg.content?.manifest.id].filter((id): id is string => Boolean(id)))
-const adminDisabledDirs = allPluginPackages
-  .filter(pkg => adminDisabledMods.includes(pkg.manifest.id) || adminDisabledMods.includes(pkg.dirName ?? '') || (pkg.content ? adminDisabledMods.includes(pkg.content.manifest.id) : false))
-  .map(pkg => pkg.dirName)
-  .filter((name): name is string => Boolean(name))
+const adminDisabledEntries = readModDirectoryEntries(modsDir).filter(
+  entry => adminDisabledMods.includes(entry.id) || adminDisabledMods.includes(entry.dirName)
+)
+const adminDisabledIds = [
+  ...allPluginPackages
+    .filter(pkg => adminDisabledMods.includes(pkg.manifest.id) || adminDisabledMods.includes(pkg.dirName ?? '') || (pkg.content ? adminDisabledMods.includes(pkg.content.manifest.id) : false))
+    .flatMap(pkg => [pkg.manifest.id, pkg.content?.manifest.id].filter((id): id is string => Boolean(id))),
+  ...adminDisabledEntries.map(entry => entry.id)
+]
+const adminDisabledDirs = [
+  ...allPluginPackages
+    .filter(pkg => adminDisabledMods.includes(pkg.manifest.id) || adminDisabledMods.includes(pkg.dirName ?? '') || (pkg.content ? adminDisabledMods.includes(pkg.content.manifest.id) : false))
+    .map(pkg => pkg.dirName)
+    .filter((name): name is string => Boolean(name)),
+  ...adminDisabledEntries.map(entry => entry.dirName)
+]
 const excludedPackIds = [...new Set([...allowlistExcludedIds, ...disabledContentIds, ...adminDisabledIds])]
 const excludedPackDirs = [...new Set([...allowlistExcludedDirs, ...disabledContentDirs, ...adminDisabledDirs])]
 

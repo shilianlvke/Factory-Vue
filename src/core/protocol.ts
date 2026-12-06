@@ -371,9 +371,13 @@ export const collectVisiblePlanets = (world: World, viewer: Player): Record<stri
 }
 
 /** 公开玩家档案列表；onlineIds 由服务端会话列表提供 */
+/** 公开玩家档案的头像上限：超过则省略，避免多人大头像把补丁撑过 WebSocket 上限 */
+export const PUBLIC_AVATAR_MAX_CHARS = 16_000
+
 export const collectPlayerProfiles = (world: World, onlineIds?: readonly string[]): PlayerPublicProfile[] => {
   const onlineSet = new Set(onlineIds ?? [])
   return allPlayers(world).map(player => {
+    const avatar = player.profile?.avatarUrl
     return {
       id: player.id,
       name: player.name,
@@ -382,7 +386,7 @@ export const collectPlayerProfiles = (world: World, onlineIds?: readonly string[
       online: onlineSet.has(player.id),
       lastSeenAt: player.lastSeenAt,
       bio: player.profile?.bio,
-      avatarUrl: player.profile?.avatarUrl,
+      avatarUrl: avatar && avatar.length <= PUBLIC_AVATAR_MAX_CHARS ? avatar : undefined,
       factory: player.factory ? factoryScoreOf(player.factory) : undefined
     }
   })
@@ -423,6 +427,9 @@ export interface SnapshotOptions {
 export const buildSnapshot = (world: World, viewer: Player, options: SnapshotOptions = {}): WorldSnapshot => {
   const visibility = options.visibility ?? 'public'
   const visiblePlanets = collectVisiblePlanets(world, viewer)
+  const self = { ...viewer }
+  // 存档元信息只给服务端后台，不进入联机快照
+  delete self.saveMeta
 
   const planets: Record<string, Planet> = {}
   for (const [key, planet] of Object.entries(visiblePlanets)) {
@@ -432,7 +439,7 @@ export const buildSnapshot = (world: World, viewer: Player, options: SnapshotOpt
   return {
     tick: options.tick ?? 0,
     serverTime: options.now ?? Date.now(),
-    self: viewer,
+    self,
     planets,
     debrisFields: world.debrisFields,
     caravans: world.caravans?.map(caravan => ({

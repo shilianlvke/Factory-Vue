@@ -362,7 +362,17 @@ export const useNetStore = defineStore('net', {
               this.accountName = ''
               this.account = null
               this.accountId = ''
+            } else {
+              // 顶号 / 设备解绑 / 账号禁用等：当前游戏会话已不再是权威连接。
+              // 存档被后台重置/删除/恢复时令牌仍然有效，保留令牌方便玩家手动重连。
+              this.account = null
+              this.accountId = ''
+              if (!message.startsWith('session:save_')) {
+                this.token = ''
+                this.accountName = ''
+              }
             }
+            leaveGameSession()
             this.persist()
           }
         }

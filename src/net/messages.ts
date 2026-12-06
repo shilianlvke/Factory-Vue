@@ -41,6 +41,12 @@ export const describeNetError = (raw: string | undefined | null, t: Translator, 
       return t('online.error.accountDisabled')
     case 'session:password_reset':
       return t('online.error.passwordReset')
+    case 'session:save_reset':
+      return t('online.error.saveReset')
+    case 'session:save_deleted':
+      return t('online.error.saveDeleted')
+    case 'session:save_restored':
+      return t('online.error.saveRestored')
     case 'connection_failed': {
       let isLocal = false
       try {

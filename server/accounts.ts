@@ -50,7 +50,6 @@ export type AccountActionError =
   | 'device_not_found'
   | 'self_unbind_disabled'
   | 'account_disabled'
-  | 'last_device'
 
 export interface AccountPolicy {
   registrationMode: 'open' | 'closed'
@@ -486,7 +485,7 @@ export class AccountService {
 
   /* ------------------------------- 账号资料 ------------------------------- */
 
-  updateProfile(accountId: string, patch: ProfilePatch): AccountActionResult {
+  updateProfile(accountId: string, patch: ProfilePatch, currentDeviceId?: string): AccountActionResult {
     const account = this.state.accounts[accountId]
     if (!account) return { ok: false, error: 'not_found' }
 
@@ -525,7 +524,7 @@ export class AccountService {
       accountId: account.id,
       accountName: account.name
     })
-    return { ok: true, account: this.summary(account) }
+    return { ok: true, account: this.summary(account, currentDeviceId) }
   }
 
   changePassword(accountId: string, current: string, next: string, currentDeviceId?: string): AccountActionResult {
@@ -558,7 +557,13 @@ export class AccountService {
     return { ok: true, account: this.summary(account, currentDeviceId) }
   }
 
-  unbindDevice(accountId: string, deviceId: string, password: string, options: { requirePassword?: boolean } = {}): AccountActionResult {
+  unbindDevice(
+    accountId: string,
+    deviceId: string,
+    password: string,
+    options: { requirePassword?: boolean } = {},
+    currentDeviceId?: string
+  ): AccountActionResult {
     const account = this.state.accounts[accountId]
     if (!account) return { ok: false, error: 'not_found' }
     if (!this.policy().allowDeviceSelfUnbind && options.requirePassword !== false) {
@@ -582,7 +587,7 @@ export class AccountService {
       deviceId,
       deviceLabel: binding.label
     })
-    return { ok: true, account: this.summary(account) }
+    return { ok: true, account: this.summary(account, currentDeviceId) }
   }
 
   /** 注销账号：返回被一并删除的玩家 ID，由 Room 清理世界数据 */

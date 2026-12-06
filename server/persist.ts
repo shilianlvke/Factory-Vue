@@ -65,11 +65,16 @@ export const loadWorld = (file: string): ServerState | null => {
     if (!parsed) return null
     const playersDir = join(dirname(file), 'players')
     const shards = loadPlayerShards(playersDir)
+    const shardIds = new Set(Object.keys(shards))
     // 新格式以分片为准；兼容旧 world.json 内嵌 players
     parsed.players = { ...(parsed.players ?? {}), ...shards }
     for (const player of Object.values(parsed.players)) {
       if (!player.factory) player.factory = createFactoryAccount()
-      else normalizeFactoryAccount(player.factory)
+      else {
+        normalizeFactoryAccount(player.factory)
+        // parseState 已恢复旧全局玩家；分片在 parseState 之后合并，只补充分片的插件状态
+        if (player.factory.factory && shardIds.has(player.id)) getActivePlugins()?.restoreState(player.factory.factory)
+      }
     }
     return parsed
   } catch (error) {
@@ -104,9 +109,14 @@ export const saveWorld = (file: string, state: ServerState, dirtyPlayerIds?: rea
     mkdirSync(playersDir, { recursive: true })
 
     const ids = dirtyPlayerIds ?? Object.keys(state.players)
+    const plugins = getActivePlugins()
     for (const id of ids) {
       const player = state.players[id]
-      if (player) stampPlayerSaveMeta(player)
+      if (player) {
+        // 玩家分片单独序列化，不能依赖 serializeState 的全局插件捕获
+        if (player.factory?.factory) plugins?.captureState(player.factory.factory)
+        stampPlayerSaveMeta(player)
+      }
     }
 
     const { players, ...global } = state
@@ -185,6 +195,8 @@ export const backupPlayerShard = (
 ): PlayerBackupMeta | null => {
   const player = livePlayer ?? readPlayerShard(dataDir, playerId)
   if (!player) return null
+  // 在线玩家备份前同步插件状态，避免备份丢失 WASM/行为插件数据
+  if (player.factory?.factory) getActivePlugins()?.captureState(player.factory.factory)
   const id = backupIdOf(playerId)
   const dir = join(backupsDir(dataDir), id)
   try {
@@ -227,7 +239,7 @@ export const listPlayerBackups = (dataDir: string, playerId: string): PlayerBack
 
 /** 读取备份中的玩家分片 */
 export const readPlayerBackup = (dataDir: string, backupId: string): Player | null => {
-  if (!/^[a-zA-Z0-9._-]{1,80}$/.test(backupId)) return null
+  if (!/^[a-zA-Z0-9._-]{1,80}$/.test(backupId) || backupId.includes('..') || backupId.startsWith('.')) return null
   const file = join(backupsDir(dataDir), backupId, 'player.json')
   if (!existsSync(file)) return null
   try {

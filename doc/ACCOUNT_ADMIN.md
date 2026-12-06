@@ -49,6 +49,7 @@ server/
   config.ts                联机运行时配置：默认值 ← 环境变量 ← data/server-config.json
   state.ts                 ServerState v3：Account.tokens / devices / profile
   persist.ts               分片存档 + saveMeta + 备份/恢复/删除
+  modCatalog.ts            mods/ 目录清单（内容包 / 插件 ID 与目录名）
   audit.ts                 data/audit.log（JSONL，2MB 轮转）
   room.ts                  Room：会话、命令、tick、补丁；调用 AccountService
   app.ts                   HTTP + /ws + /api/server-info + /api/info
@@ -219,6 +220,8 @@ interface PlayerSaveMeta {
 | 简介 | 0–80 字符，去除控制字符 |
 | 头像 | `data:image/(png|jpeg|jpg|webp);base64,...`，≤ 160,000 字符，客户端压缩到最长边 512px |
 
+公开玩家档案（排行榜 / 银河页）只携带 ≤ 16,000 字符的头像；更长的头像仍在账号页和个人资料页显示，但不会进入每秒补丁，避免多人大头像超过 WebSocket 消息上限。`Player.saveMeta` 只在服务端和后台使用，不进入联机快照 / 补丁。
+
 ### 6.2 关联链路
 
 ```text
@@ -285,7 +288,7 @@ ProfilePage 编辑
 
 账号操作错误：
 
-`not_found`、`wrong_password`、`password_required`、`password_too_short`、`password_too_long`、`name_taken`、`name_invalid`、`bio_too_long`、`avatar_invalid`、`avatar_too_large`、`device_not_found`、`self_unbind_disabled`、`last_device`、`account_disabled`。
+`not_found`、`wrong_password`、`password_required`、`password_too_short`、`password_too_long`、`name_taken`、`name_invalid`、`bio_too_long`、`avatar_invalid`、`avatar_too_large`、`device_not_found`、`self_unbind_disabled`、`account_disabled`。
 
 会话关闭原因：
 
@@ -336,15 +339,17 @@ ProfilePage 编辑
 | GET | `/api/audit?limit=200` | 审计日志 |
 | POST | `/api/admin-password` | 修改后台密码（会使所有后台会话失效） |
 
+后台对账号（解绑 / 启停 / 重置密码 / 注销）和存档（备份后会修改数据的操作）完成变更后会调用 `Room.persistNow()`，不等待下一次自动存档。
+
 ### 8.4 存档备份布局
 
 ```text
-data/backups/<playerId>/
-  <timestamp>-<reason>.json    # 玩家分片
-  <timestamp>-<reason>.meta.json
+data/backups/<backupId>/
+  player.json                  # 玩家分片
+  meta.json                    # { id, playerId, playerName, createdAt, reason, sizeBytes }
 ```
 
-`reason`：`manual`、`before_reset`、`before_restore`、`before_delete`、`before_account_delete`。
+`backupId` 形如 `<YYYYMMDDHHMMSS>-<playerId>-<random>`；`reason`：`manual`、`before_reset`、`before_restore`、`before_delete`、`before_account_delete`。列表按 `meta.playerId` 过滤，不依赖目录名。
 
 ## 9. 配置项
 
@@ -432,6 +437,10 @@ pnpm check:i18n
 pnpm build:node-server
 pnpm smoke:server
 pnpm smoke:account-admin
+pnpm smoke:content
+pnpm smoke:plugin-server
+pnpm smoke:persistence
+pnpm smoke:plugin-content
 ```
 
 验收点：

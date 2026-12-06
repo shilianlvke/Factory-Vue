@@ -79,7 +79,12 @@ void (async () => {
   const profile = useProfileStore(pinia)
   profile.init()
   watch(
-    () => [netStore.account?.id, netStore.account?.name] as const,
+    () => [
+      netStore.account?.id,
+      netStore.account?.name,
+      netStore.account?.profile.bio,
+      netStore.account?.profile.avatarUrl
+    ] as const,
     () => {
       if (!netStore.enabled || !netStore.account) return
       profile.syncFromAccount()

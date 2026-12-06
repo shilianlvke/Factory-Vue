@@ -72,7 +72,7 @@
   ui.initMedia()
 
   const pageClass = computed(() => {
-    if (route.path === '/base' || route.path === '/galaxy') {
+    if (route.path === '/base' || route.path === '/galaxy' || route.path === '/overview') {
       return 'app-page-scroll app-page-scroll--flush app-page-scroll--contain'
     }
     if (route.path === '/') return 'app-page-scroll app-page-scroll--flush'

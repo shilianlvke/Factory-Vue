@@ -83,6 +83,9 @@ const excludedPackDirs = [...new Set([...allowlistExcludedDirs, ...disabledConte
 const loadedContent = loadServerContent({ contentDir: modsDir, excludePackIds: excludedPackIds, excludeDirs: excludedPackDirs })
 setActiveContent(loadedContent.index)
 console.log(`[content] 已加载内容包：${loadedContent.packs.map(pack => `${pack.id}@${pack.version}`).join(', ')}（hash=${loadedContent.index.hash}）`)
+if (loadedContent.packs.length === 1) {
+  console.warn('[content] 未发现 mods/ 内容包，服务端只加载了 core；客户端安装插件后会出现 content mismatch')
+}
 if (excludedPackIds.length > 0) {
   console.log(`[content] 已排除插件内容：${excludedPackIds.join(', ')}（allowlist/disabled，content=${pluginPolicy.contentPolicy}）`)
 }

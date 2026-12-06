@@ -49,6 +49,9 @@ RUN --mount=type=cache,target=/root/.pnpm-store \
 
 COPY --from=build /app/server-dist ./server-dist
 COPY --from=build /app/docs ./docs
+# 内置示例插件既提供客户端 zip，也提供服务端 mods/ 内容包；
+# 缺少 mods/ 时服务端只加载 core，客户端会因多出 example-arc-furnace 被拒绝。
+COPY --from=build /app/mods ./mods
 
 RUN mkdir -p /app/data
 VOLUME ["/app/data"]

@@ -161,6 +161,7 @@ http://<NAS IP>:25122/reset-sw
 |---|---|
 | 拉取 `noskyman:latest` 超时 | 确认使用的是当前 `docker-compose.yml`（只有 `image:`，无 `build:`），并先 `docker load` |
 | `open Dockerfile: no such file` | 该错误只会在强制构建时出现；源码部署请使用完整仓库并运行 `./deploy-fnos.sh` |
+| 进入游戏提示 `content mismatch（客户端多出: example-arc-furnace）` | 镜像内缺少 `mods/` 内置内容包，服务端只加载了 core。使用包含 `COPY --from=build /app/mods ./mods` 的最新 Dockerfile 重新构建：`./deploy-fnos.sh --update --china --force --tree "ReworkCore"`；并用 `docker compose logs` 确认 `[content] 已加载内容包` 包含 `example@1.0.0` 与 `example-arc-furnace@1.0.0` |
 | 页面能开但进不了游戏 | 检查 25122 端口和 WebSocket 转发 |
 | 打开是旧版本 | 访问 `/reset-sw` 清理 Service Worker 缓存 |
 | 存档丢失 | 检查 `./data` 挂载路径是否变化 |

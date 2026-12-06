@@ -4,8 +4,6 @@
     ref="deckRef"
     class="overview-deck"
     :style="deckStyle"
-    @pointermove="handlePointerMove"
-    @pointerleave="resetParallax"
   >
     <div class="deck-ambient" aria-hidden="true">
       <span class="deck-nebula deck-nebula--accent" />
@@ -55,7 +53,7 @@
       </div>
     </header>
 
-    <div ref="stageRef" class="deck-stage">
+    <div class="deck-stage">
       <span class="stage-axis stage-axis--x" aria-hidden="true" />
       <span class="stage-axis stage-axis--y" aria-hidden="true" />
       <span class="stage-corner stage-corner--tl" aria-hidden="true" />
@@ -66,7 +64,7 @@
       <span class="comet comet--one" aria-hidden="true" />
       <span class="comet comet--two" aria-hidden="true" />
 
-      <div class="planet-core" :style="parallaxStyle">
+      <div class="planet-core">
         <span class="planet-aura" aria-hidden="true" />
 
         <div class="planet-orbits planet-orbits--back" aria-hidden="true">
@@ -632,36 +630,6 @@
     return labels.length > 2 ? `${head} · +${labels.length - 2}` : head
   })
 
-  // 造物主视角：仅对星体做轻微视差，信息面板保持稳定
-  const stageRef = ref<HTMLElement | null>(null)
-  const parallax = ref({ x: 0, y: 0 })
-  let driftFrame = 0
-  const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-  function handlePointerMove(event: PointerEvent): void {
-    if (reduceMotion || !stageRef.value) return
-    const rect = stageRef.value.getBoundingClientRect()
-    if (!rect.width || !rect.height) return
-    const offsetX = (event.clientX - rect.left) / rect.width - 0.5
-    const offsetY = (event.clientY - rect.top) / rect.height - 0.5
-    cancelAnimationFrame(driftFrame)
-    driftFrame = requestAnimationFrame(() => {
-      parallax.value = { x: offsetX * 12, y: offsetY * 8 }
-    })
-  }
-
-  function resetParallax(): void {
-    cancelAnimationFrame(driftFrame)
-    parallax.value = { x: 0, y: 0 }
-  }
-
-  onUnmounted(() => cancelAnimationFrame(driftFrame))
-
-  const parallaxStyle = computed(() => ({
-    '--drift-x': `${parallax.value.x.toFixed(2)}px`,
-    '--drift-y': `${parallax.value.y.toFixed(2)}px`
-  }))
-
   const deckStyle = computed(
     () =>
       ({
@@ -1199,9 +1167,8 @@
     width: var(--core-size);
     height: var(--core-size);
     place-items: center;
-    transform: translate(-50%, -50%) translate3d(var(--drift-x, 0), var(--drift-y, 0), 0);
+    transform: translate(-50%, -50%);
     pointer-events: none;
-    will-change: transform;
   }
 
   .planet-aura {

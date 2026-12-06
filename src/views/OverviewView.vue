@@ -1,6 +1,7 @@
 <template>
   <section
     v-if="planet"
+    ref="deckRef"
     class="overview-deck"
     :style="deckStyle"
     @pointermove="handlePointerMove"
@@ -27,26 +28,28 @@
           <div class="deck-sub">
             <span>{{ biome }}</span>
             <span class="sep" aria-hidden="true" />
-            <span class="mono">{{ coords }}</span>
-            <span class="sep" aria-hidden="true" />
             <span>第 {{ cycle }} 周目</span>
           </div>
         </div>
       </div>
 
-      <div class="deck-chips">
-        <span class="deck-chip" :class="{ 'is-paused': isPaused }">
-          <i class="chip-dot" aria-hidden="true" />{{ isPaused ? '基座已暂停' : '基座运行中' }}
-        </span>
-        <span class="deck-chip deck-chip--day">
-          <Sun v-if="!isNight" />
-          <Moon v-else />
-          {{ dayLabel }}
-        </span>
+      <div class="deck-actions">
         <span class="deck-chip deck-chip--accent">
           <ShieldCheck />
-          观测权限 · 造物主
+          造物主视角
         </span>
+        <button
+          type="button"
+          class="deck-fullscreen"
+          :aria-label="isFullscreen ? '退出全屏展示' : '全屏挂机展示'"
+          :aria-pressed="isFullscreen"
+          :title="isFullscreen ? '退出全屏展示' : '全屏挂机展示'"
+          @click="toggleFullscreen"
+        >
+          <Minimize2 v-if="isFullscreen" />
+          <Maximize2 v-else />
+          <span>{{ isFullscreen ? '退出全屏' : '全屏' }}</span>
+        </button>
       </div>
     </header>
 
@@ -64,16 +67,12 @@
       <div class="planet-core" :style="parallaxStyle">
         <span class="planet-aura" aria-hidden="true" />
 
-        <div class="planet-orbits" aria-hidden="true">
+        <div class="planet-orbits planet-orbits--back" aria-hidden="true">
           <span class="orbit orbit--outer">
             <span class="satellite satellite--dot" />
-            <span class="satellite satellite--moon">
-              <PlanetOrb :visual="moonVisual" size="xs" />
-            </span>
           </span>
           <span class="orbit orbit--mid">
             <span class="satellite satellite--dot satellite--late" />
-            <span class="satellite satellite--spark" />
           </span>
           <span class="orbit orbit--inner" />
           <span class="orbit orbit--halo" />
@@ -94,8 +93,19 @@
           <span class="planet-tick planet-tick--w" aria-hidden="true" />
         </div>
 
+        <div class="planet-orbits planet-orbits--front" aria-hidden="true">
+          <span class="orbit orbit--outer orbit--ghost">
+            <span class="satellite satellite--moon">
+              <PlanetOrb :visual="moonVisual" size="xs" />
+            </span>
+          </span>
+          <span class="orbit orbit--mid orbit--ghost">
+            <span class="satellite satellite--spark" />
+          </span>
+        </div>
+
         <div class="planet-caption">
-          <span class="caption-kicker">HOME WORLD · {{ biome }}</span>
+          <span class="caption-kicker">HOME WORLD</span>
           <span class="caption-name">{{ planet.name }}</span>
         </div>
 
@@ -113,23 +123,23 @@
           <div class="min-w-0">
             <span class="pod-overline">归属状态</span>
             <strong class="pod-title">{{ ownershipLabel }}</strong>
-            <span class="pod-sub">{{ planet.name }} · {{ biome }}</span>
+            <span class="pod-sub">{{ territoryLabel }}</span>
           </div>
           <span class="pod-seal"><Crown /></span>
         </div>
         <p class="pod-flavor">{{ planetVisual.description }}</p>
         <dl class="pod-rows">
           <div>
-            <dt>领主</dt>
-            <dd>{{ commanderName }}</dd>
-          </div>
-          <div>
             <dt>星域坐标</dt>
             <dd class="mono">{{ coords }}</dd>
           </div>
           <div>
             <dt>殖民前哨</dt>
-            <dd><b class="mono">{{ store.outposts.length }}</b> 座</dd>
+            <dd><b class="mono">{{ outpostCount }}</b> 座</dd>
+          </div>
+          <div>
+            <dt>航线运力</dt>
+            <dd class="mono">{{ routeCapacityLabel }}</dd>
           </div>
         </dl>
       </article>
@@ -154,18 +164,13 @@
         <p class="pod-flavor">指挥链路稳定，母星全域同步。</p>
         <div class="pod-grid">
           <div>
-            <span>任职</span>
-            <b class="mono">第 {{ gameDay }} 天</b>
-          </div>
-          <div>
             <span>成就</span>
             <b class="mono">{{ achievementCount }}/{{ achievementTotal }}</b>
           </div>
-        </div>
-        <div class="cmdr-access">
-          <ShieldCheck />
-          权限认证 · 已通过
-          <span class="mono">LEVEL ∞</span>
+          <div>
+            <span>权限</span>
+            <b class="mono">LEVEL ∞</b>
+          </div>
         </div>
       </article>
 
@@ -175,18 +180,18 @@
           <span class="pod-kicker"><Cpu />TECH MATRIX</span>
           <span class="pod-index mono">03</span>
         </header>
-        <div class="pod-big">
-          <strong class="mono">{{ techCount }}</strong>
-          <span class="pod-big-total mono">/ {{ techTotal }}</span>
-          <span class="pod-big-label">项科技完成</span>
+        <div class="pod-big pod-big--research">
+          <strong class="research-name" :title="researchName">{{ researchName }}</strong>
+          <span class="pod-big-total mono">{{ researchPercentLabel }}</span>
+          <span class="pod-big-label">当前研究</span>
         </div>
         <div class="pod-track">
-          <i :style="{ width: `${techPercent}%` }" />
+          <i :style="{ width: `${researchPercentValue}%` }" />
         </div>
         <dl class="pod-rows pod-rows--tight">
           <div>
-            <dt>当前研究</dt>
-            <dd class="truncate">{{ researchLabel }}</dd>
+            <dt>研究设施</dt>
+            <dd><b class="mono">{{ labCount }}</b> 座</dd>
           </div>
           <div>
             <dt>科技层级</dt>
@@ -206,22 +211,14 @@
           <span class="pod-index mono">04</span>
         </header>
         <div class="pod-big">
-          <strong class="mono">{{ formatPower(powerUsed) }}</strong>
-          <span class="pod-big-total mono">/ {{ formatPower(powerInstalled) }}</span>
-          <span class="pod-big-label">电网负载</span>
+          <strong class="mono">{{ storageUsedLabel }}</strong>
+          <span class="pod-big-total mono">/ {{ storageLabel }}</span>
+          <span class="pod-big-label">仓储占用</span>
         </div>
-        <div class="pod-track pod-track--power">
-          <i :style="{ width: `${powerRatio}%` }" />
+        <div class="pod-track pod-track--storage">
+          <i :style="{ width: `${storagePercent}%` }" />
         </div>
         <div class="pod-grid">
-          <div>
-            <span>建筑</span>
-            <b class="mono">{{ runningCount }}/{{ buildingCount }}</b>
-          </div>
-          <div>
-            <span>仓储</span>
-            <b class="mono">{{ storageLabel }}</b>
-          </div>
           <div>
             <span>星币</span>
             <b class="mono">{{ creditLabel }}</b>
@@ -229,6 +226,14 @@
           <div>
             <span>暗物质</span>
             <b class="mono">{{ darkMatterLabel }}</b>
+          </div>
+          <div>
+            <span>运行建筑</span>
+            <b class="mono">{{ runningCount }}/{{ buildingCount }}</b>
+          </div>
+          <div>
+            <span>供电余量</span>
+            <b class="mono">{{ powerHeadroomLabel }}</b>
           </div>
         </div>
         <div class="pod-materials">
@@ -298,10 +303,10 @@
     Crown,
     Gift,
     Globe2,
-    Moon,
+    Maximize2,
+    Minimize2,
     Orbit,
     ShieldCheck,
-    Sun,
     Target,
     UserRound
   } from 'lucide-vue-next'
@@ -309,7 +314,7 @@
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import PlanetOrb from '@/components/galaxy/PlanetOrb.vue'
   import { getVisualById, visualForPlanet } from '@/config/planetVisuals'
-  import { ACHIEVEMENTS, BUILDINGS, CAMPAIGN_QUESTS, DAY_SECONDS, MATERIALS, NIGHT_SECONDS, TECH_MAP } from '@/content/gameContent'
+  import { ACHIEVEMENTS, BUILDINGS, CAMPAIGN_QUESTS, MATERIALS, TECH_MAP } from '@/content/gameContent'
   import { goalProgress, isGoalMet, questStatus, type QuestStatus } from '@/logic/factory/campaign'
   import { storageCap } from '@/logic/factory/engine'
   import { useFactoryStore } from '@/stores/factoryStore'
@@ -335,16 +340,6 @@
   })
 
   const cycle = computed(() => store.cycle.cycle)
-  const isPaused = computed(() => gameStore.isPaused)
-  const gameDay = computed(() => Math.floor(store.lastTickAt / DAY_SECONDS) + 1)
-  const isNight = computed(() => store.lastTickAt % DAY_SECONDS >= DAY_SECONDS - NIGHT_SECONDS)
-  const dayLabel = computed(() => {
-    const phase = ((store.lastTickAt % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS
-    const totalMinutes = Math.floor((phase / DAY_SECONDS) * 24 * 60)
-    const hours = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0')
-    const minutes = String(totalMinutes % 60).padStart(2, '0')
-    return `第 ${gameDay.value} 天 ${hours}:${minutes}`
-  })
 
   const commanderName = computed(() => profile.displayName)
   const commanderInitial = computed(() => Array.from(commanderName.value)[0]?.toUpperCase() ?? '指')
@@ -353,6 +348,11 @@
     const owner = planet.value?.ownerId
     if (!owner || owner === gameStore.player.id) return '直属领地'
     return '外部占领'
+  })
+  const territoryLabel = computed(() => {
+    const owner = planet.value?.ownerId
+    if (owner && owner !== gameStore.player.id) return '外部占领区'
+    return planet.value?.id === homePlanetId.value ? '首都领地' : '殖民领地'
   })
 
   const powerStats = computed(() => store.factory.powerStats)
@@ -368,9 +368,7 @@
       (powerStats.value?.solar?.used ?? 0) +
       (powerStats.value?.nuclear?.used ?? 0)
   )
-  const powerRatio = computed(() =>
-    powerInstalled.value > 0 ? Math.min(100, (powerUsed.value / powerInstalled.value) * 100) : 0
-  )
+  const powerHeadroomLabel = computed(() => formatPower(Math.max(0, powerInstalled.value - powerUsed.value)))
   function formatPower(value: number): string {
     if (value >= 1000) {
       const mw = value / 1000
@@ -382,18 +380,24 @@
   const buildingCount = computed(() => store.factory.buildings.length)
   const runningCount = computed(() => store.factory.buildings.filter(building => building.enabled).length)
   const storageLabel = computed(() => formatNumber(storageCap(store.factory)))
+  const storageUsed = computed(() =>
+    Object.values(store.factory.stock).reduce((sum, amount) => sum + (amount ?? 0), 0)
+  )
+  const storageUsedLabel = computed(() => formatNumber(storageUsed.value))
+  const storagePercent = computed(() => {
+    const cap = storageCap(store.factory)
+    return cap > 0 ? Math.min(100, (storageUsed.value / cap) * 100) : 0
+  })
   const creditLabel = computed(() => formatNumber(store.market.credit))
   const darkMatterLabel = computed(() => formatNumber(store.darkMatter))
 
-  const techCount = computed(() => store.factory.techs.length)
-  const techTotal = computed(() => Object.keys(TECH_MAP).length)
-  const techPercent = computed(() => (techTotal.value > 0 ? (techCount.value / techTotal.value) * 100 : 0))
   const maxTechLayer = computed(() =>
     store.factory.techs.reduce((max, id) => Math.max(max, TECH_MAP[id]?.layer ?? 0), 0)
   )
   const infiniteLevels = computed(() =>
     Object.values(store.factory.infiniteResearch ?? {}).reduce((sum, level) => sum + (level ?? 0), 0)
   )
+  const labCount = computed(() => store.factory.buildings.filter(building => building.type === 'lab').length)
   const activeResearch = computed(() => {
     for (const building of store.factory.buildings) {
       if (building.type !== 'lab') continue
@@ -407,8 +411,10 @@
     }
     return null
   })
-  const researchLabel = computed(() =>
-    activeResearch.value ? `${activeResearch.value.name} ${activeResearch.value.percent.toFixed(0)}%` : '未立项'
+  const researchName = computed(() => activeResearch.value?.name ?? '未立项')
+  const researchPercentValue = computed(() => activeResearch.value?.percent ?? 0)
+  const researchPercentLabel = computed(() =>
+    activeResearch.value ? `${activeResearch.value.percent.toFixed(0)}%` : '待启动'
   )
   const SUIT_NAME: Record<SuitTier, string> = {
     basic: '基础工程服',
@@ -429,14 +435,51 @@
   const waveClears = computed(() => Object.values(store.wave.clearCounts).reduce((sum, count) => sum + (count ?? 0), 0))
   const achievementCount = computed(() => store.achievements.length)
   const achievementTotal = ACHIEVEMENTS.length
+  const outpostCount = computed(() => store.outposts.length)
+  const routeCapacityLabel = computed(() => {
+    const capacity = store.outposts.reduce((sum, outpost) => sum + (outpost.cargo ?? 0), 0)
+    return `${formatNumber(capacity)} 单位`
+  })
 
   const telemetry = computed(() => [
     { label: '舰船池', value: String(shipsTotal.value) },
     { label: '累计清波', value: String(waveClears.value) },
     { label: '火箭发射', value: String(store.cycle.launchCount) },
-    { label: '前哨站', value: String(store.outposts.length) },
-    { label: '成就', value: `${achievementCount.value}/${achievementTotal}` }
+    { label: '市场费率', value: `${(store.feeRate * 100).toFixed(0)}%` }
   ])
+
+  // 全屏挂机：以总览甲板为全屏元素，自动隐藏外层壳层，适合当作屏保展示。
+  const deckRef = ref<HTMLElement | null>(null)
+  const isFullscreen = ref(false)
+  function syncFullscreen(): void {
+    isFullscreen.value = !!deckRef.value && document.fullscreenElement === deckRef.value
+  }
+  function handleFullscreenKey(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || document.fullscreenElement !== deckRef.value) return
+    event.preventDefault()
+    void document.exitFullscreen().catch(() => toast.error('退出全屏失败，请点击右上角按钮'))
+  }
+  async function toggleFullscreen(): Promise<void> {
+    const deck = deckRef.value
+    if (!deck) return
+    if (document.fullscreenElement === deck) {
+      try {
+        await document.exitFullscreen()
+      } catch {
+        toast.error('退出全屏失败，请按 Esc 重试')
+      }
+      return
+    }
+    if (!deck.requestFullscreen) {
+      toast.error('当前环境不支持全屏展示')
+      return
+    }
+    try {
+      await deck.requestFullscreen()
+    } catch {
+      toast.error('无法进入全屏，请检查浏览器权限')
+    }
+  }
 
   // 产能窗口不是响应式对象，用秒级刷新驱动任务进度
   const refresh = ref(0)
@@ -445,9 +488,17 @@
     refreshTimer = setInterval(() => {
       refresh.value += 1
     }, 1000)
+    document.addEventListener('fullscreenchange', syncFullscreen)
+    document.addEventListener('keydown', handleFullscreenKey)
+    syncFullscreen()
   })
   onUnmounted(() => {
     if (refreshTimer) clearInterval(refreshTimer)
+    document.removeEventListener('fullscreenchange', syncFullscreen)
+    document.removeEventListener('keydown', handleFullscreenKey)
+    if (document.fullscreenElement === deckRef.value) {
+      void document.exitFullscreen().catch(() => {})
+    }
   })
 
   const claimed = computed(() => new Set(store.campaignClaimed))
@@ -659,7 +710,27 @@
     color: var(--text-1);
   }
 
-  /* ===== 氛围层 ===== */
+  /* 全屏挂机时填满屏幕，作为屏保展示；按 Esc 或右上角按钮退出。 */
+  .overview-deck:fullscreen {
+    width: 100vw;
+    height: 100vh;
+    padding: clamp(16px, 2.2vh, 30px) clamp(20px, 2.8vw, 52px);
+    background: transparent;
+  }
+
+  .overview-deck:fullscreen .planet-core {
+    --planet-size: clamp(220px, 48vmin, 560px);
+  }
+
+  .overview-deck:fullscreen .pod {
+    width: clamp(220px, 20vw, 340px);
+  }
+
+  .overview-deck:fullscreen .deck-copy h1 {
+    font-size: clamp(26px, 2.4vw, 42px);
+  }
+
+  /* 与星系页一致的透明底：只保留低强度色调与暗角，让全局壁纸/纯色背景透出来。 */
   .deck-ambient {
     position: absolute;
     inset: 0;
@@ -671,10 +742,29 @@
       radial-gradient(760px 620px at 92% 92%, color-mix(in srgb, var(--planet-secondary) 11%, transparent), transparent 62%),
       linear-gradient(
         180deg,
-        color-mix(in srgb, var(--window-solid) 92%, transparent),
-        var(--window-solid) 46%,
-        color-mix(in srgb, var(--window-solid) 96%, transparent)
+        color-mix(in srgb, var(--window-solid) 68%, transparent),
+        color-mix(in srgb, var(--window-solid) 42%, transparent) 48%,
+        color-mix(in srgb, var(--window-solid) 78%, transparent)
       );
+  }
+
+  html[data-material='on'][data-plugin-bg='image'] .deck-ambient,
+  html[data-material='on'][data-plugin-bg='slideshow'] .deck-ambient {
+    -webkit-backdrop-filter: blur(18px) saturate(1.08);
+    backdrop-filter: blur(18px) saturate(1.08);
+  }
+
+  /* 纯色背景给氛围层带一点底色，避免界面与用户选色完全脱节。 */
+  html[data-plugin-bg='solid'] .deck-ambient::before {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--plugin-bg-color, var(--window-solid)) 14%, transparent),
+      transparent 58%
+    );
+    content: '';
+    pointer-events: none;
   }
 
   html[data-theme='light'] .deck-ambient {
@@ -682,7 +772,12 @@
       radial-gradient(1200px 820px at 50% 42%, color-mix(in srgb, var(--planet-accent) 16%, transparent), transparent 62%),
       radial-gradient(900px 700px at 8% 4%, color-mix(in oklab, var(--accent) 18%, transparent), transparent 60%),
       radial-gradient(760px 620px at 92% 92%, color-mix(in srgb, var(--planet-secondary) 16%, transparent), transparent 62%),
-      linear-gradient(180deg, #eef4fb, #e9f1f9 46%, #edf3fa);
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, #e8f1fc 72%, transparent),
+        color-mix(in srgb, #f3f7fc 46%, transparent) 48%,
+        color-mix(in srgb, #e7eef8 78%, transparent)
+      );
   }
 
   html[data-theme='light'] .overview-deck {
@@ -695,7 +790,8 @@
     color: #566a82;
   }
 
-  html[data-theme='light'] .deck-chip {
+  html[data-theme='light'] .deck-chip,
+  html[data-theme='light'] .deck-fullscreen {
     border-color: rgba(35, 63, 92, 0.18);
     background: rgba(255, 255, 255, 0.68);
     color: #3f536b;
@@ -885,7 +981,7 @@
     opacity: 0.8;
   }
 
-  .deck-chips {
+  .deck-actions {
     display: flex;
     flex: none;
     flex-wrap: wrap;
@@ -917,19 +1013,6 @@
     color: var(--text-3);
   }
 
-  .chip-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--success);
-    box-shadow: 0 0 9px color-mix(in srgb, var(--success) 80%, transparent);
-  }
-
-  .deck-chip.is-paused .chip-dot {
-    background: var(--warn);
-    box-shadow: 0 0 9px color-mix(in srgb, var(--warn) 80%, transparent);
-  }
-
   .deck-chip--accent {
     border-color: color-mix(in srgb, var(--planet-accent) 38%, var(--line));
     color: color-mix(in oklab, var(--planet-accent) 64%, var(--text-1));
@@ -937,6 +1020,48 @@
 
   .deck-chip--accent svg {
     color: color-mix(in oklab, var(--planet-accent) 70%, var(--text-2));
+  }
+
+  .deck-fullscreen {
+    display: inline-flex;
+    min-height: 30px;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid color-mix(in srgb, var(--planet-accent) 34%, var(--line));
+    border-radius: 999px;
+    padding: 0 10px;
+    background: color-mix(in srgb, var(--surface-solid) 54%, transparent);
+    box-shadow: 0 10px 26px -22px rgba(0, 0, 0, 0.7);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    -webkit-backdrop-filter: blur(14px) saturate(1.08);
+    backdrop-filter: blur(14px) saturate(1.08);
+    transition:
+      border-color 160ms ease,
+      background 160ms ease,
+      color 160ms ease;
+  }
+
+  .deck-fullscreen:hover {
+    border-color: color-mix(in srgb, var(--planet-accent) 58%, var(--line));
+    background: color-mix(in srgb, var(--planet-accent) 14%, var(--surface-solid));
+    color: var(--text-1);
+  }
+
+  .deck-fullscreen:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--planet-accent) 72%, transparent);
+    outline-offset: 2px;
+  }
+
+  .deck-fullscreen svg {
+    width: 14px;
+    height: 14px;
+    color: color-mix(in oklab, var(--planet-accent) 78%, var(--text-2));
   }
 
   /* ===== 中央舞台 ===== */
@@ -1047,14 +1172,16 @@
   }
 
   .comet--one {
-    top: 16%;
+    top: 38%;
     left: -14%;
+    z-index: 4;
     animation: comet-cross 13s linear -2s infinite;
   }
 
   .comet--two {
     right: -12%;
-    bottom: 26%;
+    bottom: 22%;
+    z-index: 1;
     width: clamp(60px, 8vw, 110px);
     transform: rotate(196deg);
     animation: comet-cross-reverse 17s linear -9s infinite;
@@ -1095,6 +1222,15 @@
   .planet-orbits {
     position: absolute;
     inset: 0;
+    pointer-events: none;
+  }
+
+  .planet-orbits--back {
+    z-index: 1;
+  }
+
+  .planet-orbits--front {
+    z-index: 4;
   }
 
   .orbit {
@@ -1132,6 +1268,11 @@
     border: 1px solid color-mix(in srgb, var(--planet-accent) 9%, transparent);
     box-shadow: 0 0 40px color-mix(in srgb, var(--planet-accent) 8%, transparent);
     transform: translate(-50%, -50%) rotate(-16deg) scaleY(0.36);
+  }
+
+  .orbit--ghost {
+    border-color: transparent;
+    box-shadow: none;
   }
 
   .satellite {
@@ -1355,15 +1496,50 @@
     background:
       linear-gradient(
         165deg,
-        color-mix(in srgb, var(--surface-solid) 64%, transparent),
-        color-mix(in srgb, var(--surface-solid) 38%, transparent)
+        color-mix(in srgb, var(--surface-solid) 72%, transparent),
+        color-mix(in srgb, var(--surface-solid) 46%, transparent)
       );
     box-shadow:
       0 26px 64px -40px rgba(0, 0, 0, 0.85),
       inset 0 1px 0 color-mix(in srgb, var(--planet-accent) 16%, transparent);
     -webkit-backdrop-filter: blur(18px) saturate(1.1);
     backdrop-filter: blur(18px) saturate(1.1);
+    isolation: isolate;
+    animation: pod-breathe 10s ease-in-out infinite alternate;
     transition: border-color 200ms var(--ease), box-shadow 200ms var(--ease), transform 200ms var(--ease);
+  }
+
+  .pod--registry {
+    animation-delay: -1.4s;
+  }
+
+  .pod--commander {
+    animation-delay: -4.2s;
+  }
+
+  .pod--tech {
+    animation-delay: -7s;
+  }
+
+  .pod--systems {
+    animation-delay: -8.6s;
+  }
+
+  .pod::after {
+    position: absolute;
+    inset: -12px;
+    z-index: -1;
+    border-radius: 22px;
+    background: radial-gradient(
+      64% 82% at 50% 50%,
+      color-mix(in srgb, var(--planet-accent) 18%, transparent),
+      transparent 74%
+    );
+    content: '';
+    filter: blur(12px);
+    opacity: 0.3;
+    pointer-events: none;
+    animation: pod-glow 10s ease-in-out infinite alternate;
   }
 
   .pod::before {
@@ -1694,29 +1870,6 @@
     line-height: 1.3;
   }
 
-  .cmdr-access {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    border-top: 1px dashed color-mix(in srgb, var(--line) 76%, transparent);
-    padding-top: 7px;
-    color: color-mix(in oklab, var(--planet-accent) 68%, var(--text-1));
-    font-size: 9.5px;
-    letter-spacing: 0.06em;
-  }
-
-  .cmdr-access svg {
-    width: 12px;
-    height: 12px;
-  }
-
-  .cmdr-access .mono {
-    margin-left: auto;
-    color: var(--text-3);
-    font-size: 8.5px;
-    letter-spacing: 0.1em;
-  }
-
   /* 大数值 */
   .pod-big {
     display: flex;
@@ -1731,6 +1884,16 @@
     font-weight: 680;
     letter-spacing: -0.02em;
     line-height: 1;
+  }
+
+  .pod-big .research-name {
+    max-width: 68%;
+    overflow: hidden;
+    font-size: clamp(18px, 1.55vw, 22px);
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .pod-big-total {
@@ -1767,7 +1930,7 @@
     transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .pod-track--power i {
+  .pod-track--storage i {
     background: linear-gradient(90deg, color-mix(in srgb, var(--planet-secondary) 70%, var(--planet-accent)), var(--planet-secondary));
     box-shadow: 0 0 10px color-mix(in srgb, var(--planet-secondary) 55%, transparent);
   }
@@ -2064,7 +2227,6 @@
   html[data-theme='light'] .pod-rows dt,
   html[data-theme='light'] .cmdr-copy span,
   html[data-theme='light'] .pod-grid span,
-  html[data-theme='light'] .cmdr-access .mono,
   html[data-theme='light'] .pod-big-total,
   html[data-theme='light'] .pod-big-label,
   html[data-theme='light'] .material-chip,
@@ -2073,10 +2235,6 @@
   html[data-theme='light'] .directive-foot,
   html[data-theme='light'] .telemetry-item span {
     color: #52657d;
-  }
-
-  html[data-theme='light'] .cmdr-access {
-    color: color-mix(in oklab, var(--planet-accent) 58%, #2f4a58);
   }
 
   html[data-theme='light'] .pod-grid > div,
@@ -2171,6 +2329,29 @@
     }
   }
 
+  /* 信息舱与星球同频呼吸：幅度更克制，避免干扰读数。 */
+  @keyframes pod-breathe {
+    from {
+      transform: translate3d(0, -1.5px, 0);
+    }
+
+    to {
+      transform: translate3d(0, 2px, 0);
+    }
+  }
+
+  @keyframes pod-glow {
+    from {
+      opacity: 0.22;
+      transform: scale(0.992);
+    }
+
+    to {
+      opacity: 0.42;
+      transform: scale(1.008);
+    }
+  }
+
   @keyframes planet-sweep {
     to {
       transform: rotate(360deg);
@@ -2261,10 +2442,6 @@
       padding: 12px 16px;
     }
 
-    .deck-chip--day {
-      display: none;
-    }
-
     .pod {
       width: clamp(178px, 20vw, 224px);
       padding: 11px 12px;
@@ -2330,10 +2507,6 @@
       display: none;
     }
 
-    .cmdr-access {
-      display: none;
-    }
-
     .pod-materials {
       display: none;
     }
@@ -2365,6 +2538,16 @@
 
     .deck-sub .sep,
     .deck-sub span:last-child {
+      display: none;
+    }
+
+    .deck-fullscreen {
+      width: 30px;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .deck-fullscreen span {
       display: none;
     }
 
@@ -2408,6 +2591,16 @@
 
     .pod-rows > div:nth-child(n + 3) {
       display: none;
+    }
+
+    /* 窄屏优先保留可操作的“前哨 / 运力”，坐标让位给桌面端。 */
+    .pod--registry .pod-rows > div:first-child {
+      display: none;
+    }
+
+    .pod--registry .pod-rows > div:nth-child(2),
+    .pod--registry .pod-rows > div:nth-child(3) {
+      display: flex;
     }
 
     .pod-rows--tight > div:nth-child(n + 3) {
@@ -2472,11 +2665,23 @@
       grid-template-columns: minmax(0, 1fr);
     }
 
+    .pod--commander .pod-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .pod--commander .pod-grid > div:nth-child(n + 2) {
+      display: none;
+    }
+
     .pod--systems .pod-grid > div {
       padding: 4px 6px;
     }
 
     .pod--systems .pod-grid > div:nth-child(n + 3) {
+      display: none;
+    }
+
+    .pod--registry .pod-rows > div:nth-child(3) {
       display: none;
     }
 
@@ -2596,7 +2801,6 @@
       display: flex;
     }
 
-    .cmdr-access,
     .pod-materials {
       display: none;
     }
@@ -2676,6 +2880,15 @@
     }
   }
 
+  /* 材质关闭时回到不透明面板，避免半透明层叠在纯色底上发灰。 */
+  html[data-material='off'] .pod,
+  html[data-material='off'] .deck-foot,
+  html[data-material='off'] .planet-caption {
+    background: var(--surface-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .deck-nebula,
     .deck-starfield i,
@@ -2686,7 +2899,9 @@
     .planet-reticle,
     .satellite,
     .cmdr-ring,
-    .comet {
+    .comet,
+    .pod,
+    .pod::after {
       animation: none;
     }
   }
@@ -2700,7 +2915,9 @@
   html[data-reduced='true'] .planet-reticle,
   html[data-reduced='true'] .satellite,
   html[data-reduced='true'] .cmdr-ring,
-  html[data-reduced='true'] .comet {
+  html[data-reduced='true'] .comet,
+  html[data-reduced='true'] .pod,
+  html[data-reduced='true'] .pod::after {
     animation: none;
   }
 

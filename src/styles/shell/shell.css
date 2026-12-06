@@ -681,6 +681,45 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
   overflow: hidden;
 }
 
+/* ===== 总览页透明画布 ===== */
+/* 氛围层铺满整个窗口，让内容区不再作为一块深色面板盖住用户的壁纸/纯色背景。 */
+.app-desktop.is-overview::before {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(1100px 760px at 12% 8%, color-mix(in oklab, var(--primary) 18%, transparent), transparent 64%),
+    radial-gradient(900px 660px at 88% 92%, color-mix(in oklab, #f7bb83 14%, transparent), transparent 62%),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--window-solid) 68%, transparent),
+      color-mix(in srgb, var(--window-solid) 42%, transparent) 48%,
+      color-mix(in srgb, var(--window-solid) 78%, transparent)
+    );
+  content: '';
+  pointer-events: none;
+}
+
+html[data-theme='light'] .app-desktop.is-overview::before {
+  background:
+    radial-gradient(1100px 760px at 12% 6%, color-mix(in oklab, var(--primary) 22%, transparent), transparent 64%),
+    radial-gradient(900px 660px at 88% 94%, color-mix(in oklab, #f7bb83 16%, transparent), transparent 62%),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, #e8f1fc 72%, transparent),
+      color-mix(in srgb, #f3f7fc 46%, transparent) 48%,
+      color-mix(in srgb, #e7eef8 78%, transparent)
+    );
+}
+
+.app-desktop.is-overview .app-main-card {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 .app-right-card {
   flex: none;
   width: var(--right-w);

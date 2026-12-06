@@ -62,6 +62,15 @@ export interface Session {
   focusBuildingId?: string
 }
 
+export interface SaveMigrationResult {
+  ok: boolean
+  error?: 'target_not_found' | 'source_not_found' | 'same_player'
+  /** 迁移前目标是否在线（用于后台提示“已断开”） */
+  targetOnline: boolean
+  /** 迁移前源是否在线 */
+  sourceOnline: boolean
+}
+
 export interface JoinInput {
   name?: string
   password?: string
@@ -723,6 +732,80 @@ export class Room {
     this.dirty = true
     this.syncPlayers()
     return true
+  }
+
+  /**
+   * 把 `sourceId` 的存档迁移/复制到 `targetId`。
+   *
+   * - move：目标接管源进度，源玩家存档从世界与分片中移除（账号保留，下次登录新开档）；
+   * - copy：源存档保持不变，目标获得一份进度副本。
+   *
+   * 目标账号的昵称、头像、简介、母星与本地偏好保留；只替换工厂、科技、资源、
+   * 周目、发现等游戏进度。聊天记录不迁移，避免把源玩家的私聊带给另一个账号。
+   */
+  migratePlayerSave(targetId: string, sourceId: string, mode: 'move' | 'copy'): SaveMigrationResult {
+    const sourceOnline = this.sessions.has(sourceId)
+    if (targetId === sourceId) {
+      return { ok: false, error: 'same_player', targetOnline: this.sessions.has(targetId), sourceOnline }
+    }
+    const source = this.state.players[sourceId]
+    if (!source) {
+      return { ok: false, error: 'source_not_found', targetOnline: this.sessions.has(targetId), sourceOnline }
+    }
+    const targetAccount = this.state.accounts[targetId]
+    let target = this.state.players[targetId]
+    if (!target) {
+      if (!targetAccount) {
+        return { ok: false, error: 'target_not_found', targetOnline: false, sourceOnline }
+      }
+      target = this.createPlayer(targetAccount)
+    }
+
+    const targetOnline = this.sessions.has(targetId)
+    this.kick(targetId, 'save_migrated')
+    if (mode === 'move') this.kick(sourceId, 'save_migrated')
+
+    // 在线玩家的插件状态可能还在内存里，克隆前先捕获
+    if (source.factory?.factory) getActivePlugins()?.captureState(source.factory.factory)
+    const migrated = structuredClone(source)
+
+    // 身份与本地偏好以目标为准；进度字段沿用源存档
+    migrated.id = targetId
+    migrated.name = targetAccount?.name ?? target.name
+    migrated.profile = { ...(targetAccount?.profile ?? target.profile ?? { bio: '', avatarUrl: '' }) }
+    migrated.planets = target.planets
+    migrated.isGMEnabled = target.isGMEnabled
+    migrated.tutorialProgress = target.tutorialProgress
+    migrated.privacyAgreed = target.privacyAgreed
+    migrated.dismissedHints = target.dismissedHints
+    migrated.hintsEnabled = target.hintsEnabled
+    migrated.backgroundEnabled = target.backgroundEnabled
+    migrated.chatMessages = []
+    migrated.lastSeenAt = Date.now()
+    migrated.lastSimulatedAt = Date.now()
+    if (migrated.factory) migrated.factory.lastActiveAt = Date.now()
+    delete migrated.saveMeta
+
+    // 舰队任务与星系命名中的玩家引用改到目标账号
+    const homePlanetId = migrated.planets[0]?.id
+    migrated.fleetMissions = (migrated.fleetMissions ?? []).map(mission => ({
+      ...mission,
+      playerId: targetId,
+      originPlanetId: homePlanetId ?? mission.originPlanetId
+    }))
+    if (migrated.discoveredSystems) {
+      for (const record of Object.values(migrated.discoveredSystems)) {
+        if (record.namedBy === sourceId) record.namedBy = targetId
+      }
+    }
+    if (migrated.factory?.factory) getActivePlugins()?.restoreState(migrated.factory.factory)
+
+    this.state.players[targetId] = migrated
+    if (mode === 'move') this.removePlayerData(sourceId)
+    this.dirtyPlayers.add(targetId)
+    this.dirty = true
+    this.syncPlayers()
+    return { ok: true, targetOnline, sourceOnline }
   }
 
   /** 踢下线（后台操作使用） */

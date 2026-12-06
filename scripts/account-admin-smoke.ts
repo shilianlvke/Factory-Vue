@@ -22,6 +22,7 @@ import type { RunningServer } from '../server/app'
 import { startAdminServer } from '../server/admin/adminServer'
 import type { RunningAdminServer } from '../server/admin/adminServer'
 import { AdminAuth } from '../server/admin/adminAuth'
+import { sanitizeName } from '../server/accounts'
 import { parseState } from '../server/state'
 import { playerShardPath, saveWorld } from '../server/persist'
 
@@ -208,6 +209,7 @@ const main = async (): Promise<void> => {
     assert.equal(page.status, 200, '后台首页不可访问')
     const html = await page.text()
     assert.ok(html.includes('联机设置') && html.includes('在线存档'), '后台首页缺少管理模块')
+    assert.ok(html.includes('存档迁移') && html.includes('合并账号'), '后台首页缺少存档迁移 / 账号合并界面')
     assert.ok(html.includes('</script>'), '后台首页脚本标签未闭合')
     assert.ok(!html.includes('<\\/script>'), '后台首页脚本闭合标签被构建转义')
 
@@ -358,6 +360,144 @@ const main = async (): Promise<void> => {
     assert.equal(restore.body.saved, true, '恢复后没有立即写回玩家分片')
     const restoredPlayer = server.room.state.players[alice.welcome.playerId]!
     assert.equal(JSON.stringify(restoredPlayer.factory), beforeFactory, '恢复后的工厂数据与备份不一致')
+
+    // 存档迁移 / 复制：目标保留账号身份与母星，只接管游戏进度
+    const bob = await connectPlayer(server.port, 'Bob', 'device-bob-0001', { password: 'bob-pass' })
+    clients.push(bob.client)
+    const aliceHomePlanet = server.room.state.players[alice.welcome.playerId]!.planets[0]!.id
+    server.room.state.players[bob.welcome.playerId]!.points = 456
+    const copyMigration = await adminJson(`/api/saves/${alice.welcome.playerId}/migrate`, {
+      method: 'POST',
+      body: { sourceId: bob.welcome.playerId, mode: 'copy' }
+    })
+    assert.equal(copyMigration.status, 200, `复制存档失败：${JSON.stringify(copyMigration.body)}`)
+    assert.equal(copyMigration.body.ok, true, '复制存档未成功')
+    assert.ok((copyMigration.body.backup as { id: string }).id, '复制前没有备份目标存档')
+    assert.equal(server.room.state.players[alice.welcome.playerId]!.points, 456, '复制后目标进度不正确')
+    assert.ok(server.room.state.players[bob.welcome.playerId], '复制模式不应删除源存档')
+    assert.equal(server.room.state.players[alice.welcome.playerId]!.name, 'Alice Prime', '复制后目标昵称被覆盖')
+    assert.equal(
+      server.room.state.players[alice.welcome.playerId]!.planets[0]!.id,
+      aliceHomePlanet,
+      '复制后目标母星被替换'
+    )
+
+    // 迁移模式：源玩家存档从世界与分片移除，账号保留
+    const carol = await connectPlayer(server.port, 'Carol', 'device-carol-0001', { password: 'carol-pass' })
+    clients.push(carol.client)
+    server.room.state.players[carol.welcome.playerId]!.points = 789
+    const carolShard = playerShardPath(dataDir, carol.welcome.playerId)
+    saveWorld(join(dataDir, 'world.json'), server.room.state, [carol.welcome.playerId])
+    assert.equal(existsSync(carolShard), true, '迁移前源分片不存在')
+    const moveMigration = await adminJson(`/api/saves/${bob.welcome.playerId}/migrate`, {
+      method: 'POST',
+      body: { sourceId: carol.welcome.playerId, mode: 'move' }
+    })
+    assert.equal(moveMigration.status, 200, `迁移存档失败：${JSON.stringify(moveMigration.body)}`)
+    assert.equal(moveMigration.body.ok, true, '迁移存档未成功')
+    assert.ok((moveMigration.body.sourceBackup as { id: string }).id, '迁移模式没有备份源存档')
+    assert.equal(server.room.state.players[bob.welcome.playerId]!.points, 789, '迁移后目标进度不正确')
+    assert.equal(server.room.state.players[carol.welcome.playerId], undefined, '迁移后源玩家仍然存在')
+    assert.ok(server.room.state.accounts[carol.welcome.playerId], '迁移后源账号不应被删除')
+    assert.equal(existsSync(carolShard), false, '迁移后源分片仍然存在')
+
+    // 重复 / 孤儿存档标记
+    assert.equal(sanitizeName('Ssss\u200b '), 'Ssss', '昵称清洗没有去掉零宽字符 / 首尾空格')
+    const bobAccount = server.room.state.accounts[bob.welcome.playerId]!
+    server.room.state.accounts['p_legacy_space'] = {
+      ...bobAccount,
+      id: 'p_legacy_space',
+      name: 'Ssss\u200b ',
+      tokens: {}
+    }
+    try {
+      assert.equal(server.room.accounts.findByName('Ssss')?.id, 'p_legacy_space', '历史昵称的不可见字符绕过了查重')
+    } finally {
+      delete server.room.state.accounts['p_legacy_space']
+    }
+    server.room.state.accounts['p_dupe_bob'] = {
+      ...bobAccount,
+      id: 'p_dupe_bob',
+      tokens: {}
+    }
+    try {
+      const savesWithDupe = await adminJson('/api/saves')
+      const bobSave = (savesWithDupe.body.saves as Array<{ id: string; duplicateName: boolean; accountExists: boolean }>).find(
+        item => item.id === bob.welcome.playerId
+      )
+      assert.equal(bobSave?.duplicateName, true, '同名存档没有被标记')
+      assert.equal(bobSave?.accountExists, true, '有账号的存档被误判为孤儿')
+
+      const accountsWithDupe = await adminJson('/api/accounts')
+      const dupeAccount = (accountsWithDupe.body.accounts as Array<{
+        id: string
+        duplicateName: boolean
+        duplicateIds: string[]
+      }>).find(item => item.id === bob.welcome.playerId)
+      assert.equal(dupeAccount?.duplicateName, true, '同名账号没有被标记')
+      assert.deepEqual(dupeAccount?.duplicateIds, ['p_dupe_bob'], '同名账号 ID 列表不正确')
+
+      const orphan = structuredClone(server.room.state.players[bob.welcome.playerId]!)
+      orphan.id = 'p_orphan_save'
+      orphan.name = 'Orphan'
+      server.room.state.players['p_orphan_save'] = orphan
+      const savesWithOrphan = await adminJson('/api/saves')
+      const orphanSave = (savesWithOrphan.body.saves as Array<{ id: string; accountExists: boolean }>).find(
+        item => item.id === 'p_orphan_save'
+      )
+      assert.equal(orphanSave?.accountExists, false, '没有账号的存档没有被标记为孤儿')
+    } finally {
+      delete server.room.state.accounts['p_dupe_bob']
+      delete server.room.state.players['p_orphan_save']
+    }
+
+    // 账号合并：设备与存档迁移到保留账号，被合并账号删除
+    const erin = await connectPlayer(server.port, 'Erin', 'device-erin-0001', { password: 'erin-pass' })
+    clients.push(erin.client)
+    const frank = await connectPlayer(server.port, 'Frank', 'device-frank-0001', { password: 'frank-pass' })
+    clients.push(frank.client)
+    server.room.state.players[frank.welcome.playerId]!.points = 321
+    const mergeResult = await adminJson(`/api/accounts/${erin.welcome.playerId}/merge`, {
+      method: 'POST',
+      body: { mergeId: frank.welcome.playerId, saveMode: 'merge' }
+    })
+    assert.equal(mergeResult.status, 200, `合并账号失败：${JSON.stringify(mergeResult.body)}`)
+    assert.equal(mergeResult.body.ok, true, '合并账号未成功')
+    assert.equal(mergeResult.body.devicesMoved, 1, '合并后转移的设备数不正确')
+    assert.equal(server.room.state.accounts[frank.welcome.playerId], undefined, '被合并账号仍然存在')
+    assert.equal(server.room.state.players[frank.welcome.playerId], undefined, '被合并账号的存档仍然存在')
+    assert.equal(server.room.state.players[erin.welcome.playerId]!.points, 321, '合并后保留账号没有接管被合并存档')
+    assert.equal(server.room.state.players[erin.welcome.playerId]!.name, 'Erin', '合并后保留账号昵称被覆盖')
+    assert.equal(
+      server.room.state.devices['device-frank-0001']?.accountId,
+      erin.welcome.playerId,
+      '被合并账号的设备没有转移'
+    )
+    assert.equal(
+      server.room.state.devices['device-erin-0001']?.accountId,
+      erin.welcome.playerId,
+      '保留账号的原设备丢失'
+    )
+
+    // 合并时保留当前账号存档：被合并账号的进度丢弃，但设备仍转移
+    const gina = await connectPlayer(server.port, 'Gina', 'device-gina-0001', { password: 'gina-pass' })
+    clients.push(gina.client)
+    const hank = await connectPlayer(server.port, 'Hank', 'device-hank-0001', { password: 'hank-pass' })
+    clients.push(hank.client)
+    server.room.state.players[gina.welcome.playerId]!.points = 111
+    server.room.state.players[hank.welcome.playerId]!.points = 222
+    const keepMerge = await adminJson(`/api/accounts/${gina.welcome.playerId}/merge`, {
+      method: 'POST',
+      body: { mergeId: hank.welcome.playerId, saveMode: 'keep' }
+    })
+    assert.equal(keepMerge.status, 200, `保留存档合并失败：${JSON.stringify(keepMerge.body)}`)
+    assert.equal(server.room.state.players[gina.welcome.playerId]!.points, 111, '保留存档模式不应覆盖当前进度')
+    assert.equal(server.room.state.players[hank.welcome.playerId], undefined, '保留存档模式没有删除被合并存档')
+    assert.equal(
+      server.room.state.devices['device-hank-0001']?.accountId,
+      gina.welcome.playerId,
+      '保留存档模式没有转移设备'
+    )
 
     // 联机配置：关闭注册后新账号被拒绝
     const configUpdate = await adminJson('/api/config', {

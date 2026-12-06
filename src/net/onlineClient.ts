@@ -170,7 +170,9 @@ export class OnlineClient {
         'password_reset',
         'save_reset',
         'save_deleted',
-        'save_restored'
+        'save_restored',
+        'save_migrated',
+        'account_merged'
       ])
       if (stopReasons.has(event.reason)) {
         this.manuallyClosed = true

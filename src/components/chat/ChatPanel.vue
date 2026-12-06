@@ -132,11 +132,16 @@
                   >
                     <span
                       class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
-                      :class="conversation.kind === 'group' ? 'bg-primary/10 text-primary' : 'text-primary-foreground'"
-                      :style="conversation.kind === 'private' ? avatarStyle(conversation.peerId || '') : undefined"
+                      :class="conversation.kind === 'group' ? 'bg-primary/10 text-primary' : ''"
                     >
                       <UsersRound v-if="conversation.kind === 'group'" class="h-5 w-5" />
-                      <template v-else>{{ initials(conversation.name) }}</template>
+                      <PlayerAvatar
+                        v-else
+                        :id="conversation.peerId || conversation.id"
+                        :name="conversation.name"
+                        :avatar-url="conversation.avatarUrl"
+                        class="h-full w-full"
+                      />
                       <span
                         v-if="conversation.kind === 'private' && conversation.online"
                         class="absolute -bottom-0 -right-0 h-2.5 w-2.5 rounded-full border-2 border-card bg-[var(--success)]"
@@ -246,12 +251,12 @@
                 <div class="min-h-0 flex-1 overflow-y-auto px-6 py-7 sm:px-10">
                   <div class="flex flex-col items-center">
                     <div class="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-primary/50 via-primary/15 to-transparent p-1">
-                      <div
-                        class="flex h-full w-full items-center justify-center rounded-full text-2xl font-semibold text-primary-foreground"
-                        :style="avatarStyle(detailPlayer.id)"
-                      >
-                        {{ initials(detailPlayer.name) }}
-                      </div>
+                      <PlayerAvatar
+                        :id="detailPlayer.id"
+                        :name="detailPlayer.name"
+                        :avatar-url="detailPlayer.avatarUrl"
+                        class="h-full w-full text-2xl"
+                      />
                     </div>
                     <div class="mt-3 flex items-center gap-2">
                       <h2 class="max-w-[220px] truncate text-lg font-semibold text-foreground">{{ detailPlayer.name }}</h2>
@@ -342,12 +347,12 @@
                           :key="member.id"
                           class="flex items-center gap-2 rounded-md bg-muted/40 p-2"
                         >
-                          <span
-                            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-primary-foreground"
-                            :style="avatarStyle(member.id)"
-                          >
-                            {{ initials(member.name) }}
-                          </span>
+                          <PlayerAvatar
+                            :id="member.id"
+                            :name="member.name"
+                            :avatar-url="member.avatarUrl"
+                            class="h-7 w-7 text-[10px]"
+                          />
                           <span class="min-w-0 flex-1">
                             <span class="block truncate text-xs text-foreground">{{ member.name }}</span>
                             <span
@@ -394,11 +399,16 @@
                   <button type="button" class="flex min-w-0 items-center gap-2 text-left" :title="activeConversation.name" @click="openActiveDetail">
                     <span
                       class="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
-                      :class="activeConversation.kind === 'group' ? 'bg-primary/10 text-primary' : 'text-primary-foreground'"
-                      :style="activeConversation.kind === 'private' ? avatarStyle(activeConversation.peerId || '') : undefined"
+                      :class="activeConversation.kind === 'group' ? 'bg-primary/10 text-primary' : ''"
                     >
                       <UsersRound v-if="activeConversation.kind === 'group'" class="h-4 w-4" />
-                      <template v-else>{{ initials(activeConversation.name) }}</template>
+                      <PlayerAvatar
+                        v-else
+                        :id="activeConversation.peerId || activeConversation.id"
+                        :name="activeConversation.name"
+                        :avatar-url="activeConversation.avatarUrl"
+                        class="h-full w-full"
+                      />
                       <span
                         v-if="activeConversation.kind === 'private' && activeOnline"
                         class="absolute -bottom-0 -right-0 h-2.5 w-2.5 rounded-full border-2 border-card bg-[var(--success)]"
@@ -454,12 +464,12 @@
                       </span>
                     </div>
                     <div v-else class="flex gap-2" :class="item.message.fromId === myId ? 'flex-row-reverse' : ''">
-                      <span
-                        class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-primary-foreground"
-                        :style="avatarStyle(item.message.fromId)"
-                      >
-                        {{ initials(item.message.fromName) }}
-                      </span>
+                      <PlayerAvatar
+                        :id="item.message.fromId"
+                        :name="item.message.fromName"
+                        :avatar-url="avatarUrlFor(item.message.fromId)"
+                        class="mt-0.5 h-8 w-8 text-[10px]"
+                      />
                       <div class="min-w-0 max-w-[75%]">
                         <div
                           class="mb-1 flex items-center gap-2 text-[10px] text-muted-foreground"
@@ -560,9 +570,11 @@
   import { Button } from '@/components/ui/button'
   import { Input } from '@/components/ui/input'
   import { ScrollArea } from '@/components/ui/scroll-area'
+  import PlayerAvatar from '@/components/chat/PlayerAvatar.vue'
   import PlayerRoster from '@/components/chat/PlayerRoster.vue'
   import { useGameStore } from '@/stores/gameStore'
   import { useNetStore } from '@/stores/netStore'
+  import { useProfileStore } from '@/stores/profileStore'
   import { useI18n } from '@/composables/useI18n'
   import { useUiStore } from '@/stores/uiStore'
   import { MAX_CHAT_LENGTH } from '@/core/commands'
@@ -584,6 +596,7 @@
     id: string
     kind: ConversationKind
     peerId?: string
+    avatarUrl?: string
     name: string
     online: boolean
     preview: string
@@ -597,6 +610,7 @@
   const ui = useUiStore()
   const gameStore = useGameStore()
   const netStore = useNetStore()
+  const profile = useProfileStore()
   const { t } = useI18n()
   const isMobile = useMediaQuery('(max-width: 639px)')
 
@@ -630,12 +644,29 @@
 
   // 玩家列表：在线优先，其次按积分和昵称排序
   const players = computed(() =>
-    [...netStore.players].sort(
-      (a, b) => Number(b.online) - Number(a.online) || b.points - a.points || a.name.localeCompare(b.name)
-    )
+    [...netStore.players]
+      .map(player =>
+        player.id === myId.value
+          ? {
+              ...player,
+              name: profile.displayName || player.name,
+              avatarUrl: profile.avatarUrl || player.avatarUrl
+            }
+          : player
+      )
+      .sort(
+        (a, b) => Number(b.online) - Number(a.online) || b.points - a.points || a.name.localeCompare(b.name)
+      )
   )
 
   const playersById = computed(() => new Map(players.value.map(player => [player.id, player] as const)))
+
+  const avatarUrlFor = (id: string): string | undefined => {
+    if (!id) return undefined
+    const player = playersById.value.get(id)
+    if (id === myId.value) return profile.avatarUrl || player?.avatarUrl
+    return player?.avatarUrl
+  }
 
   const filteredPlayers = computed(() => {
     const keyword = search.value.trim().toLowerCase()
@@ -660,14 +691,6 @@
     if (date.toDateString() === now.toDateString()) return formatTime(timestamp)
     return `${date.getMonth() + 1}/${date.getDate()}`
   }
-
-  const avatarStyle = (id: string): Record<string, string> => {
-    let hash = 0
-    for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) % 360
-    return { backgroundColor: `hsl(${hash} 55% 36%)`, color: '#ffffff' }
-  }
-
-  const initials = (name: string): string => (name.trim().slice(0, 2) || '?').toUpperCase()
 
   const markRead = (id: string | null): void => {
     if (!id) return
@@ -731,6 +754,7 @@
         id: `private:${peerId}`,
         kind: 'private',
         peerId,
+        avatarUrl: avatarUrlFor(peerId),
         name: peer?.name ?? messages.find(message => message.fromId === peerId)?.fromName ?? peerId,
         online: peer?.online ?? false,
         preview: last

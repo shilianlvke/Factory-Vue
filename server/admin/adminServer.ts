@@ -132,8 +132,18 @@ const sanitizeId = (value: string): string => {
   }
 }
 
-const accountNameMap = (accounts: AccountService): Map<string, string> =>
-  new Map(accounts.listAccounts().map(account => [account.id, account.name]))
+/** 昵称查重用的归一化键：忽略首尾空白、大小写与零宽/方向控制字符 */
+const INVISIBLE_NAME_CHARS = /[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g
+const nameKey = (name: string): string => name.replace(INVISIBLE_NAME_CHARS, '').trim().toLowerCase()
+
+const countNames = (names: string[]): Map<string, number> => {
+  const counts = new Map<string, number>()
+  for (const name of names) {
+    const key = nameKey(name)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return counts
+}
 
 const accountErrorStatus = (error: string): number => {
   if (error === 'not_found') return 404
@@ -299,7 +309,10 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
 
     // ------------------------------ 在线存档 ------------------------------
     if (pathname === '/api/saves' && method === 'GET') {
-      const names = accountNameMap(context.accounts)
+      const accountList = context.accounts.listAccounts()
+      const names = new Map(accountList.map(account => [account.id, account.name]))
+      const accountNameCounts = countNames(accountList.map(account => account.name))
+      const saveNameCounts = countNames(Object.values(context.state.players).map(player => player.name))
       const saves = context.room.playerSaveSummaries().map(save => {
         const info = playerShardInfo(options.dataDir, save.id)
         const accountName = names.get(save.accountId) ?? save.name
@@ -312,9 +325,16 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           ...savePacks.filter(pack => !activePackIds.has(pack.id)).map(pack => pack.id),
           ...savePlugins.filter(plugin => !activePluginIds.has(plugin.id)).map(plugin => plugin.id)
         ].filter((id, index, list) => list.indexOf(id) === index)
+        const duplicateCount = Math.max(
+          saveNameCounts.get(nameKey(save.name)) ?? 0,
+          accountNameCounts.get(nameKey(save.name)) ?? 0
+        )
         return {
           ...save,
           accountName,
+          accountExists: names.has(save.accountId),
+          duplicateName: duplicateCount > 1,
+          duplicateCount,
           sizeBytes: info.sizeBytes,
           fileExists: info.exists,
           fileMtime: info.mtime,
@@ -413,6 +433,62 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         return
       }
 
+      if (action === 'migrate' && method === 'POST') {
+        let body: { sourceId?: unknown; mode?: unknown }
+        try {
+          body = (await readBody(req)) as { sourceId?: unknown; mode?: unknown }
+        } catch (error) {
+          json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
+          return
+        }
+        const sourceId = typeof body.sourceId === 'string' ? body.sourceId : ''
+        const mode = body.mode === 'copy' ? 'copy' : 'move'
+        if (!sourceId || sourceId === playerId) {
+          json(res, 400, { ok: false, error: 'invalid_source' })
+          return
+        }
+        const source = context.state.players[sourceId]
+        if (!source) {
+          json(res, 404, { ok: false, error: 'source_not_found' })
+          return
+        }
+        const safety = backupPlayerShard(options.dataDir, playerId, 'before_migrate', player)
+        if (!safety) {
+          json(res, 400, { ok: false, error: 'backup_failed' })
+          return
+        }
+        let sourceSafety: ReturnType<typeof backupPlayerShard> = null
+        if (mode === 'move') {
+          sourceSafety = backupPlayerShard(options.dataDir, sourceId, 'before_migrate_source', source)
+          if (!sourceSafety) {
+            json(res, 400, { ok: false, error: 'backup_failed' })
+            return
+          }
+        }
+        const result = context.room.migratePlayerSave(playerId, sourceId, mode)
+        if (!result.ok) {
+          json(res, 400, { ok: false, error: result.error })
+          return
+        }
+        const saved = context.room.persistNow()
+        appendAudit(options.dataDir, `admin:${address}`, {
+          type: 'admin.save_migrate',
+          accountId: playerId,
+          accountName: player.name,
+          detail: `source=${sourceId}；mode=${mode}；backup=${safety.id}${sourceSafety ? `；sourceBackup=${sourceSafety.id}` : ''}`
+        })
+        json(res, 200, {
+          ok: true,
+          mode,
+          saved,
+          backup: safety,
+          sourceBackup: sourceSafety,
+          targetOnline: result.targetOnline,
+          sourceOnline: result.sourceOnline
+        })
+        return
+      }
+
       if (!action && method === 'DELETE') {
         const meta = backupPlayerShard(options.dataDir, playerId, 'before_delete', player)
         const result = context.room.deletePlayerSave(playerId)
@@ -431,10 +507,18 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
 
     // ------------------------------ 账号 ------------------------------
     if (pathname === '/api/accounts' && method === 'GET') {
-      const accounts = context.accounts.listAccounts().map(account => {
+      const listed = context.accounts.listAccounts()
+      const accountNameCounts = countNames(listed.map(account => account.name))
+      const accounts = listed.map(account => {
         const player = context.state.players[account.id]
+        const duplicateCount = accountNameCounts.get(nameKey(account.name)) ?? 0
         return {
           ...account,
+          duplicateName: duplicateCount > 1,
+          duplicateCount,
+          duplicateIds: duplicateCount > 1
+            ? listed.filter(item => item.id !== account.id && nameKey(item.name) === nameKey(account.name)).map(item => item.id)
+            : [],
           player: player
             ? {
                 online: context.room.onlinePlayerIds().includes(account.id),
@@ -475,6 +559,88 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           accountName: account.name
         })
         json(res, 200, { ok: true })
+        return
+      }
+
+      if (action === 'merge' && method === 'POST') {
+        let body: { mergeId?: unknown; saveMode?: unknown }
+        try {
+          body = (await readBody(req)) as { mergeId?: unknown; saveMode?: unknown }
+        } catch (error) {
+          json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
+          return
+        }
+        const mergeId = typeof body.mergeId === 'string' ? body.mergeId : ''
+        const saveMode = body.saveMode === 'merge' ? 'merge' : 'keep'
+        if (!mergeId || mergeId === accountId) {
+          json(res, 400, { ok: false, error: 'invalid_merge' })
+          return
+        }
+        const mergedAccount = context.accounts.findById(mergeId)
+        if (!mergedAccount) {
+          json(res, 404, { ok: false, error: 'account_not_found' })
+          return
+        }
+
+        const keepPlayer = context.state.players[accountId]
+        const mergedPlayer = context.state.players[mergeId]
+        let keepBackup: ReturnType<typeof backupPlayerShard> = null
+        let mergedBackup: ReturnType<typeof backupPlayerShard> = null
+        if (keepPlayer) {
+          keepBackup = backupPlayerShard(options.dataDir, accountId, 'before_merge', keepPlayer)
+          if (!keepBackup) {
+            json(res, 400, { ok: false, error: 'backup_failed' })
+            return
+          }
+        }
+        if (mergedPlayer) {
+          mergedBackup = backupPlayerShard(options.dataDir, mergeId, 'before_merge_source', mergedPlayer)
+          if (!mergedBackup) {
+            json(res, 400, { ok: false, error: 'backup_failed' })
+            return
+          }
+        }
+
+        let saveMigrated = false
+        if (mergedPlayer && saveMode === 'merge') {
+          const migrated = context.room.migratePlayerSave(accountId, mergeId, 'move')
+          if (!migrated.ok) {
+            json(res, 400, { ok: false, error: migrated.error })
+            return
+          }
+          saveMigrated = true
+        } else if (mergedPlayer) {
+          // 保留当前账号存档：先以“账号被合并”为由断开被合并账号，再删除其存档
+          context.room.kick(mergeId, 'account_merged')
+          context.room.deletePlayerSave(mergeId)
+        }
+
+        const merged = context.accounts.mergeAccounts(accountId, mergeId)
+        if (!merged.ok) {
+          json(res, 400, { ok: false, error: merged.error })
+          return
+        }
+        removePlayerShard(options.dataDir, mergeId)
+        const mergedPlayerNow = context.state.players[accountId]
+        if (mergedPlayerNow) mergedPlayerNow.profile = { ...merged.account.profile }
+        const saved = context.room.persistNow()
+        appendAudit(options.dataDir, `admin:${address}`, {
+          type: 'admin.account_merge',
+          accountId,
+          accountName: account.name,
+          detail: `merged=${mergeId}/${merged.merged.name}；devices=${merged.devicesMoved}；save=${saveMode}${saveMigrated ? '(migrated)' : ''}`
+        })
+        json(res, 200, {
+          ok: true,
+          saved,
+          account: merged.account,
+          merged: merged.merged,
+          devicesMoved: merged.devicesMoved,
+          saveMode,
+          saveMigrated,
+          backup: keepBackup,
+          mergedBackup
+        })
         return
       }
 

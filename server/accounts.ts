@@ -50,6 +50,7 @@ export type AccountActionError =
   | 'device_not_found'
   | 'self_unbind_disabled'
   | 'account_disabled'
+  | 'same_account'
 
 export interface AccountPolicy {
   registrationMode: 'open' | 'closed'
@@ -111,10 +112,12 @@ export interface AccountServiceOptions {
 }
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g
+/** 零宽 / 方向控制字符：界面上不可见，但会让昵称查重误判为不同名字 */
+const INVISIBLE_NAME_CHARS = /[\u200b-\u200d\u202a-\u202e\u2060\ufeff]/g
 
-/** 昵称清洗：去掉控制字符、首尾空格，最长 24 字符；空值回退 Commander。 */
+/** 昵称清洗：去掉控制字符、零宽字符、首尾空格，最长 24 字符；空值回退 Commander。 */
 export const sanitizeName = (name?: string): string => {
-  const cleaned = (name ?? '').replace(CONTROL_CHARS, '').trim()
+  const cleaned = (name ?? '').replace(CONTROL_CHARS, '').replace(INVISIBLE_NAME_CHARS, '').trim()
   return cleaned.length > 0 ? Array.from(cleaned).slice(0, MAX_NAME_LENGTH).join('') : 'Commander'
 }
 
@@ -170,7 +173,10 @@ export class AccountService {
 
   findByName(name: string): Account | undefined {
     const normalized = sanitizeName(name).toLowerCase()
-    return Object.values(this.state.accounts).find(account => account.name.toLowerCase() === normalized)
+    // 历史昵称可能带尾随空格或零宽字符，比较时统一清洗，避免“看起来同名”却绕过查重
+    return Object.values(this.state.accounts).find(
+      account => sanitizeName(account.name).toLowerCase() === normalized
+    )
   }
 
   findAccountByToken(token?: string): Account | undefined {
@@ -492,11 +498,12 @@ export class AccountService {
     // 先完整校验，再一次性提交，避免昵称已改但简介/头像校验失败留下半更新状态
     let nextName = account.name
     if (patch.nickname !== undefined) {
-      const nickname = patch.nickname.replace(CONTROL_CHARS, '').trim()
+      const nickname = patch.nickname.replace(CONTROL_CHARS, '').replace(INVISIBLE_NAME_CHARS, '').trim()
       const length = Array.from(nickname).length
       if (length < 1 || length > MAX_NAME_LENGTH) return { ok: false, error: 'name_invalid' }
+      const key = sanitizeName(nickname).toLowerCase()
       const duplicate = Object.values(this.state.accounts).find(
-        item => item.id !== account.id && item.name.toLowerCase() === nickname.toLowerCase()
+        item => item.id !== account.id && sanitizeName(item.name).toLowerCase() === key
       )
       if (duplicate) return { ok: false, error: 'name_taken' }
       nextName = nickname
@@ -672,6 +679,60 @@ export class AccountService {
     if (!account) return { ok: false, error: 'not_found' }
     this.removeAccountInternal(account)
     return { ok: true, playerId: accountId }
+  }
+
+  /**
+   * 合并两个账号：把 `mergeId` 的设备绑定与登录令牌并入 `keepId`，然后删除被合并账号。
+   *
+   * 只处理账号与设备；玩家存档由 Room 在调用前决定保留、删除或迁移。
+   * 合并后设备数可能超过 `maxDevicesPerAccount`：这里刻意不自动解绑，
+   * 否则玩家会失去原设备的登录凭证；下一次在新设备登录时仍按上限处理。
+   */
+  mergeAccounts(
+    keepId: string,
+    mergeId: string
+  ):
+    | { ok: true; account: AccountSummary; merged: { id: string; name: string }; devicesMoved: number }
+    | { ok: false; error: AccountActionError } {
+    if (keepId === mergeId) return { ok: false, error: 'same_account' }
+    const keep = this.state.accounts[keepId]
+    const merged = this.state.accounts[mergeId]
+    if (!keep || !merged) return { ok: false, error: 'not_found' }
+
+    keep.tokens ??= {}
+    let devicesMoved = 0
+    for (const [deviceId, binding] of Object.entries(this.state.devices)) {
+      if (binding.accountId !== merged.id) continue
+      binding.accountId = keep.id
+      binding.lastSeenAt = Date.now()
+      const token = merged.tokens?.[deviceId]
+      if (token) {
+        keep.tokens[deviceId] = token
+        delete merged.tokens![deviceId]
+      }
+      devicesMoved += 1
+    }
+
+    // 保留账号资料为空时继承被合并账号的简介/头像，避免合并后资料丢失
+    if (keep.profile && merged.profile) {
+      if (!keep.profile.bio && merged.profile.bio) keep.profile.bio = merged.profile.bio
+      if (!keep.profile.avatarUrl && merged.profile.avatarUrl) keep.profile.avatarUrl = merged.profile.avatarUrl
+    }
+    keep.lastSeenAt = Math.max(keep.lastSeenAt ?? 0, merged.lastSeenAt ?? 0)
+
+    this.removeAccountInternal(merged)
+    this.audit({
+      type: 'account.merge',
+      accountId: keep.id,
+      accountName: keep.name,
+      detail: `merged=${merged.id}/${merged.name}；devices=${devicesMoved}`
+    })
+    return {
+      ok: true,
+      account: this.summary(keep),
+      merged: { id: merged.id, name: merged.name },
+      devicesMoved
+    }
   }
 
   /** 供启动迁移 / 测试使用：确保旧账号结构完整 */

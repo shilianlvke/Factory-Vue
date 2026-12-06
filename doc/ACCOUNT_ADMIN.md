@@ -292,7 +292,7 @@ ProfilePage 编辑
 
 会话关闭原因：
 
-`replaced`、`device_replaced`、`device_unbound`、`account_closed`、`account_disabled`、`password_reset`、`save_reset`、`save_deleted`、`save_restored`。
+`replaced`、`device_replaced`、`device_unbound`、`account_closed`、`account_disabled`、`password_reset`、`save_reset`、`save_deleted`、`save_restored`、`save_migrated`、`account_merged`。
 
 ## 8. 后台管理服务
 
@@ -329,11 +329,13 @@ ProfilePage 编辑
 | POST | `/api/saves/:id/backup` | 手动备份（在线时取内存态） |
 | POST | `/api/saves/:id/reset` | 重置进度（先自动备份） |
 | POST | `/api/saves/:id/restore` | 用备份恢复（先自动备份当前档） |
+| POST | `/api/saves/:id/migrate` | 存档迁移 / 复制：把另一个玩家的进度替换到该玩家 |
 | DELETE | `/api/saves/:id` | 删除存档（先自动备份） |
-| GET | `/api/accounts` | 账号列表（含设备、存档大小） |
+| GET | `/api/accounts` | 账号列表（含设备、存档大小、同名标记） |
 | POST | `/api/accounts/:id/unbind` | 解绑指定设备 |
 | POST | `/api/accounts/:id/status` | 启用 / 禁用 |
 | POST | `/api/accounts/:id/password` | 重置密码 |
+| POST | `/api/accounts/:id/merge` | 合并重复账号：转移设备与令牌，删除被合并账号 |
 | DELETE | `/api/accounts/:id` | 注销账号并删除存档（先备份） |
 | GET | `/api/mods` | 内容包 / 插件目录、启用状态、诊断 |
 | GET | `/api/audit?limit=200` | 审计日志 |
@@ -349,7 +351,46 @@ data/backups/<backupId>/
   meta.json                    # { id, playerId, playerName, createdAt, reason, sizeBytes }
 ```
 
-`backupId` 形如 `<YYYYMMDDHHMMSS>-<playerId>-<random>`；`reason`：`manual`、`before_reset`、`before_restore`、`before_delete`、`before_account_delete`。列表按 `meta.playerId` 过滤，不依赖目录名。
+`backupId` 形如 `<YYYYMMDDHHMMSS>-<playerId>-<random>`；`reason`：`manual`、`before_reset`、`before_restore`、`before_delete`、`before_account_delete`、`before_migrate`、`before_migrate_source`、`before_merge`、`before_merge_source`。列表按 `meta.playerId` 过滤，不依赖目录名。
+
+### 8.5 存档迁移与账号合并
+
+**存档迁移** `POST /api/saves/:id/migrate`：
+
+```json
+{ "sourceId": "p_xxxx", "mode": "move" | "copy" }
+```
+
+- `:id` 是目标玩家，`sourceId` 是源玩家；
+- `move`：目标接管源进度，源玩家存档从世界与 `data/players/<id>.json` 移除；源账号保留，下次登录重新开局；
+- `copy`：源存档保持不变，目标获得一份进度副本；
+- 目标账号保留昵称、头像、简介、母星与本地偏好，只替换工厂、科技、资源、周目、发现等游戏进度；
+- 聊天记录不迁移，避免把源玩家的私聊带给另一个账号；
+- 目标在线会被 `save_migrated` 断开；`move` 时源在线也会被断开；
+- 迁移前自动备份目标存档；`move` 还会备份源存档。
+
+后台界面在「在线存档」每行提供「迁移」按钮，可选择源存档、切换迁移/复制模式。
+
+**账号合并** `POST /api/accounts/:id/merge`：
+
+```json
+{ "mergeId": "p_yyyy", "saveMode": "keep" | "merge" }
+```
+
+- `:id` 是保留账号，`mergeId` 是被合并账号；
+- 被合并账号的设备绑定与登录令牌转移到保留账号；设备数可能暂时超过 `maxDevicesPerAccount`，刻意不自动解绑，避免玩家丢失原设备凭证；
+- `saveMode=keep`：保留账号存档不变，删除被合并账号存档；
+- `saveMode=merge`：用被合并账号存档覆盖保留账号（语义同 `migrate` 的 `move`）；
+- 被合并账号永久删除；保留账号的昵称与密码不变，玩家需要用保留账号的昵称和密码登录；
+- 双方存档在操作前自动备份。
+
+**重复账号排查**：
+
+1. 后台「账号」页出现「同名」标记，说明存在两个及以上同名账号；「在线存档」页出现「无账号」标记，说明该玩家分片没有对应账号（孤儿存档）。
+2. 同名账号能否出现取决于昵称查重是否被绕过：正常注册 / 改名都会被 `findByName` 拦截；常见原因是两个服务进程共用同一 `data` 目录、旧存档与 `players/` 分片来源不一致、或历史昵称带有不可见字符。
+3. 设备 ID 只是浏览器按站点保存的随机 UUID，不是硬件指纹；换地址 / 端口 / 浏览器 / 清站点数据都会变成“新设备”，但这本身不会绕过同名查重。
+4. 处理建议：先备份 `data/`，确认只有一个服务进程挂载该目录；用「合并」把重复账号的设备与存档归并到保留账号；孤儿存档确认无人使用后再删除。
+5. 服务端现在会在登录与改名查重时忽略首尾空格和零宽字符，历史昵称中的不可见字符不会再造成新的同名账号。
 
 ## 9. 配置项
 
@@ -464,7 +505,9 @@ pnpm smoke:plugin-content
 4. 另一浏览器用同昵称 + 密码登录：进入同一账号，旧设备收到 `device_replaced`；
 5. 后台 `http://localhost:25123`：用默认密码 `123456` 登录，修改公告/注册开关，刷新登录页可见；
 6. 后台在线存档：备份 → 重置 → 恢复，玩家数据恢复且在线玩家被踢下线；
-7. 后台模组：禁用示例插件，重启后 `/api/info` 的插件清单纯净；存档列表标记缺失模组。
+7. 后台在线存档：把 B 的存档「复制」给 A，A 获得 B 的进度、昵称/母星不变，B 存档保留；再用「迁移」把 C 的存档交给 A，C 下次登录重新开局；
+8. 后台账号：对同名账号执行「合并」，设备与存档归并到保留账号，被合并账号消失，原设备可用保留账号昵称登录；
+9. 后台模组：禁用示例插件，重启后 `/api/info` 的插件清单纯净；存档列表标记缺失模组。
 
 ## 13. 已知边界
 

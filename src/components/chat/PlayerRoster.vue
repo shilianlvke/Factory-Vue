@@ -13,12 +13,12 @@
           :disabled="player.id === myId"
           @click="emit('select', player)"
         >
-          <span
-            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-primary-foreground"
-            :style="avatarStyle(player.id)"
-          >
-            {{ initials(player.name) }}
-          </span>
+          <PlayerAvatar
+            :id="player.id"
+            :name="player.name"
+            :avatar-url="player.avatarUrl"
+            class="h-9 w-9 text-[10px]"
+          />
           <span class="min-w-0 flex-1">
             <span class="flex items-center gap-1">
               <span class="truncate text-[13px] font-medium text-foreground">{{ player.name }}</span>
@@ -47,6 +47,7 @@
 
 <script setup lang="ts">
   import { ScrollArea } from '@/components/ui/scroll-area'
+  import PlayerAvatar from '@/components/chat/PlayerAvatar.vue'
   import { useI18n } from '@/composables/useI18n'
   import { formatNumber } from '@/utils/format'
   import type { PlayerPublicProfile } from '@/core/protocol'
@@ -69,14 +70,6 @@
   }>()
 
   const { t } = useI18n()
-
-  const avatarStyle = (id: string): Record<string, string> => {
-    let hash = 0
-    for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) % 360
-    return { backgroundColor: `hsl(${hash} 55% 36%)`, color: '#ffffff' }
-  }
-
-  const initials = (name: string): string => (name.trim().slice(0, 2) || '?').toUpperCase()
 </script>
 
 <style scoped>

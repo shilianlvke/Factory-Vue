@@ -21,7 +21,9 @@
 
     <header class="deck-head">
       <div class="deck-identity">
-        <span class="deck-sigil"><Orbit /></span>
+        <span class="deck-sigil">
+          <img :src="planetVisual.image" :alt="`${planet.name}贴图`" draggable="false" />
+        </span>
         <div class="deck-copy">
           <div class="deck-kicker">PLANETARY OVERVIEW · 星球总览</div>
           <h1>{{ planet.name }}</h1>
@@ -305,7 +307,6 @@
     Globe2,
     Maximize2,
     Minimize2,
-    Orbit,
     ShieldCheck,
     Target,
     UserRound
@@ -924,22 +925,15 @@
     height: 40px;
     flex: none;
     place-items: center;
-    border: 1px solid var(--panel-border);
-    border-radius: 12px;
-    background:
-      radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--planet-accent) 26%, transparent), transparent 62%),
-      color-mix(in srgb, var(--surface-solid) 58%, transparent);
-    box-shadow:
-      inset 0 0 18px color-mix(in srgb, var(--planet-accent) 16%, transparent),
-      0 0 26px -12px color-mix(in srgb, var(--planet-accent) 60%, transparent);
-    color: color-mix(in oklab, var(--planet-accent) 78%, var(--text-1));
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
+    overflow: hidden;
+    border-radius: 50%;
   }
 
-  .deck-sigil svg {
-    width: 19px;
-    height: 19px;
+  .deck-sigil img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 
   .deck-copy {
@@ -2539,7 +2533,6 @@
     .deck-sigil {
       width: 34px;
       height: 34px;
-      border-radius: 10px;
     }
 
     .deck-sub .sep,

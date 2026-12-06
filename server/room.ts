@@ -29,7 +29,7 @@ import * as planetLogic from '@/logic/planetLogic'
 import { generatePlanetName } from '@/logic/nameGenerator'
 import { createToken, hashPassword, verifyPassword } from './auth'
 import { createGlobalMarketState, syncGlobalMarketMirror, tickGlobalMarket } from '@/logic/factory/globalMarket'
-import { tickFactoryAccount } from '@/logic/factory/account'
+import { tickFactoryAccountAsync } from '@/logic/factory/account'
 import { DISCONNECT_FREEZE_SECONDS, OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
 import { getActivePlugins } from '@/plugins/active'
 import type { Account, ServerState } from './state'
@@ -104,6 +104,9 @@ export class Room {
 
   private lastTickAt = Date.now()
   private tick = 0
+  /** 启动期离线补算的秒数与基准时间；由 settleServerRestart 消费。 */
+  private restartAt = Date.now()
+  private pendingRestartSeconds = 0
   /** 上一次 tick 使用的插件模拟哈希；运行期插件失败会改变它。 */
   private pluginSimHash = ''
   /** 内置满级账号是否已检查 */
@@ -151,20 +154,27 @@ export class Room {
     }
     syncGlobalMarketMirror(this.world)
 
-    // 服务端停机期间最多补算 3 分钟；超过宽限后冻结，不再追平离线时长
+    // 服务端停机期间最多补算 3 分钟；超过宽限后冻结，不再追平离线时长。
+    // 补算必须走异步插件路径，因此拆到 settleServerRestart()，由 startServer 在监听前 await。
     const restartAt = Date.now()
     const elapsedMs = Math.min(Math.max(0, restartAt - (state.lastTickAt ?? restartAt)), OFFLINE_SETTLE_MAX_SECONDS * 1_000)
-    if (elapsedMs >= 60_000) {
-      const seconds = Math.floor(elapsedMs / 1000)
-      for (const player of players) {
-        tickFactoryAccount(player.factory, seconds)
-        player.lastSimulatedAt = restartAt
-        this.dirtyPlayers.add(player.id)
-      }
-      console.log(`[offline] 服务端停机 ${Math.floor(seconds / 60)} 分钟，已补算冻结宽限内的产出`)
-    }
+    this.restartAt = restartAt
+    this.pendingRestartSeconds = elapsedMs >= 60_000 ? Math.floor(elapsedMs / 1000) : 0
     state.lastTickAt = restartAt
     syncGlobalMarketMirror(this.world)
+  }
+
+  /** 启动期离线补算：必须在监听端口前调用，确保首个 tick/首个玩家加入前世界已追平。 */
+  async settleServerRestart(): Promise<void> {
+    if (this.pendingRestartSeconds <= 0) return
+    const seconds = this.pendingRestartSeconds
+    this.pendingRestartSeconds = 0
+    for (const player of Object.values(this.state.players)) {
+      await tickFactoryAccountAsync(player.factory, seconds)
+      player.lastSimulatedAt = this.restartAt
+      this.dirtyPlayers.add(player.id)
+    }
+    console.log(`[offline] 服务端停机 ${Math.floor(seconds / 60)} 分钟，已补算冻结宽限内的产出`)
   }
 
   /* ------------------------------- 基础信息 ------------------------------- */
@@ -445,7 +455,7 @@ export class Room {
     }
 
     // 冻结期间没有跑 tick，重连时按 180 秒上限一次性补算（最多一次加入耗时）
-    this.settleOffline(player)
+    await this.settleOffline(player)
 
     const session: Session = {
       playerId: player.id,
@@ -604,14 +614,14 @@ export class Room {
    * 重连懒结算：只补“冻结后没有实际 tick 的部分”，并按 180 秒总上限封顶。
    * 这样 30 秒冻结只省 CPU，不会让玩家凭空损失产出。
    */
-  private settleOffline(player: Player): void {
+  private async settleOffline(player: Player): Promise<void> {
     const now = Date.now()
     const lastSeen = player.lastSeenAt ?? now
     const total = Math.min(Math.max(0, (now - lastSeen) / 1000), OFFLINE_SETTLE_MAX_SECONDS)
     const simulated = Math.max(0, ((player.lastSimulatedAt ?? lastSeen) - lastSeen) / 1000)
     const owed = Math.max(0, Math.floor(total - simulated))
     if (owed > 0) {
-      tickFactoryAccount(player.factory, owed)
+      await tickFactoryAccountAsync(player.factory, owed)
       this.dirtyPlayers.add(player.id)
     }
     player.lastSimulatedAt = now

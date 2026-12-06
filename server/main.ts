@@ -16,10 +16,14 @@
  *   COMMAND_RATE_LIMIT=30       每秒每人命令上限
  *   TICK_MS=1000          tick 间隔
  *   AUTOSAVE_MS=30000     自动存档间隔
- *   FACTORY_DISABLED_PLUGINS=a,b  服务端禁用插件
+ *   FACTORY_DISABLED_PLUGINS=a,b  兼容别名：strict 内容策略下同时禁用代码与内容
  *   FACTORY_PLUGIN_ALLOWLIST=a,b  非空时只允许列表内插件（官方房间；未列出插件的内容也会排除）
+ *   FACTORY_PLUGIN_ALLOWLIST 可写 JSON 或 id@version#codeHash#contentHash~publisherKeyId
+ *   FACTORY_PLUGIN_TRUST=required|optional|off  默认有 allowlist 时 required，否则 optional
+ *   FACTORY_PLUGIN_TRUST_KEYS={"keyId":"base64url-ed25519-public-key"}
+ *   FACTORY_ALLOW_UNSIGNED=1      仅本地/受信任环境允许无签名插件
+ *   FACTORY_PLUGIN_CONTENT_POLICY=strict|compat  默认 strict；compat 仅用于旧存档兼容
  *   FACTORY_SAFE_MODE=1   只加载纯数据插件，禁用所有 WASM 行为
- *   FACTORY_DISABLED_PLUGINS 只禁用代码，保留内容以兼容旧存档
  */
 import { networkInterfaces } from 'node:os'
 import { resolve } from 'node:path'
@@ -29,6 +33,8 @@ import { setRouteMode } from '@/config/routeMode'
 import type { VisibilityMode } from '@/core/protocol'
 import { loadServerContent } from './contentNode'
 import { readPluginDirectoryPackages } from './pluginNode'
+import { parseServerPluginPolicy } from './pluginPolicy'
+import { createNodeSandbox } from './pluginSandboxNode'
 import { setActiveContent } from '@/content/active'
 import { setActivePlugins } from '@/plugins/active'
 import { PluginSupervisor } from '@/plugins/supervisor'
@@ -39,50 +45,62 @@ setRouteMode(env.ROUTE_DISTANCE_MODE)
 
 // 插件包先于内容装配读取：allowlist 不仅要禁用代码，还要把未授权插件的
 // pack.json 数据排除在全局 ContentIndex 之外，避免其物品/配方/建筑继续影响官方房间。
-// FACTORY_DISABLED_PLUGINS 是兼容性开关，保留内容以兼容旧存档；安全边界使用 allowlist。
+const pluginPolicy = parseServerPluginPolicy(env)
+const pluginAllowlist = pluginPolicy.allowlistIds
 const modsDir = resolve(env.CONTENT_DIR ?? 'mods')
-const pluginAllowlist = (env.FACTORY_PLUGIN_ALLOWLIST ?? '')
-  .split(',')
-  .map(id => id.trim())
-  .filter(Boolean)
 const allPluginPackages = readPluginDirectoryPackages(modsDir)
 const pluginPackages = allPluginPackages.filter(
   pkg => pluginAllowlist.length === 0 || pluginAllowlist.includes(pkg.manifest.id)
 )
-const excludedPackIds = pluginAllowlist.length === 0
+const allowlistExcludedIds = pluginAllowlist.length === 0
   ? []
-  : [...new Set(allPluginPackages
+  : allPluginPackages
       .filter(pkg => !pluginAllowlist.includes(pkg.manifest.id))
-      .flatMap(pkg => [pkg.manifest.id, pkg.content?.manifest.id].filter((id): id is string => Boolean(id))))]
-const excludedPackDirs = pluginAllowlist.length === 0
+      .flatMap(pkg => [pkg.manifest.id, pkg.content?.manifest.id].filter((id): id is string => Boolean(id)))
+const allowlistExcludedDirs = pluginAllowlist.length === 0
   ? []
   : allPluginPackages
       .filter(pkg => !pluginAllowlist.includes(pkg.manifest.id))
       .map(pkg => pkg.dirName)
       .filter((name): name is string => Boolean(name))
+// 兼容别名 FACTORY_DISABLED_PLUGINS 在 strict 内容策略下必须同时移除内容；
+// compat 模式保留旧行为：只禁用代码，存档和内容仍按旧版本读取。
+const disabledContentIds = pluginPolicy.contentPolicy === 'strict'
+  ? allPluginPackages
+      .filter(pkg => pluginPolicy.disabledPlugins.includes(pkg.manifest.id))
+      .flatMap(pkg => [pkg.manifest.id, pkg.content?.manifest.id].filter((id): id is string => Boolean(id)))
+  : []
+const disabledContentDirs = pluginPolicy.contentPolicy === 'strict'
+  ? allPluginPackages
+      .filter(pkg => pluginPolicy.disabledPlugins.includes(pkg.manifest.id))
+      .map(pkg => pkg.dirName)
+      .filter((name): name is string => Boolean(name))
+  : []
+const excludedPackIds = [...new Set([...allowlistExcludedIds, ...disabledContentIds])]
+const excludedPackDirs = [...new Set([...allowlistExcludedDirs, ...disabledContentDirs])]
 
 // 内容包必须在任何游戏逻辑/存档读取之前装配。
 const loadedContent = loadServerContent({ contentDir: modsDir, excludePackIds: excludedPackIds, excludeDirs: excludedPackDirs })
 setActiveContent(loadedContent.index)
 console.log(`[content] 已加载内容包：${loadedContent.packs.map(pack => `${pack.id}@${pack.version}`).join(', ')}（hash=${loadedContent.index.hash}）`)
 if (excludedPackIds.length > 0) {
-  console.log(`[content] allowlist 已排除插件内容：${excludedPackIds.join(', ')}`)
+  console.log(`[content] 已排除插件内容：${excludedPackIds.join(', ')}（allowlist/disabled，content=${pluginPolicy.contentPolicy}）`)
 }
 
 // 插件在内容之后、世界状态读取之前加载；坏插件只禁用自己。
 // FACTORY_PLUGIN_ALLOWLIST 非空时作为官方房间白名单：未列出插件不进入服务端模拟。
 if (pluginAllowlist.length > 0) {
-  console.log(`[plugin] allowlist 已启用：${pluginAllowlist.join(', ')}`)
+  console.log(`[plugin] allowlist 已启用：${pluginAllowlist.join(', ')}（trust=${pluginPolicy.trust.mode}，content=${pluginPolicy.contentPolicy}）`)
 }
 const pluginSupervisor = await PluginSupervisor.create(pluginPackages, {
   content: loadedContent.index,
   gameVersion: '2.0.0',
   source: 'server',
   safeMode: env.FACTORY_SAFE_MODE === '1',
-  disabledPlugins: (env.FACTORY_DISABLED_PLUGINS ?? '')
-    .split(',')
-    .map(id => id.trim())
-    .filter(Boolean)
+  disabledPlugins: pluginPolicy.disabledPlugins,
+  trust: pluginPolicy.trust,
+  contentPolicy: pluginPolicy.contentPolicy,
+  sandboxFactory: () => createNodeSandbox()
 })
 setActivePlugins(pluginSupervisor)
 const pluginErrors = pluginSupervisor.errorsList()

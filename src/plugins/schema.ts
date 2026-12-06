@@ -78,6 +78,27 @@ export interface PluginManifest {
   content?: string[]
   /** 声明式 UI 入口 */
   ui?: PluginUiDeclaration[]
+  /** 发布者身份与用于校验签名的密钥标识 */
+  publisher?: PluginPublisher
+  /** 包内 WASM 代码哈希；签名与 allowlist 都会覆盖 */
+  codeHash?: string
+  /** 包内内容装配结果的稳定哈希；签名与 allowlist 都会覆盖 */
+  contentHash?: string
+  /** Ed25519 签名；value 为 base64url 编码的 64 字节签名 */
+  signature?: PluginSignature
+}
+
+export interface PluginPublisher {
+  id: string
+  keyId: string
+  /** 可选：必须与受信任密钥库中的 keyId 公钥一致 */
+  publicKey?: string
+}
+
+export interface PluginSignature {
+  algorithm: 'ed25519'
+  keyId: string
+  value: string
 }
 
 export type PluginUiElement =
@@ -146,6 +167,13 @@ export interface PluginDiagnostic {
   calls: number
   /** WASM 线性内存字节数 */
   memoryBytes?: number
+  /** 发布者签名状态；未签名不等于已信任 */
+  trust?: 'verified' | 'unsigned' | 'unverified'
+  /** 发布者 id / 密钥 id，仅用于诊断，不展示公钥 */
+  publisher?: string
+  publisherKeyId?: string
+  /** 最近一次 Worker 操作是否超时被硬终止 */
+  terminated?: boolean
   /** 因超预算/异常被自动禁用 */
   disabledReason?: string
   /** 最近一个 tick 的插件日志（已限流） */

@@ -13,11 +13,12 @@ import type { FactionId, FreeFleetEventType } from '@/logic/factory/factions'
 import {
   createFactoryAccount,
   normalizeFactoryAccount,
-  tickFactoryAccount
+  tickFactoryAccountAsync
 } from '@/logic/factory/account'
 import { previewHpAccount, waveCapAccount, waveCooldownLeftAccount, nextAutoWaveAccount } from '@/logic/factory/actions'
 import { shipCargoCapacity } from '@/logic/factory/ships'
 import { dispatchCommand } from '@/core/runtime'
+import { getActivePlugins } from '@/plugins/active'
 
 /**
  * 工厂 UI 适配层。
@@ -348,6 +349,15 @@ export const useFactoryStore = defineStore('factory', {
       return dispatchCommand({ type: 'factory.plugin.command', pluginId, commandId, args })
     },
 
+    /** Worker 模式：绕过同步 command dispatcher，直接等待可终止的插件命令。 */
+    async pluginCommandAsync(pluginId: string, commandId: string, args?: Record<string, unknown>): Promise<{ ok: boolean; reason?: string }> {
+      const supervisor = getActivePlugins()
+      if (!supervisor) return { ok: false, reason: 'plugin.unavailable' }
+      const result = await supervisor.runCommandAsync(accountOf().factory, pluginId, commandId, args)
+      if (result.ok) bumpFactoryRevision()
+      return result
+    },
+
     batchBuilding(buildingType: BuildingId, action: 'clearSlots' | 'enable' | 'disable') {
       return dispatchCommand({ type: 'factory.building.batch', buildingType, action }).ok
     },
@@ -475,7 +485,7 @@ export const useFactoryStore = defineStore('factory', {
       accountOf().lastActiveAt = Date.now()
     },
 
-    checkOffline(): number | null {
+    async checkOffline(): Promise<number | null> {
       const account = accountOf()
       const now = Date.now()
       const last = account.lastActiveAt || now
@@ -484,7 +494,7 @@ export const useFactoryStore = defineStore('factory', {
       if (account.running && catchup > 0) {
         const wasRunning = account.running
         account.running = true
-        tickFactoryAccount(account, catchup)
+        await tickFactoryAccountAsync(account, catchup)
         account.running = wasRunning
       }
       // 3 分钟后游戏时间继续前进但不结算资源，实现冻结

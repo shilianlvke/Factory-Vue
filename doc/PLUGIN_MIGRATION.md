@@ -1,7 +1,7 @@
-# 插件迁移指南（阶段一内容包 → 阶段二插件包）
+# 插件迁移指南（阶段一内容包 → 阶段三隔离插件）
 
 > 适用：已有阶段一 `mods/<pack>/pack.json` 内容包，准备增加 WASM 行为、命令或 UI。  
-> 不要求重写内容 JSON；阶段一内容包可以原样继续使用。
+> 不要求重写内容 JSON；阶段一内容包可以原样继续使用，但阶段三默认要求 Worker 隔离与可声明的内存上限。
 
 ## 1. 迁移判断
 
@@ -145,7 +145,27 @@ iframe 以 `sandbox="allow-scripts"` 运行，不能访问父 DOM、Cookie 或�
 - 修改 WASM 后 `codeHash` 变化，旧状态会被标记 orphaned，不自动加载；需要提供迁移或让玩家重新开始该插件状态。
 - `simHash` 包含内容哈希，以及所有 simulation 插件的 id/version/apiVersion/side/能力/依赖/顺序/代码哈希；联机双方必须一致。
 - UI-only 插件的 `uiHash` 不阻塞进入服务器；`uiHash` 包含面板声明、元素和 iframe HTML。
-- 官方房间可用 `FACTORY_PLUGIN_ALLOWLIST` 限制插件 ID，并在内容装配阶段按插件目录排除未授权插件内容（读取其 `pack.json` 前跳过）；`FACTORY_DISABLED_PLUGINS` 只禁用代码以保留旧存档兼容。
+- 官方房间可用 `FACTORY_PLUGIN_ALLOWLIST` 限制插件 ID 或 `id@version#codeHash#contentHash~publisherKeyId`，并在内容装配阶段排除未授权插件内容；`FACTORY_PLUGIN_TRUST=required` 时无签名/未知密钥/哈希不匹配都会拒绝。
+- `FACTORY_DISABLED_PLUGINS` 在 strict 内容策略下同时禁用代码与内容；只有 `FACTORY_PLUGIN_CONTENT_POLICY=compat` 才保留“只禁代码、旧存档内容继续存在”的阶段二行为。
+
+## 7.1 旧存档迁移：strict 还是 compat
+
+| 场景 | 策略 | 行为 |
+| --- | --- | --- |
+| 官方联机房间、插件已下架/禁用的存档 | `strict`（服务端默认） | 读档时移除禁用/失败/未授权插件命名空间的建筑、库存/流体/载荷/装备/矿脉、科技、已解锁配方、`recipeBonus`、`priority`、模板条目与 `pluginData` |
+| 单机旧存档、只想先关插件代码 | `compat` | 不删除任何内容，插件代码不运行；可能出现“建筑还在但不生产”的旧行为 |
+| 重新启用插件 | 任意 | 若内容仍在，strict 也不会删除当前已加载插件命名空间的内容 |
+
+- 迁移是就地、幂等、只读判断；`PluginSupervisor.sanitizeFactoryState()` 返回移除统计。
+- 浏览器单机默认 `compat` 以兼容旧存档；需要彻底清理时在设置中切到严格模式（当前版本尚未暴露 UI 开关，可用服务端或代码配置）。
+- 服务端启动期离线补算、玩家重连补算、单机离线补算都走异步插件路径，不会跳过 Worker 插件。
+
+## 7.2 Worker 与内存上限
+
+- 生产入口默认每个插件一个 Worker；100 ms 操作硬超时直接 `terminate()`，插件进入 `error`。
+- `plugin_tick`/`plugin_building_tick`/`plugin_recipe_complete`/命令/UI/读档均通过 Worker 消息；库存写入先 journal，主线程校验后才提交。
+- WASM memory section 必须声明 max；Rust 构建加 `RUSTFLAGS=-C link-arg=--max-memory=16777216`，`pnpm plugin:build` 已内置。
+- 同步宿主只保留给测试/纯数据路径；不要在生产入口依赖它处理不可信代码。
 
 ## 8. 迁移检查清单
 
@@ -153,11 +173,14 @@ iframe 以 `sandbox="allow-scripts"` 运行，不能访问父 DOM、Cookie 或�
 - [ ] `pack.json` 与 manifest 同 id；内容 ID 全部命名空间化。
 - [ ] 建筑 `behavior` 指向已注册行为；没有行为时复用 core 行为。
 - [ ] WASM 目标为 `wasm32-unknown-unknown`，不链接 WASI，不请求白名单外 import。
+- [ ] memory section 声明 max，且 max ≤ 16 MiB。
+- [ ] 官方房间已配置公钥库、带哈希的 allowlist，并按需生成 `publisher/signature/codeHash/contentHash`。
+- [ ] 已确认 `strict`/`compat` 内容策略，旧存档迁移结果符合预期。
 - [ ] `plugin_register` 返回合法 JSON，ID 均以插件 id 开头。
 - [ ] 库存/状态/事件能力与代码实际调用一致。
 - [ ] 声明式面板字段只读快照；按钮只发命令。
 - [ ] iframe 面板不访问父 DOM/网络，命令经 `postMessage`。
-- [ ] 运行 `pnpm plugin:build`（如有 Rust 源）、`pnpm smoke:plugin`、`pnpm smoke:plugin-server`。
+- [ ] 运行 `pnpm plugin:build`（如有 Rust 源）、`pnpm smoke:plugin`、`pnpm smoke:plugin-trust`、`pnpm smoke:plugin-content`；服务端另跑 `pnpm build:node-server && pnpm smoke:plugin-worker`。
 - [ ] 在浏览器设置页确认插件已加载、`simHash` 一致，并实际生产/存档/读档一次。
 
 ## 9. 回滚

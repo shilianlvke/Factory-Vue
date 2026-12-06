@@ -1,8 +1,8 @@
-# 工厂插件 SDK（阶段二）
+# 工厂插件 SDK（阶段三）
 
-> 适用：`apiVersion = 1`  
-> 运行时：原生 WebAssembly（浏览器 / Node 共用同步宿主）  
-> 插件目标：`wasm32-unknown-unknown`，不链接 WASI  
+> 适用：`apiVersion = 1`
+> 运行时：浏览器 / Node 默认使用可终止 Worker 隔离；测试与纯数据路径保留同步宿主
+> 插件目标：`wasm32-unknown-unknown`，不链接 WASI
 > 示例：`plugins-src/example-arc-furnace`、`mods/example-arc-furnace`
 
 ## 1. 快速开始
@@ -18,9 +18,11 @@ pnpm smoke:plugin-server
 
 `pnpm plugin:build` 会：
 
-1. 用 `cargo build --release --target wasm32-unknown-unknown` 编译 `plugins-src/example-arc-furnace`；
+1. 用 `cargo build --release --target wasm32-unknown-unknown` 编译 `plugins-src/example-arc-furnace`，并注入 `RUSTFLAGS=-C link-arg=--max-memory=16777216`；
 2. 复制 `.wasm` 到 `mods/example-arc-furnace/plugin.wasm`；
 3. 打包 `public/plugins/example-arc-furnace.zip`。
+
+**WASM 必须声明线性内存 max 上限**，且 max 不超过 16 MiB；没有 max 的模块会在加载阶段被直接拒绝。Rust 标准 target 默认不写 max，构建时必须显式加链接参数（`plugin:build` 已内置）。
 
 浏览器打开「设置 → 内容包」，确认示例插件为「已加载」；进入工厂，在建筑库的「电弧冶炼」分类建造电弧熔炉。
 
@@ -61,6 +63,10 @@ my-plugin/
   "loadAfter": ["core"],
   "capabilities": ["sim:building", "sim:tick", "sim:command", "sim:inventory", "ui:panel", "storage"],
   "entry": "plugin.wasm",
+  "publisher": { "id": "my-publisher", "keyId": "release-2026" },
+  "signature": { "algorithm": "ed25519", "keyId": "release-2026", "value": "<base64url>" },
+  "codeHash": "0123456789abcdef",
+  "contentHash": "fedcba9876543210",
   "content": ["categories.json", "items.json", "recipes.json", "buildings.json"],
   "ui": [
     {
@@ -87,6 +93,10 @@ my-plugin/
 | `capabilities` | 否 | 能力白名单；默认拒绝 |
 | `entry` | 否 | WASM 入口；纯数据插件省略 |
 | `content` | 否 | 内容文件清单；实际以同目录 `pack.json` 为准 |
+| `publisher` | 否 | `{ id, keyId, publicKey? }`；`publicKey` 只用于交叉核对信任库，不参与签名 |
+| `signature` | 否 | `{ algorithm: "ed25519", keyId, value }`，`value` 为 base64url |
+| `codeHash` | 否 | 声明 WASM 哈希；必须与包内实际字节一致 |
+| `contentHash` | 否 | 声明内容哈希；必须与 `pack.json` 装配后的稳定 JSON 一致 |
 | `ui` | 否 | 声明式 JSON 或 sandbox iframe HTML；`entry` 必须是包内文件 |
 
 ## 4. 能力
@@ -128,7 +138,7 @@ my-plugin/
 | `plugin_state_len` | `() -> usize` | 有存档时是 | 状态区长度，≤ 64 KiB |
 | `plugin_load` | `(len: usize) -> i32` | 有存档时是 | 从输入缓冲区恢复状态 |
 
-`memory` 必须导出。宿主在每次调用后检查内存 ≤ 16 MiB；超过即禁用插件。
+`memory` 必须导出，并且 memory section 必须同时声明初始页数和 max 页数；max 超过 16 MiB 或没有 max 都会在实例化前被拒绝。宿主每次调用后检查内存 ≤ 16 MiB。
 
 ### 5.2 输入/输出约定
 
@@ -140,8 +150,9 @@ my-plugin/
 - 插件把 JSON/二进制写入 `plugin_output_ptr`，返回实际字节数；宿主最多读取 256 KiB。
 - 插件不得假设输入缓冲区在调用间保持内容；每次调用都可能被覆盖。
 - 示例使用 4096 字节输入、8192 字节输出；宿主只要求容量足够。
-- 单次导出调用 ≤ 4 ms；一个 tick/命令/UI/存档阶段累计 ≤ 16 ms；超过后插件被禁用。
-- 宿主在实例化前解析 memory 段：初始内存和声明最大内存均 ≤ 16 MiB，否则直接拒绝，不会先分配 4 GiB；`start` section 被禁止，初始化统一走 `plugin_init`。
+- 单次导出调用目标 ≤ 4 ms；一个 tick/命令/UI/存档阶段累计目标 ≤ 16 ms。Worker 模式另有 **100 ms 操作硬超时**：超时立即 `terminate()` Worker，插件进入 `error`，不会阻塞主线程；`load` 使用 5000 ms 超时。
+- 宿主在实例化前解析 memory 段：必须存在 max，初始内存和声明最大内存均 ≤ 16 MiB，否则直接拒绝，不会先分配 4 GiB；`start` section 被禁止，初始化统一走 `plugin_init`。
+- Worker 内同样保留逐调用预算；硬超时是最后防线，不是常规调度手段。同步宿主仅用于测试/无 Worker 环境，不能硬中断无限循环。
 
 ### 5.3 Host imports
 
@@ -225,8 +236,8 @@ void host_emit(const uint8_t* event, size_t event_len);
 | `divider` | 无 |
 
 - `value` 是快照 JSON 的顶层键；数字显示两位小数，字符串原样显示。
-- `PluginInspectorPanel` 按 `store.revision` 缓存快照，一个 revision 只调用一次 `plugin_ui_snapshot`。
-- 按钮调用 `store.pluginCommand(pluginId, command, { ...args, buildingId })`；宿主会校验命令归属。
+- `PluginInspectorPanel` 按 `store.revision` 和面板 id 通过 `watch` 批量请求 `uiSnapshotAsync`；Worker 返回过期时用 token 丢弃，不阻塞渲染。
+- 按钮调用 `store.pluginCommandAsync(pluginId, command, { ...args, buildingId })`；宿主会校验命令归属，Worker 超时会终止该插件的 Worker。
 - 当前只实现 `building.inspector` 的实际渲染；`factory.sidebar`、`tool.panel`、`overlay`、`settings.section` 已在 schema 中预留，尚未接入页面。
 - 声明式面板不执行插件 HTML/JS，也不允许网络请求。
 
@@ -256,11 +267,29 @@ void host_emit(const uint8_t* event, size_t event_len);
 - `simHash` 覆盖内容哈希，以及成功加载、`side != client` 的 WASM 插件的 id/version/apiVersion/side/能力/依赖/`loadAfter`/codeHash；运行期插件失败会刷新哈希，服务端会断开旧客户端重新握手。
 - UI-only 插件只进入 `uiHash`（包含面板声明、元素、iframe HTML），不阻塞联机。
 - 服务端环境变量：
-  - `FACTORY_DISABLED_PLUGINS=a,b`：强制禁用插件代码，保留内容以兼容旧存档；
-  - `FACTORY_PLUGIN_ALLOWLIST=a,b`：非空时只加载列表内插件，并在内容装配阶段按插件目录排除未列出的插件内容；被排除目录在读取 `pack.json` 前跳过，损坏包不会阻断启动；
+  - `FACTORY_PLUGIN_TRUST=required|optional|off`：有 allowlist 时默认 `required`，否则 `optional`；`required` 对签名/密钥/哈希 fail closed。
+  - `FACTORY_PLUGIN_ALLOWLIST=a,b`：简单 id，或 `id@version#codeHash#contentHash~publisherKeyId`；也可写 JSON 数组。非空时只加载列表内插件，并在内容装配阶段排除未列出插件的内容。
+  - `FACTORY_PLUGIN_TRUST_KEYS={"keyId":"base64url-ed25519-public-key"}`：受信任公钥库。
+  - `FACTORY_ALLOW_UNSIGNED=1` / `FACTORY_PLUGIN_ALLOW_UNSIGNED=1`：仅 `optional` 模式生效，显式允许无签名；`required` 忽略。
+  - `FACTORY_PLUGIN_REVOKED_KEYS`、`FACTORY_PLUGIN_REVOKED_PUBLISHERS`：逗号分隔的吊销列表。
+  - `FACTORY_PLUGIN_CONTENT_POLICY=strict|compat`：服务端默认 `strict`；strict 下禁用/失败/未授权插件的建筑、库存、配方、科技与 `pluginData` 会从读档中清理；`compat` 只禁用代码、保留旧内容。
+  - `FACTORY_DISABLED_PLUGINS=a,b`：兼容别名；strict 下同时排除代码与内容，compat 下只禁用代码。
   - `FACTORY_SAFE_MODE=1`：只加载纯数据插件，禁用所有 WASM。
-- allowlist 按插件 id，不校验签名/发布者；正式生态需要补签名与哈希白名单。
+- 签名覆盖 `id/version/apiVersion/codeHash/contentHash/capabilities/dependencies/publisherId/publisherKeyId`；manifest 里的 `publisher.publicKey` 必须与信任库一致（如填写）。allowlist 再按版本/代码/内容/发布者锁定具体构建。
+- 纯数据插件同样经过签名/allowlist 校验，不能以“没有 entry”绕过 required 模式。
 - ZIP 包限制：≤ 512 个文件、解压后 ≤ 32 MiB、WASM ≤ 4 MiB、UI ≤ 256 KiB，拒绝绝对路径和 `..`。
+
+### 7.1 签名与哈希 allowlist
+
+签名流程（Node 22+，`crypto.subtle` 支持 Ed25519）：
+
+1. 用发布密钥对生成 `keyId` 和 base64url 公钥，写入服务端 `FACTORY_PLUGIN_TRUST_KEYS`；
+2. 计算 `codeHash = hashBytes(wasm)`、`contentHash = hashText(stableJson(pkg.content))`；
+3. 对 `pluginSignaturePayload()` 返回的稳定 JSON 签名；
+4. 把 `publisher`、`signature`、`codeHash`、`contentHash` 写回 manifest；
+5. 把同一组哈希写进 `FACTORY_PLUGIN_ALLOWLIST=id@version#codeHash#contentHash~keyId`。
+
+`scripts/plugin-trust-smoke.ts` 里有完整的动态生成/签名/验证示例。签名私钥不要提交到仓库；服务端只保存公钥。
 
 ## 8. 调试
 
@@ -268,15 +297,16 @@ void host_emit(const uint8_t* event, size_t event_len);
 2. 插件失败时状态为「错误」，`disabledReason` 显示原因；core 与其他插件继续运行。
 3. 浏览器内置示例来自 `${BASE_URL}plugins/example-arc-furnace.zip`；外部包从设置页导入。
 4. 本地开发：`pnpm dev --host 127.0.0.1`，默认端口以终端输出为准。
-5. 服务端调试：`pnpm build:node-server && node dist-server/main.js`（具体端口见 `server/main.ts`）。
+5. 服务端调试：`pnpm build:node-server && node server-dist/main.js`（端口见 `server/main.ts`）。
 
 ## 9. 已知限制
 
-- 同步 WASM 宿主无法硬中断无限循环；只能在导出返回后按单次 4 ms / 阶段累计 16 ms 预算禁用插件。加载期编译/实例化等待超时也无法中止已经进入的同步 start 段（因此 start section 被直接拒绝）。
-- 没有 Worker/Wasmtime/QuickJS；没有 WASI、文件、网络、DOM。
+- 浏览器与 Node 默认使用 Worker 隔离；Worker 内仍是同步 WASM，靠 100 ms 操作硬超时 `terminate()` 兜底。Node 侧是 `worker_threads`，不是独立子进程；没有 Wasmtime fuel/epoch 级抢占。
+- 同步宿主（测试、无 Worker 环境、纯数据路径）无法硬中断无限循环，只能在导出返回后按预算禁用；生产入口不应回退到同步宿主。
+- 没有 WASI、文件、网络、DOM。
 - 没有 `host_register_item/recipe/building`；内容必须走 `pack.json`。
-- iframe 只用 sandbox + CSP 隔离，不提供父页面数据桥；CSP 不是 CPU/网络硬沙箱。
-- 没有签名校验、插件市场、自动更新。
+- iframe 只用 sandbox + CSP 隔离，不提供父页面数据桥；CSP 不是 CPU/网络硬沙箱，iframe 内死循环仍需按不可信 UI 对待。
+- 没有插件市场、自动更新和在线密钥分发；信任库由部署方配置。
 - `sim:fluid`、`sim:power` 是预留能力，尚无 host API。
 
 ## 10. 版本策略

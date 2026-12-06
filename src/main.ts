@@ -24,6 +24,7 @@ import { loadBuiltinPlugin } from './plugins/loaderBrowser'
 import { PluginSupervisor } from './plugins/supervisor'
 import { setActivePlugins } from './plugins/active'
 import { readDisabledPlugins } from './plugins/preferences'
+import { createBrowserSandbox } from './plugins/sandbox/browser'
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -48,7 +49,10 @@ void (async () => {
       content: activeContent,
       gameVersion: '2.0.0',
       source: 'browser',
-      disabledPlugins: readDisabledPlugins()
+      disabledPlugins: readDisabledPlugins(),
+      // 单机默认保留旧存档内容；官方服务端默认 strict。需要彻底隔离时显式切 strict。
+      contentPolicy: 'compat',
+      sandboxFactory: () => createBrowserSandbox()
     })
     setActivePlugins(supervisor)
     const errors = supervisor.errorsList()

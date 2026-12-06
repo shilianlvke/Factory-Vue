@@ -287,7 +287,7 @@ export function useGameRuntime(): void {
   const handleVisibilityChange = (): void => {
     if (!gameSessionActive.value) return
     if (route.path === '/') return
-    if (document.visibilityState === 'visible' && !netStore.enabled) factoryStore.checkOffline()
+    if (document.visibilityState === 'visible' && !netStore.enabled) void factoryStore.checkOffline()
   }
 
   /** 进入游戏后真正启动：创建世界、注入运行时、跑 tick */
@@ -318,7 +318,7 @@ export function useGameRuntime(): void {
         onError: message => toast.error(describeNetError(message, t, netStore.serverUrl))
       })
 
-      if (!netStore.enabled) factoryStore.checkOffline()
+      if (!netStore.enabled) void factoryStore.checkOffline()
 
       document.addEventListener('visibilitychange', handleVisibilityChange)
       visibilityAttached = true

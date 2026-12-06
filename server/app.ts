@@ -73,6 +73,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     defaultLocale: options.locale,
     commandRateLimit: options.commandRateLimit
   })
+  await room.settleServerRestart()
 
   // 预加载默认语言（报告文案需要）
   await room.ensureTranslator(state.locale)

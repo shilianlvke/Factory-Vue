@@ -56,7 +56,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -100,7 +100,7 @@ function onIframeMessage(event: MessageEvent): void {
   if (!panel || panel.id !== data.panelId) return
   // 只接受本面板所属插件的命令；实际归属仍由 store/监督器再次校验。
   if (!data.command.startsWith(`${pluginIdOf(panel.id)}:`)) return
-  runCommand(panel.id, data.command, data.args)
+  void runCommand(panel.id, data.command, data.args)
 }
 
 onMounted(() => window.addEventListener('message', onIframeMessage))
@@ -113,20 +113,35 @@ function pluginIdOf(panelId: string): string {
   return panelId.split(':')[0] ?? panelId
 }
 
-let snapshotRevision = -1
-const snapshotCache = new Map<string, Record<string, unknown>>()
+const snapshots = ref<Record<string, Record<string, unknown>>>({})
+let snapshotToken = 0
+
+/**
+ * Worker 模式下 UI 快照是异步的；按 revision 批量刷新，避免每个字段都发一次 Worker 消息。
+ * 旧请求返回时用 token 丢弃，防止快速切换建筑时把旧快照写回新面板。
+ */
+async function refreshSnapshots(): Promise<void> {
+  if (!supervisor || panels.value.length === 0) return
+  const token = ++snapshotToken
+  const next: Record<string, Record<string, unknown>> = {}
+  await Promise.all(
+    panels.value.map(async panel => {
+      next[panel.id] = await supervisor.uiSnapshotAsync(pluginIdOf(panel.id), props.instance.id, store.account.factory)
+    })
+  )
+  if (token === snapshotToken) snapshots.value = next
+}
+
+watch(
+  () => [store.revision, panels.value.map(panel => panel.id).join('|')],
+  () => {
+    void refreshSnapshots()
+  },
+  { immediate: true }
+)
 
 function snapshotOf(panelId: string): Record<string, unknown> {
-  // 一个 revision 内复用同一份快照，避免每个字段都触发一次 WASM 调用。
-  if (store.revision !== snapshotRevision) {
-    snapshotCache.clear()
-    snapshotRevision = store.revision
-  }
-  const cached = snapshotCache.get(panelId)
-  if (cached) return cached
-  const next = supervisor?.uiSnapshot(pluginIdOf(panelId), props.instance.id) ?? {}
-  snapshotCache.set(panelId, next)
-  return next
+  return snapshots.value[panelId] ?? {}
 }
 
 function display(panelId: string, key: string): string {
@@ -162,13 +177,14 @@ function textTone(tone?: 'muted' | 'default' | 'danger'): string {
   return ''
 }
 
-function runCommand(panelId: string, command: string, args?: Record<string, unknown>): void {
-  const result = store.pluginCommand(pluginIdOf(panelId), command, { ...args, buildingId: props.instance.id })
+async function runCommand(panelId: string, command: string, args?: Record<string, unknown>): Promise<void> {
+  const result = await store.pluginCommandAsync(pluginIdOf(panelId), command, { ...args, buildingId: props.instance.id })
   if (!result.ok) {
     console.warn('[plugin] 命令失败', command, result.reason)
     toast.error('插件命令执行失败')
     return
   }
   toast.success('插件命令已执行')
+  void refreshSnapshots()
 }
 </script>

@@ -5,8 +5,9 @@
 
 阶段一内容包不执行第三方 JavaScript、WASM 或原生代码，只能提供数据。
 阶段二起，带 `manifest.json` 的目录是**插件包**：可以附带 `plugin.wasm`、声明式 UI，或 sandbox iframe HTML。
+阶段三起，浏览器/服务端默认把 WASM 放进可终止 Worker；服务端官方模式支持 Ed25519 签名、哈希 allowlist 与 strict 内容策略。
 
-## 插件包（阶段二）
+## 插件包（阶段三）
 
 ```text
 mods/example-arc-furnace/
@@ -33,6 +34,10 @@ mods/example-arc-furnace/
   "side": "simulation",
   "capabilities": ["sim:building", "sim:tick", "sim:command", "sim:inventory", "ui:panel", "storage"],
   "entry": "plugin.wasm",
+  "publisher": { "id": "my-publisher", "keyId": "release-2026" },
+  "signature": { "algorithm": "ed25519", "keyId": "release-2026", "value": "<base64url>" },
+  "codeHash": "0123456789abcdef",
+  "contentHash": "fedcba9876543210",
   "ui": [
     { "id": "example-arc-furnace:arcPanel", "slot": "building.inspector", "entry": "ui/panel.json", "behavior": "example-arc-furnace:arcSmelter" },
     { "id": "example-arc-furnace:arcIframe", "slot": "building.inspector", "entry": "ui/iframe.html", "kind": "iframe", "title": "沙箱仪表", "behavior": "example-arc-furnace:arcSmelter" }
@@ -45,19 +50,25 @@ mods/example-arc-furnace/
 - 能力默认拒绝；未声明的 `host_inventory_*`、`storage`、`host_emit` 在宿主绑定层失效。
 - `side: client` 只能注册 UI，不能注册 behavior/system/command。
 - iframe UI 使用 `sandbox="allow-scripts"`（不含 `allow-same-origin`）并注入严格 CSP；命令只能通过 `parent.postMessage` 发回宿主校验。CSP 不是 CPU/网络硬沙箱，iframe 仍应视为不可信 UI。
-- 资源边界：WASM ≤ 4 MiB、初始/运行内存 ≤ 16 MiB、单次调用 ≤ 4 ms、单次操作累计 ≤ 16 ms、每 tick ≤ 4096 次调用、状态 ≤ 64 KiB/128 key、库存写入 ≤ 1,000,000/tick；不允许 `start` section。
+- 资源边界：WASM ≤ 4 MiB、memory 必须声明 max 且 ≤ 16 MiB、单次调用目标 ≤ 4 ms、单次操作累计目标 ≤ 16 ms、Worker 操作硬超时 100 ms、每 tick ≤ 4096 次调用、状态 ≤ 64 KiB/128 key、库存写入 ≤ 1,000,000/tick；不允许 `start` section。
+- 生产入口默认每个插件一个 Worker；超时直接 `terminate()`，插件进入 `error`，不会阻塞主线程。
+- 服务端 `FACTORY_PLUGIN_TRUST=required` 时，manifest 的 `publisher/signature/codeHash/contentHash` 必须与信任库和 allowlist 匹配；纯数据插件也不能绕过。
+- `FACTORY_DISABLED_PLUGINS` 在 strict 内容策略下同时移除代码与内容；compat 保留旧存档内容。
 - 库存写入只接受当前内容包已有物品，失败阶段会回滚，避免插件半写入经济状态。
 - 浏览器包需要把 `manifest.json`、`plugin.wasm`、`ui/`、`pack.json` 和内容 JSON 一起打成 zip；内置包放在 `public/plugins/`。
 
 构建与验证：
 
 ```bash
-pnpm plugin:build          # cargo 编译示例并复制 wasm、打包 public/plugins/example-arc-furnace.zip
-pnpm smoke:plugin          # Node 宿主：注册/生产/副产物/命令/UI/存档/simHash/坏插件
+pnpm plugin:build          # cargo 编译示例、注入 max memory、复制 wasm、打包 zip
+pnpm smoke:plugin          # 同步宿主：注册/生产/副产物/命令/UI/存档/simHash/坏插件
+pnpm smoke:plugin-trust    # Ed25519、哈希 allowlist、吊销、篡改
+pnpm smoke:plugin-content  # strict 清理、compat 保留
+pnpm build:node-server && pnpm smoke:plugin-worker  # 真实 Node Worker、无限循环硬终止
 pnpm smoke:plugin-server   # 服务端握手：/api/info、simHash 拒绝、welcome 清单
 ```
 
-ABI 与 SDK 细节见 `doc/PLUGIN_SDK.md`，阶段一→阶段二迁移见 `doc/PLUGIN_MIGRATION.md`，阶段二范围与限制见 `doc/MOD_PLUGIN_PHASE2.md`。
+ABI 与 SDK 细节见 `doc/PLUGIN_SDK.md`，阶段一→阶段三迁移见 `doc/PLUGIN_MIGRATION.md`，阶段三范围与限制见 `doc/MOD_PLUGIN_PHASE3.md`。
 
 ## 目录格式
 

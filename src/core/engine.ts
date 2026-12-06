@@ -6,7 +6,7 @@
  */
 import type { EngineContext, World } from './types'
 import { tickGatePhase } from './gatePhase'
-import { tickFactoryAccount } from '@/logic/factory/account'
+import { tickFactoryAccountAsync } from '@/logic/factory/account'
 
 /**
  * 阶段 1：玩家自身的推进（每个玩家执行一次）
@@ -19,7 +19,7 @@ export const tickPlayerPhase = async (
   _now: number,
   deltaSeconds: number = 1
 ): Promise<void> => {
-  tickFactoryAccount(world.player.factory, deltaSeconds)
+  await tickFactoryAccountAsync(world.player.factory, deltaSeconds)
 }
 
 /**

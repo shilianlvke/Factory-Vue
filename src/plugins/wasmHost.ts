@@ -230,6 +230,7 @@ function assertInitialMemoryWithinLimit(bytes: Uint8Array, maxBytes: number): vo
   if (!WebAssembly.validate(bytes.buffer as ArrayBuffer)) throw new Error('WASM 二进制无效')
   if (bytes.byteLength < 8) throw new Error('WASM 文件过短')
   let offset = 8
+  let sawMemory = false
   while (offset < bytes.byteLength) {
     const sectionId = bytes[offset++]!
     const sizeState = { offset }
@@ -244,6 +245,7 @@ function assertInitialMemoryWithinLimit(bytes: Uint8Array, maxBytes: number): vo
       const count = readVarUint(bytes, state, sectionEnd, 5)
       let totalBytes = 0
       for (let i = 0; i < count; i += 1) {
+        sawMemory = true
         const flags = readVarUint(bytes, state, sectionEnd, 5)
         const is64 = (flags & 0x04) !== 0
         const minPages = readVarUint(bytes, state, sectionEnd, is64 ? 10 : 5)
@@ -252,18 +254,23 @@ function assertInitialMemoryWithinLimit(bytes: Uint8Array, maxBytes: number): vo
           throw new Error(`WASM 初始内存超过上限 ${maxBytes}`)
         }
         totalBytes += minBytes
-        if (flags & 0x01) {
-          const maxPages = readVarUint(bytes, state, sectionEnd, is64 ? 10 : 5)
-          const maxBytesDeclared = maxPages * 65536
-          if (!Number.isSafeInteger(maxBytesDeclared) || maxBytesDeclared > maxBytes) {
-            throw new Error(`WASM 声明最大内存超过上限 ${maxBytes}`)
-          }
+        // 阶段三起必须声明 max：未声明 max 的模块可在运行中无界增长，
+        // 仅靠单次调用后的 memoryBytes 检查无法阻止下一次分配。
+        if (!(flags & 0x01)) {
+          throw new Error('插件 WASM 必须声明线性内存 max 上限')
+        }
+        const maxPages = readVarUint(bytes, state, sectionEnd, is64 ? 10 : 5)
+        const maxBytesDeclared = maxPages * 65536
+        if (!Number.isSafeInteger(maxBytesDeclared) || maxBytesDeclared > maxBytes) {
+          throw new Error(`WASM 声明最大内存超过上限 ${maxBytes}`)
         }
       }
+      if (!sawMemory) throw new Error('插件 WASM 缺少线性内存')
       return
     }
     offset = sectionEnd
   }
+  if (!sawMemory) throw new Error('插件 WASM 缺少线性内存')
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {

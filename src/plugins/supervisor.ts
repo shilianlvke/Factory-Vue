@@ -29,6 +29,14 @@ import {
 } from './schema'
 import { base64ToBytes, bytesToBase64, combineHashes, hashBytes, hashText } from './hash'
 import { WasmPluginInstance, instantiateWasmPlugin, type PluginHostBindings } from './wasmHost'
+import { normalizeTrustPolicy, verifyPluginTrust, type PluginTrustPolicy, type PluginUiTrustState } from './trust'
+import { migratePluginContent, type PluginContentMigrationReport, type PluginContentPolicy } from './contentPolicy'
+import type { PluginSandbox } from './sandbox/client'
+import type {
+  SandboxEventBatch,
+  SandboxJournalEntry,
+  SandboxPrepareResult
+} from './sandbox/protocol'
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
@@ -104,13 +112,24 @@ interface RuntimePlugin {
   manifest: PluginManifest
   content?: LoadedPluginPackage['content']
   wasm?: WasmPluginInstance
+  sandbox?: PluginSandbox
   codeHash?: string
+  contentHash?: string
+  trust: PluginUiTrustState
   capabilities: Set<PluginCapability>
   panels: Map<string, PluginUiPanel>
   state: Map<string, string>
   diagnostic: PluginDiagnostic
   /** 每次 tick 的建筑速度倍率缓存 */
   buildingSpeeds: Map<string, number>
+  /** Worker 预计算的 tick 结果，由同步 tickFactory 在宿主线程原子应用 */
+  pendingFrame?: PreparedPluginFrame
+  /** Worker 模式：tick 内产生的配方事件，tick 结束后批量提交 */
+  pendingRecipeEvents: SandboxEventBatch[]
+  /** Worker 插件最近一次状态镜像；保存时同步读取，避免 pagehide 时等待异步 Worker */
+  stateMirror?: { wasm: string; kv: Record<string, string> }
+  /** 读档早于首个 tick 时，等下一次 prepareTick 先恢复 Worker 内存 */
+  pendingRestore?: Uint8Array
   rngCounter: number
   logs: string[]
   /** 最近一次非空日志，跨 tick 保留，便于诊断页回看命令/错误 */
@@ -122,6 +141,16 @@ interface RuntimePlugin {
   inventorySpent: number
 }
 
+interface PreparedPluginFrame {
+  speeds: Map<string, number>
+  journal: SandboxJournalEntry[]
+  state: Map<string, string>
+  logs: string[]
+  events: string[]
+  calls: number
+  lastTickMs: number
+}
+
 export interface PluginSupervisorOptions {
   content?: ContentIndex
   gameVersion?: string
@@ -130,6 +159,12 @@ export interface PluginSupervisorOptions {
   source?: string
   /** 用户在设置里禁用的插件；仍保留诊断项，但不注册任何扩展。 */
   disabledPlugins?: string[]
+  /** 发布者签名/密钥库/哈希 allowlist；undefined 时使用兼容默认值。 */
+  trust?: Partial<PluginTrustPolicy>
+  /** 内容策略：strict 时禁用/失败插件的内容也会从存档移除。 */
+  contentPolicy?: PluginContentPolicy
+  /** 传入时每个 WASM 插件在独立 Worker 中运行；不传则使用进程内宿主（测试/离线兼容）。 */
+  sandboxFactory?: (pluginId: string) => PluginSandbox
 }
 
 export interface PluginCommandResult {
@@ -181,6 +216,20 @@ function manifestError(manifest: PluginManifest): string | undefined {
     if (!ui.id.startsWith(`${manifest.id}:`)) return `UI id 必须命名空间化：${ui.id}`
     if (!UI_SLOTS.has(ui.slot)) return `UI slot 非法：${String(ui.slot)}`
   }
+  if (manifest.publisher) {
+    if (!ID_PATTERN.test(manifest.publisher.id)) return `发布者 id 非法：${manifest.publisher.id}`
+    if (typeof manifest.publisher.keyId !== 'string' || manifest.publisher.keyId.length === 0 || manifest.publisher.keyId.length > 128) {
+      return '发布者 keyId 非法'
+    }
+    if (manifest.publisher.publicKey !== undefined && typeof manifest.publisher.publicKey !== 'string') return '发布者公钥格式非法'
+  }
+  if (manifest.signature) {
+    if (manifest.signature.algorithm !== 'ed25519') return `签名算法不支持：${String(manifest.signature.algorithm)}`
+    if (typeof manifest.signature.keyId !== 'string' || manifest.signature.keyId.length === 0) return '签名 keyId 非法'
+    if (typeof manifest.signature.value !== 'string' || manifest.signature.value.length === 0) return '签名值非法'
+  }
+  if (manifest.codeHash !== undefined && !/^[0-9a-f]{16}$/.test(manifest.codeHash)) return 'manifest codeHash 格式非法'
+  if (manifest.contentHash !== undefined && !/^[0-9a-f]{16}$/.test(manifest.contentHash)) return 'manifest contentHash 格式非法'
   return undefined
 }
 
@@ -230,6 +279,9 @@ export class PluginSupervisor {
   readonly gameVersion: string
   readonly safeMode: boolean
   readonly limits: PluginHostLimits
+  readonly trustPolicy: PluginTrustPolicy
+  readonly contentPolicy: PluginContentPolicy
+  readonly sandboxFactory?: (pluginId: string) => PluginSandbox
   readonly source: string
 
   private readonly plugins = new Map<string, RuntimePlugin>()
@@ -248,6 +300,9 @@ export class PluginSupervisor {
     gameVersion: string,
     safeMode: boolean,
     limits: PluginHostLimits,
+    trustPolicy: PluginTrustPolicy,
+    contentPolicy: PluginContentPolicy,
+    sandboxFactory: ((pluginId: string) => PluginSandbox) | undefined,
     source: string
   ) {
     this.content = content
@@ -256,6 +311,9 @@ export class PluginSupervisor {
     this.gameVersion = gameVersion
     this.safeMode = safeMode
     this.limits = limits
+    this.trustPolicy = trustPolicy
+    this.contentPolicy = contentPolicy
+    this.sandboxFactory = sandboxFactory
     this.source = source
   }
 
@@ -266,7 +324,19 @@ export class PluginSupervisor {
     const initialHash = combineHashes([options.content?.hash ?? 'no-content'])
     const simHash = initialHash
     const uiHash = initialHash
-    const supervisor = new PluginSupervisor(options.content, simHash, uiHash, gameVersion, Boolean(options.safeMode), limits, options.source ?? 'runtime')
+    const trustPolicy = normalizeTrustPolicy(options.trust)
+    const supervisor = new PluginSupervisor(
+      options.content,
+      simHash,
+      uiHash,
+      gameVersion,
+      Boolean(options.safeMode),
+      limits,
+      trustPolicy,
+      options.contentPolicy ?? 'compat',
+      options.sandboxFactory,
+      options.source ?? 'runtime'
+    )
     for (const id of options.disabledPlugins ?? []) supervisor.disabledPlugins.add(id)
 
     for (const pkg of sorted) {
@@ -286,7 +356,7 @@ export class PluginSupervisor {
     const contentHash = this.content?.hash ?? 'no-content'
     const simulation = this.order
       .map(id => this.plugins.get(id)!)
-      .filter(runtime => runtime.wasm && runtime.diagnostic.status === 'loaded' && runtime.manifest.side !== 'client')
+      .filter(runtime => (runtime.wasm || runtime.sandbox) && runtime.diagnostic.status === 'loaded' && runtime.manifest.side !== 'client')
       .map(runtime =>
         stableJson({
           id: runtime.manifest.id,
@@ -335,7 +405,9 @@ export class PluginSupervisor {
       panels: new Map(),
       state: new Map(),
       diagnostic,
+      trust: 'unverified',
       buildingSpeeds: new Map(),
+      pendingRecipeEvents: [],
       rngCounter: 0,
       logs: [],
       recentLogs: [],
@@ -384,29 +456,73 @@ export class PluginSupervisor {
       this.registry.registerPanel(this.owner(runtime), panel)
     }
 
-    if (!manifest.entry) {
-      diagnostic.behaviors = this.registry.behaviorIds(manifest.id)
-      diagnostic.systems = this.registry.systemIds(manifest.id)
-      diagnostic.commands = this.registry.commandIds(manifest.id)
-      diagnostic.panels = this.registry.panelIds(manifest.id)
-      return
-    }
-    if (!pkg.wasm) return this.fail(runtime, `插件入口缺失：${manifest.entry}`)
-    if (pkg.wasm.byteLength > MAX_PLUGIN_WASM_BYTES) return this.fail(runtime, `WASM 超过上限：${pkg.wasm.byteLength}`)
+    const wasmBytes = pkg.wasm
+    if (!manifest.entry && !pkg.content) return this.fail(runtime, '插件既没有入口也没有内容')
+    if (manifest.entry && !wasmBytes) return this.fail(runtime, `插件入口缺失：${manifest.entry}`)
+    if (wasmBytes && wasmBytes.byteLength > MAX_PLUGIN_WASM_BYTES) return this.fail(runtime, `WASM 超过上限：${wasmBytes.byteLength}`)
 
     try {
-      const bindings = this.bindingsFor(runtime)
-      const wasm = await instantiateWasmPlugin(pkg.wasm, { pluginId: manifest.id, bindings, limits: this.limits })
-      runtime.wasm = wasm
-      wasm.beginOperation()
-      if (wasm.hasExport('plugin_api_version')) {
-        const binaryApi = wasm.callNumber('plugin_api_version').value
-        if (binaryApi !== PLUGIN_API_VERSION) throw new Error(`WASM API 版本不兼容：${binaryApi}，需要 ${PLUGIN_API_VERSION}`)
+      runtime.contentHash = pkg.content ? hashText(stableJson(pkg.content)) : 'no-content'
+      runtime.codeHash = wasmBytes ? hashBytes(new Uint8Array(wasmBytes)) : 'no-code'
+      if (manifest.codeHash && manifest.codeHash !== runtime.codeHash) {
+        throw new Error('manifest codeHash 与包内代码不一致')
       }
-      runtime.codeHash = hashBytes(new Uint8Array(pkg.wasm))
+      if (manifest.contentHash && manifest.contentHash !== runtime.contentHash) {
+        throw new Error('manifest contentHash 与包内容不一致')
+      }
+      const trust = await verifyPluginTrust(manifest, runtime.codeHash, runtime.contentHash, this.trustPolicy)
+      runtime.trust = trust.trust
+      diagnostic.trust = trust.trust
+      diagnostic.publisher = manifest.publisher?.id
+      diagnostic.publisherKeyId = manifest.publisher?.keyId
+      if (!trust.ok) throw new Error(trust.error ?? '插件信任校验失败')
       diagnostic.codeHash = runtime.codeHash
-      diagnostic.memoryBytes = wasm.memoryBytes
-      const registration = readRegistration(wasm)
+
+      // 纯数据插件也要经过签名/allowlist 校验；校验通过后无需实例化 WASM。
+      if (!manifest.entry) {
+        diagnostic.behaviors = this.registry.behaviorIds(manifest.id)
+        diagnostic.systems = this.registry.systemIds(manifest.id)
+        diagnostic.commands = this.registry.commandIds(manifest.id)
+        diagnostic.panels = this.registry.panelIds(manifest.id)
+        return
+      }
+
+      let registration: PluginRegistration
+      if (!wasmBytes) throw new Error(`插件入口缺失：${manifest.entry ?? ''}`)
+      if (this.sandboxFactory) {
+        const sandbox = this.sandboxFactory(manifest.id)
+        runtime.sandbox = sandbox
+        const loaded = await sandbox.load({
+          wasm: wasmBytes,
+          pluginId: manifest.id,
+          contentHash: runtime.contentHash,
+          limits: this.limits,
+          allowedItems: Object.keys(this.content?.materials ?? {})
+        })
+        if (!loaded.ok) throw new Error(loaded.error ?? '插件 Worker 加载失败')
+        registration = loaded.registration ?? {}
+        diagnostic.memoryBytes = loaded.memoryBytes
+        diagnostic.terminated = false
+        if (loaded.wasmState) {
+          runtime.stateMirror = { wasm: bytesToBase64(loaded.wasmState), kv: Object.fromEntries(runtime.state) }
+        }
+      } else {
+        const bindings = this.bindingsFor(runtime)
+        const wasm = await instantiateWasmPlugin(wasmBytes, { pluginId: manifest.id, bindings, limits: this.limits })
+        runtime.wasm = wasm
+        wasm.beginOperation()
+        if (wasm.hasExport('plugin_api_version')) {
+          const binaryApi = wasm.callNumber('plugin_api_version').value
+          if (binaryApi !== PLUGIN_API_VERSION) throw new Error(`WASM API 版本不兼容：${binaryApi}，需要 ${PLUGIN_API_VERSION}`)
+        }
+        diagnostic.memoryBytes = wasm.memoryBytes
+        registration = readRegistration(wasm)
+        if (wasm.hasExport('plugin_init')) {
+          const seed = hashText(`${manifest.id}:${this.content?.hash ?? 'no-content'}`)
+          wasm.callOptional('plugin_init', [Number.parseInt(seed.slice(0, 8), 16) >>> 0])
+        }
+      }
+      diagnostic.codeHash = runtime.codeHash
       if (
         manifest.side === 'client' &&
         ((registration.behaviors?.length ?? 0) > 0 || (registration.systems?.length ?? 0) > 0 || (registration.commands?.length ?? 0) > 0)
@@ -418,10 +534,6 @@ export class PluginSupervisor {
       for (const id of registration.commands ?? []) this.registry.registerCommand(this.owner(runtime), id)
       for (const uiId of registration.ui ?? []) {
         if (!runtime.panels.has(uiId)) throw new PluginRegistrationError(`WASM 注册了未声明的 UI：${uiId}`)
-      }
-      if (wasm.hasExport('plugin_init')) {
-        const seed = hashText(`${manifest.id}:${this.content?.hash ?? 'no-content'}`)
-        wasm.callOptional('plugin_init', [Number.parseInt(seed.slice(0, 8), 16) >>> 0])
       }
       diagnostic.behaviors = this.registry.behaviorIds(manifest.id)
       diagnostic.systems = this.registry.systemIds(manifest.id)
@@ -450,6 +562,10 @@ export class PluginSupervisor {
     runtime.diagnostic.panels = []
     // 释放失败插件的线性内存；保留 codeHash/memoryBytes 供诊断展示。
     runtime.wasm = undefined
+    runtime.sandbox?.dispose()
+    runtime.sandbox = undefined
+    runtime.pendingFrame = undefined
+    runtime.pendingRecipeEvents.length = 0
     this.refreshHashes()
   }
 
@@ -566,9 +682,20 @@ export class PluginSupervisor {
   beforeTick(state: PlanetFactory, ctx: FactoryContext, dt: number, ratio: number): void {
     this.currentState = state
     this.currentProduced = null
-    this.tickNumber += 1
     void ctx
+    void dt
+    void ratio
     if (this.safeMode) return
+    if (this.sandboxFactory) {
+      // Worker 模式下 WASM 已经在 prepareTick() 的 Worker 中执行；这里只应用预计算结果。
+      for (const id of this.order) {
+        const runtime = this.plugins.get(id)
+        if (!runtime?.sandbox || runtime.diagnostic.status !== 'loaded') continue
+        if (runtime.pendingFrame) this.applyFrame(runtime, state)
+      }
+      return
+    }
+    this.tickNumber += 1
     for (const id of this.order) {
       const runtime = this.plugins.get(id)
       if (!runtime?.wasm || runtime.diagnostic.status !== 'loaded') continue
@@ -576,6 +703,7 @@ export class PluginSupervisor {
       this.beginOperation(runtime, true)
       runtime.logs.length = 0
       runtime.commandCalls = 0
+      runtime.rngCounter = 0
       runtime.buildingSpeeds.clear()
       const started = nowMs()
       try {
@@ -604,6 +732,157 @@ export class PluginSupervisor {
     }
   }
 
+  /**
+   * Worker 模式：在 tick 开始前异步执行全局 system 与所有插件建筑行为。
+   * 每个插件独立 Worker，超时直接终止；结果只写 pendingFrame，不碰权威库存。
+   */
+  async prepareTick(state: PlanetFactory, ctx: FactoryContext, dt: number, ratio: number): Promise<void> {
+    if (!this.sandboxFactory || this.safeMode) return
+    this.currentState = state
+    this.currentProduced = null
+    this.tickNumber += 1
+    void ctx
+    for (const id of this.order) {
+      const runtime = this.plugins.get(id)
+      if (!runtime?.sandbox || runtime.diagnostic.status !== 'loaded' || runtime.manifest.side === 'client') continue
+      runtime.pendingFrame = undefined
+      runtime.pendingRecipeEvents.length = 0
+      runtime.commandCalls = 0
+      runtime.buildingSpeeds.clear()
+      const buildings: string[] = []
+      for (const building of state.buildings) {
+        if (!building.enabled) continue
+        const behavior = this.content?.buildingMap[building.type]?.behavior
+        if (!behavior || this.registry.behaviorOwner(behavior) !== id) continue
+        buildings.push(building.id)
+      }
+      try {
+        if (runtime.pendingRestore) {
+          const restored = await runtime.sandbox.restore({ wasmState: runtime.pendingRestore })
+          if (!restored.ok) throw new Error(restored.error ?? '插件 Worker 状态恢复失败')
+          runtime.pendingRestore = undefined
+        }
+        const result: SandboxPrepareResult = await runtime.sandbox.prepare({
+          stock: this.stockSnapshot(state),
+          state: Object.fromEntries(runtime.state),
+          tick: this.tickNumber,
+          dtMs: Math.max(0, Math.round(dt * 1000)),
+          ratioPermille: Math.max(0, Math.round(ratio * 1000)),
+          buildings
+        })
+        if (!result.ok) throw new Error(result.error ?? '插件 tick 失败')
+        this.assertJournal(result.journal)
+        this.rememberSandboxState(runtime, result.state, result.wasmState)
+        runtime.pendingFrame = {
+          speeds: new Map(Object.entries(result.speeds)),
+          journal: result.journal,
+          state: new Map(Object.entries(result.state)),
+          logs: result.logs,
+          events: result.events,
+          calls: result.calls,
+          lastTickMs: result.lastTickMs
+        }
+      } catch (error) {
+        runtime.diagnostic.terminated = error instanceof Error && /超时|terminated|已终止/.test(error.message)
+        this.fail(runtime, error instanceof Error ? error.message : String(error))
+      }
+    }
+  }
+
+  /** Worker 模式：把 tick 内积攒的 recipe 事件批量提交，成功后原子写库存。 */
+  async commitRecipeEvents(state: PlanetFactory, produced: Partial<Record<MaterialId, number>>): Promise<void> {
+    if (!this.sandboxFactory || this.safeMode) return
+    this.currentState = state
+    this.currentProduced = produced
+    for (const id of this.order) {
+      const runtime = this.plugins.get(id)
+      if (!runtime?.sandbox || runtime.diagnostic.status !== 'loaded' || runtime.pendingRecipeEvents.length === 0) continue
+      const events = runtime.pendingRecipeEvents.splice(0)
+      try {
+        const result = await runtime.sandbox.recipe({
+          stock: this.stockSnapshot(state),
+          state: Object.fromEntries(runtime.state),
+          events
+        })
+        if (!result.ok) throw new Error(result.error ?? '插件配方事件失败')
+        this.assertJournal(result.journal)
+        this.applyJournal(runtime, result.journal, produced)
+        runtime.state = new Map(Object.entries(result.state))
+        this.rememberSandboxState(runtime, result.state, result.wasmState)
+        this.acceptLogs(runtime, result.logs, result.events)
+        runtime.diagnostic.calls += result.calls
+      } catch (error) {
+        this.fail(runtime, error instanceof Error ? error.message : String(error))
+      }
+    }
+    this.currentProduced = null
+  }
+
+  private stockSnapshot(state: PlanetFactory): Record<string, number> {
+    const stock: Record<string, number> = {}
+    for (const [id, value] of Object.entries(state.stock)) {
+      if (typeof value === 'number' && Number.isFinite(value)) stock[id] = value
+    }
+    return stock
+  }
+
+  private assertJournal(journal: SandboxJournalEntry[]): void {
+    for (const entry of journal) {
+      if (!entry || typeof entry.itemId !== 'string') throw new Error('插件库存 journal 非法')
+      if (!Number.isFinite(entry.before) || !Number.isFinite(entry.after) || entry.after < 0) throw new Error('插件库存 journal 数值非法')
+    }
+  }
+
+  private applyJournal(runtime: RuntimePlugin, journal: SandboxJournalEntry[], produced?: Partial<Record<MaterialId, number>> | null): void {
+    if (!this.currentState) throw new Error('插件库存提交缺少当前状态')
+    const stock = this.currentState.stock as Record<string, number>
+    for (const entry of journal) {
+      const current = stock[entry.itemId] ?? 0
+      if (Math.abs(current - entry.before) > 1e-9) {
+        throw new Error(`插件库存 journal 与当前状态不一致：${entry.itemId}`)
+      }
+      const id = entry.itemId as MaterialId
+      stock[id] = entry.after
+      if (produced) produced[id] = (produced[id] ?? 0) + (entry.after - entry.before)
+    }
+    void runtime
+  }
+
+  private applyFrame(runtime: RuntimePlugin, state: PlanetFactory): void {
+    const frame = runtime.pendingFrame
+    if (!frame) return
+    try {
+      this.applyJournal(runtime, frame.journal)
+      runtime.state = frame.state
+      runtime.buildingSpeeds = frame.speeds
+      this.acceptLogs(runtime, frame.logs, frame.events)
+      runtime.diagnostic.lastTickMs = frame.lastTickMs
+      runtime.diagnostic.calls += frame.calls
+      runtime.pendingFrame = undefined
+    } catch (error) {
+      runtime.pendingFrame = undefined
+      this.fail(runtime, error instanceof Error ? error.message : String(error))
+    }
+    void state
+  }
+
+  private acceptLogs(runtime: RuntimePlugin, logs: string[], events: string[]): void {
+    runtime.logs = logs.slice(-20)
+    for (const log of logs) {
+      if (runtime.recentLogs.length >= 20) runtime.recentLogs.shift()
+      runtime.recentLogs.push(log)
+    }
+    for (const event of events) {
+      if (runtime.events.length >= 50) runtime.events.shift()
+      runtime.events.push(event)
+    }
+  }
+
+  private rememberSandboxState(runtime: RuntimePlugin, kv: Record<string, string>, wasmState?: Uint8Array): void {
+    if (!wasmState) return
+    runtime.stateMirror = { wasm: bytesToBase64(wasmState), kv: { ...kv } }
+  }
+
   /** 自定义建筑行为的速度倍率；未知/未加载插件返回 undefined，调用方应跳过该建筑。 */
   buildingSpeed(behavior: string, buildingId: string): number | undefined {
     const owner = this.registry.behaviorOwner(behavior)
@@ -625,7 +904,12 @@ export class PluginSupervisor {
     const owner = behavior ? this.registry.behaviorOwner(behavior) : undefined
     if (!owner) return
     const runtime = this.plugins.get(owner)
-    if (!runtime?.wasm || runtime.diagnostic.status !== 'loaded') return
+    if (!runtime || runtime.diagnostic.status !== 'loaded') return
+    if (runtime.sandbox) {
+      runtime.pendingRecipeEvents.push({ buildingId, slotIndex, recipeId })
+      return
+    }
+    if (!runtime.wasm) return
     this.beginOperation(runtime)
     try {
       const len = runtime.wasm.writeInput(`${buildingId}|${slotIndex}|${recipeId}`)
@@ -659,6 +943,66 @@ export class PluginSupervisor {
     } catch (error) {
       this.fail(runtime, error instanceof Error ? error.message : String(error))
       return { ok: false, reason: 'plugin.commandFailed' }
+    }
+  }
+
+  /** Worker 模式命令：超时直接终止插件，不阻塞 UI。 */
+  async runCommandAsync(state: PlanetFactory, pluginId: string, commandId: string, args: Record<string, unknown> = {}): Promise<PluginCommandResult> {
+    const runtime = this.plugins.get(pluginId)
+    if (!runtime?.sandbox || runtime.diagnostic.status !== 'loaded') return { ok: false, reason: 'plugin.notLoaded' }
+    if (this.registry.commandOwner(commandId) !== pluginId) return { ok: false, reason: 'plugin.commandDenied' }
+    if (runtime.commandCalls >= 8) return { ok: false, reason: 'plugin.tooManyCommands' }
+    runtime.commandCalls += 1
+    this.currentState = state
+    try {
+      const payload = args.buildingId ? `${commandId}:${String(args.buildingId)}` : commandId
+      const result = await runtime.sandbox.command({
+        stock: this.stockSnapshot(state),
+        state: Object.fromEntries(runtime.state),
+        commandId,
+        payload
+      })
+      if (!result.ok || result.value < 0) {
+        if (result.error) this.fail(runtime, result.error)
+        return { ok: false, reason: 'plugin.commandFailed' }
+      }
+      this.assertJournal(result.journal)
+      this.applyJournal(runtime, result.journal)
+      runtime.state = new Map(Object.entries(result.state))
+      this.rememberSandboxState(runtime, result.state, result.wasmState)
+      this.acceptLogs(runtime, result.logs, result.events)
+      runtime.diagnostic.calls += result.calls
+      return { ok: true }
+    } catch (error) {
+      this.fail(runtime, error instanceof Error ? error.message : String(error))
+      return { ok: false, reason: 'plugin.commandFailed' }
+    } finally {
+      this.currentState = null
+    }
+  }
+
+  /** Worker 模式 UI 快照；读库存但不会写回。 */
+  async uiSnapshotAsync(pluginId: string, buildingId: string, stateInput?: PlanetFactory): Promise<Record<string, unknown>> {
+    const runtime = this.plugins.get(pluginId)
+    if (!runtime?.sandbox || runtime.diagnostic.status !== 'loaded') return {}
+    const state = stateInput ?? this.currentState
+    if (!state) return {}
+    try {
+      const result = await runtime.sandbox.ui({
+        stock: this.stockSnapshot(state),
+        state: Object.fromEntries(runtime.state),
+        buildingId
+      })
+      if (!result.ok) {
+        if (result.error) this.fail(runtime, result.error)
+        return {}
+      }
+      const snapshot = { ...result.snapshot, tickMs: runtime.diagnostic.lastTickMs ?? 0 }
+      runtime.diagnostic.calls += result.calls
+      return snapshot
+    } catch (error) {
+      this.fail(runtime, error instanceof Error ? error.message : String(error))
+      return {}
     }
   }
 
@@ -701,6 +1045,21 @@ export class PluginSupervisor {
     state.pluginData ??= {}
     for (const id of this.order) {
       const runtime = this.plugins.get(id)
+      if (runtime?.sandbox) {
+        if (runtime.diagnostic.status !== 'loaded' || !runtime.stateMirror) continue
+        const payload = JSON.stringify({ wasm: runtime.stateMirror.wasm, kv: runtime.stateMirror.kv })
+        const payloadBytes = new TextEncoder().encode(payload)
+        if (payloadBytes.length > MAX_PLUGIN_STATE_BYTES * 2) {
+          this.fail(runtime, '插件状态序列化后超过上限')
+          continue
+        }
+        state.pluginData[id] = {
+          schemaVersion: 1,
+          codeHash: runtime.codeHash ?? '',
+          data: bytesToBase64(payloadBytes)
+        }
+        continue
+      }
       if (!runtime?.wasm || runtime.diagnostic.status !== 'loaded') continue
       this.beginOperation(runtime)
       try {
@@ -727,11 +1086,12 @@ export class PluginSupervisor {
 
   restoreState(state: PlanetFactory): string[] {
     this.currentState = state
+    this.sanitizeFactoryState(state)
     const orphaned: string[] = []
     this.orphanedSince.clear()
     for (const [id, envelope] of Object.entries(state.pluginData ?? {})) {
       const runtime = this.plugins.get(id)
-      if (!runtime?.wasm) {
+      if (!runtime?.wasm && !runtime?.sandbox) {
         orphaned.push(id)
         this.orphanedSince.add(id)
         continue
@@ -755,10 +1115,23 @@ export class PluginSupervisor {
         this.fail(runtime, '插件存档状态长度非法')
         continue
       }
-      this.beginOperation(runtime)
       try {
         const payload = JSON.parse(new TextDecoder().decode(base64ToBytes(envelope.data))) as { wasm?: string; kv?: Record<string, string> }
-        if (payload.wasm && runtime.wasm.hasExport('plugin_load')) runtime.wasm.loadState(base64ToBytes(payload.wasm))
+        if (runtime.sandbox) {
+          runtime.state.clear()
+          for (const [key, value] of Object.entries(payload.kv ?? {})) {
+            if (typeof value === 'string') {
+              if (key.length > 128 || value.length > 2048) throw new Error('插件状态键值超限')
+              this.assertStateBudget(runtime, key, value)
+              runtime.state.set(key, value)
+            }
+          }
+          if (payload.wasm) runtime.pendingRestore = base64ToBytes(payload.wasm)
+          runtime.stateMirror = { wasm: payload.wasm ?? '', kv: Object.fromEntries(runtime.state) }
+          continue
+        }
+        this.beginOperation(runtime)
+        if (payload.wasm && runtime.wasm!.hasExport('plugin_load')) runtime.wasm!.loadState(base64ToBytes(payload.wasm))
         runtime.state.clear()
         for (const [key, value] of Object.entries(payload.kv ?? {})) {
           if (typeof value === 'string') {
@@ -781,7 +1154,7 @@ export class PluginSupervisor {
   orphaned(state: PlanetFactory): string[] {
     const ids = new Set(this.orphanedSince)
     for (const id of Object.keys(state.pluginData ?? {})) {
-      if (!this.plugins.get(id)?.wasm) ids.add(id)
+      if (!this.plugins.get(id)?.wasm && !this.plugins.get(id)?.sandbox) ids.add(id)
     }
     return [...ids].sort()
   }
@@ -810,6 +1183,15 @@ export class PluginSupervisor {
     return [...this.errors]
   }
 
+  /** 释放所有 Worker；用于服务端关停、热重载和测试收尾。 */
+  dispose(): void {
+    for (const runtime of this.plugins.values()) {
+      runtime.sandbox?.dispose()
+      runtime.sandbox = undefined
+      runtime.wasm = undefined
+    }
+  }
+
   panel(pluginId: string, panelId: string): PluginUiPanel | undefined {
     return this.plugins.get(pluginId)?.panels.get(panelId)
   }
@@ -822,7 +1204,7 @@ export class PluginSupervisor {
   simulationPlugins(): Array<{ id: string; version: string; codeHash: string; side: string }> {
     return this.order
       .map(id => this.plugins.get(id)!)
-      .filter(runtime => runtime.wasm && runtime.diagnostic.status === 'loaded' && runtime.manifest.side !== 'client')
+      .filter(runtime => (runtime.wasm || runtime.sandbox) && runtime.diagnostic.status === 'loaded' && runtime.manifest.side !== 'client')
       .map(runtime => ({
         id: runtime.manifest.id,
         version: runtime.manifest.version,
@@ -833,6 +1215,20 @@ export class PluginSupervisor {
 
   contentAllowedBehaviors(): string[] {
     return this.registry.allBehaviorIds()
+  }
+
+  /**
+   * strict 内容策略下，只有当前真正加载成功的插件内容可用。
+   * compat 保留所有已装配插件包的内容，用于旧存档/单机受信任环境。
+   */
+  allowedContentPluginIds(): string[] {
+    if (this.contentPolicy === 'compat') return [...this.order]
+    return this.order.filter(id => this.plugins.get(id)?.diagnostic.status === 'loaded')
+  }
+
+  /** 把 strict 内容策略应用到工厂存档；返回移除统计，幂等。 */
+  sanitizeFactoryState(state: PlanetFactory): PluginContentMigrationReport {
+    return migratePluginContent(state, this.allowedContentPluginIds(), this.contentPolicy)
   }
 }
 

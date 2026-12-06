@@ -15,6 +15,7 @@ import { addRep, REP_BONUS_DIVISOR, type FactionId, type FreeFleetEvent } from '
 import { darkMatterRatePerHour, solarSatellitePower } from './ships'
 import { statsHistoryOf } from './statsHistory'
 import type { MaterialId } from '@/types/factory'
+import { getActivePlugins } from '@/plugins/active'
 
 /**
  * 工厂账户的创建、补全与每秒推进。
@@ -260,11 +261,28 @@ export const syncCampaignReadyAccount = (account: FactoryAccount, force = false)
 }
 
 export const tickFactoryAccount = (account: FactoryAccount, seconds: number): void => {
+  for (const _step of tickFactoryAccountSteps(account, seconds)) void _step
+}
+
+export type FactoryAccountTickStep =
+  | { phase: 'prepare'; account: FactoryAccount; dt: number; ctx: ReturnType<typeof contextOf> }
+  | { phase: 'commit'; account: FactoryAccount; dt: number; report: TickReport }
+
+/**
+ * 把账户推进拆成可暂停的步骤，供同步离线补算和异步 Worker 主循环共用。
+ *
+ * `prepare` 在 `tickFactory` 之前、`commit` 在之后；异步壳可以在两个阶段
+ * 分别等待插件 Worker。同步壳忽略这些边界，保持原有离线补算/测试行为。
+ */
+export function* tickFactoryAccountSteps(account: FactoryAccount, seconds: number): Generator<FactoryAccountTickStep> {
   if (seconds <= 0 || !account.running) return
   let left = seconds
   while (left > 0) {
     const step = Math.min(60, left)
-    const report = tickFactory(account.factory, contextOf(account), step)
+    const ctx = contextOf(account)
+    yield { phase: 'prepare', account, dt: step, ctx }
+    const report = tickFactory(account.factory, ctx, step)
+    yield { phase: 'commit', account, dt: step, report }
     const window = productionWindowOf(account)
     window.add(account.factory, report, step)
     account.productionRates = window.snapshotRates()
@@ -301,6 +319,21 @@ export const tickFactoryAccount = (account: FactoryAccount, seconds: number): vo
     left -= step
   }
   syncCampaignReadyAccount(account)
+}
+
+/**
+ * 异步账户推进：每个 60 秒步长前等待插件 Worker 准备 tick，tick 后提交换算结果。
+ * 浏览器实时循环/服务端房间使用此入口；同步入口保留给离线补算与测试。
+ */
+export async function tickFactoryAccountAsync(account: FactoryAccount, seconds: number): Promise<void> {
+  const plugins = getActivePlugins()
+  for (const step of tickFactoryAccountSteps(account, seconds)) {
+    if (step.phase === 'prepare') {
+      await plugins?.prepareTick(step.account.factory, step.ctx, step.dt, step.account.factory.powerRatio || 1)
+    } else {
+      await plugins?.commitRecipeEvents(step.account.factory, step.report.produced)
+    }
+  }
 }
 
 /** 便于测试/工具：清空生产诊断窗口 */

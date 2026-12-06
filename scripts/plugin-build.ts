@@ -19,7 +19,12 @@ const outputFile = join(outputDir, 'example-arc-furnace.zip')
 
 execFileSync('cargo', ['build', '--manifest-path', join(sourceDir, 'Cargo.toml'), '--target', 'wasm32-unknown-unknown', '--release'], {
   cwd: root,
-  stdio: 'inherit'
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    // 阶段三要求插件必须声明 max memory；未声明 max 的模块会被宿主直接拒绝。
+    RUSTFLAGS: '-C link-arg=--max-memory=16777216'
+  }
 })
 
 const wasmFile = join(sourceDir, 'target/wasm32-unknown-unknown/release/example_arc_furnace.wasm')

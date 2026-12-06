@@ -1,8 +1,9 @@
 # 阶段二：模组插件化改造计划（新机器 / 新机制 / 新 UI）
 
 > 状态：阶段二已完成并完成最终回归；实施记录与阶段三 P0 见第 15 节
-> 前置：`doc/CONTENT_PACK_PHASE1.md` 全部退出标准完成  
-> 目标：在内容包之上引入沙箱化行为插件，让模组可以新增机器、全局机制和 UI，同时保持确定性、联机一致性和服务端权威。  
+> 阶段三（Worker 硬终止、Ed25519 信任、strict 内容策略）见 `doc/MOD_PLUGIN_PHASE3.md`
+> 前置：`doc/CONTENT_PACK_PHASE1.md` 全部退出标准完成
+> 目标：在内容包之上引入沙箱化行为插件，让模组可以新增机器、全局机制和 UI，同时保持确定性、联机一致性和服务端权威。
 > 原则：先数据、后行为；先声明式、后代码；先单机、后联机；先官方验证、后开放生态。
 
 ## 1. 能力边界
@@ -317,6 +318,8 @@ register_system("mymod:weather", {
 
 ### 8.2 阶段三 P0：硬中断
 
+> 阶段三已落地：浏览器/Node 默认 Worker + 100 ms 操作硬超时 + `terminate()`；详见 `doc/MOD_PLUGIN_PHASE3.md`。以下为阶段二立项时的原始分析与部署约束，保留作历史记录。
+
 - 目标：把插件调用放进 Worker/独立进程，用 fuel/epoch 或宿主侧信号中断死循环，再把结果同步/异步回主模拟。
 - 影响：需要把 `tickFactory` 的插件段改成可等待的调用边界，并同步改造命令、UI 快照、存档捕获和联机 tick；不能在阶段二内局部替换而不破坏确定性。
 - 阶段二部署约束：官方服务端只启用 `FACTORY_PLUGIN_ALLOWLIST` 内的插件，生产环境使用进程级超时/重启兜底；不加载不可信第三方插件。客户端设置页会展示“同步宿主”限制。
@@ -355,7 +358,7 @@ register_system("mymod:weather", {
 
 - 能力默认拒绝；安装时展示权限；服务端可用 `FACTORY_PLUGIN_ALLOWLIST` 强制 allowlist。
 - allowlist 在内容装配前按插件目录跳过未授权包，并在读取 `pack.json` 前完成过滤；其物品/配方/建筑不会进入官方房间的 `ContentIndex`，损坏的被排除包也不会阻断服务端启动。`FACTORY_DISABLED_PLUGINS` 是保留存档的兼容性禁用，不等同于安全边界。
-- 当前**未实现**插件包签名/哈希白名单；allowlist 按插件 id，不验证发布者签名；正式生态仍应补签名。
+- 阶段二当时未实现签名/哈希白名单；阶段三已实现 Ed25519 + 哈希 allowlist，见 `doc/MOD_PLUGIN_PHASE3.md`。
 - ZIP 路径穿越、解压炸弹、超大资源、SVG 脚本、HTML 注入全部拦截；WASM 只暴露白名单 host imports，不提供 WASI 文件/网络。
 - UI 支持声明式 schema 与 sandbox iframe：iframe 使用 `sandbox="allow-scripts"`（不含 `allow-same-origin`），宿主注入 `default-src 'none'` CSP，禁止网络、表单、子 frame 和父级导航；命令只能通过 `postMessage` 回到宿主并按 iframe `contentWindow` 校验来源。
 - 插件异常隔离：崩溃/超时/超内存只禁用该插件，不拖垮房间；失败时反注册 behavior/system/command/panel 并释放 WASM 实例，刷新 `simHash`/`uiHash`。无限循环是同步宿主已知限制，列入阶段三 P0（见 8.2）。

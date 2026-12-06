@@ -1,5 +1,7 @@
 # 星系系统改造方案（无人深空风格）
 
+> **状态：设计背景**：本文是星图改造的总体方案，部分细节已由 [GALAXY_MAP_DESIGN.md](./GALAXY_MAP_DESIGN.md)、[GALAXY_CYCLES.md](./GALAXY_CYCLES.md) 与 [GALAXY_SYSTEMS_DETAIL.md](./GALAXY_SYSTEMS_DETAIL.md) 细化；当前实现以 `src/config/galaxyConfig.ts`、`src/logic/galaxyGen.ts` 和 [《星火》规划书](./DESIGN_FACTORY.md) 为准。
+
 > 目标：把当前「9×10×10 的网格坐标 + 随机 NPC 占位」改造成
 > 「程序化星区 → 恒星系 → 多行星」的可探索宇宙，借用《无人深空》的核心体验，
 > 同时**不推翻**现有的建造、研究、舰队、战斗、联机服务端。

@@ -1,5 +1,7 @@
 # Factory-Vue → AnyGui 六区布局迁移实施计划（终版）
 
+> **状态：已实施**：当前应用壳已按六区布局运行；本文保留迁移目标、结构与实施记录。
+
 > 目标：把 Factory-Vue 的应用壳迁移为 AnyGui Base 的「六区 + 两条次级条 + 全局浮层」结构，并用 AnyGui 背景插件替换原沉浸式外壳。
 > 范围：只改 UI 层（壳、页面外壳、视觉皮肤、设置与背景）；`core / logic / net / services / stores` 的业务逻辑不动。
 > 约束：**登录界面不改**——保留现有 hero、登录卡、模式切换、隐私协议与全部交互，只做容器适配。
@@ -663,42 +665,34 @@ src/
 ## 9. 关键文件索引
 
 **Factory-Vue**
-- 壳层：[src/App.vue](file:///d:/PyPRG/Factory-Vue/src/App.vue)
-- 路由：[src/router/index.ts](file:///d:/PyPRG/Factory-Vue/src/router/index.ts)
-- 登录页：[src/views/HomeView.vue](file:///d:/PyPRG/Factory-Vue/src/views/HomeView.vue)
-- 基地页签：[src/views/BaseView.vue](file:///d:/PyPRG/Factory-Vue/src/views/BaseView.vue)
-- 总览：[src/views/OverviewView.vue](file:///d:/PyPRG/Factory-Vue/src/views/OverviewView.vue)
-- 工厂：[src/views/FactoryView.vue](file:///d:/PyPRG/Factory-Vue/src/views/FactoryView.vue)
-- 科技：[src/views/FactoryTechView.vue](file:///d:/PyPRG/Factory-Vue/src/views/FactoryTechView.vue)
-- 星图：[src/views/GalaxyView.vue](file:///d:/PyPRG/Factory-Vue/src/views/GalaxyView.vue)
-- 设置：[src/views/SettingsView.vue](file:///d:/PyPRG/Factory-Vue/src/views/SettingsView.vue)
-- 页头：[src/components/factory/FactoryPageHeader.vue](file:///d:/PyPRG/Factory-Vue/src/components/factory/FactoryPageHeader.vue)
-- 浮窗：[src/components/factory/FloatingPanel.vue](file:///d:/PyPRG/Factory-Vue/src/components/factory/FloatingPanel.vue)
-- 聊天：[src/components/chat/ChatPanel.vue](file:///d:/PyPRG/Factory-Vue/src/components/chat/ChatPanel.vue)
-- 引导：[src/config/guide.ts](file:///d:/PyPRG/Factory-Vue/src/config/guide.ts)
-- 主题样式：[src/style.css](file:///d:/PyPRG/Factory-Vue/src/style.css)
-- 昼夜主题：[src/composables/useDayNightTheme.ts](file:///d:/PyPRG/Factory-Vue/src/composables/useDayNightTheme.ts)
 
-**AnyGui 壳层**
-- 装配：[src/App.vue](file:///D:/PyPRG/AnyGui/src/App.vue)
-- Rail：[NavRail.vue](file:///D:/PyPRG/AnyGui/src/components/shell/NavRail.vue)
-- Drawer：[NavDrawer.vue](file:///D:/PyPRG/AnyGui/src/components/shell/NavDrawer.vue)
-- TitleBar：[TitleBar.vue](file:///D:/PyPRG/AnyGui/src/components/shell/TitleBar.vue)
-- StatusBar：[StatusBar.vue](file:///D:/PyPRG/AnyGui/src/components/shell/StatusBar.vue)
-- Events：[EventsPanel.vue](file:///D:/PyPRG/AnyGui/src/components/shell/EventsPanel.vue)
-- QuickActions：[QuickActionsBar.vue](file:///D:/PyPRG/AnyGui/src/components/shell/QuickActionsBar.vue)
-- ActivityLog：[ActivityLog.vue](file:///D:/PyPRG/AnyGui/src/components/shell/ActivityLog.vue)
-- 令牌：[tokens.css](file:///D:/PyPRG/AnyGui/src/styles/tokens.css)
-- 材质：[desktop.css](file:///D:/PyPRG/AnyGui/src/styles/desktop.css)
-- 区域：[nav.css](file:///D:/PyPRG/AnyGui/src/styles/nav.css)、[titlebar.css](file:///D:/PyPRG/AnyGui/src/styles/titlebar.css)、[panels.css](file:///D:/PyPRG/AnyGui/src/styles/panels.css)
-- 响应式：[responsive.css](file:///D:/PyPRG/AnyGui/src/styles/responsive.css)、[mobile.css](file:///D:/PyPRG/AnyGui/src/styles/mobile.css)
-- 行为层：[store/app.js](file:///D:/PyPRG/AnyGui/src/store/app.js)
+- 壳层：[src/App.vue](../src/App.vue)
+- 路由：[src/router/index.ts](../src/router/index.ts)
+- 登录页：[src/views/HomeView.vue](../src/views/HomeView.vue)
+- 基地页签：[src/views/BaseView.vue](../src/views/BaseView.vue)
+- 总览：[src/views/OverviewView.vue](../src/views/OverviewView.vue)
+- 工厂：[src/views/FactoryView.vue](../src/views/FactoryView.vue)
+- 科技：[src/views/FactoryTechView.vue](../src/views/FactoryTechView.vue)
+- 星图：[src/views/GalaxyView.vue](../src/views/GalaxyView.vue)
+- 设置：[src/views/SettingsView.vue](../src/views/SettingsView.vue)
+- 页头：[src/components/factory/FactoryPageHeader.vue](../src/components/factory/FactoryPageHeader.vue)
+- 浮窗：[src/components/factory/FloatingPanel.vue](../src/components/factory/FloatingPanel.vue)
+- 聊天：[src/components/chat/ChatPanel.vue](../src/components/chat/ChatPanel.vue)
+- 引导：[src/config/guide.ts](../src/config/guide.ts)
+- 主题样式：[src/style.css](../src/style.css)
+- 主题切换：[src/composables/useTheme.ts](../src/composables/useTheme.ts)
 
-**AnyGui 背景插件**
-- 清单：[plugin.json](file:///D:/PyPRG/AnyGui/src/plugins/builtin/packages/com.anygui.background/plugin.json)
-- schema：[schema.js](file:///D:/PyPRG/AnyGui/src/plugins/background/schema.js)
-- 图片仓库：[image-store.js](file:///D:/PyPRG/AnyGui/src/plugins/background/image-store.js)
-- 运行时：[runtime.js](file:///D:/PyPRG/AnyGui/src/plugins/background/runtime.js)
-- 设置 UI：[BackgroundSettings.vue](file:///D:/PyPRG/AnyGui/src/plugins/background/BackgroundSettings.vue)
-- 样式：[background.css](file:///D:/PyPRG/AnyGui/src/plugins/background/background.css)
-- 外观设置：[SettingsAppearance.vue](file:///D:/PyPRG/AnyGui/src/components/settings/SettingsAppearance.vue)
+**AnyGui 壳层（外部参考仓库，不在本仓库内）**
+
+- 装配：`AnyGui/src/App.vue`
+- Rail / Drawer / TitleBar / StatusBar / Events / QuickActions / ActivityLog：`AnyGui/src/components/shell/*`
+- 令牌与材质：`AnyGui/src/styles/tokens.css`、`desktop.css`
+- 区域与响应式：`AnyGui/src/styles/nav.css`、`titlebar.css`、`panels.css`、`responsive.css`、`mobile.css`
+- 行为层：`AnyGui/src/store/app.js`
+
+**AnyGui 背景插件（外部参考仓库）**
+
+- 清单：`AnyGui/src/plugins/builtin/packages/com.anygui.background/plugin.json`
+- schema / 图片仓库 / 运行时：`AnyGui/src/plugins/background/schema.js`、`image-store.js`、`runtime.js`
+- 设置 UI 与样式：`AnyGui/src/plugins/background/BackgroundSettings.vue`、`background.css`
+- 外观设置：`AnyGui/src/components/settings/SettingsAppearance.vue`

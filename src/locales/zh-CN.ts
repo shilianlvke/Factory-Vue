@@ -1154,6 +1154,8 @@ export default {
       saveReset: '在线存档已被管理员重置，本连接已断开',
       saveDeleted: '在线存档已被管理员删除，本连接已断开',
       saveRestored: '在线存档已被管理员恢复到备份，本连接已断开',
+      saveMigrated: '在线存档已被管理员迁移或替换，本连接已断开',
+      accountMerged: '该账号已被管理员合并到其它账号，本连接已断开',
       invalidUrl: '服务器地址需要以 ws:// 或 wss:// 开头',
       localConnectionFailed: '无法连接本机联机服务。请确认联机后端已启动，并核对服务器地址和端口。',
       connectionFailed: '无法连接联机服务器。请核对服务器地址，或检查网络和服务器是否在线。',

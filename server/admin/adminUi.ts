@@ -711,7 +711,10 @@ export const ADMIN_HTML = String.raw`<!doctype html>
         mods = '<span class="dim">core</span>';
       }
       html += '<tr data-save="' + esc(save.id) + '">';
-      html += '<td><div><b>' + esc(save.name) + '</b></div><div class="mono dim">' + esc(save.id) + ' · ' + esc(save.accountName) + '</div></td>';
+      var flags = '';
+      if (save.accountExists === false) flags += ' <span class="badge err">无账号</span>';
+      if (save.duplicateName) flags += ' <span class="badge warn">同名 ' + esc(save.duplicateCount || 2) + '</span>';
+      html += '<td><div><b>' + esc(save.name) + '</b>' + flags + '</div><div class="mono dim">' + esc(save.id) + ' · ' + esc(save.accountName) + '</div></td>';
       html += '<td>' + status + '</td>';
       html += '<td class="mono">第 ' + esc(save.cycle) + ' 周目 · ' + esc(save.points) + ' 分<br><span class="dim">' + esc(save.planets) + ' 星球</span></td>';
       html += '<td><div class="mono">' + fmtSize(save.sizeBytes) + '</div><div>' + contentBadge + '</div>' + (save.legacySave ? '<div class="dim">尚未写入存档元信息</div>' : '') + '</td>';
@@ -721,6 +724,7 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       html += '<a class="btn sm" href="/api/saves/' + encodeURIComponent(save.id) + '/download">下载</a>';
       html += '<button class="btn sm" data-action="backup">备份</button>';
       html += '<button class="btn sm" data-action="backups">备份列表</button>';
+      html += '<button class="btn sm" data-action="migrate">迁移</button>';
       html += '<button class="btn sm" data-action="reset">重置</button>';
       html += '<button class="btn sm danger" data-action="delete">删除</button>';
       html += '</div></td></tr>';
@@ -748,6 +752,7 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       return;
     }
     if (action === 'backups') { showBackups(save); return; }
+    if (action === 'migrate') { showMigrate(save); return; }
     if (action === 'reset') {
       confirmDialog('重置存档', '将把「' + save.name + '」的工厂、科技、发现与聊天重置为新档，保留账号和母星。服务器会先自动备份当前存档。', '重置', async function () {
         try {
@@ -767,6 +772,73 @@ export const ADMIN_HTML = String.raw`<!doctype html>
         } catch (cause) { toast('删除失败：' + cause.message, 'err'); }
       }, true);
     }
+  }
+
+  function showMigrate(targetSave) {
+    var candidates = state.saves.filter(function (item) { return item.id !== targetSave.id; });
+    if (!candidates.length) {
+      toast('没有其它存档可作为迁移来源', 'err');
+      return;
+    }
+    candidates.sort(function (a, b) { return (b.lastSeenAt || 0) - (a.lastSeenAt || 0); });
+    var optionHtml = '';
+    candidates.forEach(function (item) {
+      optionHtml += '<option value="' + esc(item.id) + '">' + esc(item.name) + ' · ' + esc(item.id) +
+        ' · 第 ' + esc(item.cycle) + ' 周目 · ' + esc(item.points) + ' 分' + (item.online ? ' · 在线' : '') + '</option>';
+    });
+    var body =
+      '<div class="field"><label for="migrate-filter">筛选源存档</label><input id="migrate-filter" type="text" placeholder="输入昵称或玩家 ID" /></div>' +
+      '<div class="field"><label for="migrate-source">源存档（要接管谁的进度）</label><select id="migrate-source">' + optionHtml + '</select></div>' +
+      '<div class="field"><label for="migrate-mode">迁移方式</label><select id="migrate-mode">' +
+        '<option value="move">迁移：目标接管进度，源账号下次登录重新开局</option>' +
+        '<option value="copy">复制：源存档保持不变，目标获得一份副本</option>' +
+      '</select></div>' +
+      '<div class="warn-box">目标「' + esc(targetSave.name) + '」的当前存档会先自动备份。目标账号保留昵称、头像与母星，聊天记录不会迁移；在线玩家会被断开。</div>';
+    openModal('存档迁移 · ' + targetSave.name, body,
+      '<button class="btn" data-close>取消</button><button class="btn primary" id="do-migrate">确认迁移</button>');
+
+    $('migrate-filter').addEventListener('input', function () {
+      var query = this.value.trim().toLowerCase();
+      var select = $('migrate-source');
+      select.innerHTML = '';
+      var matched = 0;
+      candidates.forEach(function (item) {
+        var text = (item.name + ' ' + item.id).toLowerCase();
+        if (query && text.indexOf(query) < 0) return;
+        var option = document.createElement('option');
+        option.value = item.id;
+        option.textContent = item.name + ' · ' + item.id + ' · 第 ' + item.cycle + ' 周目 · ' + item.points + ' 分' + (item.online ? ' · 在线' : '');
+        select.appendChild(option);
+        matched += 1;
+      });
+      if (!matched) {
+        var empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = '没有匹配的存档';
+        select.appendChild(empty);
+      }
+    });
+
+    $('do-migrate').addEventListener('click', async function () {
+      var button = $('do-migrate');
+      var sourceId = $('migrate-source').value;
+      var mode = $('migrate-mode').value;
+      if (!sourceId) { toast('请选择一个源存档', 'err'); return; }
+      button.disabled = true;
+      try {
+        var result = await api('/api/saves/' + encodeURIComponent(targetSave.id) + '/migrate', {
+          method: 'POST',
+          body: { sourceId: sourceId, mode: mode }
+        });
+        closeModal();
+        toast((mode === 'copy' ? '存档已复制' : '存档已迁移') + (result.saved ? '' : '（落盘失败，请检查日志）'), result.saved ? 'ok' : 'err');
+        loadView('saves');
+      } catch (cause) {
+        toast('迁移失败：' + cause.message, 'err');
+      } finally {
+        button.disabled = false;
+      }
+    });
   }
 
   async function showBackups(save) {
@@ -809,8 +881,10 @@ export const ADMIN_HTML = String.raw`<!doctype html>
           '<button class="btn sm ghost" data-unbind="' + esc(device.id) + '">解绑</button></div>';
       });
       if (!devices) devices = '<span class="dim">未绑定</span>';
+      var accountFlags = '';
+      if (account.duplicateName) accountFlags += ' <span class="badge warn">同名 ' + esc(account.duplicateCount || 2) + '</span>';
       html += '<tr data-account="' + esc(account.id) + '">';
-      html += '<td><div><b>' + esc(account.name) + '</b> ' + (account.role === 'admin' ? '<span class="badge accent">admin</span>' : '') + '</div><div class="mono dim">' + esc(account.id) + '</div></td>';
+      html += '<td><div><b>' + esc(account.name) + '</b> ' + (account.role === 'admin' ? '<span class="badge accent">admin</span>' : '') + accountFlags + '</div><div class="mono dim">' + esc(account.id) + '</div></td>';
       html += '<td>' + status + '</td>';
       html += '<td style="min-width:220px">' + devices + '</td>';
       html += '<td class="mono">' + (account.player ? (account.player.online ? '<span class="badge ok">在线</span> ' : '') + fmtSize(account.player.saveSize) : '<span class="dim">无</span>') + '</td>';
@@ -818,6 +892,7 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       html += '<td><div class="actions">';
       html += '<button class="btn sm" data-account-action="status">' + (account.status === 'disabled' ? '启用' : '禁用') + '</button>';
       html += '<button class="btn sm" data-account-action="password">重置密码</button>';
+      html += '<button class="btn sm" data-account-action="merge">合并</button>';
       html += '<button class="btn sm danger" data-account-action="delete">注销</button>';
       html += '</div></td></tr>';
     });
@@ -877,6 +952,10 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       });
       return;
     }
+    if (kind === 'merge') {
+      showMerge(account);
+      return;
+    }
     if (kind === 'delete') {
       confirmDialog('注销账号', '将永久删除账号「' + account.name + '」、设备绑定与在线存档；删除前自动备份。此操作不可撤销。', '永久注销', async function () {
         try {
@@ -886,6 +965,56 @@ export const ADMIN_HTML = String.raw`<!doctype html>
         } catch (cause) { toast('注销失败：' + cause.message, 'err'); }
       }, true);
     }
+  }
+
+  function showMerge(keepAccount) {
+    var candidates = state.accounts.filter(function (item) { return item.id !== keepAccount.id; });
+    if (!candidates.length) {
+      toast('没有其它账号可以合并', 'err');
+      return;
+    }
+    var duplicateIds = keepAccount.duplicateIds || [];
+    candidates.sort(function (a, b) {
+      var aDup = duplicateIds.indexOf(a.id) >= 0 ? 1 : 0;
+      var bDup = duplicateIds.indexOf(b.id) >= 0 ? 1 : 0;
+      if (aDup !== bDup) return bDup - aDup;
+      return (b.lastSeenAt || 0) - (a.lastSeenAt || 0);
+    });
+    var optionHtml = '';
+    candidates.forEach(function (item) {
+      optionHtml += '<option value="' + esc(item.id) + '">' + esc(item.name) + ' · ' + esc(item.id) +
+        (item.duplicateName ? ' · 同名' : '') + (item.player && item.player.online ? ' · 在线' : '') + '</option>';
+    });
+    var body =
+      '<div class="field"><label for="merge-account">要并入的账号（合并后会被删除）</label><select id="merge-account">' + optionHtml + '</select></div>' +
+      '<div class="field"><label for="merge-save-mode">存档处理</label><select id="merge-save-mode">' +
+        '<option value="keep">保留当前账号「' + esc(keepAccount.name) + '」的存档</option>' +
+        '<option value="merge">用被合并账号的存档覆盖当前账号</option>' +
+      '</select></div>' +
+      '<div class="warn-box">设备绑定与登录令牌会转移到保留账号；被合并账号会被永久删除。保留账号的昵称与密码不变，合并后玩家需要用保留账号的昵称和密码登录。双方存档都会先自动备份。</div>';
+    openModal('合并账号 · 保留 ' + keepAccount.name, body,
+      '<button class="btn" data-close>取消</button><button class="btn danger" id="do-merge">合并并删除</button>');
+
+    $('do-merge').addEventListener('click', async function () {
+      var button = $('do-merge');
+      var mergeId = $('merge-account').value;
+      var saveMode = $('merge-save-mode').value;
+      if (!mergeId) { toast('请选择要合并的账号', 'err'); return; }
+      button.disabled = true;
+      try {
+        var result = await api('/api/accounts/' + encodeURIComponent(keepAccount.id) + '/merge', {
+          method: 'POST',
+          body: { mergeId: mergeId, saveMode: saveMode }
+        });
+        closeModal();
+        toast('账号已合并，转移设备 ' + result.devicesMoved + ' 台' + (result.saved ? '' : '（落盘失败，请检查日志）'), result.saved ? 'ok' : 'err');
+        loadView('accounts');
+      } catch (cause) {
+        toast('合并失败：' + cause.message, 'err');
+      } finally {
+        button.disabled = false;
+      }
+    });
   }
 
   function renderMods(mods) {

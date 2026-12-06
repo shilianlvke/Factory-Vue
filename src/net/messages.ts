@@ -47,6 +47,10 @@ export const describeNetError = (raw: string | undefined | null, t: Translator, 
       return t('online.error.saveDeleted')
     case 'session:save_restored':
       return t('online.error.saveRestored')
+    case 'session:save_migrated':
+      return t('online.error.saveMigrated')
+    case 'session:account_merged':
+      return t('online.error.accountMerged')
     case 'connection_failed': {
       let isLocal = false
       try {

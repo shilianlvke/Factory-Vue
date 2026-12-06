@@ -50,6 +50,7 @@ export type AccountActionError =
   | 'device_not_found'
   | 'self_unbind_disabled'
   | 'account_disabled'
+  | 'same_account'
 
 export interface AccountPolicy {
   registrationMode: 'open' | 'closed'
@@ -672,6 +673,60 @@ export class AccountService {
     if (!account) return { ok: false, error: 'not_found' }
     this.removeAccountInternal(account)
     return { ok: true, playerId: accountId }
+  }
+
+  /**
+   * 合并两个账号：把 `mergeId` 的设备绑定与登录令牌并入 `keepId`，然后删除被合并账号。
+   *
+   * 只处理账号与设备；玩家存档由 Room 在调用前决定保留、删除或迁移。
+   * 合并后设备数可能超过 `maxDevicesPerAccount`：这里刻意不自动解绑，
+   * 否则玩家会失去原设备的登录凭证；下一次在新设备登录时仍按上限处理。
+   */
+  mergeAccounts(
+    keepId: string,
+    mergeId: string
+  ):
+    | { ok: true; account: AccountSummary; merged: { id: string; name: string }; devicesMoved: number }
+    | { ok: false; error: AccountActionError } {
+    if (keepId === mergeId) return { ok: false, error: 'same_account' }
+    const keep = this.state.accounts[keepId]
+    const merged = this.state.accounts[mergeId]
+    if (!keep || !merged) return { ok: false, error: 'not_found' }
+
+    keep.tokens ??= {}
+    let devicesMoved = 0
+    for (const [deviceId, binding] of Object.entries(this.state.devices)) {
+      if (binding.accountId !== merged.id) continue
+      binding.accountId = keep.id
+      binding.lastSeenAt = Date.now()
+      const token = merged.tokens?.[deviceId]
+      if (token) {
+        keep.tokens[deviceId] = token
+        delete merged.tokens![deviceId]
+      }
+      devicesMoved += 1
+    }
+
+    // 保留账号资料为空时继承被合并账号的简介/头像，避免合并后资料丢失
+    if (keep.profile && merged.profile) {
+      if (!keep.profile.bio && merged.profile.bio) keep.profile.bio = merged.profile.bio
+      if (!keep.profile.avatarUrl && merged.profile.avatarUrl) keep.profile.avatarUrl = merged.profile.avatarUrl
+    }
+    keep.lastSeenAt = Math.max(keep.lastSeenAt ?? 0, merged.lastSeenAt ?? 0)
+
+    this.removeAccountInternal(merged)
+    this.audit({
+      type: 'account.merge',
+      accountId: keep.id,
+      accountName: keep.name,
+      detail: `merged=${merged.id}/${merged.name}；devices=${devicesMoved}`
+    })
+    return {
+      ok: true,
+      account: this.summary(keep),
+      merged: { id: merged.id, name: merged.name },
+      devicesMoved
+    }
   }
 
   /** 供启动迁移 / 测试使用：确保旧账号结构完整 */

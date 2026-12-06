@@ -88,7 +88,7 @@ FACTORY_PLUGIN_REVOKED_PUBLISHERS=
 ```
 
 - 有 allowlist 时默认 `required`；无 allowlist 默认 `optional`。
-- `optional` 允许未签名，但诊断标记 `unsigned`，不能当成已验证。
+- `optional` + `allowUnsigned` 允许未签名，但诊断标记 `unsigned`，不能当成已验证；`optional` 且未开启 `allowUnsigned` 仍会拒绝。
 - `off` 只用于本地调试，不验签。
 - allowlist 支持简单 id、JSON 数组，或 `id@version#codeHash#contentHash~publisherKeyId`。
 

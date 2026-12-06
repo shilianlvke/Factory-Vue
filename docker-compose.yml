@@ -31,6 +31,9 @@ services:
       MAX_ACCOUNT: ""
       TICK_MS: "1000"
       AUTOSAVE_MS: "30000"
+      # 本地 fnOS 单机部署允许内置未签名示例插件；官方服务器应改用
+      # FACTORY_PLUGIN_TRUST=required + 公钥 + allowlist，并移除此项。
+      FACTORY_ALLOW_UNSIGNED: "1"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:25122/health"]
       interval: 30s

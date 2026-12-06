@@ -35,6 +35,10 @@ chmod +x deploy-fnos.sh
 
 脚本会构建 `noskyman:latest`，然后执行 `docker compose up -d`。
 
+镜像运行阶段只内置 `mods/example-arc-furnace` 插件包；`mods/example` 是供手动导入的示例内容包，默认不进入镜像，避免服务端与默认客户端内容哈希不一致。
+
+`docker-compose.yml` 默认设置 `FACTORY_ALLOW_UNSIGNED=1`，是因为内置示例插件尚未签名，仅适合本地/受信任的 fnOS 部署。正式对外服务器应改为签名 manifest + `FACTORY_PLUGIN_ALLOWLIST` + `FACTORY_PLUGIN_TRUST=required`，并删除该变量。
+
 常用命令：
 
 ```bash
@@ -161,7 +165,8 @@ http://<NAS IP>:25122/reset-sw
 |---|---|
 | 拉取 `noskyman:latest` 超时 | 确认使用的是当前 `docker-compose.yml`（只有 `image:`，无 `build:`），并先 `docker load` |
 | `open Dockerfile: no such file` | 该错误只会在强制构建时出现；源码部署请使用完整仓库并运行 `./deploy-fnos.sh` |
-| 进入游戏提示 `content mismatch（客户端多出: example-arc-furnace）` | 镜像内缺少 `mods/` 内置内容包，服务端只加载了 core。使用包含 `COPY --from=build /app/mods ./mods` 的最新 Dockerfile 重新构建：`./deploy-fnos.sh --update --china --force --tree "ReworkCore"`；并用 `docker compose logs` 确认 `[content] 已加载内容包` 包含 `example@1.0.0` 与 `example-arc-furnace@1.0.0` |
+| 进入游戏提示 `content mismatch（客户端多出: example-arc-furnace）` | 镜像内缺少 `mods/` 内置插件包，服务端只加载了 core。使用包含 `COPY --from=build /app/mods/example-arc-furnace ./mods/example-arc-furnace` 的最新 Dockerfile 重新构建：`./deploy-fnos.sh --update --china --force --tree "ReworkCore"` |
+| 进入游戏提示 `content mismatch（客户端缺少: example）` | 镜像内误把 `mods/example` 示例内容包也内置了；它默认不在客户端安装。最新 Dockerfile 只内置 `example-arc-furnace` 插件包，重新构建即可。`docker compose logs` 中应看到 `core@2.0.0, example-arc-furnace@1.0.0` |
 | 页面能开但进不了游戏 | 检查 25122 端口和 WebSocket 转发 |
 | 打开是旧版本 | 访问 `/reset-sw` 清理 Service Worker 缓存 |
 | 存档丢失 | 检查 `./data` 挂载路径是否变化 |

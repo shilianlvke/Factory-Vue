@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0;
+        padding: 12px;
+        font: 12px/1.5 system-ui, sans-serif;
+        color: #dbeafe;
+        background: transparent;
+      }
+      .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .badge {
+        border: 1px solid #38bdf8;
+        border-radius: 999px;
+        padding: 1px 8px;
+        color: #7dd3fc;
+        font-size: 10px;
+      }
+      button {
+        width: 100%;
+        margin-top: 10px;
+        border: 1px solid #f97316;
+        border-radius: 6px;
+        padding: 6px 10px;
+        color: #fdba74;
+        background: rgba(249, 115, 22, 0.12);
+        cursor: pointer;
+      }
+      button:hover { background: rgba(249, 115, 22, 0.24); }
+      p { margin: 6px 0 0; color: #94a3b8; font-size: 10px; }
+    </style>
+  </head>
+  <body>
+    <div class="row">
+      <strong>沙箱仪表</strong>
+      <span class="badge">sandbox</span>
+    </div>
+    <p>此面板运行在无同源权限的 iframe 中，不能读取父页面 DOM。</p>
+    <button id="purge" type="button">通过 postMessage 触发紧急泄压</button>
+    <script>
+      document.getElementById('purge').addEventListener('click', function () {
+        parent.postMessage({
+          type: 'factory.plugin.command',
+          panelId: 'example-arc-furnace:arcIframe',
+          command: 'example-arc-furnace:purge'
+        }, '*');
+      });
+    </script>
+  </body>
+</html>

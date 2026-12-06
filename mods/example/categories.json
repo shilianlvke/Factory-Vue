@@ -1,0 +1,9 @@
+[
+  {
+    "id": "example:smelt",
+    "name": "示例冶炼",
+    "nameKey": "category.example.smelt",
+    "order": 100,
+    "process": "示例内容包：把示例矿熔成示例锭"
+  }
+]

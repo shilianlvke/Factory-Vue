@@ -67,7 +67,7 @@
               rel="noopener noreferrer"
               class="text-primary hover:underline"
             >
-              Gitee Issues
+              GitHub Issues
             </a>
           </p>
         </section>

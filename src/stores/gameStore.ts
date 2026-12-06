@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { markRaw, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type {
   Planet,
@@ -9,9 +9,6 @@ import type {
 import type { ResourcePinId } from '@/types/factory'
 import { createFactoryAccount } from '@/logic/factory/account'
 import type { Locale } from '@/locales'
-import { APP_ID } from '@/config/brand'
-import { encryptData, decryptData } from '@/utils/crypto'
-import { saveStorage } from '@/services/saveStorage'
 
 // 首页在创建默认母星之前读取已恢复的单机进度。
 export const hasLocalSave = ref(false)
@@ -33,7 +30,7 @@ export const useGameStore = defineStore('game', {
       id: 'player1',
       name: '',
       planets: [] as Planet[],
-      factory: createFactoryAccount(),
+      factory: markRaw(createFactoryAccount()),
       fleetMissions: [] as FleetMission[],
       points: 0,
       isGMEnabled: false, // 鏄庣‘璁剧疆 GM 妯″紡榛樿涓?false
@@ -70,14 +67,6 @@ export const useGameStore = defineStore('game', {
   getters: {
     currentPlanet(): Planet | undefined {
       return this.player.planets.find(p => p.id === this.currentPlanetId)
-    }
-  },
-  persist: {
-    key: APP_ID,
-    storage: saveStorage,
-    serializer: {
-      serialize: state => encryptData(state),
-      deserialize: value => decryptData(value)
     }
   }
 })

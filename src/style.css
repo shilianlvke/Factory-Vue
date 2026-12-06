@@ -7,41 +7,13 @@
 :root {
   --radius: 0.625rem;
 
-  /* Light mode colors - 更护眼的暖色调配色*/
-  --background: oklch(0.95 0.008 85);
-  --foreground: oklch(0.3 0.02 85);
-  --card: oklch(0.97 0.006 85);
-  --card-foreground: oklch(0.3 0.02 85);
-  --popover: oklch(0.97 0.006 85);
-  --popover-foreground: oklch(0.3 0.02 85);
-  --primary: oklch(0.35 0.03 240);
-  --primary-foreground: oklch(0.98 0.005 85);
-  --secondary: oklch(0.92 0.01 85);
-  --secondary-foreground: oklch(0.3 0.02 85);
-  --muted: oklch(0.92 0.01 85);
-  --muted-foreground: oklch(0.5 0.02 85);
-  --accent: oklch(0.92 0.01 85);
-  --accent-foreground: oklch(0.3 0.02 85);
-  --destructive: oklch(0.5 0.15 25);
-  --destructive-foreground: oklch(0.98 0.005 85);
-  --border: oklch(0.86 0.012 85);
-  --input: oklch(0.86 0.012 85);
-  --ring: oklch(0.704 0.04 256.788);
+  /* 图表与科技树分支色。界面语义色统一由 AnyGui tokens + tailwind-bridge 提供。 */
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.96 0.006 85);
-  --sidebar-foreground: oklch(0.3 0.02 85);
-  --sidebar-primary: oklch(0.35 0.03 240);
-  --sidebar-primary-foreground: oklch(0.98 0.005 85);
-  --sidebar-accent: oklch(0.92 0.01 85);
-  --sidebar-accent-foreground: oklch(0.3 0.02 85);
-  --sidebar-border: oklch(0.86 0.012 85);
-  --sidebar-ring: oklch(0.704 0.04 256.788);
 
-  /* 科技树分支色：全局定义，保证移动端 Sheet 被 teleport 后仍能解析 */
   --tech-branch-energy: #b45309;
   --tech-branch-logistics: #0369a1;
   --tech-branch-materials: #047857;
@@ -53,37 +25,11 @@
 }
 
 .dark {
-  --background: oklch(0.1 0.015 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.15 0.02 264.695);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.15 0.02 264.695);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.729 0.113 255.508);
-  --primary-foreground: oklch(0.984 0.003 247.858);
-  --secondary: oklch(0.25 0.025 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.25 0.025 260.031);
-  --muted-foreground: oklch(0.604 0.04 256.788);
-  --accent: oklch(0.25 0.025 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.604 0.191 22.216);
-  --border: oklch(0.25 0.025 260.031);
-  --input: oklch(0.25 0.025 260.031);
-  --ring: oklch(0.551 0.027 264.364);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.15 0.02 264.695);
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.25 0.025 260.031);
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(0.25 0.025 260.031);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
 
   --tech-branch-energy: #f59e0b;
   --tech-branch-logistics: #38bdf8;
@@ -95,7 +41,7 @@
   --tech-state-infinite: #22d3ee;
 }
 
-@theme inline {
+@theme {
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -112,7 +58,7 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
+  --color-accent: var(--accent-soft);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
@@ -137,6 +83,24 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+
+  /* 焦点环必须对 Teleport 到 body 的浮层同样生效；输入框只保留光标/错误边框。 */
+  :where(:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* 浮层内部空间紧凑且常带 overflow:hidden，焦点环向内收，避免被裁掉。 */
+  :where(.chat-float, .app-account-menu, .app-palette, .sw-dlg-layer) :focus-visible {
+    outline-offset: -2px;
+  }
+
+  :where(
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+    textarea
+  ):focus-visible {
+    outline: none;
   }
 
   html {
@@ -218,29 +182,7 @@ aside nav a:hover button {
   animation: pulse-resource 2s ease-in-out infinite;
 }
 
-/* Popover �?Tooltip 样式修复 - 使用硬编码颜�?*/
-.popover-content-custom {
-  background-color: oklch(0.15 0.02 264.695) !important;
-  color: oklch(0.984 0.003 247.858) !important;
-  border-color: oklch(0.25 0.025 260.031) !important;
-}
-
-/* 亮色模式 */
-:root:not(.dark) .popover-content-custom {
-  background-color: oklch(0.97 0.006 85) !important;
-  color: oklch(0.3 0.02 85) !important;
-  border-color: oklch(0.86 0.012 85) !important;
-}
-
-.tooltip-content-custom {
-  background-color: oklch(0.984 0.003 247.858) !important;
-  color: oklch(0.1 0.015 264.695) !important;
-}
-
-:root:not(.dark) .tooltip-content-custom {
-  background-color: oklch(0.3 0.02 85) !important;
-  color: oklch(0.95 0.008 85) !important;
-}
+/* 浮层统一走 AnyGui surface/popover 令牌；不再在此处硬编码主题色。 */
 
 /* 修复 Edge-to-Edge 模式�?Portal 容器的定位问�?*/
 [data-reka-portal],

@@ -32,8 +32,21 @@ const arrayIdsDiffer = (prev: unknown[], next: unknown[]): boolean => {
   return false
 }
 
-function walk(prev: unknown, next: unknown, path: string, ops: FactoryOp[]): void {
+function walk(prev: unknown, next: unknown, path: string, ops: FactoryOp[], options: DiffOptions): void {
   if (Object.is(prev, next)) return
+
+  // 槽位进度只对“当前打开的单个建筑”有意义；其余建筑的 progress 每秒都在变，
+  // 全量下发会占掉 80% 以上的补丁体积（900 实体时约 2000 个 op）。
+  if (options.skipSlotProgress && path.endsWith('.progress')) {
+    if (options.keepSlotProgressBuilding === undefined) return
+    const marker = '.buildings.'
+    const start = path.indexOf(marker)
+    if (start < 0) return
+    const indexStart = start + marker.length
+    const indexEnd = path.indexOf('.', indexStart)
+    const buildingIndex = Number(path.slice(indexStart, indexEnd))
+    if (!Number.isInteger(buildingIndex) || buildingIndex !== options.keepSlotProgressBuilding) return
+  }
 
   if (Array.isArray(prev) && Array.isArray(next)) {
     if (prev.length !== next.length || arrayIdsDiffer(prev, next)) {
@@ -41,7 +54,7 @@ function walk(prev: unknown, next: unknown, path: string, ops: FactoryOp[]): voi
       return
     }
     for (let i = 0; i < next.length; i++) {
-      walk(prev[i], next[i], path ? `${path}.${i}` : String(i), ops)
+      walk(prev[i], next[i], path ? `${path}.${i}` : String(i), ops, options)
     }
     return
   }
@@ -51,7 +64,7 @@ function walk(prev: unknown, next: unknown, path: string, ops: FactoryOp[]): voi
     for (const key of keys) {
       const childPath = path ? `${path}.${key}` : key
       if (!(key in next)) ops.push({ p: childPath, d: 1 })
-      else walk(prev[key], next[key], childPath, ops)
+      else walk(prev[key], next[key], childPath, ops, options)
     }
     return
   }
@@ -59,10 +72,17 @@ function walk(prev: unknown, next: unknown, path: string, ops: FactoryOp[]): voi
   ops.push({ p: path, v: next })
 }
 
+export interface DiffOptions {
+  /** 跳过槽位 progress，避免每秒下发数千个高频叶节点 */
+  skipSlotProgress?: boolean
+  /** 仍要下发 progress 的建筑下标（客户端当前打开的建筑） */
+  keepSlotProgressBuilding?: number
+}
+
 /** 计算两个工厂账户之间的路径级增量 */
-export function diffFactory(prev: unknown, next: unknown): FactoryOp[] {
+export function diffFactory(prev: unknown, next: unknown, options: DiffOptions = {}): FactoryOp[] {
   const ops: FactoryOp[] = []
-  walk(prev, next, '', ops)
+  walk(prev, next, '', ops, options)
   return ops
 }
 

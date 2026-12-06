@@ -2,7 +2,7 @@
   <Sonner
     :class="cn('toaster group', props.class)"
     :style="{
-      '--normal-bg': 'var(--popover)',
+      '--normal-bg': 'var(--pop-bg)',
       '--normal-text': 'var(--popover-foreground)',
       '--normal-border': 'var(--border)',
       '--border-radius': 'var(--radius)'
@@ -43,7 +43,12 @@
 </script>
 
 <style>
-  .dark [data-sonner-toast][data-styled='true'] [data-description] {
-    color: oklch(0.91 0 0 / 1);
+  [data-sonner-toast][data-styled='true'] {
+    -webkit-backdrop-filter: var(--pop-blur);
+    backdrop-filter: var(--pop-blur);
+  }
+
+  [data-sonner-toast][data-styled='true'] [data-description] {
+    color: var(--text-2);
   }
 </style>

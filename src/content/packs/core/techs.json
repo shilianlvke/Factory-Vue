@@ -1,0 +1,666 @@
+[
+  {
+    "id": "power",
+    "name": "电力系统",
+    "nameKey": "tech.power",
+    "index": 1,
+    "layer": 1,
+    "cost": 100,
+    "requires": [],
+    "unlocks": [
+      "火力发电厂"
+    ],
+    "unlockBuildings": [
+      "boiler"
+    ]
+  },
+  {
+    "id": "automation",
+    "name": "自动化",
+    "nameKey": "tech.automation",
+    "index": 2,
+    "layer": 1,
+    "cost": 120,
+    "requires": [
+      "power"
+    ],
+    "unlocks": [
+      "电炉"
+    ],
+    "unlockBuildings": [
+      "electricFurnace"
+    ]
+  },
+  {
+    "id": "logistics",
+    "name": "基础物流",
+    "nameKey": "tech.logistics",
+    "index": 3,
+    "layer": 1,
+    "cost": 120,
+    "requires": [
+      "power"
+    ],
+    "unlocks": [
+      "仓库、物流塔、物流包"
+    ],
+    "unlockBuildings": [
+      "warehouse",
+      "logisticsTower"
+    ]
+  },
+  {
+    "id": "mechanics",
+    "name": "机械传动",
+    "nameKey": "tech.mechanics",
+    "index": 4,
+    "layer": 1,
+    "cost": 150,
+    "requires": [
+      "automation"
+    ],
+    "unlocks": [
+      "管道、铁棍"
+    ]
+  },
+  {
+    "id": "assembly",
+    "name": "装配技术",
+    "nameKey": "tech.assembly",
+    "index": 5,
+    "layer": 1,
+    "cost": 180,
+    "requires": [
+      "mechanics"
+    ],
+    "unlocks": [
+      "电路板、太阳能板（个人）"
+    ]
+  },
+  {
+    "id": "solarPower",
+    "name": "太阳能利用",
+    "nameKey": "tech.solarPower",
+    "index": 6,
+    "layer": 1,
+    "cost": 200,
+    "requires": [
+      "assembly"
+    ],
+    "unlocks": [
+      "太阳能板、太阳能阵列"
+    ],
+    "unlockBuildings": [
+      "solarArray"
+    ]
+  },
+  {
+    "id": "smeltingOptimization",
+    "name": "冶炼优化",
+    "nameKey": "tech.smeltingOptimization",
+    "index": 7,
+    "layer": 1,
+    "cost": 220,
+    "requires": [
+      "automation"
+    ],
+    "unlocks": [
+      "冶炼速度 +10%"
+    ]
+  },
+  {
+    "id": "miningEfficiency",
+    "name": "采掘效率",
+    "nameKey": "tech.miningEfficiency",
+    "index": 8,
+    "layer": 1,
+    "cost": 240,
+    "requires": [
+      "automation"
+    ],
+    "unlocks": [
+      "矿井电驱速度 +10%"
+    ]
+  },
+  {
+    "id": "steelSmelting",
+    "name": "钢材冶炼",
+    "nameKey": "tech.steelSmelting",
+    "index": 9,
+    "layer": 2,
+    "cost": 260,
+    "requires": [
+      "logistics",
+      "mechanics"
+    ],
+    "unlocks": [
+      "钢材"
+    ]
+  },
+  {
+    "id": "engineEngineering",
+    "name": "引擎工程",
+    "nameKey": "tech.engineEngineering",
+    "index": 10,
+    "layer": 2,
+    "cost": 280,
+    "requires": [
+      "steelSmelting"
+    ],
+    "unlocks": [
+      "引擎单元、化工包、舰体框架、推进器组件"
+    ]
+  },
+  {
+    "id": "basicMilitary",
+    "name": "基础军事",
+    "nameKey": "tech.basicMilitary",
+    "index": 11,
+    "layer": 2,
+    "cost": 260,
+    "requires": [
+      "logistics"
+    ],
+    "unlocks": [
+      "炮塔、拆解机、机枪弹匣、残骸拆解、军事包"
+    ],
+    "unlockBuildings": [
+      "turret",
+      "salvager"
+    ]
+  },
+  {
+    "id": "ballistics",
+    "name": "弹道学",
+    "nameKey": "tech.ballistics",
+    "index": 12,
+    "layer": 2,
+    "cost": 320,
+    "requires": [
+      "basicMilitary"
+    ],
+    "unlocks": [
+      "穿甲弹匣"
+    ]
+  },
+  {
+    "id": "armour",
+    "name": "装甲",
+    "nameKey": "tech.armour",
+    "index": 13,
+    "layer": 2,
+    "cost": 340,
+    "requires": [
+      "basicMilitary"
+    ],
+    "unlocks": [
+      "城墙、城墙段"
+    ],
+    "unlockBuildings": [
+      "wall"
+    ]
+  },
+  {
+    "id": "radarTech",
+    "name": "雷达",
+    "nameKey": "tech.radarTech",
+    "index": 14,
+    "layer": 2,
+    "cost": 300,
+    "requires": [
+      "logistics"
+    ],
+    "unlocks": [
+      "雷达"
+    ],
+    "unlockBuildings": [
+      "radar"
+    ]
+  },
+  {
+    "id": "logisticsTower",
+    "name": "物流塔",
+    "nameKey": "tech.logisticsTower",
+    "index": 15,
+    "layer": 2,
+    "cost": 340,
+    "requires": [
+      "logistics"
+    ],
+    "unlocks": [
+      "物流塔槽位 +1"
+    ]
+  },
+  {
+    "id": "advancedLogistics",
+    "name": "高级物流",
+    "nameKey": "tech.advancedLogistics",
+    "index": 16,
+    "layer": 2,
+    "cost": 380,
+    "requires": [
+      "logisticsTower"
+    ],
+    "unlocks": [
+      "流体吞吐 +25%"
+    ]
+  },
+  {
+    "id": "chemical",
+    "name": "化工",
+    "nameKey": "tech.chemical",
+    "index": 17,
+    "layer": 3,
+    "cost": 480,
+    "requires": [
+      "steelSmelting",
+      "mechanics"
+    ],
+    "unlocks": [
+      "化工厂"
+    ],
+    "unlockBuildings": [
+      "chemicalPlant"
+    ]
+  },
+  {
+    "id": "refining",
+    "name": "炼油工艺",
+    "nameKey": "tech.refining",
+    "index": 18,
+    "layer": 3,
+    "cost": 520,
+    "requires": [
+      "chemical"
+    ],
+    "unlocks": [
+      "炼油厂、基础炼油"
+    ],
+    "unlockBuildings": [
+      "oilRefinery"
+    ]
+  },
+  {
+    "id": "plasticTech",
+    "name": "塑料",
+    "nameKey": "tech.plasticTech",
+    "index": 19,
+    "layer": 3,
+    "cost": 560,
+    "requires": [
+      "refining"
+    ],
+    "unlocks": [
+      "塑料"
+    ]
+  },
+  {
+    "id": "sulfurTech",
+    "name": "硫磺",
+    "nameKey": "tech.sulfurTech",
+    "index": 20,
+    "layer": 3,
+    "cost": 560,
+    "requires": [
+      "refining"
+    ],
+    "unlocks": [
+      "硫磺、硫酸"
+    ]
+  },
+  {
+    "id": "advancedCircuit",
+    "name": "高级电路",
+    "nameKey": "tech.advancedCircuit",
+    "index": 21,
+    "layer": 3,
+    "cost": 600,
+    "requires": [
+      "plasticTech",
+      "assembly"
+    ],
+    "unlocks": [
+      "高级电路、强化工程服"
+    ]
+  },
+  {
+    "id": "advancedRefining",
+    "name": "高级化工",
+    "nameKey": "tech.advancedRefining",
+    "index": 22,
+    "layer": 3,
+    "cost": 620,
+    "requires": [
+      "plasticTech",
+      "sulfurTech"
+    ],
+    "unlocks": [
+      "高级炼油、重油裂解、轻油裂解、三种固体燃料、煤液化、润滑油"
+    ]
+  },
+  {
+    "id": "batteryTech",
+    "name": "电池",
+    "nameKey": "tech.batteryTech",
+    "index": 23,
+    "layer": 3,
+    "cost": 640,
+    "requires": [
+      "sulfurTech"
+    ],
+    "unlocks": [
+      "电池、蓄电器"
+    ],
+    "unlockBuildings": [
+      "accumulatorBank"
+    ]
+  },
+  {
+    "id": "ventValve",
+    "name": "排空阀",
+    "nameKey": "tech.ventValve",
+    "index": 24,
+    "layer": 3,
+    "cost": 600,
+    "requires": [
+      "refining"
+    ],
+    "unlocks": [
+      "排空阀"
+    ],
+    "unlockBuildings": [
+      "ventValve"
+    ]
+  },
+  {
+    "id": "processingUnit",
+    "name": "处理单元",
+    "nameKey": "tech.processingUnit",
+    "index": 25,
+    "layer": 3,
+    "cost": 700,
+    "requires": [
+      "advancedCircuit",
+      "sulfurTech"
+    ],
+    "unlocks": [
+      "处理单元"
+    ]
+  },
+  {
+    "id": "modules",
+    "name": "模块",
+    "nameKey": "tech.modules",
+    "index": 26,
+    "layer": 4,
+    "cost": 820,
+    "requires": [
+      "processingUnit"
+    ],
+    "unlocks": [
+      "模块槽位、速度模块、效率模块、效能包"
+    ]
+  },
+  {
+    "id": "electricEngine",
+    "name": "电引擎",
+    "nameKey": "tech.electricEngine",
+    "index": 27,
+    "layer": 4,
+    "cost": 860,
+    "requires": [
+      "engineEngineering",
+      "advancedCircuit"
+    ],
+    "unlocks": [
+      "电引擎单元、生产包、外骨骼"
+    ]
+  },
+  {
+    "id": "turretUpgrade",
+    "name": "炮塔升级",
+    "nameKey": "tech.turretUpgrade",
+    "index": 28,
+    "layer": 4,
+    "cost": 880,
+    "requires": [
+      "ballistics"
+    ],
+    "unlocks": [
+      "炮塔 DPS +25%"
+    ]
+  },
+  {
+    "id": "piercingAmmo",
+    "name": "穿甲弹",
+    "nameKey": "tech.piercingAmmo",
+    "index": 29,
+    "layer": 4,
+    "cost": 900,
+    "requires": [
+      "ballistics"
+    ],
+    "unlocks": [
+      "穿甲弹匣伤害 +25%"
+    ]
+  },
+  {
+    "id": "explosionTech",
+    "name": "爆炸物",
+    "nameKey": "tech.explosionTech",
+    "index": 30,
+    "layer": 4,
+    "cost": 880,
+    "requires": [
+      "sulfurTech"
+    ],
+    "unlocks": [
+      "爆炸物"
+    ]
+  },
+  {
+    "id": "artillery",
+    "name": "炮弹",
+    "nameKey": "tech.artillery",
+    "index": 31,
+    "layer": 4,
+    "cost": 920,
+    "requires": [
+      "explosionTech",
+      "ballistics"
+    ],
+    "unlocks": [
+      "炮弹"
+    ]
+  },
+  {
+    "id": "wallFortify",
+    "name": "城墙加固",
+    "nameKey": "tech.wallFortify",
+    "index": 32,
+    "layer": 4,
+    "cost": 900,
+    "requires": [
+      "armour"
+    ],
+    "unlocks": [
+      "城墙 +10 秒/级"
+    ]
+  },
+  {
+    "id": "precision",
+    "name": "精密制造",
+    "nameKey": "tech.precision",
+    "index": 33,
+    "layer": 5,
+    "cost": 1200,
+    "requires": [
+      "processingUnit",
+      "plasticTech"
+    ],
+    "unlocks": [
+      "低密度结构、模块化工程服"
+    ]
+  },
+  {
+    "id": "productivityModule",
+    "name": "产能模块",
+    "nameKey": "tech.productivityModule",
+    "index": 34,
+    "layer": 5,
+    "cost": 1300,
+    "requires": [
+      "modules"
+    ],
+    "unlocks": [
+      "产能模块"
+    ]
+  },
+  {
+    "id": "advancedAssembly",
+    "name": "高级装配",
+    "nameKey": "tech.advancedAssembly",
+    "index": 35,
+    "layer": 5,
+    "cost": 1400,
+    "requires": [
+      "modules"
+    ],
+    "unlocks": [
+      "装配机速度 +10%"
+    ]
+  },
+  {
+    "id": "speedModuleTech",
+    "name": "速度模块精研",
+    "nameKey": "tech.speedModuleTech",
+    "index": 36,
+    "layer": 5,
+    "cost": 1350,
+    "requires": [
+      "modules"
+    ],
+    "unlocks": [
+      "速度模块 +10%"
+    ]
+  },
+  {
+    "id": "shipWeapons",
+    "name": "舰船武器",
+    "nameKey": "tech.shipWeapons",
+    "index": 37,
+    "layer": 5,
+    "cost": 1500,
+    "requires": [
+      "electricEngine"
+    ],
+    "unlocks": [
+      "武器组件、护盾组件"
+    ]
+  },
+  {
+    "id": "robotLogistics",
+    "name": "机器人物流",
+    "nameKey": "tech.robotLogistics",
+    "index": 38,
+    "layer": 5,
+    "cost": 1600,
+    "requires": [
+      "advancedAssembly"
+    ],
+    "unlocks": [
+      "全部建筑模块槽位 +1、流体吞吐 +25%"
+    ]
+  },
+  {
+    "id": "nuclear",
+    "name": "核能",
+    "nameKey": "tech.nuclear",
+    "index": 39,
+    "layer": 6,
+    "cost": 2400,
+    "requires": [
+      "precision"
+    ],
+    "unlocks": [
+      "离心机、核反应堆、铀处理、铀燃料棒"
+    ],
+    "unlockBuildings": [
+      "centrifuge",
+      "nuclearReactor"
+    ]
+  },
+  {
+    "id": "kovarex",
+    "name": "铀增殖",
+    "nameKey": "tech.kovarex",
+    "index": 40,
+    "layer": 6,
+    "cost": 2600,
+    "requires": [
+      "nuclear"
+    ],
+    "unlocks": [
+      "铀增殖处理"
+    ]
+  },
+  {
+    "id": "nuclearReprocessing",
+    "name": "乏燃料后处理",
+    "nameKey": "tech.nuclearReprocessing",
+    "index": 41,
+    "layer": 6,
+    "cost": 2400,
+    "requires": [
+      "nuclear"
+    ],
+    "unlocks": [
+      "乏燃料后处理"
+    ]
+  },
+  {
+    "id": "rocketTech",
+    "name": "火箭",
+    "nameKey": "tech.rocketTech",
+    "index": 42,
+    "layer": 6,
+    "cost": 3200,
+    "requires": [
+      "nuclear"
+    ],
+    "unlocks": [
+      "火箭燃料、火箭控制单元、火箭部件"
+    ]
+  },
+  {
+    "id": "silo",
+    "name": "发射井",
+    "nameKey": "tech.silo",
+    "index": 43,
+    "layer": 6,
+    "cost": 3800,
+    "requires": [
+      "rocketTech"
+    ],
+    "unlocks": [
+      "火箭发射井、五种载荷"
+    ],
+    "unlockBuildings": [
+      "rocketSilo"
+    ]
+  },
+  {
+    "id": "infiniteResearch",
+    "name": "无限研究",
+    "nameKey": "tech.infiniteResearch",
+    "index": 44,
+    "layer": 6,
+    "cost": 4500,
+    "requires": [
+      "silo"
+    ],
+    "unlocks": [
+      "无限研究四项"
+    ]
+  }
+]

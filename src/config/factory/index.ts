@@ -1,6 +1,6 @@
-import type { BuildingId, MaterialId, RecipeDef, TechId } from '@/types/factory'
+import type { BuildingId, MaterialId, TechId } from '@/types/factory'
 import { BUILDINGS, DEFAULT_BUILDINGS } from './buildings'
-import { DEFAULT_RECIPES, RECIPES } from './recipes'
+import { RECIPES } from './recipes'
 import { TECHS, TECH_MAP } from './techs'
 import { MAX_LEVEL, UPGRADE_MULTIPLIER, UPGRADE_MULTIPLIER_POWER, UPGRADE_MULTIPLIER_SILO, DEMOLISH_REFUND } from './balance'
 
@@ -52,14 +52,9 @@ export function demolishRefund(id: BuildingId, level: number): Partial<Record<Ma
   return out
 }
 
-/** 依据已完成科技，得到可用的配方 */
-export function unlockedRecipes(techs: readonly TechId[]): RecipeDef[] {
-  const set = new Set(DEFAULT_RECIPES)
-  for (const t of techs) {
-    const def = TECH_MAP[t]
-    def?.unlockRecipes?.forEach(r => set.add(r))
-  }
-  return RECIPES.filter(r => set.has(r.id))
+/** 依据已完成科技，得到可用的配方；配方的 unlockedBy 是唯一来源 */
+export function unlockedRecipes(techs: readonly TechId[]): typeof RECIPES {
+  return RECIPES.filter(recipe => !recipe.unlockedBy || techs.includes(recipe.unlockedBy))
 }
 
 /** 依据已完成科技，得到可用的建筑 */

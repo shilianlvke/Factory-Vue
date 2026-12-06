@@ -2,7 +2,7 @@
  * 工厂系统的数据结构定义。
  * 对应规划书 doc/DESIGN_FACTORY.md 的 §3 材料、§4 建筑、§5 配方、§7 研究。
  */
-import type { OrePreset } from '@/config/factory/balance'
+import type { OrePreset } from '@/content/gameContent'
 import type { ActiveBattle, WaveDrops } from '@/logic/factory/waves'
 import type { MarketState } from '@/logic/factory/market'
 import type { CycleState } from '@/logic/factory/cycle'
@@ -251,6 +251,8 @@ export interface BuildingDef {
   id: BuildingId
   name: string
   description: string
+  /** 行为原型 ID；缺省时按 core 建筑类型推断 */
+  behavior?: string
   baseCost: Partial<Record<MaterialId, number>>
   /** 可运行的配方类别 */
   categories: RecipeCategory[]
@@ -377,6 +379,14 @@ export type ResourcePinId =
   | 'powerSolar'
   | 'powerNuclear'
 
+export interface PluginDataEnvelope {
+  schemaVersion: number
+  /** 写入该状态时的插件代码哈希；不一致时不自动加载 */
+  codeHash: string
+  /** 插件自定义的不透明状态，通常为 base64 */
+  data: string
+}
+
 export interface PlanetFactory {
   /** 母星仓库，固体材料 */
   stock: Partial<Record<MaterialId, number>>
@@ -427,6 +437,10 @@ export interface PlanetFactory {
   recipeBonus?: Record<string, number>
   /** 任务奖励的全建筑模块槽位 +N */
   moduleSlotBonus?: number
+  /** 当前内容包无法解析的旧内容；按原 ID 暂存，避免静默丢失 */
+  orphaned?: Record<string, number>
+  /** 插件命名空间状态；插件卸载后保留，重装可恢复 */
+  pluginData?: Record<string, PluginDataEnvelope>
 }
 
 /** 锈群波次状态（随账户存档） */

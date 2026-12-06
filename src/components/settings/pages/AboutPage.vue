@@ -23,8 +23,8 @@
         </SettingsButton>
       </SettingRow>
 
-      <SettingRow title="Gitee 仓库" desc="查看源码、提交 Issue 或参与贡献。">
-        <SettingsButton size="sm" @click="openGitee">
+      <SettingRow title="GitHub 仓库" desc="查看源码、提交 Issue 或参与贡献。">
+        <SettingsButton size="sm" @click="openGitHub">
           <ExternalLink />
           打开
         </SettingsButton>
@@ -58,7 +58,7 @@
 
   const showPrivacyDialog = ref(false)
 
-  function openGitee(): void {
+  function openGitHub(): void {
     window.open(REPO_URL, '_blank')
   }
 

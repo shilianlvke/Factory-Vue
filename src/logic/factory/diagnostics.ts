@@ -1,6 +1,6 @@
 import type { FactoryAccount, MaterialId, PlanetFactory, SlotStatus } from '@/types/factory'
-import { MATERIALS } from '@/config/factory/materials'
-import { RECIPES, RECIPE_MAP } from '@/config/factory/recipes'
+import { MATERIALS } from '@/content/gameContent'
+import { RECIPES, RECIPE_MAP } from '@/content/gameContent'
 import { fluidCap, storageCap, type TickReport } from './engine'
 
 /**

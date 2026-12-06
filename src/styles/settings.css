@@ -26,55 +26,10 @@
 }
 
 /*
- * 设置页内重新解析强调色。
- * 应用根部的 shadcn 桥接层把 --accent 指到 --accent-soft（与外壳同名令牌冲突），
- * 浅色主题下会把 --accent 变成循环引用。这里只在设置页容器内用设计令牌的原值覆盖，
- * 避免影响设置页以外的界面。
+ * 设置页完全复用全局 AnyGui 令牌。
+ * 历史版本曾在这里重复声明 --accent 以绕开根部桥接层循环；
+ * 该循环已在 tokens/tailwind-bridge 中根治，此处不再维护第二套色板。
  */
-:is(.sw, .sw-dlg-layer, .sw-page, .sw-select-menu) {
-  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
-  --accent-softer: color-mix(in srgb, var(--accent) 7%, transparent);
-}
-
-html[data-accent='blue'] :is(.sw, .sw-dlg-layer, .sw-page, .sw-select-menu) {
-  --accent: #2f5fc4;
-}
-
-html[data-accent='teal'] :is(.sw, .sw-dlg-layer, .sw-page, .sw-select-menu) {
-  --accent: #0f766e;
-}
-
-html[data-accent='green'] :is(.sw, .sw-dlg-layer, .sw-page, .sw-select-menu) {
-  --accent: #287a42;
-}
-
-html[data-accent='orange'] :is(.sw, .sw-dlg-layer, .sw-page, .sw-select-menu) {
-  --accent: #a85108;
-}
-
-html[data-accent='pink'] :is(.sw, .sw-dlg-layer, .sw-page, .sw-select-menu) {
-  --accent: #a93670;
-}
-
-html[data-theme='dark'][data-accent='blue'] :is(.sw, .sw-dlg-layer, .sw-page, .sw-select-menu) {
-  --accent: #9ab6ff;
-}
-
-html[data-theme='dark'][data-accent='teal'] :is(.sw, .sw-dlg-layer, .sw-page, .sw-select-menu) {
-  --accent: #75d5cb;
-}
-
-html[data-theme='dark'][data-accent='green'] :is(.sw, .sw-dlg-layer, .sw-page, .sw-select-menu) {
-  --accent: #8bd5a0;
-}
-
-html[data-theme='dark'][data-accent='orange'] :is(.sw, .sw-dlg-layer, .sw-page, .sw-select-menu) {
-  --accent: #efba7d;
-}
-
-html[data-theme='dark'][data-accent='pink'] :is(.sw, .sw-dlg-layer, .sw-page, .sw-select-menu) {
-  --accent: #eca0c2;
-}
 
 .sw button,
 .sw input,
@@ -398,9 +353,14 @@ html[data-theme='dark'] .sw-window {
   cursor: not-allowed;
 }
 
-.sw-card-head-btn[aria-disabled='true'] h3,
+.sw-card-head-btn[aria-disabled='true'] h3 {
+  color: var(--text-2);
+  opacity: 1;
+}
+
 .sw-card-head-btn[aria-disabled='true'] p {
-  opacity: 0.6;
+  color: var(--text-3);
+  opacity: 1;
 }
 
 .sw-chev {
@@ -466,7 +426,7 @@ html[data-theme='dark'] .sw-window {
 }
 
 .sw-row.is-disabled .sw-row-ctl {
-  opacity: 0.45;
+  opacity: 1;
   pointer-events: none;
 }
 
@@ -629,7 +589,10 @@ html[data-theme='dark'] .sw-window {
 }
 
 .sw-btn:disabled {
-  opacity: 0.48;
+  border-color: var(--line);
+  background: var(--surface-3);
+  color: var(--text-2);
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -649,7 +612,8 @@ html[data-theme='dark'] .sw-window {
 }
 
 .sw-icon-btn:disabled {
-  opacity: 0.45;
+  opacity: 1;
+  color: var(--text-3);
   cursor: not-allowed;
 }
 
@@ -685,7 +649,9 @@ html[data-theme='dark'] .sw-window {
 }
 
 .sw-field:disabled {
-  opacity: 0.5;
+  background: var(--surface-3);
+  color: var(--text-2);
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -743,7 +709,7 @@ html[data-theme='dark'] .sw-window {
 }
 
 .sw-switch:disabled {
-  opacity: 0.45;
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
@@ -781,7 +747,8 @@ html[data-theme='dark'] .sw-window {
 }
 
 .sw-seg button:disabled {
-  opacity: 0.45;
+  color: var(--text-3);
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -843,7 +810,7 @@ html[data-theme='dark'] .sw-window {
 }
 
 .sw-range input[type='range']:disabled {
-  opacity: 0.45;
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
@@ -890,7 +857,9 @@ html[data-theme='dark'] .sw-window {
 }
 
 .sw-select-btn:disabled {
-  opacity: 0.5;
+  background: var(--surface-3);
+  color: var(--text-2);
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -1084,7 +1053,7 @@ html[data-theme='dark'] .sw-window {
 
 .sw-theme-desc {
   font-size: 10px;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 /* ===== 外观：强调色 ===== */
@@ -1113,7 +1082,7 @@ html[data-theme='dark'] .sw-window {
   place-items: center;
   border-radius: 50%;
   background: var(--choice);
-  color: #fff;
+  color: var(--on-accent);
   transition: transform var(--motion-duration, 150ms) var(--ease), box-shadow var(--motion-duration, 150ms) var(--ease);
 }
 
@@ -1424,7 +1393,7 @@ html[data-theme='dark'] .sw-window {
 }
 
 .sw-key-empty {
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: inherit;
   letter-spacing: 0;
 }
@@ -1815,7 +1784,9 @@ html[data-theme='dark'] .sw-dlg {
 }
 
 .sw-profile-copy:disabled {
-  opacity: 0.45;
+  opacity: 1;
+  color: var(--text-3);
+  cursor: not-allowed;
 }
 
 .sw-profile-copy svg {
@@ -2273,3 +2244,4 @@ html[data-theme='dark']:has(.sw) [data-slot='dialog-content'] {
     color: HighlightText;
   }
 }
+

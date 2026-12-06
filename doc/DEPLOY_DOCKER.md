@@ -2,7 +2,7 @@
 
 项目使用「Vue 静态前端 + Node.js WebSocket 服务端」一体化镜像，只暴露 **25122** 一个端口。
 
-当前仓库只维护飞牛 fnOS 的 Docker 部署方式，不再提供 Electron、Android、Go 服务端、Gitee Pages、静态 nginx 镜像等部署文件。
+当前仓库只维护飞牛 fnOS 的 Docker 部署方式，不再提供 Electron、Android、Go 服务端、旧版 Pages 静态站点、静态 nginx 镜像等部署文件。
 
 ## 文件说明
 
@@ -34,6 +34,10 @@ chmod +x deploy-fnos.sh
 ```
 
 脚本会构建 `noskyman:latest`，然后执行 `docker compose up -d`。
+
+镜像运行阶段只内置 `mods/example-arc-furnace` 插件包；`mods/example` 是供手动导入的示例内容包，默认不进入镜像，避免服务端与默认客户端内容哈希不一致。
+
+`docker-compose.yml` 默认设置 `FACTORY_ALLOW_UNSIGNED=1`，是因为内置示例插件尚未签名，仅适合本地/受信任的 fnOS 部署。正式对外服务器应改为签名 manifest + `FACTORY_PLUGIN_ALLOWLIST` + `FACTORY_PLUGIN_TRUST=required`，并删除该变量。
 
 常用命令：
 
@@ -112,14 +116,24 @@ FACTORIO_PORT=8080 docker compose up -d
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `PORT` | 25122 | 容器内端口，需与端口映射右侧一致 |
+| `HOST` | 0.0.0.0 | 监听地址 |
+| `STATIC_DIR` | docs | 前端构建产物目录 |
+| `DATA_DIR` | data | 存档目录（`world.json` + `players/*.json`） |
+| `CONTENT_DIR` | mods | 内容包目录 |
 | `GAME_SPEED` | 1（Compose 中为 10） | 游戏倍速 |
-| `NPC_COUNT` | 200 | NPC 数量 |
 | `VISIBILITY` | public | `public` 公开信息 / `full` 全部可见 |
 | `LOCALE` | zh-CN | 默认语言 |
-| `NEWBIE_PROTECTION_HOURS` | 24 | 新手保护 |
-| `MAX_ACCOUNT` | 空 | 内置满级账号：`用户名:密码` |
+| `COMMAND_RATE_LIMIT` | 30 | 每秒每人命令上限 |
 | `TICK_MS` | 1000 | tick 间隔 |
 | `AUTOSAVE_MS` | 30000 | 自动存档间隔 |
+| `FACTORY_ALLOW_UNSIGNED` | 空 | 仅本地 / 受信任环境允许未签名插件；正式服务器应移除 |
+| `FACTORY_PLUGIN_TRUST` | 有 allowlist 时 `required`，否则 `optional` | 插件信任模式：`required` / `optional` / `off` |
+| `FACTORY_PLUGIN_ALLOWLIST` | 空 | 插件白名单，支持 `id` 或 `id@version#codeHash#contentHash~publisherKeyId` |
+| `FACTORY_PLUGIN_TRUST_KEYS` | 空 | Ed25519 公钥库 JSON：`{"keyId":"base64url-public-key"}` |
+| `FACTORY_PLUGIN_CONTENT_POLICY` | strict | `strict` 清理禁用插件内容；`compat` 仅禁用代码 |
+| `FACTORY_SAFE_MODE` | 空 | `1` 时只加载纯数据插件，禁用所有 WASM |
+
+> `docker-compose.yml` 中仍保留 `NPC_COUNT`、`NEWBIE_PROTECTION_HOURS`、`MAX_ACCOUNT` 等旧变量；当前服务端已不使用它们。插件信任与内容策略的完整说明见 [插件 SDK](PLUGIN_SDK.md) 第 7 节。
 
 ## 反向代理 / HTTPS
 
@@ -145,7 +159,7 @@ curl http://127.0.0.1:25122/health
 
 ## 更新与缓存
 
-构建产物直接覆盖 `docs/` 即可，不再进行远端版本检查，也不会弹出“发现新版本”。
+重新构建后，前端产物会输出到 `docs/`，并生成 `version.json`（版本号 + 构建时间）。客户端会轮询该文件，发现新构建时提示「发现新版本，刷新页面即可完成更新」。
 
 如果首次打开仍是旧界面：
 
@@ -153,7 +167,7 @@ curl http://127.0.0.1:25122/health
 http://<NAS IP>:25122/reset-sw
 ```
 
-反向代理不要缓存 `index.html`；带 hash 的 `assets/` 可以长缓存。
+反向代理不要缓存 `index.html` 与 `version.json`；带 hash 的 `assets/` 可以长缓存。
 
 ## 常见问题
 
@@ -161,6 +175,8 @@ http://<NAS IP>:25122/reset-sw
 |---|---|
 | 拉取 `noskyman:latest` 超时 | 确认使用的是当前 `docker-compose.yml`（只有 `image:`，无 `build:`），并先 `docker load` |
 | `open Dockerfile: no such file` | 该错误只会在强制构建时出现；源码部署请使用完整仓库并运行 `./deploy-fnos.sh` |
+| 进入游戏提示 `content mismatch（客户端多出: example-arc-furnace）` | 镜像内缺少 `mods/` 内置插件包，服务端只加载了 core。使用包含 `COPY --from=build /app/mods/example-arc-furnace ./mods/example-arc-furnace` 的最新 Dockerfile 重新构建：`./deploy-fnos.sh --update --china --force --tree "ReworkCore"` |
+| 进入游戏提示 `content mismatch（客户端缺少: example）` | 镜像内误把 `mods/example` 示例内容包也内置了；它默认不在客户端安装。最新 Dockerfile 只内置 `example-arc-furnace` 插件包，重新构建即可。`docker compose logs` 中应看到 `core@2.0.0, example-arc-furnace@1.0.0` |
 | 页面能开但进不了游戏 | 检查 25122 端口和 WebSocket 转发 |
 | 打开是旧版本 | 访问 `/reset-sw` 清理 Service Worker 缓存 |
 | 存档丢失 | 检查 `./data` 挂载路径是否变化 |

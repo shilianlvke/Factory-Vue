@@ -1,5 +1,7 @@
 # 新手聚焦引导（Spotlight Onboarding）方案
 
+> **状态：已实现**：当前引导逻辑位于 `src/composables/useGuide.ts` 与 `src/components/guide/GuideOverlay.vue`；本文保留交互口径、文案与触发规则。
+
 > 状态：已确认交互口径，可直接进入实现
 > 范围：`/overview` 与 `/base?tab=factory` 两个页面，纯前端 UI 层，不改游戏逻辑与存档结构
 > 依赖：无新增第三方依赖（用现有 Vue 3 + Tailwind v4 + reka-ui 实现）

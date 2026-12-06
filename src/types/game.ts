@@ -615,6 +615,8 @@ export interface Player {
   backgroundEnabled?: boolean // 是否启用背景动画（默认false）
   /** 最近一次在线/离线时间（联机在线状态） */
   lastSeenAt?: number
+  /** 服务端最近一次实际推进该玩家工厂的时间（重连懒结算用） */
+  lastSimulatedAt?: number
   /** 所在周目（1 起；旧存档视为第 1 周目） */
   cycle?: number
   /**

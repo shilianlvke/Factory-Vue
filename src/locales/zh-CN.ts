@@ -772,6 +772,9 @@ export default {
     galaxyHint: '点击星区进入星系级视图',
     scanStatus: '扫描状态',
     scanCount: '扫描次数',
+    zoomIn: '放大',
+    zoomOut: '缩小',
+    resetView: '复位视图',
     goToPlanet: '前往该星球',
     goToMoon: '前往该卫星',
     selectHint: '在左侧星图中选择一个星球或空闲轨道',
@@ -1159,6 +1162,32 @@ export default {
     offline: '未连接服务器',
     noPlayers: '暂无在线玩家',
   },
+  galaxyResources: {
+    metal: '矿产',
+    oil: '原油',
+    crystal: '晶体',
+    organic: '有机质',
+    ice: '冰层',
+    energy: '能源',
+    rare: '稀有元素',
+    darkMatter: '暗物质',
+    metalRich: '矿产丰富',
+    oilRich: '原油丰富',
+    crystalRich: '晶体富集',
+    organicRich: '有机质富集',
+    iceRich: '冰层丰厚',
+    energyRich: '能源充沛',
+    rareRich: '稀有元素富集',
+    darkMatterRich: '暗物质富集',
+    spectrum: '资源谱系',
+    encrypted: '资源谱系加密',
+    scanToReveal: '完成行星扫描后解锁资源谱系',
+    dominant: '主资源',
+    orbitIndex: '轨道序列',
+    observing: '当前观测',
+    emptyOrbit: '空闲轨道',
+    unknownPlanet: '未知行星',
+  },
   galaxy: {
     economy: {
       mining: '矿业',
@@ -1293,7 +1322,7 @@ export default {
     reset: '重置',
     about: '关于',
     community: '社区',
-    gitee: 'Gitee 仓库',
+    github: 'GitHub 仓库',
     qqGroup: 'QQ 交流群',
     privacyPolicy: '隐私协议',
     displaySettings: '显示设置',
@@ -1799,7 +1828,7 @@ export default {
       thirdParty: {
         title: '第三方服务',
         content:
-          '本游戏不接入第三方统计、广告或追踪服务。若您主动配置 WebDAV 云同步，存档会上传到您填写的 WebDAV 服务；若您打开 Gitee Issues 链接，将跳转到第三方网站，适用其隐私政策。'
+          '本游戏不接入第三方统计、广告或追踪服务。若您主动配置 WebDAV 云同步，存档会上传到您填写的 WebDAV 服务；若您打开 GitHub Issues 链接，将跳转到第三方网站，适用其隐私政策。'
       },
       dataControl: {
         title: '您的数据控制权',
@@ -1979,15 +2008,16 @@ export default {
       tip: '可以直接点开看看；看完点「下一步」继续。'
     },
     nav: {
-      title: '四个常驻入口',
-      content: '总览看全局，基地搞生产，星系去扩张。点左上角按钮展开导航抽屉，星球、周目和基地子页签都在里面。',
+      title: '六个常驻入口',
+      content:
+        '总览看全局，进入生产/继续研究/前线/市场直达基地对应页，星图去扩张。点左上角按钮展开导航抽屉，星球、周目和基地剩余页签都在里面。',
       mobileTitle: '底栏是常驻入口',
       mobileContent: '底部图标栏始终可达；点左上角按钮可展开完整导航与星球信息。'
     },
     baseTabs: {
-      title: '基地的六个功能区',
+      title: '更多基地页签',
       content:
-        '生产、科技、前线、前哨、市场、发射。前期只盯前两个：生产把产线跑起来，科技解锁新建筑。切换页签不会中断正在进行的生产。'
+        '生产、科技、前线、市场已固定在常驻图标栏；展开导航可进入前哨与发射。切换页签不会中断正在进行的生产。'
     },
     canvas: {
       title: '36×36 生产区',

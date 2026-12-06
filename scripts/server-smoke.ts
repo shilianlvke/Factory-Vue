@@ -19,6 +19,7 @@ import WebSocket from 'ws'
 import { createPinia, setActivePinia } from 'pinia'
 import type { ClientMessage, ServerMessage, WorldSnapshot } from '@/core/protocol'
 import { PROTOCOL_VERSION } from '@/core/protocol'
+import { contentMetaOf, getActiveContent } from '@/content/active'
 import { dispatchCommand } from '@/core/runtime'
 import { basePrice } from '@/config/factory/market'
 import { useGameStore } from '@/stores/gameStore'
@@ -114,6 +115,7 @@ const connectAndJoin = async (
 ): Promise<{ client: TestClient; playerId: string; token: string; snapshot: WorldSnapshot }> => {
   const client = new TestClient(`ws://127.0.0.1:${port}/ws`)
   await client.ready()
+  const content = contentMetaOf(getActiveContent())
   client.send({
     t: 'hello',
     protocolVersion,
@@ -121,7 +123,9 @@ const connectAndJoin = async (
     // 有令牌时默认不带密码；显式传入密码时总是带上（用于「令牌与昵称不匹配」场景）
     password: password ?? (token ? undefined : DEFAULT_PASSWORD),
     token,
-    locale
+    locale,
+    contentHash: content.hash,
+    contentPacks: content.packs
   })
   const welcome = (await client.next(m => m.t === 'welcome', 5000, `${name} 的 welcome`)) as Extract<
     ServerMessage,
@@ -164,6 +168,25 @@ const main = async () => {
     client.close()
   }
 
+  // 2.1) 内容哈希不匹配必须被拒绝，并提示缺失包
+  {
+    const client = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
+    await client.ready()
+    client.send({
+      t: 'hello',
+      protocolVersion: PROTOCOL_VERSION,
+      name: 'ContentMismatch',
+      contentHash: 'deadbeefdeadbeef',
+      contentPacks: [{ id: 'ghost', version: '1.0.0' }]
+    })
+    const error = (await client.next(m => m.t === 'error', 3000, '内容哈希不匹配')) as Extract<ServerMessage, { t: 'error' }>
+    assert(error.message.includes('content mismatch'), '内容哈希不一致未返回 content mismatch')
+    assert(error.message.includes('ghost'), '内容不一致提示未列出多余包')
+    const closed = await client.closed
+    assert(closed.reason === 'content mismatch', `内容不一致连接未按预期关闭（reason=${closed.reason}）`)
+    client.close()
+  }
+
   // 3) 两个玩家登录（Bob 使用英文，顺带验证服务端按玩家语言生成名称）
   const alice = await connectAndJoin(server.port, 'Alice')
   const bob = await connectAndJoin(server.port, 'Bob', undefined, PROTOCOL_VERSION)
@@ -189,7 +212,15 @@ const main = async () => {
     // 密码错误
     const wrong = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
     await wrong.ready()
-    wrong.send({ t: 'hello', protocolVersion: PROTOCOL_VERSION, name: 'Carol', password: 'bad-password' })
+    const content = contentMetaOf(getActiveContent())
+    wrong.send({
+      t: 'hello',
+      protocolVersion: PROTOCOL_VERSION,
+      name: 'Carol',
+      password: 'bad-password',
+      contentHash: content.hash,
+      contentPacks: content.packs
+    })
     const wrongError = (await wrong.next(m => m.t === 'error', 3000, '密码错误')) as Extract<ServerMessage, { t: 'error' }>
     assert(wrongError.message === 'auth:wrong_password', `密码错误提示不正确：${wrongError.message}`)
     wrong.close()
@@ -197,7 +228,13 @@ const main = async () => {
     // 无密码登录已有账号
     const noPassword = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
     await noPassword.ready()
-    noPassword.send({ t: 'hello', protocolVersion: PROTOCOL_VERSION, name: 'Carol' })
+    noPassword.send({
+      t: 'hello',
+      protocolVersion: PROTOCOL_VERSION,
+      name: 'Carol',
+      contentHash: content.hash,
+      contentPacks: content.packs
+    })
     const noPasswordError = (await noPassword.next(m => m.t === 'error', 3000, '缺少密码')) as Extract<
       ServerMessage,
       { t: 'error' }

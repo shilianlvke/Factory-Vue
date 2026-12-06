@@ -11,12 +11,6 @@
         <span class="app-badge">第 {{ store.cycle.cycle }} 周目</span>
         <span class="app-badge ok"><Zap />{{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</span>
       </div>
-      <div class="ph-acts">
-        <button type="button" class="app-btn primary sm" @click="go('factory')"><Factory />进入生产</button>
-        <button type="button" class="app-btn sm" @click="go('tech')"><FlaskConical />继续研究</button>
-        <button type="button" class="app-btn sm" @click="go('combat')"><Swords />前线</button>
-        <button type="button" class="app-btn sm" @click="go('market')"><Store />市场</button>
-      </div>
     </header>
 
     <div class="app-stat-grid">
@@ -27,7 +21,7 @@
       </div>
       <div class="app-stat">
         <div class="lb"><FlaskConical />科技</div>
-        <div class="val">{{ techCount }} <small>/ 42</small></div>
+        <div class="val">{{ techCount }} <small>/ {{ techTotal }}</small></div>
         <div class="sub">已完成研究</div>
       </div>
       <div class="app-stat">
@@ -149,7 +143,7 @@
               </div>
               <div class="app-kv">
                 <div class="k">科技完成</div>
-                <div class="v">{{ techCount }} / 42</div>
+                <div class="v">{{ techCount }} / {{ techTotal }}</div>
               </div>
             </div>
             <button type="button" class="app-btn sm w-full" @click="go('factory')">进入生产</button>
@@ -273,11 +267,11 @@
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { useGameStore } from '@/stores/gameStore'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { ACHIEVEMENTS } from '@/config/factory/achievements'
-  import { BUILDINGS } from '@/config/factory/buildings'
-  import { CAMPAIGN_QUESTS } from '@/config/factory/campaign'
-  import { MATERIALS } from '@/config/factory/materials'
-  import { TECH_MAP } from '@/config/factory/techs'
+  import { ACHIEVEMENTS } from '@/content/gameContent'
+  import { BUILDINGS } from '@/content/gameContent'
+  import { CAMPAIGN_QUESTS } from '@/content/gameContent'
+  import { MATERIALS } from '@/content/gameContent'
+  import { TECH_MAP } from '@/content/gameContent'
   import { goalProgress, isGoalMet, questGuidance, questStatus, type QuestStatus } from '@/logic/factory/campaign'
   import { storageCap } from '@/logic/factory/engine'
   import { formatNumber } from '@/utils/format'
@@ -293,9 +287,9 @@
   const powerTags = computed(() => {
     const stats = store.factory.powerStats
     return [
-      { key: 'thermal', label: '火电', color: 'text-orange-500', ...(stats?.thermal ?? { installed: 0, available: 0, used: 0 }) },
-      { key: 'solar', label: '光电', color: 'text-yellow-500', ...(stats?.solar ?? { installed: 0, available: 0, used: 0 }) },
-      { key: 'nuclear', label: '核电', color: 'text-emerald-500', ...(stats?.nuclear ?? { installed: 0, available: 0, used: 0 }) }
+      { key: 'thermal', label: '火电', color: 'text-[var(--chart-orange)]', ...(stats?.thermal ?? { installed: 0, available: 0, used: 0 }) },
+      { key: 'solar', label: '光电', color: 'text-[var(--chart-amber)]', ...(stats?.solar ?? { installed: 0, available: 0, used: 0 }) },
+      { key: 'nuclear', label: '核电', color: 'text-[var(--success)]', ...(stats?.nuclear ?? { installed: 0, available: 0, used: 0 }) }
     ]
   })
   const totalInstalled = computed(() => powerTags.value.reduce((sum, tag) => sum + tag.installed, 0))
@@ -310,6 +304,7 @@
   const buildingCount = computed(() => store.factory.buildings.length)
   const runningCount = computed(() => store.factory.buildings.filter(building => building.enabled).length)
   const techCount = computed(() => store.factory.techs.length)
+  const techTotal = computed(() => Object.keys(TECH_MAP).length)
   const shipsTotal = computed(() => Object.values(store.ships).reduce((sum, count) => sum + (count ?? 0), 0))
   const storage = computed(() => storageCap(store.factory))
   const routeCapacity = computed(() => store.outposts.reduce((sum, outpost) => sum + outpost.cargo, 0))
@@ -460,3 +455,4 @@
     { tab: 'launch', label: '发射', desc: '火箭与周目', icon: Rocket }
   ]
 </script>
+

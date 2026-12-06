@@ -1,0 +1,7 @@
+{
+  "category.example.smelt": "示例冶炼",
+  "item.example.ore": "示例矿",
+  "item.example.ingot": "示例锭",
+  "recipe.example.smeltOre": "示例熔炼",
+  "building.example.furnace": "示例熔炉"
+}

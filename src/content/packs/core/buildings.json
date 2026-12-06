@@ -1,0 +1,458 @@
+[
+  {
+    "id": "mine",
+    "name": "矿井",
+    "nameKey": "building.mine",
+    "description": "在矿脉上开采矿石，可切换燃煤或电驱",
+    "behavior": "core:miner",
+    "categories": [],
+    "cost": {
+      "ironPlate": 20,
+      "stone": 10
+    },
+    "yieldPerSlot": 2,
+    "coalSpeedFactor": 0.5,
+    "coalPerSlot": 0.025,
+    "canElectrify": true,
+    "powerPerSlot": 90,
+    "icon": "mine",
+    "unlock": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "waterPump",
+    "name": "抽水站",
+    "nameKey": "building.waterPump",
+    "description": "无限产出水",
+    "behavior": "core:extractor",
+    "categories": [],
+    "cost": {
+      "ironPlate": 20
+    },
+    "yieldPerSlot": 2000,
+    "powerPerSlot": 0,
+    "icon": "waterPump",
+    "unlock": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "oilWell",
+    "name": "油井",
+    "nameKey": "building.oilWell",
+    "description": "开采原油，产量随累计开采衰减至 20%",
+    "behavior": "core:extractor",
+    "categories": [],
+    "cost": {
+      "steel": 20,
+      "pipe": 10
+    },
+    "yieldPerSlot": 20,
+    "powerPerSlot": 0,
+    "icon": "oilWell",
+    "unlock": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "stoneFurnace",
+    "name": "石炉",
+    "nameKey": "building.stoneFurnace",
+    "description": "燃煤冶炼，速度 50%",
+    "behavior": "core:crafter",
+    "categories": [
+      "smelt"
+    ],
+    "cost": {
+      "stone": 5
+    },
+    "coalPerSlot": 0.025,
+    "powerPerSlot": 0,
+    "speed": 0.5,
+    "icon": "stoneFurnace",
+    "unlock": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "electricFurnace",
+    "name": "电炉",
+    "nameKey": "building.electricFurnace",
+    "description": "电力冶炼，速度 100%，可插模块",
+    "behavior": "core:crafter",
+    "categories": [
+      "smelt"
+    ],
+    "cost": {
+      "ironPlate": 100,
+      "stoneBrick": 25
+    },
+    "powerPerSlot": 180,
+    "speed": 1,
+    "moduleSlots": true,
+    "icon": "electricFurnace",
+    "unlock": {
+      "type": "tech",
+      "tech": "automation"
+    }
+  },
+  {
+    "id": "assembler",
+    "name": "装配机",
+    "nameKey": "building.assembler",
+    "description": "制造、科技包、弹药、载荷与装备，可切换燃煤或电驱",
+    "behavior": "core:crafter",
+    "categories": [
+      "craft",
+      "science",
+      "military",
+      "payload",
+      "equipment"
+    ],
+    "cost": {
+      "ironPlate": 40,
+      "stone": 20
+    },
+    "coalSpeedFactor": 0.5,
+    "coalPerSlot": 0.02,
+    "canElectrify": true,
+    "speed": 1,
+    "moduleSlots": true,
+    "icon": "assembler",
+    "unlock": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "chemicalPlant",
+    "name": "化工厂",
+    "nameKey": "building.chemicalPlant",
+    "description": "固体与流体配方",
+    "behavior": "core:crafter",
+    "categories": [
+      "chem"
+    ],
+    "cost": {
+      "steel": 30,
+      "pipe": 20,
+      "ironStick": 20
+    },
+    "speed": 1,
+    "moduleSlots": true,
+    "icon": "chemicalPlant",
+    "unlock": {
+      "type": "tech",
+      "tech": "chemical"
+    }
+  },
+  {
+    "id": "oilRefinery",
+    "name": "炼油厂",
+    "nameKey": "building.oilRefinery",
+    "description": "多产物炼油配方",
+    "behavior": "core:crafter",
+    "categories": [
+      "oil"
+    ],
+    "cost": {
+      "steel": 50,
+      "pipe": 30,
+      "ironStick": 30
+    },
+    "speed": 1,
+    "moduleSlots": true,
+    "icon": "oilRefinery",
+    "unlock": {
+      "type": "tech",
+      "tech": "refining"
+    }
+  },
+  {
+    "id": "centrifuge",
+    "name": "离心机",
+    "nameKey": "building.centrifuge",
+    "description": "铀处理、铀增殖与乏燃料后处理",
+    "behavior": "core:crafter",
+    "categories": [
+      "centrifuge"
+    ],
+    "cost": {
+      "steel": 100,
+      "processingUnit": 50
+    },
+    "speed": 1,
+    "icon": "centrifuge",
+    "unlock": {
+      "type": "tech",
+      "tech": "nuclear"
+    }
+  },
+  {
+    "id": "salvager",
+    "name": "拆解机",
+    "nameKey": "building.salvager",
+    "description": "分解锈群残骸为随机矿石，可插模块",
+    "behavior": "core:crafter",
+    "categories": [
+      "salvage"
+    ],
+    "cost": {
+      "ironPlate": 150,
+      "ironGear": 60
+    },
+    "powerPerSlot": 120,
+    "speed": 1,
+    "moduleSlots": true,
+    "icon": "salvager",
+    "unlock": {
+      "type": "tech",
+      "tech": "basicMilitary"
+    }
+  },
+  {
+    "id": "boiler",
+    "name": "火力发电厂",
+    "nameKey": "building.boiler",
+    "description": "消耗水与燃料驱动蒸汽机发电；槽位安装蒸汽机，可选煤炭、固体燃料或石油气",
+    "behavior": "core:power",
+    "categories": [],
+    "cost": {
+      "ironPlate": 30,
+      "stoneBrick": 20
+    },
+    "powerPerLevel": 900,
+    "powerSlots": "steamEngine",
+    "powerPerMachine": 900,
+    "waterPerMachine": 30,
+    "powerFuels": [
+      "coal",
+      "solidFuel",
+      "petroleumGas"
+    ],
+    "icon": "boiler",
+    "unlock": {
+      "type": "tech",
+      "tech": "power"
+    }
+  },
+  {
+    "id": "solarArray",
+    "name": "太阳能阵列",
+    "nameKey": "building.solarArray",
+    "description": "白天发电，夜间停摆",
+    "behavior": "core:power",
+    "categories": [],
+    "cost": {
+      "solarPanel": 10
+    },
+    "powerPerLevel": 60,
+    "icon": "solarArray",
+    "unlock": {
+      "type": "tech",
+      "tech": "solarPower"
+    }
+  },
+  {
+    "id": "accumulatorBank",
+    "name": "蓄电阵列",
+    "nameKey": "building.accumulatorBank",
+    "description": "跨昼夜储能，消耗蓄电器组装",
+    "behavior": "core:power",
+    "categories": [],
+    "cost": {
+      "battery": 10,
+      "accumulator": 5,
+      "ironPlate": 10
+    },
+    "capacityPerLevel": 5,
+    "icon": "accumulatorBank",
+    "unlock": {
+      "type": "tech",
+      "tech": "batteryTech"
+    }
+  },
+  {
+    "id": "nuclearReactor",
+    "name": "核反应堆",
+    "nameKey": "building.nuclearReactor",
+    "description": "消耗水与核燃料棒驱动汽轮机发电，产生乏燃料棒；槽位安装汽轮机",
+    "behavior": "core:power",
+    "categories": [],
+    "cost": {
+      "steel": 300,
+      "processingUnit": 200
+    },
+    "powerPerLevel": 40000,
+    "powerSlots": "steamTurbine",
+    "powerPerMachine": 40000,
+    "waterPerMachine": 100,
+    "icon": "nuclearReactor",
+    "unlock": {
+      "type": "tech",
+      "tech": "nuclear"
+    }
+  },
+  {
+    "id": "lab",
+    "name": "实验室",
+    "nameKey": "building.lab",
+    "description": "消耗科技包推进研究，每槽绑定 1 项科技；可安装速度模块加速",
+    "behavior": "core:lab",
+    "categories": [],
+    "cost": {
+      "ironPlate": 30,
+      "copperPlate": 30
+    },
+    "powerPerSlot": 60,
+    "moduleSlots": true,
+    "icon": "lab",
+    "unlock": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "turret",
+    "name": "炮塔",
+    "nameKey": "building.turret",
+    "description": "消耗弹药输出伤害，等级决定可用弹种并提高伤害",
+    "behavior": "core:defense",
+    "categories": [],
+    "cost": {
+      "ironPlate": 20,
+      "copperPlate": 10
+    },
+    "powerPerSlot": 50,
+    "dpsPerLevel": 30,
+    "icon": "turret",
+    "unlock": {
+      "type": "tech",
+      "tech": "basicMilitary"
+    }
+  },
+  {
+    "id": "wall",
+    "name": "城墙",
+    "nameKey": "building.wall",
+    "description": "每级延长防线 20 秒",
+    "behavior": "core:defense",
+    "categories": [],
+    "cost": {
+      "wallSegment": 10
+    },
+    "wallSecondsPerLevel": 20,
+    "icon": "wall",
+    "unlock": {
+      "type": "tech",
+      "tech": "armour"
+    }
+  },
+  {
+    "id": "radar",
+    "name": "雷达",
+    "nameKey": "building.radar",
+    "description": "波次预演，情报层级 1~3",
+    "behavior": "core:crafter",
+    "categories": [],
+    "cost": {
+      "ironPlate": 20,
+      "circuit": 10
+    },
+    "icon": "radar",
+    "unlock": {
+      "type": "tech",
+      "tech": "radarTech"
+    }
+  },
+  {
+    "id": "warehouse",
+    "name": "仓库",
+    "nameKey": "building.warehouse",
+    "description": "每种物品库存上限 5000/级",
+    "behavior": "core:logistics",
+    "categories": [],
+    "cost": {
+      "ironPlate": 50,
+      "stoneBrick": 20
+    },
+    "storagePerLevel": 25000,
+    "icon": "warehouse",
+    "unlock": {
+      "type": "tech",
+      "tech": "logistics"
+    }
+  },
+  {
+    "id": "logisticsTower",
+    "name": "物流塔",
+    "nameKey": "building.logisticsTower",
+    "description": "每种流体吞吐 40/秒/级，槽位为可接入的流体种类",
+    "behavior": "core:logistics",
+    "categories": [],
+    "cost": {
+      "ironPlate": 120,
+      "copperPlate": 60
+    },
+    "fluidThroughputPerLevel": 40,
+    "icon": "logisticsTower",
+    "unlock": {
+      "type": "tech",
+      "tech": "logistics"
+    }
+  },
+  {
+    "id": "rocketSilo",
+    "name": "火箭发射井",
+    "nameKey": "building.rocketSilo",
+    "description": "装配并发射火箭，槽位数决定并行装配数",
+    "behavior": "core:silo",
+    "categories": [],
+    "cost": {
+      "steel": 2000,
+      "lowDensityStructure": 200,
+      "processingUnit": 200
+    },
+    "speed": 1,
+    "icon": "rocketSilo",
+    "unlock": {
+      "type": "tech",
+      "tech": "silo"
+    }
+  },
+  {
+    "id": "ventValve",
+    "name": "排空阀",
+    "nameKey": "building.ventValve",
+    "description": "销毁指定流体，每槽 5 单位/秒",
+    "behavior": "core:vent",
+    "categories": [],
+    "cost": {
+      "steel": 20,
+      "pipe": 10
+    },
+    "ventPerSlot": 5,
+    "speed": 1,
+    "icon": "ventValve",
+    "unlock": {
+      "type": "tech",
+      "tech": "ventValve"
+    }
+  },
+  {
+    "id": "fluidTank",
+    "name": "流体储罐",
+    "nameKey": "building.fluidTank",
+    "description": "每级为每种流体增加 5000 容量",
+    "behavior": "core:logistics",
+    "categories": [],
+    "cost": {
+      "ironPlate": 60,
+      "stoneBrick": 30
+    },
+    "fluidCapacityPerLevel": 25000,
+    "icon": "fluidTank",
+    "unlock": {
+      "type": "always"
+    }
+  }
+]

@@ -99,7 +99,7 @@
           <ArrowUpRight class="h-2.5 w-2.5" />
         </button>
 
-        <p class="mt-1.5 text-[9.5px] text-[var(--tech-text-faint)] md:hidden">双指缩放 · 点击节点查看详情</p>
+        <p class="mt-1.5 text-[10px] text-[var(--tech-text-muted)] md:hidden">双指缩放 · 拖动浏览 · 点击节点查看详情</p>
       </div>
 
       <div class="pointer-events-auto absolute right-3 top-3 flex max-w-[46%] flex-col items-end gap-1.5 sm:right-4 sm:top-4">
@@ -131,19 +131,19 @@
         <div v-else class="text-[10px] text-[var(--tech-text-faint)]">暂无进行中的研究</div>
       </div>
 
-      <div class="pointer-events-auto absolute bottom-3 left-3 hidden max-w-[350px] flex-wrap items-center gap-x-3 gap-y-1 md:flex sm:bottom-4 sm:left-4">
+      <div class="pointer-events-auto absolute bottom-3 left-3 hidden max-w-[350px] flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[var(--tech-hud-border)] bg-[var(--tech-hud-bg)] px-2.5 py-1.5 backdrop-blur-md md:flex sm:bottom-4 sm:left-4">
         <span v-for="branch in branches" :key="branch.id" class="flex items-center gap-1 text-[10px] text-[var(--tech-text-muted)]">
           <span class="h-1.5 w-1.5 rounded-full" :style="{ background: branch.color }" />
           {{ branch.label }}
           <span class="tabular-nums text-[var(--tech-text-faint)]">{{ branch.count }}</span>
         </span>
-        <span class="flex items-center gap-1 text-[9.5px] text-[var(--tech-text-faint)]">
+        <span class="flex items-center gap-1 text-[10px] text-[var(--tech-text-muted)]">
           <GitBranch class="h-3 w-3" />
           实线主线 · 选中查看支线
         </span>
       </div>
 
-      <div class="pointer-events-auto absolute bottom-3 left-1/2 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[10px] sm:bottom-4">
+      <div class="pointer-events-auto absolute bottom-3 left-1/2 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-lg border border-[var(--tech-hud-border)] bg-[var(--tech-hud-bg)] px-2.5 py-1.5 text-[10px] backdrop-blur-md sm:bottom-4">
         <span class="flex items-center gap-1.5">
           <Search class="h-3 w-3 shrink-0 text-[var(--tech-text-faint)]" />
           <input
@@ -172,11 +172,11 @@
         </button>
       </div>
 
-      <div class="pointer-events-auto absolute bottom-3 right-3 hidden items-center gap-0.5 text-[var(--tech-text-muted)] sm:bottom-4 sm:right-16 sm:flex">
+      <div class="pointer-events-auto absolute bottom-3 right-3 hidden items-center gap-0.5 rounded-lg border border-[var(--tech-hud-border)] bg-[var(--tech-hud-bg)] px-1 py-0.5 text-[var(--tech-text-muted)] backdrop-blur-md sm:bottom-4 sm:right-16 sm:flex">
         <button
           type="button"
           class="flex h-6 w-6 items-center justify-center rounded-md transition-colors"
-          :class="atMinZoom ? 'cursor-not-allowed opacity-35' : 'hover:bg-[var(--tech-hover-bg)] hover:text-[var(--tech-text)]'"
+          :class="atMinZoom ? 'cursor-not-allowed text-[var(--tech-text-faint)]' : 'hover:bg-[var(--tech-hover-bg)] hover:text-[var(--tech-text)]'"
           :disabled="atMinZoom"
           :title="atMinZoom ? '已适应视图，无法继续缩小' : '缩小'"
           @click="zoomStep(-1)"
@@ -260,8 +260,8 @@
     type TechNodePlacement
   } from '@/components/factory/tech-tree/techTreeLayout'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { INFINITE_RESEARCH, LAYER_PACKS, TECH_MAP, TECHS } from '@/config/factory/techs'
-  import { MATERIALS } from '@/config/factory/materials'
+  import { INFINITE_RESEARCH, LAYER_PACKS, TECH_MAP, TECHS } from '@/content/gameContent'
+  import { MATERIALS } from '@/content/gameContent'
   import { materialToastIcon } from '@/utils/toastIcons'
   import type { InfiniteResearchId, MaterialId, SlotStatus, TechDef, TechId } from '@/types/factory'
 
@@ -351,8 +351,13 @@
 
   // ---------------------------------------------------------------- 科技树画布
   const FLOW_ID = 'factory-tech-tree'
-  const FIT_PADDING = 0.035
+  const FIT_PADDING = 0.02
+  // 顶部标题、研究中标签与底部 HUD 都浮在画布上，fitView 必须给它们留出安全区。
+  const FIT_INSETS = { top: 86, right: 24, bottom: 76, left: 24 }
   const MIN_ZOOM = 0.18
+  // 手机首屏不能把整棵树缩成不可读的“地图”；保留可横向浏览的最小倍率。
+  const MOBILE_MIN_ZOOM = 0.34
+  const MOBILE_READABLE_ZOOM = 0.95
   // 放大不设产品上限，保留 Infinity 交给 d3 的 scaleExtent 处理
   const MAX_ZOOM = Number.POSITIVE_INFINITY
   const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -445,11 +450,14 @@
   const rootRef = ref<HTMLElement | null>(null)
   const resizeTick = ref(0)
 
-  /** 适应视图的缩放值：所有科技刚好完整显示，也是允许的最小缩放 */
+  /** 适应视图的缩放值：桌面完整显示整棵树，手机以可读倍率浏览并允许平移 */
   const fitZoom = computed(() => {
     const { width, height } = dimensions.value
     if (!width || !height) return MIN_ZOOM
-    return getTransformForBounds(TECH_TREE_BOUNDS, width, height, MIN_ZOOM, 1, FIT_PADDING).zoom
+    const floor = isDesktop.value ? MIN_ZOOM : MOBILE_MIN_ZOOM
+    const usableWidth = Math.max(1, width - FIT_INSETS.left - FIT_INSETS.right)
+    const usableHeight = Math.max(1, height - FIT_INSETS.top - FIT_INSETS.bottom)
+    return getTransformForBounds(TECH_TREE_BOUNDS, usableWidth, usableHeight, floor, 1, FIT_PADDING).zoom
   })
   const atMinZoom = computed(() => viewport.value.zoom <= fitZoom.value + 0.001)
 
@@ -466,21 +474,54 @@
   }
 
   function fitBoard() {
+    if (!isDesktop.value) {
+      focusMobileStart()
+      return
+    }
     // 显式传入 minZoom，避免容器缩小时被上一个较大的最小缩放值钳住
-    void fitView({ padding: FIT_PADDING, minZoom: MIN_ZOOM, maxZoom: 1, duration: viewportDuration })
+    void fitView({
+      padding: {
+        top: `${FIT_INSETS.top}px`,
+        right: `${FIT_INSETS.right}px`,
+        bottom: `${FIT_INSETS.bottom}px`,
+        left: `${FIT_INSETS.left}px`
+      },
+      minZoom: MIN_ZOOM,
+      maxZoom: 1,
+      duration: viewportDuration
+    })
+  }
+
+  /** 手机端首屏从当前研究/可研究节点开始，而不是把整棵树压成缩略图 */
+  function focusMobileStart() {
+    const target =
+      TECH_NODE_PLACEMENTS.find(node => statusFor(node.tech.id).researching) ??
+      TECH_NODE_PLACEMENTS.find(node => statusFor(node.tech.id).available) ??
+      TECH_NODE_PLACEMENTS[0]
+    if (!target) return
+    void setCenter(target.x + TECH_NODE_WIDTH / 2, target.y + TECH_NODE_HEIGHT / 2, {
+      zoom: MOBILE_READABLE_ZOOM,
+      duration: viewportDuration
+    })
   }
 
   // 容器变大/变小时，如果当前正处于旧的最小缩放，就重新适应视图；
   // 用户已经放大时保持当前视图，只更新可缩小的下限。
   watch(fitZoom, (next, previous) => {
+    if (!isDesktop.value) return
     if (viewport.value.zoom < next - 0.001 || Math.abs(viewport.value.zoom - previous) <= 0.002) {
       fitBoard()
     }
   })
 
   function onFlowReady() {
-    // 等节点完成测量再 fit，避免初始画面停在左上角
-    requestAnimationFrame(() => requestAnimationFrame(() => fitBoard()))
+    // 等节点完成测量再定位，避免初始画面停在左上角
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (isDesktop.value) fitBoard()
+        else focusMobileStart()
+      })
+    )
   }
 
   function techState(tech: TechDef): 'done' | 'researching' | 'available' | 'locked' {
@@ -550,7 +591,7 @@
     all: 'bg-muted-foreground/40',
     available: 'bg-primary/40 ring-1 ring-primary/60',
     researching: 'bg-primary',
-    done: 'bg-emerald-500',
+    done: 'bg-[var(--success)]',
     locked: 'bg-muted-foreground/25'
   }
 
@@ -701,6 +742,9 @@
 
   watch(isDesktop, value => {
     if (value) mobileDetailOpen.value = false
+    // 跨过桌面/移动断点时同步切换布局策略，避免保留上一档的缩放与中心点。
+    if (value) fitBoard()
+    else focusMobileStart()
   })
 
   function selectNode(key: string) {
@@ -721,7 +765,7 @@
     const position = TECH_NODE_POSITIONS.get(techId)
     if (position) {
       void setCenter(position.x + TECH_NODE_WIDTH / 2, position.y + TECH_NODE_HEIGHT / 2, {
-        zoom: isDesktop.value ? Math.max(0.85, Math.min(1, viewport.value.zoom)) : 0.6,
+        zoom: isDesktop.value ? Math.max(0.85, Math.min(1, viewport.value.zoom)) : MOBILE_READABLE_ZOOM,
         duration: viewportDuration
       })
     }
@@ -885,9 +929,10 @@
     --tech-node-title: #1f2937;
     --tech-node-title-muted: #5f6b7d;
     --tech-node-subtitle: #5c6a7c;
-    --tech-node-icon-locked: #7a8697;
+    --tech-node-icon-locked: #6b7789;
+    --tech-node-icon-ink: #0b1220;
     --tech-node-badge-bg: rgba(38, 50, 68, 0.06);
-    --tech-node-badge-text: #64748b;
+    --tech-node-badge-text: #475569;
     --tech-node-track: rgba(38, 50, 68, 0.1);
     --tech-node-shadow: 0 1px 2px rgba(38, 50, 68, 0.07);
     --tech-node-selected-shadow: 0 8px 22px rgba(38, 50, 68, 0.16);
@@ -902,7 +947,7 @@
     --tech-text: #e9eff9;
     --tech-text-strong: #e9eff9;
     --tech-text-muted: #8b9bb4;
-    --tech-text-faint: #6f8098;
+    --tech-text-faint: #75869e;
     --tech-border: rgba(255, 255, 255, 0.1);
     --tech-hud-bg: rgba(255, 255, 255, 0.04);
     --tech-hud-border: rgba(255, 255, 255, 0.1);
@@ -919,13 +964,35 @@
     --tech-node-title-muted: #b9c5d7;
     --tech-node-subtitle: #8494ad;
     --tech-node-icon-locked: #94a3b8;
+    --tech-node-icon-ink: #eef4ff;
     --tech-node-badge-bg: rgba(0, 0, 0, 0.2);
-    --tech-node-badge-text: #93a4bd;
+    --tech-node-badge-text: #b9c5d7;
     --tech-node-track: rgba(0, 0, 0, 0.25);
     --tech-node-shadow: none;
     --tech-node-selected-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
     --tech-popover-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.85);
     --tech-edge-opacity: 0.68;
+  }
+
+  /* 材质开启时让画布成为玻璃层，保留少量顶部光晕而不是整块底色。 */
+  html[data-material="on"] .tech-page {
+    --tech-page-bg: transparent;
+  }
+
+  html[data-material="on"][data-theme="light"] .tech-page {
+    --tech-page-gradient: radial-gradient(
+      ellipse at 50% 0%,
+      color-mix(in srgb, var(--surface-solid) 16%, transparent) 0%,
+      transparent 68%
+    );
+  }
+
+  html[data-material="on"][data-theme="dark"] .tech-page {
+    --tech-page-gradient: radial-gradient(
+      ellipse at 50% 0%,
+      color-mix(in srgb, #071024 38%, transparent) 0%,
+      transparent 70%
+    );
   }
 
   .tech-canvas-gradient {
@@ -952,3 +1019,4 @@
     stroke-linecap: round;
   }
 </style>
+

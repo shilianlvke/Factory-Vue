@@ -4,35 +4,49 @@
   "qq": "1053031064",
   "author": {
     "name": "shilianlvke",
-    "url": "https://gitee.com/shilianlvke"
+    "url": "https://github.com/shilianlvke"
   },
   "repository": {
     "type": "git",
-    "url": "https://gitee.com/shilianlvke/factorio-vue-ts.git"
+    "url": "https://github.com/shilianlvke/Factory-Vue.git"
   },
-  "homepage": "https://gitee.com/shilianlvke/factorio-vue-ts",
+  "homepage": "https://github.com/shilianlvke/Factory-Vue",
   "bugs": {
-    "url": "https://gitee.com/shilianlvke/factorio-vue-ts/issues"
+    "url": "https://github.com/shilianlvke/Factory-Vue/issues"
   },
   "private": true,
   "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port 25121",
-    "build": "vue-tsc -b && vite build",
+    "build": "pnpm run content:validate && vue-tsc -b && vite build",
     "typecheck": "vue-tsc -b",
+    "content:validate": "cross-env SMOKE_ENTRY=scripts/content-cli.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js validate",
+    "content:hash": "cross-env SMOKE_ENTRY=scripts/content-cli.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js hash",
+    "content:pack": "cross-env SMOKE_ENTRY=scripts/content-cli.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js pack",
+    "plugin:build": "cross-env SMOKE_ENTRY=scripts/plugin-build.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:plugin": "cross-env SMOKE_ENTRY=scripts/plugin-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:plugin-server": "cross-env SMOKE_ENTRY=scripts/plugin-server-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:plugin-parity": "cross-env SMOKE_ENTRY=scripts/plugin-parity-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:plugin-stress": "cross-env SMOKE_ENTRY=scripts/plugin-stress-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:plugin-worker": "cross-env SMOKE_ENTRY=scripts/plugin-worker-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:plugin-trust": "cross-env SMOKE_ENTRY=scripts/plugin-trust-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:plugin-content": "cross-env SMOKE_ENTRY=scripts/plugin-content-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke": "vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:persistence": "cross-env SMOKE_ENTRY=scripts/persistence-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:reactivity": "cross-env SMOKE_ENTRY=scripts/factory-reactivity-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:server": "cross-env SMOKE_ENTRY=scripts/server-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:cycle": "cross-env SMOKE_ENTRY=scripts/cycle-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:galaxy": "cross-env SMOKE_ENTRY=scripts/galaxy-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:max": "cross-env SMOKE_ENTRY=scripts/max-account-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "check:i18n": "node scripts/i18n.mjs check",
-    "test": "pnpm run typecheck && pnpm run check:i18n && pnpm run smoke && pnpm run smoke:cycle && pnpm run smoke:galaxy && pnpm run smoke:max && pnpm run smoke:server",
-    "build:node-server": "vite build --config scripts/vite.server.config.ts",
+    "test": "pnpm run typecheck && pnpm run content:validate && pnpm run check:i18n && pnpm run smoke && pnpm run smoke:persistence && pnpm run smoke:reactivity && pnpm run smoke:cycle && pnpm run smoke:galaxy && pnpm run smoke:max && pnpm run smoke:plugin && pnpm run smoke:plugin-trust && pnpm run smoke:plugin-content && pnpm run smoke:plugin-server && pnpm run smoke:plugin-parity && pnpm run smoke:plugin-stress && pnpm run smoke:server",
+    "build:node-server": "vite build --config scripts/vite.server.config.ts && vite build --config scripts/vite.plugin-worker.config.ts",
     "dev:server": "pnpm run build:node-server && node server-dist/main.js",
     "start:server": "node server-dist/main.js",
     "preview": "vite preview",
     "smoke:factory": "cross-env SMOKE_ENTRY=scripts/factory-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:content": "cross-env SMOKE_ENTRY=scripts/content-pack-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:factory-engine": "cross-env SMOKE_ENTRY=scripts/factory-engine-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:factory-market": "cross-env SMOKE_ENTRY=scripts/factory-market-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:factory-cycle": "cross-env SMOKE_ENTRY=scripts/factory-cycle-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
@@ -42,9 +56,10 @@
     "smoke:factory-progression": "cross-env SMOKE_ENTRY=scripts/factory-progression-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:factory-dependency": "cross-env SMOKE_ENTRY=scripts/factory-dependency-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:signal": "cross-env SMOKE_ENTRY=scripts/signal-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
-    "test:factory": "pnpm run typecheck && pnpm run check:i18n && pnpm run smoke:factory && pnpm run smoke:factory-engine && pnpm run smoke:factory-market && pnpm run smoke:factory-cycle && pnpm run smoke:factory-campaign && pnpm run smoke:factory-achievements && pnpm run smoke:factory-factions && pnpm run smoke:factory-progression && pnpm run smoke:factory-dependency && pnpm run smoke:signal"
+    "test:factory": "pnpm run typecheck && pnpm run check:i18n && pnpm run smoke:content && pnpm run smoke:plugin && pnpm run smoke:plugin-server && pnpm run smoke:plugin-parity && pnpm run smoke:plugin-stress && pnpm run smoke:factory && pnpm run smoke:factory-engine && pnpm run smoke:factory-market && pnpm run smoke:factory-cycle && pnpm run smoke:factory-campaign && pnpm run smoke:factory-achievements && pnpm run smoke:factory-factions && pnpm run smoke:factory-progression && pnpm run smoke:factory-dependency && pnpm run smoke:signal"
   },
   "dependencies": {
+    "fflate": "^0.8.3",
     "ws": "^8.22.0"
   },
   "devDependencies": {

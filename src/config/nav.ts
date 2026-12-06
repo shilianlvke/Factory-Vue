@@ -8,6 +8,8 @@ export interface ShellNavItem {
   path: string
   label: string
   icon: Component
+  /** 目标基地子页；未设置时按普通路由处理 */
+  tab?: string
 }
 
 export interface BaseTabItem {
@@ -18,7 +20,10 @@ export interface BaseTabItem {
 
 export const SHELL_NAV: ShellNavItem[] = [
   { path: '/overview', label: '总览', icon: LayoutDashboard },
-  { path: '/base', label: '基地', icon: Factory },
+  { path: '/base', tab: 'factory', label: '进入生产', icon: Factory },
+  { path: '/base', tab: 'tech', label: '继续研究', icon: FlaskConical },
+  { path: '/base', tab: 'combat', label: '前线', icon: Swords },
+  { path: '/base', tab: 'market', label: '市场', icon: Store },
   { path: '/galaxy', label: '星图', icon: Globe2 }
 ]
 

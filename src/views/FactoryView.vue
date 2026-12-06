@@ -137,12 +137,13 @@
             <BuildingTile
               v-for="inst in renderedBuildings"
               :key="inst.id"
+              v-memo="[inst.x, inst.y, inst.type, inst.level, inst.enabled, cellSize, selectedSet.has(inst.id), dragTargetIds.has(inst.id)]"
               :building="inst"
               :cell-size="cellSize"
               :selected="selectedSet.has(inst.id)"
               :drag-target="dragTargetIds.has(inst.id)"
             />
-            <BuildingStatusLayer :buildings="renderedBuildings" :cell-size="cellSize" />
+            <BuildingStatusLayer :buildings="renderedBuildings" :cell-size="cellSize" :revision="store.revision" />
 
             <!-- 区域外边界：相邻区域各自向内缩进，边框不重合 -->
             <svg class="pointer-events-none absolute inset-0 z-[12]" :width="gridPixels" :height="gridPixels" :viewBox="`0 0 ${gridPixels} ${gridPixels}`">
@@ -220,7 +221,7 @@
         <div class="flex items-center gap-1.5">
           <FactoryIcon :id="tooltipInstance.type" size="sm" />
           <span class="truncate text-xs font-medium">{{ BUILDINGS[tooltipInstance.type].name }}</span>
-          <Badge variant="secondary" class="ml-auto text-[9px]">Lv{{ tooltipInstance.level }}</Badge>
+          <Badge variant="secondary" class="ml-auto text-[10px]">Lv{{ tooltipInstance.level }}</Badge>
         </div>
         <div class="mt-1 flex items-center justify-between text-[10px] text-muted-foreground">
           <span class="tabular-nums">坐标 ({{ tooltipInstance.x }}, {{ tooltipInstance.y }})</span>
@@ -240,7 +241,7 @@
             <FactoryIcon v-if="slotIconId(slot)" :id="slotIconId(slot)!" size="xs" />
           </div>
         </div>
-        <div class="mt-1.5 flex items-center justify-between border-t pt-1 text-[9px] text-muted-foreground">
+        <div class="mt-1.5 flex items-center justify-between border-t pt-1 text-[10px] text-muted-foreground">
           <span>双击打开配置</span>
           <span>右键更多</span>
         </div>
@@ -248,11 +249,11 @@
     </Teleport>
     <Teleport to="body">
       <div v-if="contextMenu" class="fixed inset-0 z-[90]" @pointerdown.self="closeContextMenu">
-        <div class="fixed w-56 rounded-xl border bg-popover p-1 text-popover-foreground shadow-xl" :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }" @contextmenu.prevent>
+        <div class="factory-context-menu fixed w-56 rounded-xl border bg-popover p-1 text-popover-foreground shadow-xl" :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }" @contextmenu.prevent>
           <div class="flex items-center gap-1.5 px-2 py-1.5 text-[11px] font-medium">
             <FactoryIcon v-if="contextMenuInstance" :id="contextMenuInstance.type" size="sm" />
             <span class="truncate">{{ contextMenuInstance ? BUILDINGS[contextMenuInstance.type].name : '' }}</span>
-            <Badge variant="outline" class="ml-auto text-[9px]">格 ({{ contextMenuInstance?.x }}, {{ contextMenuInstance?.y }})</Badge>
+            <Badge variant="outline" class="ml-auto text-[10px]">格 ({{ contextMenuInstance?.x }}, {{ contextMenuInstance?.y }})</Badge>
           </div>
           <div class="my-1 h-px bg-border" />
           <button
@@ -284,7 +285,7 @@
           </button>
           <button
             type="button"
-            class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent disabled:opacity-40"
+            class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent disabled:text-[var(--text-3)] disabled:opacity-100"
             :disabled="!canPasteContext"
             @click="pasteContextConfig"
           >
@@ -293,7 +294,7 @@
           </button>
           <button
             type="button"
-            class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent disabled:opacity-40"
+            class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent disabled:text-[var(--text-3)] disabled:opacity-100"
             :disabled="contextSelectionTargets.length === 0"
             @click="pasteContextToSelection"
           >
@@ -333,7 +334,7 @@
     <!-- 空格右键菜单 -->
     <Teleport to="body">
       <div v-if="cellContextMenu" class="fixed inset-0 z-[90]" @pointerdown.self="closeCellContextMenu">
-        <div class="fixed w-52 rounded-xl border bg-popover p-1 text-popover-foreground shadow-xl" :style="{ left: `${cellContextMenu.x}px`, top: `${cellContextMenu.y}px` }" @contextmenu.prevent>
+        <div class="factory-context-menu fixed w-52 rounded-xl border bg-popover p-1 text-popover-foreground shadow-xl" :style="{ left: `${cellContextMenu.x}px`, top: `${cellContextMenu.y}px` }" @contextmenu.prevent>
           <div class="px-2 py-1.5 text-[11px] font-medium">空格 × {{ cellContextMenu.cells.length }}</div>
           <div class="my-1 h-px bg-border" />
           <button v-if="cellContextMenu.zone" type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="openZoneManager(cellContextMenu.zone)">
@@ -375,7 +376,7 @@
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel @click="demolishOpen = false">取消</AlertDialogCancel>
-          <AlertDialogAction class="bg-destructive text-white hover:bg-destructive/90" @click="confirmDemolish">确认拆除</AlertDialogAction>
+          <AlertDialogAction class="bg-destructive text-destructive-foreground hover:bg-destructive/90" @click="confirmDemolish">确认拆除</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -439,16 +440,18 @@
   import FactoryTemplates from '@/components/factory/FactoryTemplates.vue'
   import FactoryToolDialog from '@/components/factory/FactoryToolDialog.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
+  import { useNetStore } from '@/stores/netStore'
   import { useTheme } from '@/composables/useTheme'
-  import { BUILDINGS, BUILDING_GROUP, FACTORY_GRID_SIZE, MAX_INSTANCES } from '@/config/factory'
-  import { MAX_LEVEL } from '@/config/factory/balance'
-  import { RECIPE_MAP } from '@/config/factory/recipes'
-  import { MATERIALS } from '@/config/factory/materials'
+  import { BUILDINGS, BUILDING_GROUP, FACTORY_GRID_SIZE, MAX_INSTANCES } from '@/content/gameContent'
+  import { MAX_LEVEL } from '@/content/gameContent'
+  import { RECIPE_MAP } from '@/content/gameContent'
+  import { MATERIALS } from '@/content/gameContent'
   import { isInsideGrid, upgradeDeltaCost } from '@/logic/factory/engine'
   import type { BuildingId, BuildingInstance, BuildingPasteOptions, FactoryZone, MaterialId, ModuleType, PowerMachine, Slot } from '@/types/factory'
 
   const props = defineProps<{ embedded?: boolean }>()
   const store = useFactoryStore()
+  const netStore = useNetStore()
   const { isDark } = useTheme()
 
   const gridSize = FACTORY_GRID_SIZE
@@ -459,6 +462,22 @@
   const selectedIds = ref<string[]>([])
   const selectedSet = computed(() => new Set(selectedIds.value))
   const selectedBuildings = computed(() => buildings.value.filter(inst => selectedSet.value.has(inst.id)))
+  const panelOpen = ref(false)
+  const activeId = ref<string | null>(null)
+
+  // 联机时只让服务端下发当前打开建筑的槽位进度，其余建筑的 progress 不再每秒传输
+  const focusedBuildingId = computed(() => {
+    if (panelOpen.value && activeId.value) return activeId.value
+    return selectedIds.value.length === 1 ? selectedIds.value[0] : undefined
+  })
+  watch(
+    [focusedBuildingId, () => netStore.enabled],
+    ([id]) => {
+      netStore.setFocusBuilding(id)
+    },
+    { flush: 'post', immediate: true }
+  )
+  onUnmounted(() => netStore.setFocusBuilding(undefined))
   const selectedCells = ref<string[]>([])
   const selectedCellSet = computed(() => new Set(selectedCells.value))
   const selectedCellList = computed(() => {
@@ -550,6 +569,14 @@
   const offset = ref({ x: 0, y: 0 })
   const panning = ref<{ pointerId: number; startX: number; startY: number; originX: number; originY: number } | null>(null)
   const hoverCell = ref<{ x: number; y: number } | null>(null)
+
+  /** 同一个格子内移动不触发整页重渲染 */
+  function setHoverCell(cell: { x: number; y: number } | null): void {
+    const current = hoverCell.value
+    if (current === cell) return
+    if (current && cell && current.x === cell.x && current.y === cell.y) return
+    hoverCell.value = cell
+  }
   const marqueeStart = ref<{ x: number; y: number } | null>(null)
   const marqueeEnd = ref<{ x: number; y: number } | null>(null)
   const marqueeCandidate = ref<string | null>(null)
@@ -827,8 +854,8 @@
   function slotCellClass(slot: Slot | null): string {
     if (!slot) return 'border-dashed border-border/40 bg-muted/10'
     if (slot.recipeId) return 'border-primary/30 bg-primary/10'
-    if (slot.techId) return 'border-sky-500/30 bg-sky-500/10'
-    if (slot.powerMachine) return 'border-amber-500/30 bg-amber-500/10'
+    if (slot.techId) return 'border-[var(--info)]/30 bg-[var(--info)]/10'
+    if (slot.powerMachine) return 'border-[var(--warn)]/30 bg-[var(--warn)]/10'
     return 'border-border/50 bg-muted/20'
   }
   const contextMenuInstance = computed(() => (contextMenu.value ? buildings.value.find(inst => inst.id === contextMenu.value!.instanceId) ?? null : null))
@@ -974,7 +1001,7 @@
       resetPointer()
       return
     }
-    hoverCell.value = cell
+    setHoverCell(cell)
     const target = buildingMap.value.get(`${cell.x},${cell.y}`) ?? null
 
     // Shift + 拖动：在画布任意位置（包括建筑上）框选
@@ -1008,21 +1035,50 @@
     beginMarquee(cell, null, event)
   }
 
+  let pointerMoveFrame = 0
+  let pendingPointerMove: PointerEvent | null = null
+
+  function cancelPendingPointerMove(): void {
+    if (pointerMoveFrame) cancelAnimationFrame(pointerMoveFrame)
+    pointerMoveFrame = 0
+    pendingPointerMove = null
+  }
+
+  function flushPendingPointerMove(): void {
+    if (!pointerMoveFrame) return
+    cancelAnimationFrame(pointerMoveFrame)
+    pointerMoveFrame = 0
+    const pending = pendingPointerMove
+    pendingPointerMove = null
+    if (pending) applyCanvasPointerMove(pending)
+  }
+
   function onCanvasPointerMove(event: PointerEvent): void {
+    pendingPointerMove = event
+    if (pointerMoveFrame) return
+    pointerMoveFrame = requestAnimationFrame(() => {
+      pointerMoveFrame = 0
+      const pending = pendingPointerMove
+      pendingPointerMove = null
+      if (pending) applyCanvasPointerMove(pending)
+    })
+  }
+
+  function applyCanvasPointerMove(event: PointerEvent): void {
     if (panning.value) {
       applyOffset(panning.value.originX + event.clientX - panning.value.startX, panning.value.originY + event.clientY - panning.value.startY)
       return
     }
     const cell = cellFromEvent(event)
     if (dragState.value) {
-      hoverCell.value = cell
+      setHoverCell(cell)
       if (cell) {
         dragCell.value = cell
         if (cell.x !== dragState.value.anchorX || cell.y !== dragState.value.anchorY) dragState.value.moved = true
       }
       return
     }
-    hoverCell.value = cell
+    setHoverCell(cell)
     if (cell) {
       const inst = buildingMap.value.get(`${cell.x},${cell.y}`)
       if (inst) {
@@ -1041,6 +1097,7 @@
   }
 
   function onCanvasPointerUp(event: PointerEvent): void {
+    flushPendingPointerMove()
     if (panning.value) {
       releasePointer(event)
       panning.value = null
@@ -1149,8 +1206,9 @@
   }
 
   function onCanvasPointerLeave(): void {
+    cancelPendingPointerMove()
     if (!panning.value && !dragState.value) {
-      hoverCell.value = null
+      setHoverCell(null)
       hideBuildingTooltip()
     }
   }
@@ -1182,7 +1240,7 @@
     marqueeCandidate.value = null
     marqueeCandidateCell.value = null
     marqueeMoved.value = false
-    hoverCell.value = null
+    setHoverCell(null)
   }
 
   /* ------------------------------- 状态样式 ------------------------------- */
@@ -1227,8 +1285,6 @@
   /* ------------------------------- 批量操作 ------------------------------- */
   const demolishOpen = ref(false)
   const pendingDemolishIds = ref<string[]>([])
-  const panelOpen = ref(false)
-  const activeId = ref<string | null>(null)
   const batchConfigOpen = ref(false)
 
   function applyBatch(action: 'enable' | 'disable'): void {
@@ -1729,7 +1785,7 @@
   let resizeObserver: ResizeObserver | null = null
 
   onMounted(() => {
-    store.normalize()
+    // 运行时启动时已经 normalize；这里再全表 normalize 会给 900 实体页面增加一次无意义遍历
     store.touchActivity()
     void nextTick(() => {
       resetCanvas()
@@ -1761,6 +1817,7 @@
 
   onUnmounted(() => {
     resizeObserver?.disconnect()
+    cancelPendingPointerMove()
     store.touchActivity()
     detachKeyboard()
   })

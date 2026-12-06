@@ -8,12 +8,23 @@ import './styles/shell/shell.css'
 import App from './App.vue'
 import router from './router'
 import { hasLocalSave, useGameStore } from './stores/gameStore'
+import { bindFactoryGameStore } from './stores/factoryStore'
 import { useNetStore } from './stores/netStore'
 import { usePrefsStore } from './stores/prefsStore'
 import { useUiStore } from './stores/uiStore'
 import { setupBackgroundRuntime } from './features/background/runtime'
 import { initSaveStorage } from './services/saveStorage'
+import { loadLocalGame, setupGamePersistence } from './services/gamePersistence'
 import { initRouteModeFromEnv } from './config/routeMode'
+import { bootstrapBrowserContent, installedPluginPackages } from './content/loaderBrowser'
+import { setActiveContent } from './content/active'
+import { getActiveContent } from './content/active'
+import { provideContent } from './content/vue'
+import { loadBuiltinPlugin } from './plugins/loaderBrowser'
+import { PluginSupervisor } from './plugins/supervisor'
+import { setActivePlugins } from './plugins/active'
+import { readDisabledPlugins } from './plugins/preferences'
+import { createBrowserSandbox } from './plugins/sandbox/browser'
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -30,15 +41,41 @@ initRouteModeFromEnv()
 
 void (async () => {
   try {
+    const builtin = await loadBuiltinPlugin()
+    const activeContent = await bootstrapBrowserContent(builtin ? [builtin.bundle] : [])
+    setActiveContent(activeContent)
+    const packages = builtin ? [builtin.plugin, ...(await installedPluginPackages())] : await installedPluginPackages()
+    const supervisor = await PluginSupervisor.create(packages, {
+      content: activeContent,
+      gameVersion: '2.0.0',
+      source: 'browser',
+      disabledPlugins: readDisabledPlugins(),
+      // 单机默认保留旧存档内容；官方服务端默认 strict。需要彻底隔离时显式切 strict。
+      contentPolicy: 'compat',
+      sandboxFactory: () => createBrowserSandbox()
+    })
+    setActivePlugins(supervisor)
+    const errors = supervisor.errorsList()
+    if (errors.length) console.warn('[plugin] 部分插件未加载', errors)
+    provideContent(app, activeContent)
+  } catch (error) {
+    console.error('[content] 内容包初始化失败，使用 core', error)
+    provideContent(app, getActiveContent())
+  }
+  try {
     await initSaveStorage()
   } catch (error) {
     console.error('[save] 存档层初始化失败，回退到 localStorage', error)
   }
   const gameStore = useGameStore(pinia)
+  bindFactoryGameStore(gameStore)
+  loadLocalGame(gameStore)
   hasLocalSave.value = !gameStore.isUnstartedLocalGame && gameStore.player.planets.length > 0
   // 恢复联机配置但不自动连接：登录页必须由用户点击后才加载游戏
   const netStore = useNetStore(pinia)
   netStore.init()
+  // 单机每 10 秒节流保存；联机进度由服务端负责，不写本地单机存档
+  setupGamePersistence(gameStore, () => !netStore.enabled)
   const prefs = usePrefsStore(pinia)
   prefs.init()
   const ui = useUiStore(pinia)

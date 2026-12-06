@@ -13,7 +13,7 @@
   />
   <span
     v-else
-    :class="[sizeClass, 'inline-flex shrink-0 items-center justify-center rounded bg-muted text-[8px] font-medium text-muted-foreground']"
+    :class="[sizeClass, 'inline-flex shrink-0 items-center justify-center rounded bg-muted text-[9px] font-medium text-muted-foreground']"
     :style="sizeStyle"
     aria-hidden="true"
   >
@@ -23,12 +23,13 @@
 
 <script setup lang="ts">
   import { computed, ref, watch } from 'vue'
-  import { iconCandidates } from '@/config/factory/icons'
+  import { useContent } from '@/content/vue'
 
   const props = withDefaults(defineProps<{ id: string; size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl'; sizePx?: number }>(), {
     size: 'sm',
     sizePx: 0
   })
+  const content = useContent()
 
   const index = ref(0)
   const failed = ref(false)
@@ -41,7 +42,7 @@
     }
   )
 
-  const candidates = computed(() => iconCandidates(props.id))
+  const candidates = computed(() => content.iconCandidates(props.id))
   const src = computed(() => candidates.value[index.value] ?? '')
   const initial = computed(() => props.id.slice(0, 1).toUpperCase())
 

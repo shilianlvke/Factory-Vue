@@ -1,0 +1,44 @@
+{
+  "id": "example-arc-furnace",
+  "name": "Example Arc Furnace",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "gameVersion": ">=2.0.0",
+  "side": "simulation",
+  "dependencies": [],
+  "loadAfter": ["core"],
+  "capabilities": [
+    "content:write",
+    "sim:building",
+    "sim:tick",
+    "sim:command",
+    "sim:event",
+    "sim:inventory",
+    "ui:panel",
+    "storage"
+  ],
+  "entry": "plugin.wasm",
+  "content": [
+    "content/categories.json",
+    "content/items.json",
+    "content/recipes.json",
+    "content/buildings.json"
+  ],
+  "ui": [
+    {
+      "id": "example-arc-furnace:arcPanel",
+      "slot": "building.inspector",
+      "entry": "ui/panel.json",
+      "titleKey": "ui.example-arc-furnace.arcPanel",
+      "behavior": "example-arc-furnace:arcSmelter"
+    },
+    {
+      "id": "example-arc-furnace:arcIframe",
+      "slot": "building.inspector",
+      "entry": "ui/iframe.html",
+      "kind": "iframe",
+      "title": "电弧熔炉沙箱仪表",
+      "behavior": "example-arc-furnace:arcSmelter"
+    }
+  ]
+}

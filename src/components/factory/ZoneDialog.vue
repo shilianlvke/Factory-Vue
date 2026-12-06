@@ -71,8 +71,8 @@
             <option value="">不合并，创建新区域</option>
             <option v-for="zone in zones" :key="zone.id" :value="zone.id">{{ zone.name }}（{{ zone.cells.length }} 格）</option>
           </select>
-          <p v-if="impact" class="mt-1 text-xs text-amber-600 dark:text-amber-400">{{ impact }}</p>
-          <p v-if="mergeInto" class="mt-1 text-[10px] text-amber-600 dark:text-amber-400">合并后沿用目标区域的名称与颜色。</p>
+          <p v-if="impact" class="mt-1 text-xs text-[var(--warn)]">{{ impact }}</p>
+          <p v-if="mergeInto" class="mt-1 text-[10px] text-[var(--warn)]">合并后沿用目标区域的名称与颜色。</p>
         </div>
       </div>
 
@@ -94,9 +94,9 @@
   import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
   import { Input } from '@/components/ui/input'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
-  import { DEFAULT_ZONE_COLOR, ZONE_COLORS } from '@/config/factory/zoneColors'
-  import { BUILDINGS } from '@/config/factory/buildings'
-  import { MATERIALS } from '@/config/factory/materials'
+  import { DEFAULT_ZONE_COLOR, ZONE_COLORS } from '@/content/gameContent'
+  import { BUILDINGS } from '@/content/gameContent'
+  import { MATERIALS } from '@/content/gameContent'
   import type { FactoryZone } from '@/types/factory'
 
   const open = defineModel<boolean>('open', { default: false })

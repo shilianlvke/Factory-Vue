@@ -1,0 +1,23 @@
+{
+  "id": "core",
+  "name": "Core",
+  "version": "2.0.0",
+  "schemaVersion": 1,
+  "gameVersion": ">=2.0.0",
+  "dependencies": [],
+  "loadAfter": [],
+  "content": [
+    "categories.json",
+    "items.json",
+    "recipes.json",
+    "buildings.json",
+    "techs.json",
+    "assets.json"
+  ],
+  "locales": [
+    "locales/zh-CN.json"
+  ],
+  "assets": [
+    "assets"
+  ]
+}

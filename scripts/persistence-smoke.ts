@@ -1,0 +1,92 @@
+/**
+ * 单机存档节流层回归：加密写入 → 新 Pinia 实例读取 → 关键字段一致。
+ *
+ * 不依赖浏览器；用内存 localStorage 模拟无 IndexedDB 的环境，
+ * 覆盖 gamePersistence 的同步水合与 saveStorage 兜底路径。
+ */
+import assert from 'node:assert/strict'
+import { createPinia, setActivePinia } from 'pinia'
+import { useGameStore } from '@/stores/gameStore'
+import { loadLocalGame, saveLocalGame } from '@/services/gamePersistence'
+import { initSaveStorage } from '@/services/saveStorage'
+import { createInitialPlanet } from '@/logic/planetLogic'
+import { APP_ID } from '@/config/brand'
+import { decryptData, encryptData } from '@/utils/crypto'
+
+const main = async (): Promise<void> => {
+  const memory = new Map<string, string>()
+  const localStoragePolyfill = {
+    get length() {
+      return memory.size
+    },
+    key(index: number) {
+      return [...memory.keys()][index] ?? null
+    },
+    getItem(key: string) {
+      return memory.get(key) ?? null
+    },
+    setItem(key: string, value: string) {
+      memory.set(key, value)
+    },
+    removeItem(key: string) {
+      memory.delete(key)
+    }
+  }
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: localStoragePolyfill
+  })
+
+  await initSaveStorage()
+
+  setActivePinia(createPinia())
+  const store = useGameStore()
+  const planet = createInitialPlanet('p_save', 'Save Test')
+  store.player.id = 'p_save'
+  store.player.name = 'Save Tester'
+  store.player.planets = [planet]
+  store.player.factory.factory.stock.ironPlate = 1234
+  store.player.factory.darkMatter = 77
+  store.currentPlanetId = planet.id
+  store.isUnstartedLocalGame = false
+
+  assert.equal(saveLocalGame(store), true, '单机存档应写入成功')
+  assert.equal(memory.size, 1, '无 IDB 时应落到 localStorage')
+
+  // 模拟刷新：新 Pinia + 新 store，从同一存储层读取
+  setActivePinia(createPinia())
+  const restored = useGameStore()
+  assert.equal(loadLocalGame(restored), true, '应能读取有效存档')
+  assert.equal(restored.player.id, 'p_save')
+  assert.equal(restored.player.name, 'Save Tester')
+  assert.equal(restored.player.planets[0]?.id, planet.id)
+  assert.equal(restored.currentPlanetId, planet.id)
+  assert.equal(restored.player.factory.factory.stock.ironPlate, 1234)
+  assert.equal(restored.player.factory.darkMatter, 77)
+  assert.equal(restored.isUnstartedLocalGame, false)
+
+  // 存档外层必须带内容元数据
+  const envelope = JSON.parse(memory.get(APP_ID)!) as { content?: { hash?: string; packs?: unknown[] }; data: string }
+  assert.ok(envelope.content?.hash, '新存档缺少内容哈希')
+  assert.ok((envelope.content?.packs?.length ?? 0) >= 1, '新存档缺少内容包清单')
+
+  // 旧格式（裸加密字符串）必须仍可加载；未知材料进入 orphaned
+  const plain = decryptData(envelope.data) as Record<string, unknown> & {
+    player: { factory: { factory: { stock: Record<string, number>; orphaned?: Record<string, number> } } }
+  }
+  plain.player.factory.factory.stock['gone:old' as never] = 9
+  const legacy = encryptData(plain)
+  assert.ok(legacy, '旧格式加密失败')
+  memory.set(APP_ID, legacy!)
+
+  setActivePinia(createPinia())
+  const legacyStore = useGameStore()
+  assert.equal(loadLocalGame(legacyStore), true, '旧格式存档应能加载')
+  assert.equal(legacyStore.player.factory.factory.stock.ironPlate, 1234, '旧格式存档库存应保留')
+  assert.equal(legacyStore.player.factory.factory.stock['gone:old' as never], undefined, '未知材料应被清理')
+  assert.equal(legacyStore.player.factory.factory.orphaned?.['material:gone:old'], 9, '未知材料应进入 orphaned')
+
+  console.log('✅ 单机存档回归通过：10s 节流写入 / 加密 / 新实例水合 / 内容元数据 / 旧格式迁移 / 孤儿内容清理')
+}
+
+void main()

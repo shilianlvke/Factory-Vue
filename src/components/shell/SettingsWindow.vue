@@ -134,6 +134,7 @@
   import NotificationsPage from '@/components/settings/pages/NotificationsPage.vue'
   import HintsPage from '@/components/settings/pages/HintsPage.vue'
   import GamePage from '@/components/settings/pages/GamePage.vue'
+  import ModsPage from '@/components/settings/pages/ModsPage.vue'
   import DataPage from '@/components/settings/pages/DataPage.vue'
   import OnlinePanel from '@/components/settings/OnlinePanel.vue'
   import DisplayPage from '@/components/settings/pages/DisplayPage.vue'
@@ -157,6 +158,7 @@
     notifications: NotificationsPage,
     hints: HintsPage,
     game: GamePage,
+    mods: ModsPage,
     data: DataPage,
     online: OnlinePanel,
     about: AboutPage

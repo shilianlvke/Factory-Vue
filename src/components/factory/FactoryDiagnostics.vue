@@ -7,9 +7,9 @@
           <span class="text-[10px] font-normal text-muted-foreground">每 2 秒采样 · 最近 60 秒</span>
         </CardTitle>
         <div class="flex items-center gap-1.5">
-          <Badge v-if="counts.starved" variant="outline" class="text-[10px] text-amber-600 dark:text-amber-400">断料 {{ counts.starved }}</Badge>
+          <Badge v-if="counts.starved" variant="outline" class="text-[10px] text-[var(--warn)]">断料 {{ counts.starved }}</Badge>
           <Badge v-if="counts.blocked" variant="destructive" class="text-[10px]">堵塞 {{ counts.blocked }}</Badge>
-          <Badge v-if="counts.undervolt" variant="outline" class="text-[10px] text-sky-600 dark:text-sky-400">欠压 {{ counts.undervolt }}</Badge>
+          <Badge v-if="counts.undervolt" variant="outline" class="text-[10px] text-[var(--info)]">欠压 {{ counts.undervolt }}</Badge>
           <Badge v-if="counts.running" variant="secondary" class="text-[10px]">正常 {{ counts.running }}</Badge>
           <ChevronDown v-if="!bare" class="h-4 w-4 text-muted-foreground transition-transform" :class="open ? 'rotate-180' : ''" />
         </div>
@@ -25,7 +25,7 @@
         </div>
         <div class="rounded-lg border bg-muted/20 p-2">
           <div class="text-[10px] text-muted-foreground">实际总产能</div>
-          <div class="text-lg font-semibold tabular-nums" :class="totalActual > 0 ? 'text-emerald-500' : 'text-muted-foreground'">{{ totalActual.toFixed(2) }}<span class="ml-1 text-[10px] font-normal text-muted-foreground">/s</span></div>
+          <div class="text-lg font-semibold tabular-nums" :class="totalActual > 0 ? 'text-[var(--success)]' : 'text-muted-foreground'">{{ totalActual.toFixed(2) }}<span class="ml-1 text-[10px] font-normal text-muted-foreground">/s</span></div>
         </div>
         <div class="rounded-lg border bg-muted/20 p-2">
           <div class="text-[10px] text-muted-foreground">综合效率</div>
@@ -62,7 +62,7 @@
               <polyline :points="linePoints('actual')" fill="none" stroke="currentColor" class="text-primary" stroke-width="2" />
               <circle v-if="lastPoint" :cx="lastPoint.x" :cy="lastPoint.y" r="3" fill="currentColor" class="text-primary" />
             </svg>
-            <div class="pointer-events-none absolute inset-x-5 bottom-0 flex justify-between text-[9px] text-muted-foreground">
+            <div class="pointer-events-none absolute inset-x-5 bottom-0 flex justify-between text-[10px] text-muted-foreground">
               <span>60 秒前</span>
               <span>现在</span>
             </div>
@@ -78,11 +78,11 @@
           </select>
           <div class="grid grid-cols-2 gap-2">
             <div class="rounded-md bg-muted/40 p-2">
-              <div class="text-[9px] text-muted-foreground">实际 /s</div>
+              <div class="text-[10px] text-muted-foreground">实际 /s</div>
               <div class="text-sm font-semibold tabular-nums">{{ (selectedRow?.actual ?? 0).toFixed(2) }}</div>
             </div>
             <div class="rounded-md bg-muted/40 p-2">
-              <div class="text-[9px] text-muted-foreground">理论 /s</div>
+              <div class="text-[10px] text-muted-foreground">理论 /s</div>
               <div class="text-sm font-semibold tabular-nums">{{ (selectedRow?.theoretical ?? 0).toFixed(2) }}</div>
             </div>
           </div>
@@ -96,8 +96,8 @@
             </div>
           </div>
           <div class="flex flex-wrap gap-1">
-            <Badge variant="outline" class="text-[9px]">{{ selectedRow?.slots ?? 0 }} 槽</Badge>
-            <Badge v-if="selectedRow" :variant="statusVariant(selectedRow.status)" class="text-[9px]">{{ STATUS_LABEL[selectedRow.status] }}</Badge>
+            <Badge variant="outline" class="text-[10px]">{{ selectedRow?.slots ?? 0 }} 槽</Badge>
+            <Badge v-if="selectedRow" :variant="statusVariant(selectedRow.status)" class="text-[10px]">{{ STATUS_LABEL[selectedRow.status] }}</Badge>
           </div>
         </div>
       </div>
@@ -133,11 +133,11 @@
           <span class="flex min-w-0 items-center gap-1.5">
             <FactoryIcon v-if="row.icon" :id="row.icon" size="sm" class="shrink-0" />
             <span class="truncate font-medium">{{ row.name }}</span>
-            <span class="shrink-0 text-[9px] text-muted-foreground">{{ row.slots }} 槽</span>
+            <span class="shrink-0 text-[10px] text-muted-foreground">{{ row.slots }} 槽</span>
           </span>
           <span class="text-right tabular-nums">{{ row.theoretical.toFixed(2) }}</span>
-          <span class="text-right tabular-nums" :class="row.actual > 0 ? 'text-emerald-500' : 'text-muted-foreground'">{{ row.actual.toFixed(2) }}</span>
-          <Badge :variant="statusVariant(row.status)" class="justify-self-center text-[9px]">{{ STATUS_LABEL[row.status] }}</Badge>
+          <span class="text-right tabular-nums" :class="row.actual > 0 ? 'text-[var(--success)]' : 'text-muted-foreground'">{{ row.actual.toFixed(2) }}</span>
+          <Badge :variant="statusVariant(row.status)" class="justify-self-center text-[10px]">{{ STATUS_LABEL[row.status] }}</Badge>
           <span class="truncate text-muted-foreground" :title="row.missing.join('、')">{{ row.missing.join('、') || '—' }}</span>
         </div>
         <div v-if="!visible.length" class="p-4 text-center text-xs text-muted-foreground">没有符合筛选的配方</div>

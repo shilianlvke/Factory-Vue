@@ -1,12 +1,12 @@
 <template>
   <TooltipProvider :delay-duration="650" :skip-delay-duration="0">
-    <div class="app-desktop" :class="{ 'is-login': isLogin }">
+    <div class="app-desktop" :class="{ 'is-login': isLogin, 'is-galaxy': isGalaxy }">
     <div class="app-window">
       <NavRail />
-      <NavDrawer v-if="!isLogin" />
+      <NavDrawer v-if="!isLogin && !isGalaxy" />
       <main id="appMain" class="app-main" :inert="ui.drawerOpen && ui.mqState.drawer">
         <TitleBar />
-        <QuickActionsBar v-if="!isLogin" />
+        <QuickActionsBar v-if="!isLogin && !isGalaxy" />
         <div class="app-content">
           <section class="app-main-card" :class="{ 'is-login': isLogin }" :inert="ui.rightOpen && ui.mqState.right">
             <div :class="pageClass">
@@ -20,16 +20,16 @@
           <RightDrawer />
         </div>
         <ActivityLog />
-        <StatusBar v-if="!isLogin" />
+        <StatusBar v-if="!isLogin && !isGalaxy" />
       </main>
       <div v-if="ui.sideOverlayOpen" class="app-side-scrim" @click="ui.closeSideOverlays()" />
     </div>
 
-    <ToolPanels v-if="!isLogin" />
+    <ToolPanels v-if="!isLogin && !isGalaxy" />
     <CommandPalette />
     <SettingsWindow />
-    <GuideOverlay />
-    <HintToast />
+    <GuideOverlay v-if="!isGalaxy" />
+    <HintToast v-if="!isGalaxy" />
     <Sonner position="top-center" />
     </div>
   </TooltipProvider>
@@ -63,6 +63,8 @@
 
   // 登录页（首页）独立全屏：隐藏六区壳的导航、标题栏与状态栏，页面铺满整个窗口
   const isLogin = computed(() => route.path === '/')
+  // 星图同样使用全屏画布，壳层只保留全局快捷键与非视觉服务。
+  const isGalaxy = computed(() => route.path === '/galaxy')
 
   useGameRuntime()
   useShellShortcuts()
@@ -80,8 +82,8 @@
   watch(
     () => route.path,
     path => {
-      if (path === '/') {
-        // 登录页不渲染壳层侧栏与抽屉，先收起，避免遗留遮罩或 inert 状态
+      if (path === '/' || path === '/galaxy') {
+        // 登录页/星图页不渲染壳层侧栏与抽屉，先收起，避免遗留遮罩或 inert 状态
         ui.closeDrawer()
         ui.closeRight()
       }

@@ -35,8 +35,8 @@
 
       <div class="min-h-0 flex-1 overflow-y-auto p-3">
         <div v-if="category === 'items' || category === 'fluids'" class="space-y-2">
-          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-emerald-500/5 px-3 py-2">
-            <span class="flex items-center gap-1.5 text-xs font-medium"><TrendingUp class="h-3.5 w-3.5 text-emerald-500" />生产</span>
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-[var(--success-soft)] px-3 py-2">
+            <span class="flex items-center gap-1.5 text-xs font-medium"><TrendingUp class="h-3.5 w-3.5 text-[var(--success)]" />生产</span>
             <span class="text-[10px] text-muted-foreground">
               现有量 · 预计净增减
             </span>
@@ -81,10 +81,10 @@
           </div>
           <div class="rounded-lg border p-2">
             <div class="mb-1 flex items-center justify-between text-[11px]">
-              <span class="flex items-center gap-1.5 font-medium"><Zap class="h-3.5 w-3.5 text-amber-500" />全网电力曲线</span>
+              <span class="flex items-center gap-1.5 font-medium"><Zap class="h-3.5 w-3.5 text-[var(--warn)]" />全网电力曲线</span>
               <span class="flex items-center gap-3 text-[10px] text-muted-foreground">
-                <span class="flex items-center gap-1"><i class="h-0.5 w-4 bg-amber-500" />需求</span>
-                <span class="flex items-center gap-1"><i class="w-4 border-t-2 border-dashed border-emerald-500" />可供功率</span>
+                <span class="flex items-center gap-1"><i class="h-0.5 w-4 bg-[var(--chart-amber)]" />需求</span>
+                <span class="flex items-center gap-1"><i class="w-4 border-t-2 border-dashed border-[var(--chart-emerald)]" />可供功率</span>
               </span>
             </div>
             <StatChart :points="powerSeriesDemand" :max="powerGraphMax" tone="amber" :range-label="rangeLabel" :secondary="powerSeriesAvailable" secondary-tone="emerald" :empty-text="powerPaused ? '连接断开，采样暂停' : '等待电力采样…'" />
@@ -116,8 +116,8 @@
         <div v-else-if="category === 'buildings'" class="space-y-2">
           <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">建筑实体</div><div class="text-lg font-semibold tabular-nums">{{ buildings.length }}</div></div>
-            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">运行中</div><div class="text-lg font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{{ enabledBuildings }}</div></div>
-            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">断料</div><div class="text-lg font-semibold tabular-nums text-amber-600 dark:text-amber-400">{{ buildingStatus.counts.starved }}</div></div>
+            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">运行中</div><div class="text-lg font-semibold tabular-nums text-[var(--success)]">{{ enabledBuildings }}</div></div>
+            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">断料</div><div class="text-lg font-semibold tabular-nums text-[var(--warn)]">{{ buildingStatus.counts.starved }}</div></div>
             <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">欠压</div><div class="text-lg font-semibold tabular-nums text-destructive">{{ buildingStatus.counts.undervolt }}</div></div>
           </div>
           <div class="overflow-hidden rounded-lg border">
@@ -127,8 +127,8 @@
             <div v-for="row in buildingRows" :key="row.id" class="grid grid-cols-[minmax(8rem,1fr)_4rem_4rem_4rem] items-center gap-2 border-b px-2 py-1 text-[11px] last:border-b-0">
               <span class="flex min-w-0 items-center gap-1.5"><FactoryIcon :id="row.id" size="sm" /><span class="truncate">{{ row.name }}</span></span>
               <span class="text-right tabular-nums">{{ row.count }}</span>
-              <span class="text-right tabular-nums text-emerald-600 dark:text-emerald-400">{{ row.running }}</span>
-              <span class="text-right tabular-nums" :class="row.abnormal > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'">{{ row.abnormal }}</span>
+              <span class="text-right tabular-nums text-[var(--success)]">{{ row.running }}</span>
+              <span class="text-right tabular-nums" :class="row.abnormal > 0 ? 'text-[var(--warn)]' : 'text-muted-foreground'">{{ row.abnormal }}</span>
             </div>
             <div v-if="buildingRows.length === 0" class="p-4 text-center text-[11px] text-muted-foreground">还没有建筑</div>
           </div>
@@ -139,7 +139,7 @@
           <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">总清剿波次</div><div class="text-lg font-semibold tabular-nums">{{ totalClears }}</div></div>
             <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">最高波次</div><div class="text-lg font-semibold tabular-nums">{{ maxClearedWave }}</div></div>
-            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">最近结果</div><div class="text-sm font-semibold" :class="lastWaveResult?.won ? 'text-emerald-600' : 'text-muted-foreground'">{{ lastWaveResult ? (lastWaveResult.won ? '胜利' : '失败') : '—' }}</div></div>
+            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">最近结果</div><div class="text-sm font-semibold" :class="lastWaveResult?.won ? 'text-[var(--success)]' : 'text-muted-foreground'">{{ lastWaveResult ? (lastWaveResult.won ? '胜利' : '失败') : '—' }}</div></div>
             <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">最近波次</div><div class="text-lg font-semibold tabular-nums">{{ lastWaveResult?.wave ?? '—' }}</div></div>
           </div>
           <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-6">
@@ -161,13 +161,13 @@
           </DialogDescription>
         </DialogHeader>
         <div class="grid grid-cols-2 gap-3">
-          <div class="rounded-xl border bg-emerald-500/5 p-3">
+          <div class="rounded-xl border bg-[var(--success-soft)] p-3">
             <p class="text-xs text-muted-foreground">预计产出</p>
-            <p class="mt-1 text-lg font-semibold tabular-nums text-emerald-600">{{ formatChange(materialDetail.produced) || '—' }}</p>
+            <p class="mt-1 text-lg font-semibold tabular-nums text-[var(--success)]">{{ formatChange(materialDetail.produced) || '—' }}</p>
           </div>
-          <div class="rounded-xl border bg-rose-500/5 p-3">
+          <div class="rounded-xl border bg-[var(--danger)]/5 p-3">
             <p class="text-xs text-muted-foreground">预计消耗</p>
-            <p class="mt-1 text-lg font-semibold tabular-nums text-rose-600">{{ formatChange(-materialDetail.consumed) || '—' }}</p>
+            <p class="mt-1 text-lg font-semibold tabular-nums text-[var(--danger)]">{{ formatChange(-materialDetail.consumed) || '—' }}</p>
           </div>
         </div>
         <p v-if="materialDetail.full" class="text-xs text-muted-foreground">满仓时会限制实际入库，仍显示当前产耗速度。</p>
@@ -178,7 +178,7 @@
             <div v-for="region in group.regions" :key="region.key" class="border-b px-3 last:border-b-0">
               <div class="flex items-center gap-2 py-2 text-sm font-medium">
                 <span class="min-w-0 flex-1 truncate">{{ region.name }}</span>
-                <span class="tabular-nums" :class="group.sign === '+' ? 'text-emerald-600' : 'text-rose-600'">{{ group.sign }}{{ formatNumber(region.total) }}/h</span>
+                <span class="tabular-nums" :class="group.sign === '+' ? 'text-[var(--success)]' : 'text-[var(--danger)]'">{{ group.sign }}{{ formatNumber(region.total) }}/h</span>
               </div>
               <ul class="divide-y pb-2">
                 <li v-for="line in region.lines.values()" :key="line.name" class="flex justify-between gap-2 py-1.5 text-xs">
@@ -227,8 +227,8 @@
   import { useGameStore } from '@/stores/gameStore'
   import { liveMaterialRatesOfAccount } from '@/logic/factory/account'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { MATERIALS } from '@/config/factory/materials'
-  import { BUILDINGS } from '@/config/factory/buildings'
+  import { MATERIALS } from '@/content/gameContent'
+  import { BUILDINGS } from '@/content/gameContent'
   import { onlinePowerHistoryOf, statsHistoryOf } from '@/logic/factory/statsHistory'
   import type { BuildingId, MaterialId, PowerSourceKey, SlotStatus } from '@/types/factory'
 
@@ -285,8 +285,14 @@
     if (timer) clearInterval(timer)
   })
 
-  const history = computed(() => statsHistoryOf(store.account))
-  const liveRates = computed(() => liveMaterialRatesOfAccount(store.account))
+  const history = computed(() => {
+    void store.revision
+    return statsHistoryOf(store.account)
+  })
+  const liveRates = computed(() => {
+    void store.revision
+    return liveMaterialRatesOfAccount(store.account)
+  })
   const activeRates = computed<Pick<TickReport, 'produced' | 'consumed'>>(() => gameStore.isPaused || !store.running ? { produced: {}, consumed: {} } : liveRates.value)
   const maxStock = (id: MaterialId) => MATERIALS[id].fluid ? fluidCap(store.factory) : storageCap(store.factory)
   const materialDetail = computed(() => {
@@ -351,9 +357,9 @@
   const power = computed(() => store.factory.powerStats)
   const powerSatisfaction = computed(() => (power.value && power.value.demand > 0 ? Math.min(100, (power.value.supplied / power.value.demand) * 100) : 100))
   const powerSourceDefinitions = [
-    { key: 'thermal', label: '火电', color: 'text-orange-500', bar: 'bg-orange-500' },
-    { key: 'solar', label: '光电', color: 'text-yellow-500', bar: 'bg-yellow-500' },
-    { key: 'nuclear', label: '核电', color: 'text-emerald-500', bar: 'bg-emerald-500' }
+    { key: 'thermal', label: '火电', color: 'text-[var(--chart-orange)]', bar: 'bg-[var(--chart-orange)]' },
+    { key: 'solar', label: '光电', color: 'text-[var(--warn)]', bar: 'bg-[var(--warn)]' },
+    { key: 'nuclear', label: '核电', color: 'text-[var(--success)]', bar: 'bg-[var(--success)]' }
   ] as const
   const powerSources = computed(() => powerSourceDefinitions.map(source => {
     const stats = power.value?.[source.key]
@@ -400,7 +406,10 @@
     return [...byType.values()].sort((a, b) => b.value - a.value)
   })
   const powerPaused = computed(() => netStore.enabled && !netStore.isOnline)
-  const powerHistory = computed(() => netStore.enabled ? onlinePowerHistoryOf(store.account) : history.value)
+  const powerHistory = computed(() => {
+    void store.revision
+    return netStore.enabled ? onlinePowerHistoryOf(store.account) : history.value
+  })
   const powerSeriesDemand = computed(() => {
     if (netStore.enabled) void netStore.lastPatchAt
     else void tick.value
@@ -452,12 +461,16 @@
   })
 
   /* -------------------------------- 战斗 -------------------------------- */
-  const lastWaveResult = computed(() => store.account.wave.lastResult)
-  const clearRows = computed(() =>
-    Object.entries(store.account.wave.clearCounts)
+  const lastWaveResult = computed(() => {
+    void store.revision
+    return store.account.wave.lastResult
+  })
+  const clearRows = computed(() => {
+    void store.revision
+    return Object.entries(store.account.wave.clearCounts)
       .map(([wave, count]) => ({ wave: Number(wave), count }))
       .sort((a, b) => b.wave - a.wave)
-  )
+  })
   const totalClears = computed(() => clearRows.value.reduce((sum, row) => sum + row.count, 0))
   const maxClearedWave = computed(() => clearRows.value[0]?.wave ?? 0)
 
@@ -479,8 +492,8 @@
   }
 
   function rateClass(value: number): string {
-    if (value > 0.05) return 'text-emerald-600 dark:text-emerald-400'
-    if (value < -0.05) return 'text-rose-600 dark:text-rose-400'
+    if (value > 0.05) return 'text-[var(--success)]'
+    if (value < -0.05) return 'text-[var(--danger)]'
     return 'text-muted-foreground'
   }
 

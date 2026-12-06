@@ -1,0 +1,18 @@
+{
+  "id": "example",
+  "name": "Example Pack",
+  "version": "1.0.0",
+  "schemaVersion": 1,
+  "gameVersion": ">=2.0.0",
+  "dependencies": ["core"],
+  "loadAfter": ["core"],
+  "content": [
+    "categories.json",
+    "items.json",
+    "recipes.json",
+    "buildings.json",
+    "techs.json"
+  ],
+  "locales": ["locales/zh-CN.json"],
+  "assets": ["assets/icons"]
+}

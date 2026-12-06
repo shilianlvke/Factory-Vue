@@ -27,8 +27,8 @@ export const formatNumber = (num: number, decimals: number = 2): string => {
  */
 export const getResourceColor = (current: number, max: number): string => {
   const ratio = current / max
-  if (ratio >= 1) return 'text-red-600 dark:text-red-400'
-  if (ratio >= 0.7) return 'text-yellow-600 dark:text-yellow-400'
+  if (ratio >= 1) return 'text-[var(--danger)]'
+  if (ratio >= 0.7) return 'text-[var(--warn)]'
   return ''
 }
 /**
@@ -110,7 +110,7 @@ export const formatDate = (timestamp: number): string => {
  */
 export const getResourceCostColor = (available: number, required: number): string => {
   if (available < required) {
-    return 'text-red-600 dark:text-red-400'
+    return 'text-[var(--danger)]'
   }
   return ''
 }

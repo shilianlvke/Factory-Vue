@@ -4,17 +4,18 @@ import { productionWindowOf } from './diagnostics'
 import { applyDrops, baseDrops, isElite, rewardFactor, stepBattle } from './waves'
 import { tickOutpostCapped } from './outposts'
 import { createMarketState, expireOrders, matchMarket, type MarketState } from './market'
-import { MARKET_MATCH_INTERVAL } from '@/config/factory/market'
+import { MARKET_MATCH_INTERVAL } from '@/content/gameContent'
 import { createCycleState } from './cycle'
 import { createAchievementStats, evaluateAchievements, totalMaterials, type AchievementStats } from './achievements'
 import { applyReward, isQuestComplete, type CampaignContext } from './campaign'
-import { CAMPAIGN_QUESTS } from '@/config/factory/campaign'
-import { ACHIEVEMENT_MAP } from '@/config/factory/achievements'
-import { SOLAR_SATELLITE_MAX_COUNT, WAVE_COOLDOWN_MINUTES } from '@/config/factory/balance'
+import { CAMPAIGN_QUESTS } from '@/content/gameContent'
+import { ACHIEVEMENT_MAP } from '@/content/gameContent'
+import { SOLAR_SATELLITE_MAX_COUNT, WAVE_COOLDOWN_MINUTES } from '@/content/gameContent'
 import { addRep, REP_BONUS_DIVISOR, type FactionId, type FreeFleetEvent } from './factions'
 import { darkMatterRatePerHour, solarSatellitePower } from './ships'
 import { statsHistoryOf } from './statsHistory'
 import type { MaterialId } from '@/types/factory'
+import { getActivePlugins } from '@/plugins/active'
 
 /**
  * 工厂账户的创建、补全与每秒推进。
@@ -118,18 +119,35 @@ export const addFactionRepAccount = (account: FactoryAccount, id: FactionId, del
   }
 }
 
+/** 精算师诊断的节流表：只在未解锁时每 30 秒（墙钟）跑一次全量配方诊断 */
+const calculatorCheckAt = new WeakMap<FactoryAccount, number>()
+/** 战役 ready 锁存的节流表：每 5 游戏秒检查一次，避免 130 个任务每秒全跑 */
+const campaignCheckAt = new WeakMap<FactoryAccount, number>()
+const CALCULATOR_INTERVAL_SECONDS = 30
+const CAMPAIGN_CHECK_INTERVAL_SECONDS = 5
+
 /** 每 tick 更新成就累计统计 */
 const trackAchievementsAccount = (account: FactoryAccount, report: TickReport, dt: number): void => {
   const stats = account.achStats
   if (!stats.builtMine && account.factory.buildings.some(b => b.type === 'mine')) {
     stats.builtMine = true
   }
-  const statuses: string[] = []
+  // 只关心“是否全部运行”，不构造 2400 项的临时数组
+  let hasSlot = false
+  let allRunning = true
   for (const b of account.factory.buildings) {
     if (!b.enabled) continue
-    for (const s of b.slots) if (s.recipeId) statuses.push(s.status)
+    for (const s of b.slots) {
+      if (!s.recipeId) continue
+      hasSlot = true
+      if (s.status !== 'running') {
+        allRunning = false
+        break
+      }
+    }
+    if (!allRunning) break
   }
-  if (statuses.length > 0 && statuses.every(st => st === 'running')) {
+  if (hasSlot && allRunning) {
     stats.fullLoadSeconds += dt
   } else {
     stats.fullLoadSeconds = 0
@@ -149,16 +167,26 @@ const trackAchievementsAccount = (account: FactoryAccount, report: TickReport, d
 
 /** 检查并即时发放成就奖励 */
 const checkAchievementsAccount = (account: FactoryAccount): void => {
+  const now = account.lastTickAt
+  const nowMs = Date.now()
+  const lastCalculator = calculatorCheckAt.get(account)
+  const calculatorDue =
+    !account.achievements.includes('calculator') &&
+    (lastCalculator === undefined || nowMs - lastCalculator >= CALCULATOR_INTERVAL_SECONDS * 1000)
+  if (calculatorDue) calculatorCheckAt.set(account, nowMs)
+
   const met = evaluateAchievements(
     {
       factory: account.factory,
       outposts: account.outposts,
       cycle: account.cycle.cycle,
       launchCount: account.cycle.launchCount,
-      now: account.lastTickAt,
-      productionWindow: productionWindowOf(account)
+      now,
+      productionWindow: productionWindowOf(account),
+      calculatorDue
     },
-    account.achStats
+    account.achStats,
+    account.achievements
   )
   for (const id of met) {
     if (account.achievements.includes(id)) continue
@@ -206,7 +234,11 @@ export const settleWaveAccount = (account: FactoryAccount, autoFactor = 1): void
  * 推进工厂账户。固定步长（最多 60 秒），与离线快进共用。
  */
 /** 把当前已达成的任务锁存为 ready，避免产能回落导致完成态退回 */
-export const syncCampaignReadyAccount = (account: FactoryAccount): void => {
+export const syncCampaignReadyAccount = (account: FactoryAccount, force = false): void => {
+  const now = account.lastTickAt
+  const last = campaignCheckAt.get(account)
+  if (!force && last !== undefined && now - last < CAMPAIGN_CHECK_INTERVAL_SECONDS) return
+  campaignCheckAt.set(account, now)
   const ctx: CampaignContext = {
     factory: account.factory,
     clearCounts: account.wave.clearCounts,
@@ -229,11 +261,28 @@ export const syncCampaignReadyAccount = (account: FactoryAccount): void => {
 }
 
 export const tickFactoryAccount = (account: FactoryAccount, seconds: number): void => {
+  for (const _step of tickFactoryAccountSteps(account, seconds)) void _step
+}
+
+export type FactoryAccountTickStep =
+  | { phase: 'prepare'; account: FactoryAccount; dt: number; ctx: ReturnType<typeof contextOf> }
+  | { phase: 'commit'; account: FactoryAccount; dt: number; report: TickReport }
+
+/**
+ * 把账户推进拆成可暂停的步骤，供同步离线补算和异步 Worker 主循环共用。
+ *
+ * `prepare` 在 `tickFactory` 之前、`commit` 在之后；异步壳可以在两个阶段
+ * 分别等待插件 Worker。同步壳忽略这些边界，保持原有离线补算/测试行为。
+ */
+export function* tickFactoryAccountSteps(account: FactoryAccount, seconds: number): Generator<FactoryAccountTickStep> {
   if (seconds <= 0 || !account.running) return
   let left = seconds
   while (left > 0) {
     const step = Math.min(60, left)
-    const report = tickFactory(account.factory, contextOf(account), step)
+    const ctx = contextOf(account)
+    yield { phase: 'prepare', account, dt: step, ctx }
+    const report = tickFactory(account.factory, ctx, step)
+    yield { phase: 'commit', account, dt: step, report }
     const window = productionWindowOf(account)
     window.add(account.factory, report, step)
     account.productionRates = window.snapshotRates()
@@ -270,6 +319,21 @@ export const tickFactoryAccount = (account: FactoryAccount, seconds: number): vo
     left -= step
   }
   syncCampaignReadyAccount(account)
+}
+
+/**
+ * 异步账户推进：每个 60 秒步长前等待插件 Worker 准备 tick，tick 后提交换算结果。
+ * 浏览器实时循环/服务端房间使用此入口；同步入口保留给离线补算与测试。
+ */
+export async function tickFactoryAccountAsync(account: FactoryAccount, seconds: number): Promise<void> {
+  const plugins = getActivePlugins()
+  for (const step of tickFactoryAccountSteps(account, seconds)) {
+    if (step.phase === 'prepare') {
+      await plugins?.prepareTick(step.account.factory, step.ctx, step.dt, step.account.factory.powerRatio || 1)
+    } else {
+      await plugins?.commitRecipeEvents(step.account.factory, step.report.produced)
+    }
+  }
 }
 
 /** 便于测试/工具：清空生产诊断窗口 */

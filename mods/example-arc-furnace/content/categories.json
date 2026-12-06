@@ -1,0 +1,9 @@
+[
+  {
+    "id": "arcSmelting",
+    "name": "电弧冶炼",
+    "nameKey": "category.example-arc-furnace.arcSmelting",
+    "order": 90,
+    "process": "smelting"
+  }
+]

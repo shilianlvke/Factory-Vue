@@ -336,7 +336,7 @@
     display: grid;
     place-items: center;
     overflow: hidden;
-    background: #b45f27;
+    background: #9c4f1f;
     color: #fff;
     font-weight: 650;
     border: 1px solid var(--line-strong);
@@ -378,7 +378,7 @@
     border: 1px solid var(--line);
     border-radius: 4px;
     color: var(--text-3);
-    font-size: 9px;
+    font-size: 10px;
     line-height: 1.35;
   }
 
@@ -418,7 +418,7 @@
     border: 1px solid var(--line);
     border-radius: 5px;
     background: var(--surface-3);
-    color: var(--text-3);
+    color: var(--text-2);
     text-align: left;
     cursor: pointer;
     font-size: 10px;
@@ -491,7 +491,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--text-3);
+    color: var(--text-2);
     font-size: 10px;
   }
 

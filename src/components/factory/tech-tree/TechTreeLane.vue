@@ -3,10 +3,10 @@
     <div class="flex h-[58px] shrink-0 flex-col justify-center gap-1 px-2.5">
       <div class="flex items-center justify-between gap-1">
         <span class="flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
-          <InfinityIcon v-if="infinite" class="h-3 w-3 text-sky-500" />
+          <InfinityIcon v-if="infinite" class="h-3 w-3 text-[var(--info)]" />
           {{ label }}
         </span>
-        <span class="text-[9px] tabular-nums text-muted-foreground/70">{{ count }} 项</span>
+        <span class="text-[10px] tabular-nums text-muted-foreground">{{ count }} 项</span>
       </div>
       <div class="flex flex-wrap items-center gap-1">
         <FactoryIcon v-for="pack in packs" :key="pack" :id="pack" size="xs" :title="MATERIALS[pack]?.name ?? pack" />
@@ -18,7 +18,7 @@
 <script setup lang="ts">
   import { Infinity as InfinityIcon } from 'lucide-vue-next'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
-  import { MATERIALS } from '@/config/factory/materials'
+  import { MATERIALS } from '@/content/gameContent'
   import type { MaterialId } from '@/types/factory'
 
   withDefaults(

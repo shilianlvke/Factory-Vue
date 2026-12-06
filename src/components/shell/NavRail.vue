@@ -7,13 +7,13 @@
     <div class="app-rail-group" role="group" aria-label="页面">
       <button
         v-for="item in navItems"
-        :key="item.path"
+        :key="`${item.path}:${item.tab ?? ''}`"
         type="button"
         class="app-rail-btn"
-        :aria-current="isActive(item.path) ? 'page' : undefined"
+        :aria-current="isActive(item) ? 'page' : undefined"
         :title="item.label"
         :aria-label="item.label"
-        @click="navigate(item.path)"
+        @click="navigate(item)"
       >
         <component :is="item.icon" />
       </button>
@@ -44,7 +44,7 @@
   import { useRoute, useRouter } from 'vue-router'
   import { Rocket } from 'lucide-vue-next'
   import { toast } from 'vue-sonner'
-  import { SHELL_NAV } from '@/config/nav'
+  import { SHELL_NAV, BASE_TABS, type ShellNavItem } from '@/config/nav'
   import { useUiStore } from '@/stores/uiStore'
   import { useGameStore, hasLocalSave } from '@/stores/gameStore'
   import { useProfileStore } from '@/stores/profileStore'
@@ -59,18 +59,25 @@
   const navItems = SHELL_NAV
 
   const initial = computed(() => profile.initial)
+  const BASE_TAB_KEYS = new Set(BASE_TABS.map(item => item.key))
+  const routeTab = computed(() => {
+    const value = String(route.query.tab ?? 'factory')
+    return BASE_TAB_KEYS.has(value) ? value : 'factory'
+  })
 
-  function isActive(path: string): boolean {
-    if (path === '/base') return route.path === '/base'
-    return route.path === path
+  function isActive(item: ShellNavItem): boolean {
+    if (route.path !== item.path) return false
+    if (!item.tab) return true
+    return routeTab.value === item.tab
   }
 
-  function navigate(path: string): void {
+  function navigate(item: ShellNavItem): void {
     if (!gameStore.player.privacyAgreed) {
       toast.info('请先在启动台同意隐私协议')
       void router.push('/')
       return
     }
-    void router.push(path)
+    void router.push(item.tab ? { path: item.path, query: { tab: item.tab } } : item.path)
+    if (ui.mqState.drawer) ui.closeDrawer()
   }
 </script>

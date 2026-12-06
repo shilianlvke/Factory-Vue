@@ -70,8 +70,8 @@
 
           <div class="rounded-md border p-2">
             <div class="mb-1 flex items-center justify-between text-[10px]">
-              <span class="flex items-center gap-1 font-medium"><Zap class="h-3 w-3 text-amber-500" />前哨供电</span>
-              <span :class="outpostPowerRatio(op) < 1 ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'">
+              <span class="flex items-center gap-1 font-medium"><Zap class="h-3 w-3 text-[var(--warn)]" />前哨供电</span>
+              <span :class="outpostPowerRatio(op) < 1 ? 'text-[var(--warn)]' : 'text-muted-foreground'">
                 {{ Math.round(outpostPowerRatio(op) * 100) }}% · {{ formatNumber(outpostPower(op)) }}/{{ formatNumber(outpostPowerDemand(op)) }} kW
               </span>
             </div>
@@ -130,9 +130,9 @@
     <div class="rounded-lg border bg-muted/20 p-3">
       <div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
         <span class="flex items-center gap-1"><Package class="h-3.5 w-3.5 text-primary" />运力 {{ formatNumber(totalCargo) }}</span>
-        <span class="flex items-center gap-1"><Sun class="h-3.5 w-3.5 text-amber-500" />光电 +{{ formatPower(solarPower) }} <span class="text-muted-foreground">×{{ solarMultiplier.toFixed(2) }}</span></span>
-        <span class="flex items-center gap-1"><Sparkles class="h-3.5 w-3.5 text-sky-500" />暗物质 +{{ darkMatterRate.toFixed(2) }}/小时</span>
-        <span class="flex items-center gap-1"><Eye class="h-3.5 w-3.5 text-sky-500" />扫描冷却 ×{{ spyCooldown.toFixed(2) }}</span>
+        <span class="flex items-center gap-1"><Sun class="h-3.5 w-3.5 text-[var(--warn)]" />光电 +{{ formatPower(solarPower) }} <span class="text-muted-foreground">×{{ solarMultiplier.toFixed(2) }}</span></span>
+        <span class="flex items-center gap-1"><Sparkles class="h-3.5 w-3.5 text-[var(--info)]" />暗物质 +{{ darkMatterRate.toFixed(2) }}/小时</span>
+        <span class="flex items-center gap-1"><Eye class="h-3.5 w-3.5 text-[var(--info)]" />扫描冷却 ×{{ spyCooldown.toFixed(2) }}</span>
         <span class="flex items-center gap-1"><Swords class="h-3.5 w-3.5 text-primary" />战斗力 {{ formatNumber(combatPower) }}</span>
       </div>
     </div>
@@ -150,11 +150,11 @@
           <p class="text-[11px] leading-snug text-muted-foreground">{{ ship.meta.description }}</p>
           <div class="rounded-md bg-primary/5 px-2 py-1 text-[10px] font-medium text-primary">{{ ship.meta.effect }}</div>
           <div class="flex flex-wrap gap-1">
-            <Badge v-if="ship.def.weapon" variant="outline" class="text-[9px]">武器 {{ ship.def.weapon }}</Badge>
-            <Badge v-if="ship.def.shield" variant="outline" class="text-[9px]">护盾 {{ ship.def.shield }}</Badge>
-            <Badge v-if="ship.def.hull" variant="outline" class="text-[9px]">船体 {{ ship.def.hull }}</Badge>
-            <Badge v-if="ship.def.thruster" variant="outline" class="text-[9px]">推进 {{ ship.def.thruster }}</Badge>
-            <Badge v-if="ship.def.cargo" variant="outline" class="text-[9px] text-primary">货舱 {{ ship.def.cargo }}</Badge>
+            <Badge v-if="ship.def.weapon" variant="outline" class="text-[10px]">武器 {{ ship.def.weapon }}</Badge>
+            <Badge v-if="ship.def.shield" variant="outline" class="text-[10px]">护盾 {{ ship.def.shield }}</Badge>
+            <Badge v-if="ship.def.hull" variant="outline" class="text-[10px]">船体 {{ ship.def.hull }}</Badge>
+            <Badge v-if="ship.def.thruster" variant="outline" class="text-[10px]">推进 {{ ship.def.thruster }}</Badge>
+            <Badge v-if="ship.def.cargo" variant="outline" class="text-[10px] text-primary">货舱 {{ ship.def.cargo }}</Badge>
           </div>
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1 border-t pt-2">
             <MaterialToken v-for="part in shipCosts(ship.def)" :key="part.id" :id="part.id" :amount="part.amount" size="xs" />
@@ -218,9 +218,9 @@
   import MaterialToken from '@/components/factory/MaterialToken.vue'
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { MATERIALS } from '@/config/factory/materials'
-  import { MAX_OUTPOSTS, SHIP_COSTS, SOLAR_SATELLITE_MAX_COUNT, type ShipCostDef } from '@/config/factory/balance'
-  import { SHIP_NAMES, shipMeta, type ShipRole } from '@/config/factory/ships'
+  import { MATERIALS } from '@/content/gameContent'
+  import { MAX_OUTPOSTS, SHIP_COSTS, SOLAR_SATELLITE_MAX_COUNT, type ShipCostDef } from '@/content/gameContent'
+  import { SHIP_NAMES, shipMeta, type ShipRole } from '@/content/gameContent'
   import { OUTPOST_ORES, outpostPower, outpostPowerDemand, outpostPowerRatio, outpostStockCap, outpostYieldRate, transportRatePerMinute, type Outpost } from '@/logic/factory/outposts'
   import { darkMatterRatePerHour, fleetCombatPower, solarSatelliteMultiplier, solarSatellitePower, spyScanCooldownMultiplier } from '@/logic/factory/ships'
   import type { MaterialId } from '@/types/factory'
@@ -343,3 +343,4 @@
     else toast.error('没有可拆除的舰船')
   }
 </script>
+

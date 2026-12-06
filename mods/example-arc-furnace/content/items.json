@@ -1,0 +1,11 @@
+[
+  {
+    "id": "arcSlag",
+    "kind": "material",
+    "name": "电弧炉渣",
+    "nameKey": "item.example-arc-furnace.arcSlag",
+    "tier": "T0",
+    "description": "电弧熔炉的副产物，可回收少量金属。",
+    "icon": "arcSlag"
+  }
+]

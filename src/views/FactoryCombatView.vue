@@ -25,18 +25,18 @@
               v-for="n in 40"
               :key="n"
               class="rounded-lg border p-2 transition-colors"
-              :class="n > cap ? 'opacity-45' : battle ? 'opacity-70' : 'hover:border-primary/40'"
+              :class="n > cap ? 'border-dashed border-border/60 bg-muted/25 text-[var(--text-3)]' : battle ? 'border-border/50 bg-muted/20' : 'hover:border-primary/40'"
             >
               <div class="flex items-center justify-between gap-1">
                 <span class="text-xs font-semibold">第 {{ n }} 波</span>
-                <Badge variant="outline" class="text-[9px]">{{ waveKind(n) }}</Badge>
+                <Badge variant="outline" class="text-[10px]">{{ waveKind(n) }}</Badge>
               </div>
               <div class="mt-1 flex items-center justify-between text-[10px] text-muted-foreground">
                 <span>HP {{ formatNumber(waveHpAt(n)) }}</span>
                 <span v-if="clearCounts[n]">已过 {{ clearCounts[n] }}</span>
                 <span v-else>未通过</span>
               </div>
-              <div v-if="cooldownLeft(n) > 0" class="mt-0.5 text-[9px] text-destructive">
+              <div v-if="cooldownLeft(n) > 0" class="mt-0.5 text-[10px] text-destructive">
                 冷却 {{ Math.ceil(cooldownLeft(n) / 60000) }} 分
               </div>
               <div class="mt-1.5 flex gap-1">
@@ -83,7 +83,7 @@
             </div>
             <div class="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
               <span v-for="(n, id) in battle.ammoUsed" :key="id"><MaterialToken :id="id as MaterialId" :amount="n" size="xs" /></span>
-              <Badge v-if="battle.overload" variant="secondary" class="text-[9px]">过载</Badge>
+              <Badge v-if="battle.overload" variant="secondary" class="text-[10px]">过载</Badge>
             </div>
             <Button variant="outline" size="sm" class="w-full text-destructive hover:text-destructive" @click="store.abandonWave()">放弃（按失败结算）</Button>
           </CardContent>

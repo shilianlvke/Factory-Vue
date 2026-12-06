@@ -13,7 +13,9 @@ import { WebSocketServer } from 'ws'
 import type { WebSocket } from 'ws'
 import type { Locale } from '@/locales'
 import { PROTOCOL_VERSION } from '@/core/protocol'
+import { getActivePlugins } from '@/plugins/active'
 import type { ClientMessage, ServerMessage, VisibilityMode } from '@/core/protocol'
+import { contentMetaOf, getActiveContent } from '@/content/active'
 import { Room } from './room'
 import type { ClientConnection } from './room'
 import { createStaticHandler, sendJson } from './http'
@@ -59,6 +61,11 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     console.log('[server] 创建新世界：NPC 已按工厂版 §14.2 下线，星图地点由信号系统生成')
   } else {
     console.log(`[server] 读取存档：${Object.keys(state.players).length} 名玩家`)
+    const activeContent = contentMetaOf(getActiveContent())
+    if (state.content && state.content.hash !== activeContent.hash) {
+      console.warn(`[content] 存档内容 hash=${state.content.hash} 与当前 hash=${activeContent.hash} 不一致，按当前内容包继续`)
+    }
+    state.content = activeContent
   }
 
   const room = new Room(state, {
@@ -66,6 +73,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     defaultLocale: options.locale,
     commandRateLimit: options.commandRateLimit
   })
+  await room.settleServerRestart()
 
   // 预加载默认语言（报告文案需要）
   await room.ensureTranslator(state.locale)
@@ -99,6 +107,9 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     if (pathname === '/api/info') {
       sendJson(res, 200, {
         protocolVersion: PROTOCOL_VERSION,
+        content: contentMetaOf(getActiveContent()),
+        plugins: getActivePlugins()?.simulationPlugins() ?? [],
+        simHash: getActivePlugins()?.simHash,
         gameSpeed: state.gameSpeed,
         visibility: room.visibility,
         players: room.playerCount,
@@ -177,6 +188,38 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           return
         }
 
+        const serverContent = contentMetaOf(getActiveContent())
+        if (message.contentHash !== serverContent.hash) {
+          const clientIds = new Set((message.contentPacks ?? []).map(pack => pack.id))
+          const serverIds = new Set(serverContent.packs.map(pack => pack.id))
+          const missing = serverContent.packs.filter(pack => !clientIds.has(pack.id)).map(pack => pack.id)
+          const extra = (message.contentPacks ?? []).filter(pack => !serverIds.has(pack.id)).map(pack => pack.id)
+          const detail = [
+            missing.length ? `客户端缺少：${missing.join(', ')}` : '',
+            extra.length ? `客户端多出：${extra.join(', ')}` : ''
+          ].filter(Boolean).join('；')
+          sendError(`content mismatch${detail ? `（${detail}）` : ''}`)
+          connection.close('content mismatch')
+          return
+        }
+
+        const serverPlugins = getActivePlugins()
+        if (serverPlugins && message.simHash !== serverPlugins.simHash) {
+          const clientIds = new Set((message.plugins ?? []).map(plugin => plugin.id))
+          const serverList = serverPlugins.simulationPlugins()
+          const serverIds = new Set(serverList.map(plugin => plugin.id))
+          const missing = serverList.filter(plugin => !clientIds.has(plugin.id)).map(plugin => plugin.id)
+          const extra = (message.plugins ?? []).filter(plugin => !serverIds.has(plugin.id)).map(plugin => plugin.id)
+          const detail = [
+            missing.length ? `客户端缺少插件：${missing.join(', ')}` : '',
+            extra.length ? `客户端多出插件：${extra.join(', ')}` : '',
+            !missing.length && !extra.length ? '插件版本或代码哈希不一致' : ''
+          ].filter(Boolean).join('；')
+          sendError(`plugin mismatch${detail ? `（${detail}）` : ''}`)
+          connection.close('plugin mismatch')
+          return
+        }
+
         try {
           const result = await room.join(
             { name: message.name, password: message.password, token: message.token, locale: message.locale },
@@ -195,7 +238,11 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             token: result.account.token,
             tick: room.tickCount,
             serverTime: Date.now(),
-            snapshot: result.snapshot
+            snapshot: result.snapshot,
+            content: serverContent,
+            plugins: serverPlugins
+              ? { simHash: serverPlugins.simHash, uiHash: serverPlugins.uiHash, plugins: serverPlugins.simulationPlugins() }
+              : undefined
           })
           console.log(`[server] ${result.account.name}(${result.player.id}) 加入，在线 ${room.onlineCount} 人`)
         } catch (error) {
@@ -214,6 +261,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         room.pause(playerId)
       } else if (message.t === 'resume') {
         room.resume(playerId)
+      } else if (message.t === 'focus') {
+        room.setFocus(playerId, message.buildingId)
       } else if (message.t === 'hello') {
         sendError('already joined')
       }

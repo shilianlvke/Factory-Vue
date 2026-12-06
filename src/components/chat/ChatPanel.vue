@@ -5,7 +5,7 @@
     variant="outline"
     size="icon"
     class="relative"
-    :class="!stationUnlocked ? 'opacity-70' : ''"
+    :class="!stationUnlocked ? 'text-[var(--text-3)] opacity-100' : ''"
     :title="stationUnlocked ? t('chat.stationTitle') : stationRequirementText"
     @click="toggleStation"
   >
@@ -36,7 +36,7 @@
             </span>
             <span class="truncate text-xs font-semibold text-foreground">{{ t('chat.stationTitle') }}</span>
             <span class="hidden min-w-0 items-center gap-1 text-[10px] text-muted-foreground sm:flex">
-              <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="netStore.isOnline ? 'bg-emerald-500' : 'bg-muted-foreground/50'" />
+              <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="netStore.isOnline ? 'bg-[var(--success)]' : 'bg-muted-foreground/50'" />
               <span class="truncate">{{ gameStore.player.name }}</span>
             </span>
           </div>
@@ -81,7 +81,7 @@
               <button
                 type="button"
                 class="rounded px-2 py-1 text-xs transition-colors"
-                :class="stationView === 'chats' ? 'bg-accent text-foreground' : 'text-muted-foreground'"
+                :class="stationView === 'chats' ? 'bg-[var(--selection-bg)] text-foreground' : 'text-muted-foreground'"
                 @click="showChatsList"
               >
                 {{ t('chat.chats') }}
@@ -89,7 +89,7 @@
               <button
                 type="button"
                 class="rounded px-2 py-1 text-xs transition-colors"
-                :class="stationView === 'contacts' ? 'bg-accent text-foreground' : 'text-muted-foreground'"
+                :class="stationView === 'contacts' ? 'bg-[var(--selection-bg)] text-foreground' : 'text-muted-foreground'"
                 @click="showContactsList"
               >
                 {{ t('chat.contacts') }}
@@ -107,7 +107,7 @@
                 />
                 <button
                   type="button"
-                  class="absolute right-1.5 top-1.5 flex h-5 w-5 cursor-not-allowed items-center justify-center rounded text-muted-foreground/70"
+                  class="absolute right-1.5 top-1.5 flex h-5 w-5 cursor-not-allowed items-center justify-center rounded text-[var(--text-3)]"
                   disabled
                   :title="t('common.soon')"
                 >
@@ -124,8 +124,9 @@
                     v-for="conversation in filteredConversations"
                     :key="conversation.id"
                     type="button"
-                    class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent"
-                    :class="activeConversationId === conversation.id && mainView === 'chat' ? 'bg-accent' : ''"
+                    class="conversation-item flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent"
+                    :class="activeConversationId === conversation.id && mainView === 'chat' ? 'conversation-selected' : ''"
+                    :aria-current="activeConversationId === conversation.id && mainView === 'chat' ? 'true' : undefined"
                     :title="conversation.name"
                     @click="openConversation(conversation.id)"
                   >
@@ -138,16 +139,13 @@
                       <template v-else>{{ initials(conversation.name) }}</template>
                       <span
                         v-if="conversation.kind === 'private' && conversation.online"
-                        class="absolute -bottom-0 -right-0 h-2.5 w-2.5 rounded-full border-2 border-card bg-emerald-500"
+                        class="absolute -bottom-0 -right-0 h-2.5 w-2.5 rounded-full border-2 border-card bg-[var(--success)]"
                       />
                       <span v-if="conversation.unread > 0" class="rail-badge">{{ conversation.unread > 9 ? '9+' : conversation.unread }}</span>
                     </span>
                     <span class="min-w-0 flex-1">
                       <span class="flex items-center justify-between gap-2">
-                        <span
-                          class="truncate text-[13px] font-medium"
-                          :class="activeConversationId === conversation.id && mainView === 'chat' ? 'text-primary' : 'text-foreground'"
-                        >
+                        <span class="truncate text-[13px] font-medium text-foreground">
                           {{ conversation.name }}
                         </span>
                         <span class="shrink-0 text-[10px] text-muted-foreground">{{ conversation.timeLabel }}</span>
@@ -174,7 +172,7 @@
                   @click="selectContactSection('friends')"
                 >
                   {{ t('nav.players') }}
-                  <span class="ml-0.5 text-[9px] text-muted-foreground">{{ players.length }}</span>
+                  <span class="ml-0.5 text-[10px] text-muted-foreground">{{ players.length }}</span>
                 </button>
                 <button
                   type="button"
@@ -183,7 +181,7 @@
                   @click="selectContactSection('groups')"
                 >
                   {{ t('chat.groups') }}
-                  <span class="ml-0.5 text-[9px] text-muted-foreground">1</span>
+                  <span class="ml-0.5 text-[10px] text-muted-foreground">1</span>
                 </button>
               </div>
 
@@ -226,7 +224,7 @@
 
           <!-- 主区域 -->
           <section
-            class="min-w-0 flex-1 flex-col bg-card sm:flex"
+            class="min-w-0 flex-1 flex-col bg-transparent sm:flex"
             :class="mobilePane === 'main' ? 'flex' : 'hidden'"
           >
             <!-- 联系人 / 群聊资料 -->
@@ -331,7 +329,7 @@
                         {{ t('chat.members') }} {{ players.length }}
                       </span>
                       <span class="flex items-center gap-1.5 text-foreground">
-                        <span class="h-2 w-2 rounded-full bg-emerald-500" />
+                        <span class="h-2 w-2 rounded-full bg-[var(--success)]" />
                         {{ onlineCount }} {{ t('players.online') }}
                       </span>
                     </div>
@@ -345,7 +343,7 @@
                           class="flex items-center gap-2 rounded-md bg-muted/40 p-2"
                         >
                           <span
-                            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-primary-foreground"
+                            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-primary-foreground"
                             :style="avatarStyle(member.id)"
                           >
                             {{ initials(member.name) }}
@@ -354,7 +352,7 @@
                             <span class="block truncate text-xs text-foreground">{{ member.name }}</span>
                             <span
                               class="text-[10px]"
-                              :class="member.online ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'"
+                              :class="member.online ? 'text-[var(--success)]' : 'text-muted-foreground'"
                             >
                               {{ member.online ? t('players.online') : t('players.offline') }}
                             </span>
@@ -380,7 +378,7 @@
 
               <template v-else>
                 <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                  <Users class="h-10 w-10 text-muted-foreground/50" />
+                  <Users class="h-10 w-10 text-[var(--text-3)]" />
                   <p class="text-sm text-muted-foreground">{{ t('chat.selectContact') }}</p>
                 </div>
               </template>
@@ -403,7 +401,7 @@
                       <template v-else>{{ initials(activeConversation.name) }}</template>
                       <span
                         v-if="activeConversation.kind === 'private' && activeOnline"
-                        class="absolute -bottom-0 -right-0 h-2.5 w-2.5 rounded-full border-2 border-card bg-emerald-500"
+                        class="absolute -bottom-0 -right-0 h-2.5 w-2.5 rounded-full border-2 border-card bg-[var(--success)]"
                       />
                     </span>
                     <span class="min-w-0">
@@ -494,7 +492,7 @@
                   <button type="button" class="tool-btn" disabled :title="t('common.soon')"><ImageIcon class="h-4 w-4" /></button>
                   <button type="button" class="tool-btn" disabled :title="t('common.soon')"><Mic class="h-4 w-4" /></button>
                   <button type="button" class="tool-btn" disabled :title="t('common.soon')"><MessageSquare class="h-4 w-4" /></button>
-                  <span v-if="!netStore.isOnline" class="ml-auto text-[10px] text-amber-600 dark:text-amber-400">
+                  <span v-if="!netStore.isOnline" class="ml-auto text-[10px] text-[var(--warn)]">
                     {{ t('chat.offline') }}
                   </span>
                 </div>
@@ -517,7 +515,7 @@
             <!-- 空状态 -->
             <template v-else>
               <div class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                <MessageCircle class="h-10 w-10 text-muted-foreground/50" />
+                <MessageCircle class="h-10 w-10 text-[var(--text-3)]" />
                 <p class="text-sm text-muted-foreground">
                   {{ stationView === 'contacts' ? t('chat.selectContact') : t('chat.selectConversation') }}
                 </p>
@@ -666,7 +664,7 @@
   const avatarStyle = (id: string): Record<string, string> => {
     let hash = 0
     for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) % 360
-    return { backgroundColor: `hsl(${hash} 55% 42%)` }
+    return { backgroundColor: `hsl(${hash} 55% 36%)`, color: '#ffffff' }
   }
 
   const initials = (name: string): string => (name.trim().slice(0, 2) || '?').toUpperCase()
@@ -1081,8 +1079,8 @@
   }
 
   .qq-titlebar-btn:hover {
-    background: var(--accent);
-    color: var(--accent-foreground);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
   }
 
   .rail-btn {
@@ -1097,18 +1095,28 @@
   }
 
   .rail-btn:hover:not(:disabled) {
-    background: var(--accent);
-    color: var(--accent-foreground);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
   }
 
   .rail-btn:disabled {
     cursor: not-allowed;
-    opacity: 0.4;
+    color: var(--text-3);
+    opacity: 1;
   }
 
   .rail-btn-active {
-    background: color-mix(in oklab, var(--primary) 14%, transparent);
-    color: var(--primary);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+
+  .conversation-item.conversation-selected {
+    background: var(--selection-bg);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  .conversation-item.conversation-selected:hover {
+    background: var(--selection-bg-hover);
   }
 
   .rail-badge {
@@ -1123,7 +1131,7 @@
     border-radius: 9999px;
     background: var(--destructive);
     padding: 0 3px;
-    font-size: 9px;
+    font-size: 10px;
     line-height: 1;
     color: var(--destructive-foreground);
   }
@@ -1140,13 +1148,15 @@
   }
 
   .profile-btn:hover:not(:disabled) {
-    background: var(--accent);
-    color: var(--accent-foreground);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
   }
 
   .profile-btn:disabled {
     cursor: not-allowed;
-    opacity: 0.45;
+    background: var(--surface-3);
+    color: var(--text-2);
+    opacity: 1;
   }
 
   .profile-btn-primary {
@@ -1176,7 +1186,8 @@
 
   .tool-btn:disabled {
     cursor: not-allowed;
-    opacity: 0.45;
+    color: var(--text-3);
+    opacity: 1;
   }
 
   .chat-send-btn {
@@ -1200,6 +1211,8 @@
 
   .chat-send-btn:disabled {
     cursor: not-allowed;
-    opacity: 0.5;
+    background: var(--disabled-bg);
+    color: var(--disabled-ink);
+    opacity: 1;
   }
 </style>

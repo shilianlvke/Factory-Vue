@@ -56,7 +56,7 @@
             <span class="text-[10px] text-muted-foreground">持有载荷会自动携带</span>
           </div>
           <div class="grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
-            <Card v-for="p in payloads" :key="p.id" class="h-[176px]" :class="owned(p.id) < 1 ? 'opacity-60' : 'border-primary/25'">
+            <Card v-for="p in payloads" :key="p.id" class="h-[176px]" :class="owned(p.id) < 1 ? 'border-dashed bg-muted/20' : 'border-primary/25'">
               <CardContent class="flex h-full flex-col gap-2 p-3">
                 <div class="flex items-start justify-between gap-2">
                   <div class="flex min-w-0 items-center gap-2">
@@ -66,7 +66,7 @@
                       <div class="text-[10px] text-muted-foreground">{{ p.desc }}</div>
                     </div>
                   </div>
-                  <Badge variant="outline" class="shrink-0 text-[9px]">持有 {{ owned(p.id) }}</Badge>
+                  <Badge variant="outline" class="shrink-0 text-[10px]">持有 {{ owned(p.id) }}</Badge>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
                   <MaterialToken v-for="(n, id) in p.cost" :key="id" :id="id as MaterialId" :amount="n" size="xs" />
@@ -106,13 +106,13 @@
             <div class="space-y-1.5 text-[11px]">
               <div class="flex items-center justify-between rounded-md border px-2 py-1.5">
                 <span class="flex items-center gap-1.5"><Rocket class="h-3.5 w-3.5 text-primary" />火箭</span>
-                <span :class="(store.factory.rockets ?? 0) > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'">
+                <span :class="(store.factory.rockets ?? 0) > 0 ? 'text-[var(--success)]' : 'text-destructive'">
                   {{ store.factory.rockets ?? 0 }} / 1
                 </span>
               </div>
               <div class="flex items-center justify-between rounded-md border px-2 py-1.5">
                 <span class="flex items-center gap-1.5"><Sprout class="h-3.5 w-3.5 text-primary" />种子舱</span>
-                <span :class="owned('seedPod') > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'">
+                <span :class="owned('seedPod') > 0 ? 'text-[var(--success)]' : 'text-destructive'">
                   {{ owned('seedPod') }} / 1
                 </span>
               </div>
@@ -161,9 +161,9 @@
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
   import FactoryMetric from '@/components/factory/FactoryMetric.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { BUILDINGS } from '@/config/factory/buildings'
-  import { TECH_MAP } from '@/config/factory/techs'
-  import { ROCKET_ASSEMBLY_SECONDS, ROCKET_PARTS } from '@/config/factory/balance'
+  import { BUILDINGS } from '@/content/gameContent'
+  import { TECH_MAP } from '@/content/gameContent'
+  import { ROCKET_ASSEMBLY_SECONDS, ROCKET_PARTS } from '@/content/gameContent'
   import { nextCycle } from '@/logic/factory/cycle'
   import type { MaterialId, PayloadId, TechId } from '@/types/factory'
 

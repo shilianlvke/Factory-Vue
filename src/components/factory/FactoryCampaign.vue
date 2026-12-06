@@ -5,7 +5,7 @@
         <CardTitle class="flex flex-wrap items-center gap-2 text-sm">
           <Flag class="h-4 w-4 text-primary" />战役任务
           <Badge variant="secondary" class="text-[10px]">第 {{ currentChapter }} 章 · {{ chapterName }}</Badge>
-          <span class="text-xs font-normal text-muted-foreground">{{ claimedCount }} / 130 已领取</span>
+          <span class="text-xs font-normal text-muted-foreground">{{ claimedCount }} / {{ campaignTotal }} 已领取</span>
         </CardTitle>
         <Button variant="ghost" size="sm" class="h-7 gap-1 px-2 text-xs" @click="open = !open">
           {{ open ? '收起' : '查看全图' }}
@@ -15,7 +15,7 @@
     </CardHeader>
 
     <div v-if="bare" class="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-      <span>第 {{ currentChapter }} 章 · {{ chapterName }} · {{ claimedCount }} / 130 已领取</span>
+      <span>第 {{ currentChapter }} 章 · {{ chapterName }} · {{ claimedCount }} / {{ campaignTotal }} 已领取</span>
       <Button variant="ghost" size="sm" class="h-6 gap-1 px-2 text-[11px]" @click="open = !open">
         {{ open ? '收起全图' : '查看全图' }}
         <ChevronDown class="h-3 w-3 transition-transform" :class="open ? 'rotate-180' : ''" />
@@ -31,7 +31,7 @@
         </div>
         <Button v-if="statusOf(current) === 'ready'" size="sm" @click="claim(current.id)">领取奖励</Button>
       </div>
-      <div v-if="guidance" class="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+      <div v-if="guidance" class="flex items-center gap-2 rounded-md border border-[var(--warn)]/30 bg-[var(--warn)]/5 px-2 py-1.5 text-[11px] text-[var(--warn)]">
         <Lock class="h-3.5 w-3.5 shrink-0" />
         <span class="min-w-0 flex-1">{{ guidance.text }}</span>
         <Button variant="outline" size="sm" class="h-6 shrink-0 px-2 text-[10px]" @click="router.push({ path: '/base', query: { tab: 'tech' } })">去科技</Button>
@@ -66,7 +66,7 @@
 
     <!-- 战役全图 -->
     <CardContent v-if="open" class="space-y-4 border-t pt-3">
-      <div v-for="ch in chapters" :key="ch.number" :class="ch.number === currentChapter ? '' : 'opacity-80'">
+      <div v-for="ch in chapters" :key="ch.number">
         <div class="mb-1 flex items-center gap-2">
           <h4 class="text-sm font-medium">第 {{ ch.number }} 章 · {{ ch.name }}</h4>
           <span class="text-[11px] text-muted-foreground">{{ claimedIn(ch.number) }} / {{ ch.quests.length }}</span>
@@ -95,12 +95,12 @@
   import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
   import { Progress } from '@/components/ui/progress'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { CAMPAIGN_CHAPTERS, CAMPAIGN_QUESTS } from '@/config/factory/campaign'
+  import { CAMPAIGN_CHAPTERS, CAMPAIGN_QUESTS } from '@/content/gameContent'
   import { goalProgress, questStatus, isGoalMet, questGuidance, type QuestStatus } from '@/logic/factory/campaign'
-  import { MATERIALS } from '@/config/factory/materials'
-  import { BUILDINGS } from '@/config/factory/buildings'
-  import { TECH_MAP } from '@/config/factory/techs'
-  import { RECIPE_MAP } from '@/config/factory/recipes'
+  import { MATERIALS } from '@/content/gameContent'
+  import { BUILDINGS } from '@/content/gameContent'
+  import { TECH_MAP } from '@/content/gameContent'
+  import { RECIPE_MAP } from '@/content/gameContent'
   import type { CampaignGoal, CampaignQuest, CampaignReward, EquipmentId, PayloadId, SuitTier } from '@/types/factory'
 
   const store = useFactoryStore()
@@ -121,6 +121,7 @@
 
   const claimed = computed(() => new Set(store.campaignClaimed))
   const claimedCount = computed(() => store.campaignClaimed.length)
+  const campaignTotal = CAMPAIGN_QUESTS.length
 
   const chapters = CAMPAIGN_CHAPTERS
 

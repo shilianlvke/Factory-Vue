@@ -1,6 +1,6 @@
 import type { LaunchSelection, MaterialId, PlanetFactory } from '@/types/factory'
-import { CARGO_POD_INITIAL_MATERIAL, CYCLE_HP_FACTOR, CYCLE_MAX, CYCLE_RARE_ORE_FACTOR } from '@/config/factory/balance'
-import type { OrePreset } from '@/config/factory/balance'
+import { CARGO_POD_INITIAL_MATERIAL, CYCLE_HP_FACTOR, CYCLE_MAX, CYCLE_RARE_ORE_FACTOR } from '@/content/gameContent'
+import type { OrePreset } from '@/content/gameContent'
 import { createFactoryState } from './engine'
 import { cancelAllOrders, type MarketState } from './market'
 

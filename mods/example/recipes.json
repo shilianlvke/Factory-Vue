@@ -1,0 +1,14 @@
+[
+  {
+    "id": "example:smeltOre",
+    "name": "示例熔炼",
+    "nameKey": "recipe.example.smeltOre",
+    "icon": "ironPlate",
+    "category": "example:smelt",
+    "inputs": [{ "item": "example:ore", "amount": 2 }],
+    "outputs": [{ "item": "example:ingot", "amount": 1 }],
+    "duration": 2,
+    "power": 20,
+    "unlock": { "type": "always" }
+  }
+]

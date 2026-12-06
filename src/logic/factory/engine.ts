@@ -53,11 +53,12 @@ import {
   DEMOLISH_REFUND,
   ROCKET_PARTS,
   ROCKET_ASSEMBLY_SECONDS
-} from '@/config/factory'
-import { MATERIALS, MINEABLE } from '@/config/factory/materials'
-import { RECIPE_MAP, RECIPES } from '@/config/factory/recipes'
-import { TECH_MAP } from '@/config/factory/techs'
+} from '@/content/gameContent'
+import { MATERIALS, MINEABLE } from '@/content/gameContent'
+import { RECIPE_MAP, RECIPES } from '@/content/gameContent'
+import { TECH_MAP } from '@/content/gameContent'
 import { equipmentEffects } from './equipment'
+import { getActivePlugins } from '@/plugins/active'
 
 /** 引擎外部上下文 */
 export interface FactoryContext {
@@ -1198,6 +1199,8 @@ export function slotPowerDemand(state: PlanetFactory, inst: BuildingInstance, sl
 /** 整座建筑的有效电力需求（只统计当前真正需要电的槽位） */
 export function buildingPowerDemand(state: PlanetFactory, inst: BuildingInstance): number {
   if (!inst.enabled) return 0
+  const behavior = BUILDINGS[inst.type]?.behavior
+  if (behavior && !behavior.startsWith('core:') && getActivePlugins()?.behaviorAvailable(behavior) === false) return 0
   let demand = 0
   for (const slot of inst.slots) demand += slotPowerDemand(state, inst, slot)
   return demand
@@ -1220,7 +1223,42 @@ function slotEnergy(inst: BuildingInstance, recipe: RecipeDef): number {
 }
 
 /** 槽位速度倍率（含模块与科技） */
-function slotSpeed(inst: BuildingInstance, recipe: RecipeDef, ctx: FactoryContext, state: PlanetFactory): number {
+interface SpeedContext {
+  /** 本 tick 只算一次的装备速度加成 */
+  equipmentSpeedBonus?: number
+  /** 本 tick 只算一次的流体吞吐倍率（fluidThroughput / 100） */
+  fluidMultiplier?: number
+}
+
+/** 配方输入的 [材料, 数量] 列表缓存，避免热循环里反复 Object.entries */
+interface RecipeEntries {
+  inputs: Array<[MaterialId, number]>
+  outputs: Array<[MaterialId, number]>
+  fluidOutput: boolean
+}
+
+const recipeEntriesCache = new WeakMap<RecipeDef, RecipeEntries>()
+
+function recipeEntriesOf(recipe: RecipeDef): RecipeEntries {
+  const cached = recipeEntriesCache.get(recipe)
+  if (cached) return cached
+  const outputs = Object.entries(recipe.outputs).map(([id, amount]) => [id as MaterialId, amount as number] as [MaterialId, number])
+  const entries: RecipeEntries = {
+    inputs: Object.entries(recipe.inputs).map(([id, amount]) => [id as MaterialId, amount as number] as [MaterialId, number]),
+    outputs,
+    fluidOutput: outputs.some(([id]) => Boolean(MATERIALS[id]?.fluid))
+  }
+  recipeEntriesCache.set(recipe, entries)
+  return entries
+}
+
+function slotSpeed(
+  inst: BuildingInstance,
+  recipe: RecipeDef,
+  ctx: FactoryContext,
+  state: PlanetFactory,
+  pre?: SpeedContext
+): number {
   const def = BUILDINGS[inst.type]
   let speed = def.speed ?? 1
   speed *= buildingLevelSpeed(inst)
@@ -1229,15 +1267,21 @@ function slotSpeed(inst: BuildingInstance, recipe: RecipeDef, ctx: FactoryContex
   if (recipe.category === 'smelt') speed *= 1 + 0.1 * (ctx.techs.includes('smeltingOptimization') ? 1 : 0) + 0.05 * ctx.infinite.smelting
   if (inst.type === 'assembler') speed *= 1 + 0.1 * (ctx.techs.includes('advancedAssembly') ? 1 : 0)
   speed *= 1 + (state.recipeBonus?.[recipe.id] ?? 0)
-  speed *= 1 + equipmentEffects(state).speedBonus
-  if (Object.keys(recipe.outputs).some(id => MATERIALS[id as MaterialId]?.fluid)) {
-    speed *= fluidThroughput(state) / 100
+  speed *= 1 + (pre?.equipmentSpeedBonus ?? equipmentEffects(state).speedBonus)
+  if (recipeEntriesOf(recipe).fluidOutput) {
+    speed *= pre?.fluidMultiplier ?? fluidThroughput(state) / 100
   }
   return speed
 }
 
 /** 采掘速率 */
-function miningRate(inst: BuildingInstance, ctx: FactoryContext, state: PlanetFactory, ore: MaterialId): number {
+function miningRate(
+  inst: BuildingInstance,
+  ctx: FactoryContext,
+  state: PlanetFactory,
+  ore: MaterialId,
+  pre?: SpeedContext
+): number {
   const def = BUILDINGS[inst.type]
   let rate = def.yieldPerSlot ?? 0
   rate *= buildingLevelSpeed(inst)
@@ -1246,7 +1290,7 @@ function miningRate(inst: BuildingInstance, ctx: FactoryContext, state: PlanetFa
     else rate *= 1 + 0.1 * (ctx.techs.includes('miningEfficiency') ? 1 : 0)
   }
   rate *= 1 + 0.02 * ctx.infinite.mining
-  rate *= 1 + equipmentEffects(state).speedBonus
+  rate *= 1 + (pre?.equipmentSpeedBonus ?? equipmentEffects(state).speedBonus)
   if (inst.type === 'oilWell') {
     const max = state.oreReserveMax?.crudeOil ?? 0
     const left = state.oreReserve.crudeOil ?? 0
@@ -1311,7 +1355,7 @@ function scaleRates(rates: MaterialRates, factor: number): MaterialRates {
 
 /** 设备速率按配置计算，库存结算的批次进度不参与。 */
 function planMaterialDevice(
-  state: PlanetFactory, ctx: FactoryContext, inst: BuildingInstance, slot: Slot, index: number
+  state: PlanetFactory, ctx: FactoryContext, inst: BuildingInstance, slot: Slot, index: number, pre?: SpeedContext
 ): RatePlan | undefined {
   const def = BUILDINGS[inst.type]
   const ratio = state.powerRatio ?? 1
@@ -1350,20 +1394,20 @@ function planMaterialDevice(
     if (!MATERIALS[ore] || !isOreAllowedForBuilding(state, inst.type, ore)) return
     const power = inst.coalMode || (def.powerPerSlot ?? 0) <= 0 ? 1 : ratio
     const reserveEmpty = !(inst.type === 'waterPump' && ore === 'water') && (state.oreReserve[ore] ?? 0) < 1
-    return { ...base, label: `开采${MATERIALS[ore].name}`, produced: { [ore]: miningRate(inst, ctx, state, ore) * power },
+    return { ...base, label: `开采${MATERIALS[ore].name}`, produced: { [ore]: miningRate(inst, ctx, state, ore, pre) * power },
       consumed: coal > 0 ? { coal } : {}, inputs: coal > 0 ? { coal } : {},
       reason: reserveEmpty ? '储量不足' : power <= 0 ? '供电不足' : undefined }
   }
   if (inst.type === 'ventValve') {
     const fluid = slot.recipeId as MaterialId
     if (!MATERIALS[fluid]?.fluid) return
-    return { ...base, label: '排空', produced: {}, consumed: { [fluid]: (def.ventPerSlot ?? 5) * inst.level * fluidThroughput(state) / 100 },
+    return { ...base, label: '排空', produced: {}, consumed: { [fluid]: (def.ventPerSlot ?? 5) * inst.level * (pre?.fluidMultiplier ?? fluidThroughput(state) / 100) },
       inputs: { [fluid]: 0.001 } }
   }
   const recipe = RECIPE_MAP[slot.recipeId]
   if (!recipe) return
   const power = inst.coalMode ? 1 : ratio
-  const cycles = Math.min(1, slotSpeed(inst, recipe, ctx, state) * power / recipe.time)
+  const cycles = Math.min(1, slotSpeed(inst, recipe, ctx, state, pre) * power / recipe.time)
   const bonus = 1 + inst.modules.filter(module => module === 'productivity').length * MODULE_PRODUCTIVITY_BONUS
   const outputs = scaleRates(recipe.outputs, bonus)
   const consumed = scaleRates(recipe.inputs, cycles)
@@ -1390,9 +1434,13 @@ function totalMaterialRates(devices: LiveMaterialDevice[]): Pick<TickReport, 'pr
 /** 汇总设备净速率。空仓可由上游供料。仓容只限制入库，面板速率保留计划产耗差额。 */
 export function liveMaterialRates(state: PlanetFactory, ctx: FactoryContext) {
   const plans: RatePlan[] = []
+  const speedContext: SpeedContext = {
+    equipmentSpeedBonus: equipmentEffects(state).speedBonus,
+    fluidMultiplier: fluidThroughput(state) / 100
+  }
   for (const inst of state.buildings) {
     inst.slots.forEach((slot, index) => {
-      const plan = planMaterialDevice(state, ctx, inst, slot, index)
+      const plan = planMaterialDevice(state, ctx, inst, slot, index, speedContext)
       if (plan) plans.push(inst.enabled ? plan : { ...plan, reason: '设备停用' })
     })
   }
@@ -1442,6 +1490,12 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
   const cap = storageCap(state)
   // 流体上限在本 tick 内不变，只算一次；逐单位循环里重复计算会退化成 O(产量×建筑数)
   const fluidLimit = fluidCap(state)
+  // 装备/物流科技在 tick 内不变，只汇总一次，避免每个槽位都重建 Set 和排序
+  const speedContext: SpeedContext = {
+    equipmentSpeedBonus: equipmentEffects(state).speedBonus,
+    fluidMultiplier: fluidThroughput(state) / 100
+  }
+  const priorityRanks = buildPriorityRanks(state.priority ?? {})
 
   // 1. 电力：先算需求，再算燃料受限的容量，最后由蓄电器补缺或吸收盈余
   let demand = 0
@@ -1489,6 +1543,10 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
   const ratio = demand > 0 ? Math.min(1, supplied / demand) : 1
   state.powerRatio = ratio
 
+  // 插件全局系统与自定义建筑行为；必须在电力结算后、配方推进前执行。
+  const pluginRuntime = getActivePlugins()
+  pluginRuntime?.beforeTick(state, ctx, dt, ratio)
+
   // 只有光伏盈余进入蓄电阵列；火电/核电未调度不产生“免费盈余”
   if (accCap > 0) {
     const panelUsed = Math.max(0, power.solar.used - storageUsed)
@@ -1528,7 +1586,7 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
         slot.status = 'undervolt'
         continue
       }
-      const rate = miningRate(inst, ctx, state, ore) * ((inst.coalMode || (def.powerPerSlot ?? 0) <= 0) ? 1 : ratio)
+      const rate = miningRate(inst, ctx, state, ore, speedContext) * ((inst.coalMode || (def.powerPerSlot ?? 0) <= 0) ? 1 : ratio)
       slot.progress += rate * dt
       if (slot.progress >= 1) {
         const infiniteWater = inst.type === 'waterPump' && ore === 'water'
@@ -1554,7 +1612,7 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
   }
 
   // 3. 排空阀：按槽位指定的流体持续排放
-  const ventMultiplier = fluidThroughput(state) / 100
+  const ventMultiplier = speedContext.fluidMultiplier ?? fluidThroughput(state) / 100
   for (const inst of state.buildings) {
     if (!inst.enabled || inst.type !== 'ventValve') continue
     const def = BUILDINGS.ventValve
@@ -1583,13 +1641,16 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
 
   // 4~5. 配方槽位推进
   // 收集可生产槽位，按「物品 → 配方」配给顺序排序；同一 tick 内先结算高优先配方。
-  const recipeSlots: Array<{ inst: BuildingInstance; slot: Slot; recipe: RecipeDef; order: number }> = []
+  const recipeSlots: Array<{ inst: BuildingInstance; slot: Slot; recipe: RecipeDef; order: number; slotIndex: number }> = []
   let slotOrder = 0
   for (const inst of state.buildings) {
     if (!inst.enabled) continue
     const def = BUILDINGS[inst.type]
     if (!def.categories.length) continue
-    for (const slot of inst.slots) {
+    // 自定义行为未加载对应插件时，建筑保留但不运行，避免静默退化成 core 配方机。
+    if (def.behavior && !def.behavior.startsWith('core:') && !pluginRuntime?.behaviorAvailable(def.behavior)) continue
+    for (let slotIndex = 0; slotIndex < inst.slots.length; slotIndex += 1) {
+      const slot = inst.slots[slotIndex]!
       if (!slot.recipeId) {
         slot.status = 'idle'
         continue
@@ -1599,16 +1660,25 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
         slot.status = 'idle'
         continue
       }
-      recipeSlots.push({ inst, slot, recipe, order: slotOrder++ })
+      recipeSlots.push({ inst, slot, recipe, order: slotOrder++, slotIndex })
     }
   }
   recipeSlots.sort(
-    (a, b) => recipePriorityScore(a.recipe, state.priority) - recipePriorityScore(b.recipe, state.priority) || a.order - b.order
+    (a, b) => recipePriorityScore(a.recipe, priorityRanks) - recipePriorityScore(b.recipe, priorityRanks) || a.order - b.order
   )
 
-  for (const { inst, slot, recipe } of recipeSlots) {
+  for (const { inst, slot, recipe, slotIndex } of recipeSlots) {
     const def = BUILDINGS[inst.type]
     const speedMult = inst.coalMode ? 1 : ratio
+    let pluginSpeed = 1
+    if (def.behavior && !def.behavior.startsWith('core:')) {
+      const multiplier = pluginRuntime?.buildingSpeed(def.behavior, inst.id)
+      if (multiplier === undefined) {
+        slot.status = 'idle'
+        continue
+      }
+      pluginSpeed = multiplier
+    }
     if (!inst.coalMode && speedMult <= 0) {
       slot.status = 'undervolt'
       continue
@@ -1624,18 +1694,20 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
     }
     if (slot.progress >= 1) {
       // 等待产出，先尝试结算
-      if (tryProduce(state, inst, slot, recipe, cap, produced, consumed)) {
+      if (tryProduce(state, inst, slot, recipe, cap, produced, consumed, fluidLimit)) {
         slot.progress = 0
         slot.status = 'running'
+        pluginRuntime?.afterRecipe(state, inst.id, slotIndex, recipe.id, produced)
       }
       continue
     }
-    slot.progress += (slotSpeed(inst, recipe, ctx, state) * speedMult * dt) / recipe.time
+    slot.progress += (slotSpeed(inst, recipe, ctx, state, speedContext) * speedMult * pluginSpeed * dt) / recipe.time
     if (slot.progress >= 1) {
       slot.progress = 1
-      if (tryProduce(state, inst, slot, recipe, cap, produced, consumed)) {
+      if (tryProduce(state, inst, slot, recipe, cap, produced, consumed, fluidLimit)) {
         slot.progress = 0
         slot.status = 'running'
+        pluginRuntime?.afterRecipe(state, inst.id, slotIndex, recipe.id, produced)
       }
     } else {
       slot.status = 'running'
@@ -1738,19 +1810,27 @@ export function packsForLayer(layer: number): MaterialId[] {
 }
 
 /** 配给排序分：配方输入在各物品配给表中的排名之和，越小越优先 */
-function recipePriorityScore(
-  recipe: RecipeDef,
-  priority: Partial<Record<MaterialId, string[]>>
-): number {
+type PriorityRanks = Map<MaterialId, Map<string, number>>
+
+function buildPriorityRanks(priority: Partial<Record<MaterialId, string[]>>): PriorityRanks {
+  const ranks: PriorityRanks = new Map()
+  for (const [material, order] of Object.entries(priority)) {
+    const map = new Map<string, number>()
+    order.forEach((recipeId, index) => map.set(recipeId, index))
+    ranks.set(material as MaterialId, map)
+  }
+  return ranks
+}
+
+function recipePriorityScore(recipe: RecipeDef, ranks: PriorityRanks): number {
   let score = 0
-  for (const input of Object.keys(recipe.inputs)) {
-    const order = priority[input as MaterialId]
+  for (const [input] of recipeEntriesOf(recipe).inputs) {
+    const order = ranks.get(input)
     if (!order) {
       score += 1000
       continue
     }
-    const index = order.indexOf(recipe.id)
-    score += index >= 0 ? index : 1000
+    score += order.get(recipe.id) ?? 1000
   }
   return score
 }
@@ -1763,16 +1843,19 @@ function tryProduce(
   recipe: RecipeDef,
   cap: number,
   produced: Partial<Record<MaterialId, number>>,
-  consumed: Partial<Record<MaterialId, number>>
+  consumed: Partial<Record<MaterialId, number>>,
+  fluidLimit: number = fluidCap(state)
 ): boolean {
-  for (const [k, v] of Object.entries(recipe.inputs)) {
-    if (!hasInput(state, k as MaterialId, v as number)) {
+  const entries = recipeEntriesOf(recipe)
+  for (const [material, amount] of entries.inputs) {
+    if (!hasInput(state, material, amount)) {
       slot.status = 'starved'
       return false
     }
   }
   // 先判定产出是否放得下
-  const outputs = { ...recipe.outputs } as Partial<Record<MaterialId, number>>
+  const outputs: Partial<Record<MaterialId, number>> = {}
+  for (const [id, amount] of entries.outputs) outputs[id] = amount
   const productivityMods = inst.modules.filter(m => m === 'productivity').length
   const bonus = 1 + productivityMods * MODULE_PRODUCTIVITY_BONUS
   let randomOre: MaterialId | null = null
@@ -1781,30 +1864,24 @@ function tryProduce(
     randomOre = slot.outputItem!
     outputs[randomOre!] = 400 * bonus
   }
-  for (const [k, v] of Object.entries(outputs)) {
-    const id = k as MaterialId
-    const amount = v as number
-    if (!MATERIALS[id].fluid && (state.stock[id] ?? 0) + amount > cap) {
+  for (const [id, amount] of Object.entries(outputs)) {
+    if (!MATERIALS[id as MaterialId].fluid && (state.stock[id as MaterialId] ?? 0) + amount > cap) {
       slot.status = 'blocked'
       return false
     }
-    if (MATERIALS[id].fluid && (state.fluids[id] ?? 0) + amount > fluidCap(state)) {
+    if (MATERIALS[id as MaterialId].fluid && (state.fluids[id as MaterialId] ?? 0) + amount > fluidLimit) {
       slot.status = 'blocked'
       return false
     }
   }
-  for (const [k, v] of Object.entries(recipe.inputs)) {
-    const material = k as MaterialId
-    const amount = v as number
+  for (const [material, amount] of entries.inputs) {
     takeInput(state, material, amount)
     consumed[material] = (consumed[material] ?? 0) + amount
   }
-  for (const [k, v] of Object.entries(outputs)) {
-    const id = k as MaterialId
-    const amount = v as number
-    if (MATERIALS[id].fluid) state.fluids[id] = (state.fluids[id] ?? 0) + amount
-    else state.stock[id] = (state.stock[id] ?? 0) + amount
-    produced[id] = (produced[id] ?? 0) + amount
+  for (const [id, amount] of Object.entries(outputs)) {
+    if (MATERIALS[id as MaterialId].fluid) state.fluids[id as MaterialId] = (state.fluids[id as MaterialId] ?? 0) + amount
+    else state.stock[id as MaterialId] = (state.stock[id as MaterialId] ?? 0) + amount
+    produced[id as MaterialId] = (produced[id as MaterialId] ?? 0) + amount
   }
   if (recipe.payloadOutput) {
     const id: PayloadId = recipe.payloadOutput

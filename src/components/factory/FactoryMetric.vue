@@ -4,10 +4,10 @@
       <component :is="icon" class="h-3.5 w-3.5" />
     </div>
     <div class="min-w-0">
-      <div class="truncate text-[9px] uppercase tracking-wide text-muted-foreground">{{ label }}</div>
+      <div class="truncate text-[10px] uppercase tracking-wide text-muted-foreground">{{ label }}</div>
       <div class="flex items-baseline gap-1">
         <span class="truncate text-xs font-semibold tabular-nums sm:text-sm">{{ value }}</span>
-        <span v-if="hint" class="truncate text-[9px] text-muted-foreground">{{ hint }}</span>
+        <span v-if="hint" class="truncate text-[10px] text-muted-foreground">{{ hint }}</span>
       </div>
     </div>
   </div>
@@ -28,10 +28,11 @@
   )
 
   const iconClass = computed(() => {
-    if (props.tone === 'amber') return 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-    if (props.tone === 'sky') return 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
-    if (props.tone === 'emerald') return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+    if (props.tone === 'amber') return 'bg-[var(--warn)]/10 text-[var(--warn)]'
+    if (props.tone === 'sky') return 'bg-[var(--info)]/10 text-[var(--info)]'
+    if (props.tone === 'emerald') return 'bg-[var(--success)]/10 text-[var(--success)]'
     if (props.tone === 'muted') return 'bg-muted text-muted-foreground'
     return 'bg-primary/10 text-primary'
   })
 </script>
+

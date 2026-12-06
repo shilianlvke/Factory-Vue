@@ -1,5 +1,5 @@
 import type { PlanetFactory } from '@/types/factory'
-import { MATERIALS, MATERIAL_IDS } from '@/config/factory/materials'
+import { MATERIALS, MATERIAL_IDS } from '@/content/gameContent'
 import { recipeDiagnostics, type ProductionWindow } from './diagnostics'
 import type { Outpost } from './outposts'
 
@@ -54,6 +54,8 @@ export interface AchievementContext {
   now: number
   /** 最近 60 秒生产窗口（精算师用） */
   productionWindow?: ProductionWindow
+  /** 精算师是否到了采样时间；false 时跳过最贵的配方诊断 */
+  calculatorDue?: boolean
 }
 
 /** 固体材料与流体总量（单位） */
@@ -74,21 +76,38 @@ export function hasAllMaterials(factory: PlanetFactory): boolean {
   return true
 }
 
-/** 返回当前达成的成就 id 集合 */
-export function evaluateAchievements(ctx: AchievementContext, stats: AchievementStats): Set<string> {
+/**
+ * 返回当前达成的成就 id 集合。
+ *
+ * `unlocked` 里的成就已经发过奖励，不再重复判定：
+ * 既省掉重复计算，也避免“精算师”这种全量配方诊断每秒空跑。
+ */
+export function evaluateAchievements(
+  ctx: AchievementContext,
+  stats: AchievementStats,
+  unlocked: readonly string[] = []
+): Set<string> {
+  const owned = unlocked.length > 0 ? new Set(unlocked) : null
+  const isOwned = (id: string): boolean => owned?.has(id) ?? false
   const result = new Set<string>()
-  if (stats.builtMine) result.add('firstMine')
-  if (stats.fullLoadSeconds >= 600) result.add('fullLoad')
-  if (stats.zeroLoss) result.add('zeroLoss')
-  if (stats.minimalLaunch) result.add('minimal')
-  if (hasAllMaterials(ctx.factory)) result.add('collector')
-  if (stats.powerOut) result.add('powerOut')
-  if (stats.salvagedWreck >= 1000) result.add('salvager')
-  if (ctx.outposts.length >= 5 && ctx.outposts.every(o => o.mineSlots > 0)) result.add('miner')
-  if (ctx.launchCount >= 12) result.add('cycler')
-  if (stats.rustHpKilled >= 1_000_000) result.add('rustSlayer')
-  if (calculator(ctx.factory, ctx.productionWindow)) result.add('calculator')
-  if (stats.bankruptAt > 0 && ctx.now - stats.bankruptAt <= 3600 && totalMaterials(ctx.factory) >= 100_000) result.add('bankrupt')
+  if (stats.builtMine && !isOwned('firstMine')) result.add('firstMine')
+  if (stats.fullLoadSeconds >= 600 && !isOwned('fullLoad')) result.add('fullLoad')
+  if (stats.zeroLoss && !isOwned('zeroLoss')) result.add('zeroLoss')
+  if (stats.minimalLaunch && !isOwned('minimal')) result.add('minimal')
+  if (!isOwned('collector') && hasAllMaterials(ctx.factory)) result.add('collector')
+  if (stats.powerOut && !isOwned('powerOut')) result.add('powerOut')
+  if (stats.salvagedWreck >= 1000 && !isOwned('salvager')) result.add('salvager')
+  if (!isOwned('miner') && ctx.outposts.length >= 5 && ctx.outposts.every(o => o.mineSlots > 0)) {
+    result.add('miner')
+  }
+  if (ctx.launchCount >= 12 && !isOwned('cycler')) result.add('cycler')
+  if (stats.rustHpKilled >= 1_000_000 && !isOwned('rustSlayer')) result.add('rustSlayer')
+  if (!isOwned('calculator') && ctx.calculatorDue !== false && calculator(ctx.factory, ctx.productionWindow)) {
+    result.add('calculator')
+  }
+  if (!isOwned('bankrupt') && stats.bankruptAt > 0 && ctx.now - stats.bankruptAt <= 3600) {
+    if (totalMaterials(ctx.factory) >= 100_000) result.add('bankrupt')
+  }
   return result
 }
 

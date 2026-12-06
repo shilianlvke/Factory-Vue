@@ -95,7 +95,7 @@
   import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { EQUIPMENT_ICON, EQUIPMENT_IDS, EQUIPMENT_META, SUIT_GRID, SUIT_ICON } from '@/config/factory/equipment'
+  import { EQUIPMENT_ICON, EQUIPMENT_IDS, EQUIPMENT_META, SUIT_GRID, SUIT_ICON } from '@/content/gameContent'
   import { equipmentEffects, findFreePosition } from '@/logic/factory/equipment'
   import type { EquipmentId } from '@/types/factory'
 

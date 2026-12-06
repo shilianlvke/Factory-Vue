@@ -1,0 +1,649 @@
+[
+  {
+    "id": "ironOre",
+    "kind": "material",
+    "name": "铁矿石",
+    "nameKey": "item.ironOre",
+    "tier": "T0",
+    "raw": true,
+    "mineable": true,
+    "icon": "ironOre"
+  },
+  {
+    "id": "copperOre",
+    "kind": "material",
+    "name": "铜矿石",
+    "nameKey": "item.copperOre",
+    "tier": "T0",
+    "raw": true,
+    "mineable": true,
+    "icon": "copperOre"
+  },
+  {
+    "id": "coal",
+    "kind": "material",
+    "name": "煤",
+    "nameKey": "item.coal",
+    "tier": "T0",
+    "raw": true,
+    "mineable": true,
+    "icon": "coal"
+  },
+  {
+    "id": "stone",
+    "kind": "material",
+    "name": "石矿",
+    "nameKey": "item.stone",
+    "tier": "T0",
+    "raw": true,
+    "mineable": true,
+    "icon": "stone"
+  },
+  {
+    "id": "crudeOil",
+    "kind": "material",
+    "name": "原油",
+    "nameKey": "item.crudeOil",
+    "tier": "T0",
+    "fluid": true,
+    "raw": true,
+    "icon": "crudeOil"
+  },
+  {
+    "id": "water",
+    "kind": "material",
+    "name": "水",
+    "nameKey": "item.water",
+    "tier": "T0",
+    "fluid": true,
+    "raw": true,
+    "icon": "water"
+  },
+  {
+    "id": "ironPlate",
+    "kind": "material",
+    "name": "铁板",
+    "nameKey": "item.ironPlate",
+    "tier": "T1",
+    "icon": "ironPlate"
+  },
+  {
+    "id": "copperPlate",
+    "kind": "material",
+    "name": "铜板",
+    "nameKey": "item.copperPlate",
+    "tier": "T1",
+    "icon": "copperPlate"
+  },
+  {
+    "id": "steel",
+    "kind": "material",
+    "name": "钢材",
+    "nameKey": "item.steel",
+    "tier": "T1",
+    "icon": "steel"
+  },
+  {
+    "id": "stoneBrick",
+    "kind": "material",
+    "name": "石砖",
+    "nameKey": "item.stoneBrick",
+    "tier": "T1",
+    "icon": "stoneBrick"
+  },
+  {
+    "id": "solidFuel",
+    "kind": "material",
+    "name": "固体燃料",
+    "nameKey": "item.solidFuel",
+    "tier": "T1",
+    "icon": "solidFuel"
+  },
+  {
+    "id": "ironGear",
+    "kind": "material",
+    "name": "铁齿轮",
+    "nameKey": "item.ironGear",
+    "tier": "T2",
+    "icon": "ironGear"
+  },
+  {
+    "id": "copperCable",
+    "kind": "material",
+    "name": "铜线",
+    "nameKey": "item.copperCable",
+    "tier": "T2",
+    "icon": "copperCable"
+  },
+  {
+    "id": "circuit",
+    "kind": "material",
+    "name": "电路板",
+    "nameKey": "item.circuit",
+    "tier": "T2",
+    "icon": "circuit"
+  },
+  {
+    "id": "pipe",
+    "kind": "material",
+    "name": "管道",
+    "nameKey": "item.pipe",
+    "tier": "T2",
+    "icon": "pipe"
+  },
+  {
+    "id": "ironStick",
+    "kind": "material",
+    "name": "铁棍",
+    "nameKey": "item.ironStick",
+    "tier": "T2",
+    "icon": "ironStick"
+  },
+  {
+    "id": "petroleumGas",
+    "kind": "material",
+    "name": "石油气",
+    "nameKey": "item.petroleumGas",
+    "tier": "T3",
+    "fluid": true,
+    "icon": "petroleumGas"
+  },
+  {
+    "id": "heavyOil",
+    "kind": "material",
+    "name": "重油",
+    "nameKey": "item.heavyOil",
+    "tier": "T3",
+    "fluid": true,
+    "icon": "heavyOil"
+  },
+  {
+    "id": "lightOil",
+    "kind": "material",
+    "name": "轻油",
+    "nameKey": "item.lightOil",
+    "tier": "T3",
+    "fluid": true,
+    "icon": "lightOil"
+  },
+  {
+    "id": "plastic",
+    "kind": "material",
+    "name": "塑料",
+    "nameKey": "item.plastic",
+    "tier": "T3",
+    "icon": "plastic"
+  },
+  {
+    "id": "sulfur",
+    "kind": "material",
+    "name": "硫磺",
+    "nameKey": "item.sulfur",
+    "tier": "T3",
+    "icon": "sulfur"
+  },
+  {
+    "id": "sulfuricAcid",
+    "kind": "material",
+    "name": "硫酸",
+    "nameKey": "item.sulfuricAcid",
+    "tier": "T3",
+    "fluid": true,
+    "icon": "sulfuricAcid"
+  },
+  {
+    "id": "advancedCircuit",
+    "kind": "material",
+    "name": "高级电路",
+    "nameKey": "item.advancedCircuit",
+    "tier": "T3",
+    "icon": "advancedCircuit"
+  },
+  {
+    "id": "processingUnit",
+    "kind": "material",
+    "name": "处理单元",
+    "nameKey": "item.processingUnit",
+    "tier": "T3",
+    "icon": "processingUnit"
+  },
+  {
+    "id": "engineUnit",
+    "kind": "material",
+    "name": "引擎单元",
+    "nameKey": "item.engineUnit",
+    "tier": "T3",
+    "icon": "engineUnit"
+  },
+  {
+    "id": "electricEngine",
+    "kind": "material",
+    "name": "电引擎单元",
+    "nameKey": "item.electricEngine",
+    "tier": "T3",
+    "icon": "electricEngine"
+  },
+  {
+    "id": "battery",
+    "kind": "material",
+    "name": "电池",
+    "nameKey": "item.battery",
+    "tier": "T3",
+    "icon": "battery"
+  },
+  {
+    "id": "explosives",
+    "kind": "material",
+    "name": "爆炸物",
+    "nameKey": "item.explosives",
+    "tier": "T3",
+    "icon": "explosives"
+  },
+  {
+    "id": "lubricant",
+    "kind": "material",
+    "name": "润滑油",
+    "nameKey": "item.lubricant",
+    "tier": "T3",
+    "fluid": true,
+    "icon": "lubricant"
+  },
+  {
+    "id": "speedModule",
+    "kind": "material",
+    "name": "速度模块",
+    "nameKey": "item.speedModule",
+    "tier": "T4",
+    "icon": "speedModule"
+  },
+  {
+    "id": "productivityModule",
+    "kind": "material",
+    "name": "产能模块",
+    "nameKey": "item.productivityModule",
+    "tier": "T4",
+    "icon": "productivityModule"
+  },
+  {
+    "id": "efficiencyModule",
+    "kind": "material",
+    "name": "效率模块",
+    "nameKey": "item.efficiencyModule",
+    "tier": "T4",
+    "icon": "efficiencyModule"
+  },
+  {
+    "id": "lowDensityStructure",
+    "kind": "material",
+    "name": "低密度结构",
+    "nameKey": "item.lowDensityStructure",
+    "tier": "T5",
+    "icon": "lowDensityStructure"
+  },
+  {
+    "id": "rocketFuel",
+    "kind": "material",
+    "name": "火箭燃料",
+    "nameKey": "item.rocketFuel",
+    "tier": "T5",
+    "icon": "rocketFuel"
+  },
+  {
+    "id": "rocketControlUnit",
+    "kind": "material",
+    "name": "火箭控制单元",
+    "nameKey": "item.rocketControlUnit",
+    "tier": "T5",
+    "icon": "rocketControlUnit"
+  },
+  {
+    "id": "rocketPart",
+    "kind": "material",
+    "name": "火箭部件",
+    "nameKey": "item.rocketPart",
+    "tier": "T5",
+    "icon": "rocketPart"
+  },
+  {
+    "id": "solarPanel",
+    "kind": "material",
+    "name": "太阳能板",
+    "nameKey": "item.solarPanel",
+    "tier": "T5",
+    "icon": "solarPanel"
+  },
+  {
+    "id": "accumulator",
+    "kind": "material",
+    "name": "蓄电器",
+    "nameKey": "item.accumulator",
+    "tier": "T5",
+    "icon": "accumulator"
+  },
+  {
+    "id": "nuclearFuelCell",
+    "kind": "material",
+    "name": "核燃料棒",
+    "nameKey": "item.nuclearFuelCell",
+    "tier": "T5",
+    "icon": "nuclearFuelCell"
+  },
+  {
+    "id": "depletedNuclearFuelCell",
+    "kind": "material",
+    "name": "乏核燃料棒",
+    "nameKey": "item.depletedNuclearFuelCell",
+    "tier": "T6",
+    "icon": "depletedNuclearFuelCell"
+  },
+  {
+    "id": "uraniumOre",
+    "kind": "material",
+    "name": "铀矿石",
+    "nameKey": "item.uraniumOre",
+    "tier": "T6",
+    "raw": true,
+    "mineable": true,
+    "icon": "uraniumOre"
+  },
+  {
+    "id": "uranium238",
+    "kind": "material",
+    "name": "铀-238",
+    "nameKey": "item.uranium238",
+    "tier": "T6",
+    "icon": "uranium238"
+  },
+  {
+    "id": "uranium235",
+    "kind": "material",
+    "name": "铀-235",
+    "nameKey": "item.uranium235",
+    "tier": "T6",
+    "icon": "uranium235"
+  },
+  {
+    "id": "automationPack",
+    "kind": "material",
+    "name": "自动化包",
+    "nameKey": "item.automationPack",
+    "tier": "T7",
+    "icon": "automationPack"
+  },
+  {
+    "id": "logisticPack",
+    "kind": "material",
+    "name": "物流包",
+    "nameKey": "item.logisticPack",
+    "tier": "T7",
+    "icon": "logisticPack"
+  },
+  {
+    "id": "chemicalPack",
+    "kind": "material",
+    "name": "化工包",
+    "nameKey": "item.chemicalPack",
+    "tier": "T7",
+    "icon": "chemicalPack"
+  },
+  {
+    "id": "militaryPack",
+    "kind": "material",
+    "name": "军事包",
+    "nameKey": "item.militaryPack",
+    "tier": "T7",
+    "icon": "militaryPack"
+  },
+  {
+    "id": "productionPack",
+    "kind": "material",
+    "name": "生产包",
+    "nameKey": "item.productionPack",
+    "tier": "T7",
+    "icon": "productionPack"
+  },
+  {
+    "id": "utilityPack",
+    "kind": "material",
+    "name": "效能包",
+    "nameKey": "item.utilityPack",
+    "tier": "T7",
+    "icon": "utilityPack"
+  },
+  {
+    "id": "magazine",
+    "kind": "material",
+    "name": "机枪弹匣",
+    "nameKey": "item.magazine",
+    "tier": "T8",
+    "icon": "magazine"
+  },
+  {
+    "id": "piercingMagazine",
+    "kind": "material",
+    "name": "穿甲弹匣",
+    "nameKey": "item.piercingMagazine",
+    "tier": "T8",
+    "icon": "piercingMagazine"
+  },
+  {
+    "id": "artilleryShell",
+    "kind": "material",
+    "name": "炮弹",
+    "nameKey": "item.artilleryShell",
+    "tier": "T8",
+    "icon": "artilleryShell"
+  },
+  {
+    "id": "wallSegment",
+    "kind": "material",
+    "name": "城墙段",
+    "nameKey": "item.wallSegment",
+    "tier": "T8",
+    "icon": "wallSegment"
+  },
+  {
+    "id": "hullFrame",
+    "kind": "material",
+    "name": "舰体框架",
+    "nameKey": "item.hullFrame",
+    "tier": "T9",
+    "icon": "hullFrame"
+  },
+  {
+    "id": "thrusterAssembly",
+    "kind": "material",
+    "name": "推进器组件",
+    "nameKey": "item.thrusterAssembly",
+    "tier": "T9",
+    "icon": "thrusterAssembly"
+  },
+  {
+    "id": "weaponAssembly",
+    "kind": "material",
+    "name": "武器组件",
+    "nameKey": "item.weaponAssembly",
+    "tier": "T9",
+    "icon": "weaponAssembly"
+  },
+  {
+    "id": "shieldAssembly",
+    "kind": "material",
+    "name": "护盾组件",
+    "nameKey": "item.shieldAssembly",
+    "tier": "T9",
+    "icon": "shieldAssembly"
+  },
+  {
+    "id": "rustAlloy",
+    "kind": "material",
+    "name": "锈蚀合金",
+    "nameKey": "item.rustAlloy",
+    "tier": "T10",
+    "drop": true,
+    "icon": "rustAlloy"
+  },
+  {
+    "id": "neuralCord",
+    "kind": "material",
+    "name": "神经索",
+    "nameKey": "item.neuralCord",
+    "tier": "T10",
+    "drop": true,
+    "icon": "neuralCord"
+  },
+  {
+    "id": "damagedBlueprint",
+    "kind": "material",
+    "name": "破损蓝图",
+    "nameKey": "item.damagedBlueprint",
+    "tier": "T10",
+    "drop": true,
+    "icon": "damagedBlueprint"
+  },
+  {
+    "id": "cycleShard",
+    "kind": "material",
+    "name": "循环残片",
+    "nameKey": "item.cycleShard",
+    "tier": "T10",
+    "drop": true,
+    "icon": "cycleShard"
+  },
+  {
+    "id": "rustCore",
+    "kind": "material",
+    "name": "锈群核心",
+    "nameKey": "item.rustCore",
+    "tier": "T10",
+    "drop": true,
+    "icon": "rustCore"
+  },
+  {
+    "id": "rustWreck",
+    "kind": "material",
+    "name": "锈群残骸",
+    "nameKey": "item.rustWreck",
+    "tier": "T10",
+    "drop": true,
+    "icon": "rustWreck"
+  },
+  {
+    "id": "seedPod",
+    "kind": "payload",
+    "name": "种子舱",
+    "nameKey": "item.seedPod",
+    "icon": "seedPod"
+  },
+  {
+    "id": "dataCore",
+    "kind": "payload",
+    "name": "数据核心",
+    "nameKey": "item.dataCore",
+    "icon": "dataCore"
+  },
+  {
+    "id": "industrialSeed",
+    "kind": "payload",
+    "name": "工业种子",
+    "nameKey": "item.industrialSeed",
+    "icon": "industrialSeed"
+  },
+  {
+    "id": "cargoPod",
+    "kind": "payload",
+    "name": "物资舱",
+    "nameKey": "item.cargoPod",
+    "icon": "cargoPod"
+  },
+  {
+    "id": "starChart",
+    "kind": "payload",
+    "name": "星图阵列",
+    "nameKey": "item.starChart",
+    "icon": "starChart"
+  },
+  {
+    "id": "personalSolar",
+    "kind": "equipment",
+    "name": "太阳能板（个人）",
+    "nameKey": "item.personalSolar",
+    "description": "个人发电 +30 kW",
+    "width": 1,
+    "height": 1,
+    "power": 30,
+    "icon": "portableSolarPanel"
+  },
+  {
+    "id": "personalBattery",
+    "kind": "equipment",
+    "name": "电池（个人）",
+    "nameKey": "item.personalBattery",
+    "description": "个人储能 50 MJ",
+    "width": 1,
+    "height": 2,
+    "power": 0,
+    "storage": 50,
+    "icon": "personalBattery"
+  },
+  {
+    "id": "exoskeleton",
+    "kind": "equipment",
+    "name": "外骨骼",
+    "nameKey": "item.exoskeleton",
+    "description": "全部生产槽位速度 +5%",
+    "width": 2,
+    "height": 2,
+    "power": -20,
+    "icon": "exoskeleton"
+  },
+  {
+    "id": "personalRobot",
+    "kind": "equipment",
+    "name": "个人机器人",
+    "nameKey": "item.personalRobot",
+    "description": "全部建筑模块槽位 +1",
+    "width": 3,
+    "height": 3,
+    "power": -50,
+    "icon": "personalRobot"
+  },
+  {
+    "id": "portableReactor",
+    "kind": "equipment",
+    "name": "便携核反应堆",
+    "nameKey": "item.portableReactor",
+    "description": "个人发电 +750 kW",
+    "width": 3,
+    "height": 3,
+    "power": 750,
+    "icon": "portableFissionReactor"
+  },
+  {
+    "id": "basic",
+    "kind": "suit",
+    "name": "基础工程服",
+    "nameKey": "item.basic",
+    "width": 5,
+    "height": 5,
+    "icon": "basicSuit"
+  },
+  {
+    "id": "reinforced",
+    "kind": "suit",
+    "name": "强化工程服",
+    "nameKey": "item.reinforced",
+    "width": 7,
+    "height": 7,
+    "icon": "reinforcedSuit"
+  },
+  {
+    "id": "modular",
+    "kind": "suit",
+    "name": "模块化工程服",
+    "nameKey": "item.modular",
+    "width": 10,
+    "height": 10,
+    "icon": "modularSuit"
+  }
+]

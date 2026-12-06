@@ -310,8 +310,8 @@
   }
 
   .app-evt-n {
-    font-size: 9px;
-    opacity: 0.72;
+    font-size: 10px;
+    color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
 
@@ -454,7 +454,7 @@
     margin-top: 1px;
     padding: 0 5px;
     border-radius: 4px;
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 650;
     line-height: 16px;
   }
@@ -573,3 +573,4 @@
     font-size: var(--fs-12);
   }
 </style>
+

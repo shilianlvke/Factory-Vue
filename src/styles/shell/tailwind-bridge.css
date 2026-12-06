@@ -1,5 +1,6 @@
 /* 把 AnyGui 令牌桥接给仍在使用 Tailwind/shadcn 语义变量的内容组件。
-   优先级高于 style.css 的 :root 与 .dark，保证 AG 成为唯一视觉源。 */
+   `--accent` 是 AnyGui 的品牌基色，不能被 shadcn 的 hover/selected 语义占用；
+   Tailwind 的 accent 工具类通过 `--color-accent` 单独指向柔和强调色，避免循环引用。 */
 
 html:root {
   --radius: var(--r-card);
@@ -15,10 +16,9 @@ html:root {
   --secondary-foreground: var(--text-1);
   --muted: var(--surface-3);
   --muted-foreground: var(--text-2);
-  --accent: var(--accent-soft);
   --accent-foreground: var(--accent-ink);
   --destructive: var(--danger);
-  --destructive-foreground: #ffffff;
+  --destructive-foreground: var(--on-danger);
   --border: var(--line);
   --input: var(--line);
   --ring: var(--focus);
@@ -30,6 +30,10 @@ html:root {
   --sidebar-accent-foreground: var(--text-1);
   --sidebar-border: var(--line);
   --sidebar-ring: var(--focus);
+  /* Tailwind v4 的非 inline 颜色工具类读取 --color-*；accent 单独使用柔和底。 */
+  --color-accent: var(--accent-soft);
+  --color-accent-foreground: var(--accent-ink);
+  --color-destructive-foreground: var(--on-danger);
 }
 
 html:root body {

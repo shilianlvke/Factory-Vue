@@ -17,6 +17,8 @@ import { useUniverseStore } from './universeStore'
 import { OnlineClient } from '@/net/onlineClient'
 import type { NetStatus } from '@/net/onlineClient'
 import { applyPatch, applySnapshot } from '@/net/apply'
+import { markFactoryRaw } from '@/services/factoryState'
+import { bumpFactoryRevision } from './factoryStore'
 import { setOnlineTransport } from '@/core/runtime'
 import { enterGameSession, leaveGameSession } from '@/core/gameSession'
 import type { EngineEvent } from '@/core/types'
@@ -360,6 +362,12 @@ export const useNetStore = defineStore('net', {
       client?.setPaused(false)
     },
 
+    /** 告诉服务端当前打开的建筑；只为这座建筑下发槽位 progress */
+    setFocusBuilding(buildingId?: string): void {
+      if (!this.enabled) return
+      client?.setFocus(buildingId)
+    },
+
     /** 断开连接（可选择恢复单机存档并刷新页面） */
     disconnect(options: { restoreLocal?: boolean } = {}): void {
       const { restoreLocal = false } = options
@@ -424,9 +432,10 @@ export const useNetStore = defineStore('net', {
 
       const { currentPlanetId } = applySnapshot(target, message.snapshot)
       Object.assign(gameStore.player, carryOver)
-      const account = gameStore.player.factory
+      const account = markFactoryRaw(gameStore)
       resetOnlinePowerHistory(account)
       if (account.factory.powerStats) recordOnlinePower(account, message.snapshot.serverTime / 1000, account.factory.powerStats)
+      bumpFactoryRevision()
 
       gameStore.currentPlanetId = currentPlanetId
       this.playerId = message.playerId
@@ -466,11 +475,12 @@ export const useNetStore = defineStore('net', {
 
       const { currentPlanetId } = applySnapshot(target, message.snapshot)
       Object.assign(gameStore.player, carryOver)
-      const account = gameStore.player.factory
+      const account = markFactoryRaw(gameStore)
       resetOnlinePowerHistory(account)
       if (account.factory.powerStats) {
         recordOnlinePower(account, message.serverTime / 1000, account.factory.powerStats)
       }
+      bumpFactoryRevision()
 
       gameStore.currentPlanetId = currentPlanetId
       this.players = message.snapshot.players
@@ -488,10 +498,11 @@ export const useNetStore = defineStore('net', {
       }
 
       const { currentPlanetId } = applyPatch(target, message, gameStore.currentPlanetId)
-      const account = gameStore.player.factory
+      const account = markFactoryRaw(gameStore)
       if (account.factory.powerStats && message.factory) {
         recordOnlinePower(account, message.serverTime / 1000, account.factory.powerStats)
       }
+      bumpFactoryRevision()
       if (currentPlanetId) {
         gameStore.currentPlanetId = currentPlanetId
       }

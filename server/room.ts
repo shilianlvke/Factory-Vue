@@ -21,16 +21,17 @@ import { getWorldLayout } from '@/core/galaxyContext'
 import { getPlanetProfile } from '@/logic/galaxyGen'
 import { applyCommand } from '@/core/commands'
 import type { GameCommand } from '@/core/commands'
-import { buildPatch, buildSnapshot, createPatchState, seedPatchState } from '@/core/protocol'
-import type { PatchState, ServerMessage, VisibilityMode, WorldSnapshot } from '@/core/protocol'
+import { buildPatch, buildSnapshot, collectPlayerProfiles, createPatchState, seedPatchState } from '@/core/protocol'
+import type { PatchShared, PatchState, ServerMessage, VisibilityMode, WorldSnapshot } from '@/core/protocol'
 import { createTranslator } from '@/core/i18n'
 import * as gameLogic from '@/logic/gameLogic'
 import * as planetLogic from '@/logic/planetLogic'
 import { generatePlanetName } from '@/logic/nameGenerator'
 import { createToken, hashPassword, verifyPassword } from './auth'
 import { createGlobalMarketState, syncGlobalMarketMirror, tickGlobalMarket } from '@/logic/factory/globalMarket'
-import { tickFactoryAccount } from '@/logic/factory/account'
-import { DISCONNECT_FREEZE_SECONDS } from '@/config/factory/balance'
+import { tickFactoryAccountAsync } from '@/logic/factory/account'
+import { DISCONNECT_FREEZE_SECONDS, OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
+import { getActivePlugins } from '@/plugins/active'
 import type { Account, ServerState } from './state'
 
 /** 与具体 WebSocket 实现解耦的连接抽象 */
@@ -50,6 +51,8 @@ export interface Session {
   budgetResetAt: number
   /** 主菜单/登录页暂停接收增量补丁，恢复时改发全量快照 */
   paused: boolean
+  /** 当前打开的建筑；只为它下发槽位 progress */
+  focusBuildingId?: string
 }
 
 export interface JoinInput {
@@ -101,6 +104,11 @@ export class Room {
 
   private lastTickAt = Date.now()
   private tick = 0
+  /** 启动期离线补算的秒数与基准时间；由 settleServerRestart 消费。 */
+  private restartAt = Date.now()
+  private pendingRestartSeconds = 0
+  /** 上一次 tick 使用的插件模拟哈希；运行期插件失败会改变它。 */
+  private pluginSimHash = ''
   /** 内置满级账号是否已检查 */
   private ticking = false
   private dirty = true
@@ -146,18 +154,27 @@ export class Room {
     }
     syncGlobalMarketMirror(this.world)
 
-    // 服务端停机期间最多补算 3 分钟；超过宽限后冻结，不再追平离线时长
-    const elapsedMs = Math.min(Math.max(0, Date.now() - (state.lastTickAt ?? Date.now())), DISCONNECT_FREEZE_SECONDS * 1_000)
-    if (elapsedMs >= 60_000) {
-      const seconds = Math.floor(elapsedMs / 1000)
-      for (const player of players) {
-        tickFactoryAccount(player.factory, seconds)
-        this.dirtyPlayers.add(player.id)
-      }
-      console.log(`[offline] 服务端停机 ${Math.floor(seconds / 60)} 分钟，已补算冻结宽限内的产出`)
-    }
-    state.lastTickAt = Date.now()
+    // 服务端停机期间最多补算 3 分钟；超过宽限后冻结，不再追平离线时长。
+    // 补算必须走异步插件路径，因此拆到 settleServerRestart()，由 startServer 在监听前 await。
+    const restartAt = Date.now()
+    const elapsedMs = Math.min(Math.max(0, restartAt - (state.lastTickAt ?? restartAt)), OFFLINE_SETTLE_MAX_SECONDS * 1_000)
+    this.restartAt = restartAt
+    this.pendingRestartSeconds = elapsedMs >= 60_000 ? Math.floor(elapsedMs / 1000) : 0
+    state.lastTickAt = restartAt
     syncGlobalMarketMirror(this.world)
+  }
+
+  /** 启动期离线补算：必须在监听端口前调用，确保首个 tick/首个玩家加入前世界已追平。 */
+  async settleServerRestart(): Promise<void> {
+    if (this.pendingRestartSeconds <= 0) return
+    const seconds = this.pendingRestartSeconds
+    this.pendingRestartSeconds = 0
+    for (const player of Object.values(this.state.players)) {
+      await tickFactoryAccountAsync(player.factory, seconds)
+      player.lastSimulatedAt = this.restartAt
+      this.dirtyPlayers.add(player.id)
+    }
+    console.log(`[offline] 服务端停机 ${Math.floor(seconds / 60)} 分钟，已补算冻结宽限内的产出`)
   }
 
   /* ------------------------------- 基础信息 ------------------------------- */
@@ -430,12 +447,15 @@ export class Room {
     // 旧存档登录时按当前战役版本迁移，新增章节不会被旧进度跳过
     this.syncPlayers()
 
-    // 同一玩家重连：踢掉旧连接
+    // 同一玩家重连：先摘掉旧会话再关闭，避免 close 同步触发 leave 把 lastSeenAt 刷新成现在
     const existing = this.sessions.get(player.id)
     if (existing) {
-      existing.connection.close('replaced')
       this.sessions.delete(player.id)
+      existing.connection.close('replaced')
     }
+
+    // 冻结期间没有跑 tick，重连时按 180 秒上限一次性补算（最多一次加入耗时）
+    await this.settleOffline(player)
 
     const session: Session = {
       playerId: player.id,
@@ -581,7 +601,8 @@ export class Room {
    * （NPC 行为需要一个「当前玩家」视角，取轮转到的玩家）。
    */
   /**
-   * 断线宽限：在线玩家正常 tick；离线玩家只继续 3 分钟，之后冻结所有工厂/资源更新。
+   * 断线宽限：在线玩家正常 tick；离线玩家只继续 30 秒，之后冻结。
+   * 冻结期间不跑 CPU，重连时用 settleOffline 按 180 秒上限补算。
    */
   private shouldTickPlayer(player: Player, now: number): boolean {
     if (this.sessions.has(player.id)) return true
@@ -589,11 +610,47 @@ export class Room {
     return now - lastSeen <= DISCONNECT_FREEZE_SECONDS * 1000
   }
 
+  /**
+   * 重连懒结算：只补“冻结后没有实际 tick 的部分”，并按 180 秒总上限封顶。
+   * 这样 30 秒冻结只省 CPU，不会让玩家凭空损失产出。
+   */
+  private async settleOffline(player: Player): Promise<void> {
+    const now = Date.now()
+    const lastSeen = player.lastSeenAt ?? now
+    const total = Math.min(Math.max(0, (now - lastSeen) / 1000), OFFLINE_SETTLE_MAX_SECONDS)
+    const simulated = Math.max(0, ((player.lastSimulatedAt ?? lastSeen) - lastSeen) / 1000)
+    const owed = Math.max(0, Math.floor(total - simulated))
+    if (owed > 0) {
+      await tickFactoryAccountAsync(player.factory, owed)
+      this.dirtyPlayers.add(player.id)
+    }
+    player.lastSimulatedAt = now
+  }
+
+  /**
+   * 插件运行期失败后 simHash 会变化。在线客户端不能继续用旧的插件集合
+   * 接收权威快照，否则 UI/预测和实际模拟会分叉；这里直接断开让它们重新握手。
+   */
+  private checkPluginHash(): void {
+    const next = getActivePlugins()?.simHash ?? ''
+    if (!this.pluginSimHash) {
+      this.pluginSimHash = next
+      return
+    }
+    if (next === this.pluginSimHash) return
+    this.pluginSimHash = next
+    for (const session of [...this.sessions.values()]) {
+      session.connection.close('plugin state changed')
+    }
+  }
+
   async tickOnce(now: number = Date.now()): Promise<void> {
     if (this.ticking) return
     this.ticking = true
+    const startedAt = Date.now()
 
     try {
+      this.checkPluginHash()
       // 先把排队的命令结算掉（此时不会与 tick 阶段交错）
       this.flushCommands(now)
 
@@ -621,6 +678,7 @@ export class Room {
           this.world.player = player
           this.world.locale = this.localeOf(player.id)
           await tickPlayerPhase(this.world, this.ctxFor(player, this.localeOf(player.id)), now, delta)
+          player.lastSimulatedAt = now
           this.dirtyPlayers.add(player.id)
         }
 
@@ -650,6 +708,10 @@ export class Room {
       this.dirty = true
     } finally {
       this.ticking = false
+      const cost = Date.now() - startedAt
+      if (cost >= 200 && this.tick % 30 === 0) {
+        console.warn(`[room] tick 耗时 ${cost}ms，在线 ${this.sessions.size} 人，玩家 ${Object.keys(this.state.players).length} 人`)
+      }
     }
   }
 
@@ -677,6 +739,13 @@ export class Room {
     if (!session) return
     session.paused = true
     session.events.length = 0
+  }
+
+  /** 客户端切换当前查看的建筑；只影响 progress 下发范围 */
+  setFocus(playerId: string, buildingId?: string): void {
+    const session = this.sessions.get(playerId)
+    if (!session) return
+    session.focusBuildingId = buildingId && buildingId.length <= 128 ? buildingId : undefined
   }
 
   /**
@@ -709,6 +778,16 @@ export class Room {
 
   /** 给所有在线玩家下发增量补丁 */
   broadcast(now: number): void {
+    if (this.sessions.size === 0) return
+    const onlinePlayerIds = [...this.sessions.keys()]
+    // 玩家档案（含排行榜分数）与连接无关，每 tick 只算一次；
+    // 否则每个连接都会重复遍历全部玩家并做 62 材料窗口统计。
+    const shared: PatchShared = {
+      profiles: collectPlayerProfiles(this.world, onlinePlayerIds),
+      profilesJson: ''
+    }
+    shared.profilesJson = JSON.stringify(shared.profiles)
+
     for (const session of this.sessions.values()) {
       if (session.paused) continue
       const player = this.state.players[session.playerId]
@@ -719,8 +798,10 @@ export class Room {
         tick: this.tick,
         now,
         visibility: this.options.visibility,
-        onlinePlayerIds: [...this.sessions.keys()],
-        events
+        onlinePlayerIds,
+        events,
+        focusBuildingId: session.focusBuildingId,
+        shared
       })
 
       if (Room.isEmptyPatch(patch)) continue

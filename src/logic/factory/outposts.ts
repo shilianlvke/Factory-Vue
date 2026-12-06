@@ -1,6 +1,6 @@
 import type { MaterialId } from '@/types/factory'
-import { MINEABLE } from '@/config/factory/materials'
-import { MAX_OUTPOSTS, MINE_YIELD_PER_SLOT, ORE_PRESETS, TRANSPORT_SPEED } from '@/config/factory/balance'
+import { MINEABLE } from '@/content/gameContent'
+import { MAX_OUTPOSTS, MINE_YIELD_PER_SLOT, ORE_PRESETS, TRANSPORT_SPEED } from '@/content/gameContent'
 import type { OrePresetKey } from './waves'
 
 export interface Outpost {

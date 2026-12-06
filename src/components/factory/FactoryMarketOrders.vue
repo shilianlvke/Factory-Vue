@@ -13,7 +13,7 @@
             @click="activeList = tab.id"
           >
             {{ tab.label }}
-            <Badge variant="outline" class="ml-1 text-[9px]">{{ tab.count }}</Badge>
+            <Badge variant="outline" class="ml-1 text-[10px]">{{ tab.count }}</Badge>
           </Button>
         </div>
       </div>
@@ -29,8 +29,8 @@
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 text-xs">
                 <span class="truncate font-medium">{{ MATERIALS[o.material].name }}</span>
-                <Badge :variant="o.side === 'buy' ? 'secondary' : 'outline'" class="text-[9px]">{{ o.side === 'buy' ? '买' : '卖' }}</Badge>
-                <Badge v-if="o.mine" variant="outline" class="text-[9px]">我的</Badge>
+                <Badge :variant="o.side === 'buy' ? 'secondary' : 'outline'" class="text-[10px]">{{ o.side === 'buy' ? '买' : '卖' }}</Badge>
+                <Badge v-if="o.mine" variant="outline" class="text-[10px]">我的</Badge>
               </div>
               <div class="text-[10px] tabular-nums text-muted-foreground">{{ o.price }} 星币 × {{ formatNumber(o.amount) }} · {{ o.ownerName }}</div>
             </div>
@@ -48,7 +48,7 @@
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 text-xs">
                 <span class="truncate font-medium">{{ MATERIALS[o.material].name }}</span>
-                <Badge :variant="o.side === 'buy' ? 'secondary' : 'outline'" class="text-[9px]">{{ o.side === 'buy' ? '买' : '卖' }}</Badge>
+                <Badge :variant="o.side === 'buy' ? 'secondary' : 'outline'" class="text-[10px]">{{ o.side === 'buy' ? '买' : '卖' }}</Badge>
               </div>
               <div class="text-[10px] tabular-nums text-muted-foreground">{{ o.price }} 星币 × {{ formatNumber(o.amount) }} · {{ leftText(o) }}</div>
             </div>
@@ -83,7 +83,7 @@
           暂无失败或过期通知
         </div>
         <div v-else class="grid gap-1.5">
-          <div v-for="notice in notices" :key="notice.id" class="rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+          <div v-for="notice in notices" :key="notice.id" class="rounded-md border border-[var(--warn)]/30 bg-[var(--warn)]/5 px-2 py-1.5 text-[11px] text-[var(--warn)]">
             {{ notice.text }}
           </div>
         </div>
@@ -100,7 +100,7 @@
   import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { MATERIALS } from '@/config/factory/materials'
+  import { MATERIALS } from '@/content/gameContent'
   import type { MarketOrder } from '@/logic/factory/market'
 
   const store = useFactoryStore()

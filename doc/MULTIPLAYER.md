@@ -169,7 +169,7 @@ data/
 | `ADMIN_PORT` | `25123` | 后台管理端口 |
 | `ADMIN_HOST` | `HOST` | 后台监听地址 |
 | `ADMIN_ENABLED` | 开启 | `0` 关闭后台 |
-| `ADMIN_PASSWORD` | 空 | 后台密码；空则读取 `data/admin.json` 或生成随机密码 |
+| `ADMIN_PASSWORD` | 空 | 后台密码；空则读取 `data/admin.json`，文件不存在时使用默认密码 `123456` |
 | `STATIC_DIR` | `docs` | 前端构建产物 |
 | `DATA_DIR` | `data` | 存档目录 |
 | `CONTENT_DIR` | `mods` | 内容包目录 |

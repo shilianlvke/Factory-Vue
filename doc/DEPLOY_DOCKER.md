@@ -113,7 +113,7 @@ volumes:
 FACTORIO_PORT=8080 FACTORY_ADMIN_PORT=8081 docker compose up -d
 ```
 
-后台默认地址：`http://<NAS IP>:25123/`。首次启动未设置 `FACTORY_ADMIN_PASSWORD` 时，随机密码会打印在容器日志：
+后台默认地址：`http://<NAS IP>:25123/`。首次启动未设置 `FACTORY_ADMIN_PASSWORD` 时，默认密码为 `123456`，也会打印在容器日志：
 
 ```bash
 docker compose logs noskyman | grep '后台初始密码'
@@ -125,7 +125,7 @@ docker compose logs noskyman | grep '后台初始密码'
 |---|---|---|
 | `PORT` | 25122 | 容器内游戏端口，需与端口映射右侧一致 |
 | `ADMIN_PORT` | 25123 | 容器内后台端口，需与端口映射右侧一致 |
-| `ADMIN_PASSWORD` | 空 | 后台密码（≥6 位）；空则读取 `data/admin.json` 或生成随机密码 |
+| `ADMIN_PASSWORD` | 空 | 后台密码（≥6 位）；空则读取 `data/admin.json`，文件不存在时使用默认密码 `123456` |
 | `ADMIN_ENABLED` | 开启 | `0` 关闭后台 |
 | `HOST` | 0.0.0.0 | 监听地址 |
 | `STATIC_DIR` | docs | 前端构建产物目录 |

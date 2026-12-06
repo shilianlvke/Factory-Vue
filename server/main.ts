@@ -27,7 +27,7 @@
  *   ADMIN_ENABLED=1       是否启动独立后台（默认 1）
  *   ADMIN_PORT=25123      后台管理端口（必须与游戏端口不同）
  *   ADMIN_HOST=0.0.0.0    后台监听地址
- *   ADMIN_PASSWORD=...    后台管理密码；缺省时首次启动生成随机密码并打印
+ *   ADMIN_PASSWORD=...    后台管理密码；缺省时首次启动使用默认密码 123456 并打印
  */
 import { networkInterfaces } from 'node:os'
 import { resolve } from 'node:path'
@@ -222,7 +222,7 @@ if (admin) {
   console.log(`后台管理:   http://${env.ADMIN_HOST && env.ADMIN_HOST !== '0.0.0.0' ? env.ADMIN_HOST : lanAddress()}:${admin.port}/`)
   if (admin.generatedPassword) {
     console.log(`后台初始密码: ${admin.generatedPassword}`)
-    console.log('（已写入 data/admin.json；请登录后立即修改，或用 ADMIN_PASSWORD 覆盖）')
+    console.log('（首次部署默认密码；已写入 data/admin.json，请登录后立即修改，或用 ADMIN_PASSWORD 覆盖）')
   }
 }
 console.log('=======================================')

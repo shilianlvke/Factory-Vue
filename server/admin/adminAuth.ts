@@ -1,7 +1,7 @@
 /**
  * 后台管理鉴权
  *
- * - 密码哈希落盘 data/admin.json；首次启动没有配置时生成随机密码并在控制台打印一次。
+ * - 密码哈希落盘 data/admin.json；首次启动没有配置时使用默认密码 123456 并在控制台打印一次。
  * - 登录成功发放 HttpOnly + SameSite=Strict 会话 Cookie，并返回 CSRF token。
  * - 会话保存在内存，进程重启后全部失效。
  */
@@ -27,6 +27,9 @@ interface AdminCredentialFile {
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000
 const MAX_LOGIN_ATTEMPTS = 5
 const LOGIN_WINDOW_MS = 60_000
+
+/** 首次部署且未配置 ADMIN_PASSWORD / data/admin.json 时使用的默认后台密码 */
+export const DEFAULT_ADMIN_PASSWORD = '123456'
 
 export const ADMIN_COOKIE = 'fv_admin'
 
@@ -55,8 +58,6 @@ const readCredential = (dataDir: string): AdminCredentialFile | null => {
   }
 }
 
-const randomPassword = (): string => randomBytes(9).toString('base64url')
-
 export class AdminAuth {
   private credential: AdminCredentialFile | null = null
   private readonly sessions = new Map<string, AdminSession>()
@@ -67,8 +68,8 @@ export class AdminAuth {
     this.dataDir = dataDir
   }
 
-  /** 初始化凭据；返回首次生成的明文密码（仅用于控制台提示一次） */
-  init(envPassword?: string): { generatedPassword?: string; source: 'env' | 'file' | 'generated' } {
+  /** 初始化凭据；返回首次使用的明文密码（仅用于控制台提示一次） */
+  init(envPassword?: string): { generatedPassword?: string; source: 'env' | 'file' | 'default' } {
     if (envPassword && envPassword.trim().length >= 6) {
       const password = envPassword.trim()
       const existing = this.credential ?? readCredential(this.dataDir)
@@ -84,9 +85,9 @@ export class AdminAuth {
       this.credential = existing
       return { source: 'file' }
     }
-    const generated = randomPassword()
+    const generated = DEFAULT_ADMIN_PASSWORD
     this.credential = writeCredential(this.dataDir, generated)
-    return { generatedPassword: generated, source: 'generated' }
+    return { generatedPassword: generated, source: 'default' }
   }
 
   private tooManyAttempts(address: string, now = Date.now()): boolean {

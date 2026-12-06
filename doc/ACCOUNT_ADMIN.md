@@ -302,7 +302,7 @@ ProfilePage 编辑
 - `ADMIN_ENABLED=0` 可关闭；
 - `ADMIN_PORT` 与游戏端口相同则跳过后台启动并打印错误；
 - 后台启动失败只影响后台，游戏服务继续运行；
-- 首次启动无 `data/admin.json` 且未设置 `ADMIN_PASSWORD` 时，生成随机密码并打印一次。
+- 首次启动无 `data/admin.json` 且未设置 `ADMIN_PASSWORD` 时，使用默认密码 `123456` 并打印一次；登录后请立即修改。
 
 ### 8.2 鉴权
 
@@ -362,7 +362,7 @@ data/backups/<backupId>/
 | `ADMIN_PORT` | `25123` | 后台端口 |
 | `ADMIN_HOST` | `HOST` | 后台监听地址 |
 | `ADMIN_ENABLED` | 开启 | `0` 关闭后台 |
-| `ADMIN_PASSWORD` | 空 | ≥6 位；优先级高于 `data/admin.json`。设置后每次启动都会把文件密码覆盖成该值；空则读取文件或生成随机密码 |
+| `ADMIN_PASSWORD` | 空 | ≥6 位；优先级高于 `data/admin.json`。设置后每次启动都会把文件密码覆盖成该值；空则读取文件，文件不存在时使用默认密码 `123456` |
 | `MAX_ACCOUNT` | `0` | 账号总数上限，0 = 不限 |
 | `GAME_SPEED` | `1` | 游戏倍速，0.1–100 |
 | `VISIBILITY` | `public` | `public` / `full` |
@@ -462,7 +462,7 @@ pnpm smoke:plugin-content
 2. 设置 → 个人资料：改昵称/头像/简介，保存后重新登录，资料仍在；
 3. 设置 → 账号管理：看到账号 ID、当前设备、设备数；修改密码后其它设备令牌失效；
 4. 另一浏览器用同昵称 + 密码登录：进入同一账号，旧设备收到 `device_replaced`；
-5. 后台 `http://localhost:25123`：用日志中的初始密码登录，修改公告/注册开关，刷新登录页可见；
+5. 后台 `http://localhost:25123`：用默认密码 `123456` 登录，修改公告/注册开关，刷新登录页可见；
 6. 后台在线存档：备份 → 重置 → 恢复，玩家数据恢复且在线玩家被踢下线；
 7. 后台模组：禁用示例插件，重启后 `/api/info` 的插件清单纯净；存档列表标记缺失模组。
 

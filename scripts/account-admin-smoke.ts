@@ -21,6 +21,7 @@ import { startServer } from '../server/app'
 import type { RunningServer } from '../server/app'
 import { startAdminServer } from '../server/admin/adminServer'
 import type { RunningAdminServer } from '../server/admin/adminServer'
+import { AdminAuth } from '../server/admin/adminAuth'
 import { parseState } from '../server/state'
 import { playerShardPath, saveWorld } from '../server/persist'
 
@@ -117,6 +118,25 @@ const connectPlayer = async (
 
 const main = async (): Promise<void> => {
   const dataDir = mkdtempSync(join(tmpdir(), 'factorio-account-'))
+  // 首次部署没有环境变量和 admin.json 时，默认密码必须是 123456，且落盘后再次启动沿用文件
+  {
+    const defaultAdminDir = mkdtempSync(join(tmpdir(), 'factorio-admin-default-'))
+    try {
+      const first = new AdminAuth(defaultAdminDir)
+      const initialized = first.init()
+      assert.equal(initialized.source, 'default')
+      assert.equal(initialized.generatedPassword, '123456')
+      assert.equal(first.login('123456', '127.0.0.1').ok, true)
+
+      const second = new AdminAuth(defaultAdminDir)
+      const reloaded = second.init()
+      assert.equal(reloaded.source, 'file')
+      assert.equal(reloaded.generatedPassword, undefined)
+      assert.equal(second.login('123456', '127.0.0.1').ok, true)
+    } finally {
+      rmSync(defaultAdminDir, { recursive: true, force: true })
+    }
+  }
   // v2 存档迁移：账号没有 tokens/profile/devices，读入后必须补全
   {
     const legacy = {

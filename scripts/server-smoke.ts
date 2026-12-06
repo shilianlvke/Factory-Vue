@@ -111,7 +111,8 @@ const connectAndJoin = async (
   token?: string,
   protocolVersion: number = PROTOCOL_VERSION,
   locale?: 'zh-CN',
-  password?: string
+  password?: string,
+  deviceId: string = `smoke-device-${name.toLowerCase()}`
 ): Promise<{ client: TestClient; playerId: string; token: string; snapshot: WorldSnapshot }> => {
   const client = new TestClient(`ws://127.0.0.1:${port}/ws`)
   await client.ready()
@@ -120,6 +121,8 @@ const connectAndJoin = async (
     t: 'hello',
     protocolVersion,
     name,
+    deviceId,
+    deviceLabel: `Smoke ${name}`,
     // 有令牌时默认不带密码；显式传入密码时总是带上（用于「令牌与昵称不匹配」场景）
     password: password ?? (token ? undefined : DEFAULT_PASSWORD),
     token,
@@ -217,6 +220,8 @@ const main = async () => {
       t: 'hello',
       protocolVersion: PROTOCOL_VERSION,
       name: 'Carol',
+      deviceId: 'smoke-device-carol',
+      deviceLabel: 'Smoke Carol',
       password: 'bad-password',
       contentHash: content.hash,
       contentPacks: content.packs
@@ -232,6 +237,8 @@ const main = async () => {
       t: 'hello',
       protocolVersion: PROTOCOL_VERSION,
       name: 'Carol',
+      deviceId: 'smoke-device-carol',
+      deviceLabel: 'Smoke Carol',
       contentHash: content.hash,
       contentPacks: content.packs
     })
@@ -242,8 +249,16 @@ const main = async () => {
     assert(noPasswordError.message === 'auth:password_required', '缺少密码没有被拒绝')
     noPassword.close()
 
-    // 换设备登录：用密码回到同一个玩家
-    const reLogin = await connectAndJoin(server.port, 'Carol', undefined, PROTOCOL_VERSION, undefined, 'carol-pass-1234')
+    // 换设备登录：用密码回到同一个玩家（设备上限默认 1，会替换旧设备）
+    const reLogin = await connectAndJoin(
+      server.port,
+      'Carol',
+      undefined,
+      PROTOCOL_VERSION,
+      undefined,
+      'carol-pass-1234',
+      'smoke-device-carol-2'
+    )
     assert(reLogin.playerId === carol.playerId, '密码登录没有回到同一个玩家')
     assert(reLogin.token !== carol.token, '密码登录应续发新令牌')
 

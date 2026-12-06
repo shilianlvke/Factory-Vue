@@ -617,6 +617,20 @@ export interface Player {
   lastSeenAt?: number
   /** 服务端最近一次实际推进该玩家工厂的时间（重连懒结算用） */
   lastSimulatedAt?: number
+  /** 账号资料镜像（头像/简介）；由服务端账号资料同步，随公开档案下发 */
+  profile?: {
+    bio?: string
+    avatarUrl?: string
+  }
+  /** 存档元信息（服务端写入；用于后台识别存档所需内容包与插件） */
+  saveMeta?: {
+    savedAt: number
+    stateVersion: number
+    gameVersion: string
+    contentHash?: string
+    contentPacks?: Array<{ id: string; version: string }>
+    plugins?: Array<{ id: string; version: string; codeHash: string; side: string }>
+  }
   /** 所在周目（1 起；旧存档视为第 1 周目） */
   cycle?: number
   /**

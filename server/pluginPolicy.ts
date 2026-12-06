@@ -81,7 +81,10 @@ function parseKeys(raw: string | undefined): Record<string, string> {
   }
 }
 
-export function parseServerPluginPolicy(env: NodeJS.ProcessEnv): ServerPluginPolicy {
+export function parseServerPluginPolicy(
+  env: NodeJS.ProcessEnv,
+  extra: { disabledPlugins?: string[] } = {}
+): ServerPluginPolicy {
   const allowlist = parseAllowlist(env.FACTORY_PLUGIN_ALLOWLIST)
   const mode = (env.FACTORY_PLUGIN_TRUST ?? (allowlist.length ? 'required' : 'optional')) as PluginTrustMode
   const contentPolicy = (env.FACTORY_PLUGIN_CONTENT_POLICY ?? 'strict') as PluginContentPolicy
@@ -97,6 +100,6 @@ export function parseServerPluginPolicy(env: NodeJS.ProcessEnv): ServerPluginPol
       revokedPublishers: splitIds(env.FACTORY_PLUGIN_REVOKED_PUBLISHERS)
     },
     contentPolicy: contentPolicy === 'compat' ? 'compat' : 'strict',
-    disabledPlugins: splitIds(env.FACTORY_DISABLED_PLUGINS)
+    disabledPlugins: [...new Set([...splitIds(env.FACTORY_DISABLED_PLUGINS), ...(extra.disabledPlugins ?? [])])]
   }
 }

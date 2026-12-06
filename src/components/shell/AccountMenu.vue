@@ -27,9 +27,9 @@
         </button>
       </div>
 
-      <button type="button" class="acc-id" :title="profile.saved.userId" aria-label="复制本机 ID" @click="copyId">
-        <span>本机 ID</span>
-        <code>{{ profile.shortId }}</code>
+      <button type="button" class="acc-id" :title="displayId" :aria-label="online ? '复制账号 ID' : '复制本机 ID'" @click="copyId">
+        <span>{{ online ? '账号 ID' : '本机 ID' }}</span>
+        <code>{{ online ? (netStore.accountId || '—') : profile.shortId }}</code>
         <Check v-if="copied" />
         <Copy v-else />
       </button>
@@ -40,6 +40,11 @@
         <UserRound />
         个人资料
         <span class="acc-meta">昵称 / 头像</span>
+      </button>
+      <button type="button" class="acc-item" role="menuitem" @click="go('account')">
+        <ShieldCheck />
+        账号管理
+        <span class="acc-meta">{{ online ? '设备 / 密码' : '绑定联机账号' }}</span>
       </button>
       <button type="button" class="acc-item" role="menuitem" @click="go('appearance')">
         <Settings2 />
@@ -90,6 +95,7 @@
     Info,
     LogOut,
     Settings2,
+    ShieldCheck,
     Sun,
     UserRound
   } from 'lucide-vue-next'
@@ -119,7 +125,8 @@
   let lastFocus: HTMLElement | null = null
   let restoreFocus = false
 
-  const online = computed(() => netStore.enabled)
+  const online = computed(() => Boolean(netStore.account))
+  const displayId = computed(() => (online.value ? netStore.accountId : profile.saved.userId))
   const statusLine = computed(() => {
     if (!online.value) return '本机存档 · 仅此设备'
     return netStore.isOnline ? '联机中' : '联机离线'
@@ -213,12 +220,17 @@
   }
 
   async function copyId(): Promise<void> {
-    if (!await copyText(profile.saved.userId)) {
-      toast.error('复制失败，请手动选择本机 ID')
+    const id = displayId.value
+    if (!id) {
+      toast.error('账号 ID 尚未加载')
+      return
+    }
+    if (!await copyText(id)) {
+      toast.error('复制失败，请手动选择 ID')
       return
     }
     copied.value = true
-    toast.success('已复制本机 ID')
+    toast.success(online.value ? '已复制账号 ID' : '已复制本机 ID')
     if (copiedTimer) window.clearTimeout(copiedTimer)
     copiedTimer = window.setTimeout(() => { copied.value = false }, 1600)
   }

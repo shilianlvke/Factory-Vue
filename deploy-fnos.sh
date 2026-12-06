@@ -12,7 +12,8 @@
 #    --tree "Factory"                 部署前切换到指定分支 / 标签
 #    --clear                          清空 data/ 存档（需确认；配合 --yes 跳过确认）
 #    --yes                            跳过 --clear 的交互确认
-#    --port 8080                      改宿主机端口（默认 25122）
+#    --port 8080                      改游戏宿主机端口（默认 25122）
+#    --admin-port 25124               改后台宿主机端口（默认 25123）
 #    --registry https://registry.npmmirror.com   国内 npm 加速
 #    --base-image docker.m.daocloud.io/library/node:22-alpine   基础镜像换源
 #    --china                      一键切国内源（npm + 基础镜像）
@@ -28,12 +29,13 @@ TAG="noskyman:latest"
 REG="https://registry.npmjs.org"
 BASE_IMAGE="node:22-alpine"
 PORT="25122"
+ADMIN_PORT="25123"
 TREE=""
 CLEAR_DATA=0
 ASSUME_YES=0
 
 usage() {
-  sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//'
   exit 0
 }
 
@@ -61,6 +63,7 @@ while [[ $# -gt 0 ]]; do
     --base-image) BASE_IMAGE="${2:-}"; shift 2 ;;
     --china)      REG="https://registry.npmmirror.com"; BASE_IMAGE="docker.m.daocloud.io/library/node:22-alpine"; shift ;;
     --port)       PORT="${2:-}"; shift 2 ;;
+    --admin-port) ADMIN_PORT="${2:-}"; shift 2 ;;
     -h|--help)    usage ;;
     *) echo "未知参数：$1"; exit 1 ;;
   esac
@@ -113,6 +116,7 @@ else
 fi
 
 export FACTORIO_PORT="$PORT"
+export FACTORY_ADMIN_PORT="$ADMIN_PORT"
 mkdir -p data
 
 # 清空 data/（世界存档、玩家分片、全局市场、账号）

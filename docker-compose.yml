@@ -19,16 +19,21 @@ services:
     restart: unless-stopped
     ports:
       - "${FACTORIO_PORT:-25122}:25122"
+      - "${FACTORY_ADMIN_PORT:-25123}:25123"
     volumes:
       - ./data:/app/data
     environment:
       PORT: "25122"
+      ADMIN_PORT: "25123"
+      # 留空则首次启动使用默认后台密码 123456，并打印到容器日志；
+      # 生产环境建议显式设置（至少 6 位）。
+      ADMIN_PASSWORD: "${FACTORY_ADMIN_PASSWORD:-}"
       GAME_SPEED: "10"
       NPC_COUNT: "200"
       VISIBILITY: "public"
       LOCALE: "zh-CN"
       NEWBIE_PROTECTION_HOURS: "24"
-      MAX_ACCOUNT: ""
+      MAX_ACCOUNT: "0"
       TICK_MS: "1000"
       AUTOSAVE_MS: "30000"
       # 本地 fnOS 单机部署允许内置未签名示例插件；官方服务器应改用

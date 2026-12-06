@@ -12,6 +12,7 @@ import { setActivePlugins } from '@/plugins/active'
 import { PluginSupervisor } from '@/plugins/supervisor'
 import { contentMetaOf } from '@/content/active'
 import type { ServerMessage } from '@/core/protocol'
+import { PROTOCOL_VERSION } from '@/core/protocol'
 
 const modsDir = resolve(process.cwd(), 'mods')
 const content = loadServerContent({ contentDir: modsDir })
@@ -57,8 +58,10 @@ const meta = contentMetaOf(content.index)
 const bad = await connect()
 bad.send(JSON.stringify({
   t: 'hello',
-  protocolVersion: 6,
+  protocolVersion: PROTOCOL_VERSION,
   name: 'PluginMismatch',
+  deviceId: 'plugin-smoke-mismatch',
+  deviceLabel: 'Plugin Smoke',
   contentHash: meta.hash,
   contentPacks: meta.packs,
   simHash: 'deadbeefdeadbeef',
@@ -72,8 +75,10 @@ bad.close()
 const good = await connect()
 good.send(JSON.stringify({
   t: 'hello',
-  protocolVersion: 6,
+  protocolVersion: PROTOCOL_VERSION,
   name: 'PluginGood',
+  deviceId: 'plugin-smoke-good',
+  deviceLabel: 'Plugin Smoke',
   password: 'test123',
   contentHash: meta.hash,
   contentPacks: meta.packs,

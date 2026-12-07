@@ -47,14 +47,12 @@
   import { computed, ref, type Component } from 'vue'
   import { Backpack, BookOpen, ListChecks, MessageCircle, Wrench, ChartSpline } from 'lucide-vue-next'
   import { useUiStore } from '@/stores/uiStore'
-  import { useGameStore } from '@/stores/gameStore'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { useNetStore } from '@/stores/netStore'
 
   type ToolId = 'statistics' | 'equipment' | 'progress' | 'recipes' | 'chat'
 
   const ui = useUiStore()
-  const gameStore = useGameStore()
   const factoryStore = useFactoryStore()
   const netStore = useNetStore()
   const menuOpen = ref(false)
@@ -63,18 +61,16 @@
     const list: Array<{ id: ToolId; label: string; icon: Component; shortcut?: string }> = [
       { id: 'statistics', label: '生产统计', icon: ChartSpline, shortcut: 'T' },
       { id: 'equipment', label: '工程服装备', icon: Backpack },
-      { id: 'progress', label: '进度', icon: ListChecks, shortcut: 'J' },
+      { id: 'progress', label: '进度', icon: ListChecks, shortcut: 'L' },
       { id: 'recipes', label: '配方图鉴', icon: BookOpen, shortcut: 'R' }
     ]
     if (netStore.enabled) list.push({ id: 'chat', label: '星际通讯', icon: MessageCircle })
     return list
   })
 
-  const progressBadge = computed(() => {
-    const campaign = factoryStore.campaignReady.filter(id => !factoryStore.campaignClaimed.includes(id)).length
-    const achievements = Math.max(0, factoryStore.achievements.length - (gameStore.achievementSeen ?? 0))
-    return campaign + achievements
-  })
+  const progressBadge = computed(() =>
+    factoryStore.campaignReady.filter(id => !factoryStore.campaignClaimed.includes(id)).length
+  )
 
   const totalBadge = computed(() => {
     const sum = tools.value.reduce((total, tool) => total + (badgeOf(tool.id) || 0), 0)

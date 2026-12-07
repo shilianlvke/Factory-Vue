@@ -9,15 +9,15 @@
     </span>
     <span class="app-sb-item app-hide-1100">速度 x{{ gameStore.gameSpeed }}</span>
     <span class="app-sb-spacer" />
-    <span class="app-sb-item app-hide-1360"><StatusIcon name="power" /> {{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</span>
-    <span class="app-sb-item app-hide-1360"><StatusIcon name="box" /> {{ formatNumber(storage) }}</span>
-    <span class="app-sb-item app-hide-1100"><StatusIcon name="factory" /> {{ buildingCount }}</span>
-    <span class="app-sb-item app-hide-1100"><StatusIcon name="flask" /> {{ techCount }} / {{ techTotal }}</span>
-    <span class="app-sb-item app-hide-680">
-      <StatusIcon :name="netStore.isOnline ? 'wifi' : 'wifi-off'" />
+    <span class="app-sb-item app-hide-1360 rounded hover:bg-accent/60" title="实际供电 / 装机容量"><StatusIcon class="!text-amber-500" name="power" /> {{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</span>
+    <span class="app-sb-item app-hide-1360 rounded hover:bg-accent/60" title="仓储容量"><StatusIcon class="!text-cyan-500" name="box" /> {{ formatNumber(storage) }}</span>
+    <span class="app-sb-item app-hide-1100 rounded hover:bg-accent/60" title="建筑数量"><StatusIcon class="!text-blue-500" name="factory" /> {{ buildingCount }}</span>
+    <span class="app-sb-item app-hide-1100 rounded hover:bg-accent/60" title="科技进度"><StatusIcon class="!text-purple-500" name="flask" /> {{ techCount }} / {{ techTotal }}</span>
+    <span class="app-sb-item app-hide-680 rounded hover:bg-accent/60" title="联机状态">
+      <StatusIcon :class="netStore.isOnline ? '!text-emerald-500' : ''" :name="netStore.isOnline ? 'wifi' : 'wifi-off'" />
       {{ netLabel }}
     </span>
-    <span class="app-sb-item app-hide-1360"><StatusIcon name="drive" /> {{ saveLabel }}</span>
+    <span class="app-sb-item app-hide-1360 rounded hover:bg-accent/60" title="存档模式"><StatusIcon class="!text-teal-500" name="drive" /> {{ saveLabel }}</span>
     <button
       type="button"
       class="app-sb-btn"
@@ -26,7 +26,7 @@
       title="活动日志"
       @click="ui.toggleBottom()"
     >
-      <StatusIcon name="terminal" />
+      <StatusIcon class="!text-indigo-500" name="terminal" />
       活动
       <span class="app-cnt">{{ logStore.logs.length }}</span>
     </button>

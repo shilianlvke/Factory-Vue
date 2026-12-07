@@ -269,8 +269,8 @@ export const useFactoryStore = defineStore('factory', {
       return dispatchCommand({ type: 'factory.batchConfigure', ids, buildingType, slots, options })
     },
 
-    batchUpgrade(ids: string[]) {
-      return dispatchCommand({ type: 'factory.batchUpgrade', ids })
+    batchUpgrade(ids: string[], max = false) {
+      return dispatchCommand({ type: 'factory.batchUpgrade', ids, max })
     },
 
     batchRecipe(ids: string[], recipeId: string, slotMode: 'all' | 'empty') {
@@ -451,6 +451,10 @@ export const useFactoryStore = defineStore('factory', {
     },
 
     /* ------------------------------ 任务 / 派系 ------------------------------ */
+    claimReadyRewards(questIds: string[]) {
+      return dispatchCommand({ type: 'factory.campaign.claimReady', questIds })
+    },
+
     claimReward(questId: string): boolean {
       return dispatchCommand({ type: 'factory.campaign.claim', questId }).ok
     },

@@ -3,7 +3,13 @@
 # ============================================================
 #  All-in-one image: static frontend + Node game server (WebSocket)
 #  Build: docker build -t factorio-vue-ts .
-#  Run:   docker run -p 25122:25122 -p 25123:25123 -v ./data:/app/data factorio-vue-ts
+#  Run:   docker run -p 25122:25122 -p 127.0.0.1:25123:25123 -v ./data:/app/data factorio-vue-ts
+#
+#  安全默认值：
+#  - 运行阶段不再安装 pnpm / node_modules（ws 已打入 server-dist）；
+#  - 容器以非 root 用户 node 运行；
+#  - 默认不内置示例插件，前端构建同样关闭内置插件，保持客户端/服务端内容一致；
+#  - 需要模组时请签名后挂载 ./mods 并配置 FACTORY_PLUGIN_TRUST_KEYS + ALLOWLIST。
 # ============================================================
 
 # ---------- build stage ----------
@@ -21,6 +27,9 @@ RUN --mount=type=cache,target=/root/.pnpm-store \
  && pnpm install --frozen-lockfile
 
 COPY . .
+# 容器版本默认不加载内置示例插件，避免服务端 strict 内容策略下与客户端内容不一致
+ARG VITE_DISABLE_BUILTIN_PLUGIN=1
+ENV VITE_DISABLE_BUILTIN_PLUGIN=$VITE_DISABLE_BUILTIN_PLUGIN
 RUN pnpm run build \
  && pnpm run build:node-server
 
@@ -28,33 +37,24 @@ RUN pnpm run build \
 FROM node:22-alpine AS runtime
 WORKDIR /app
 
-ARG NPM_REGISTRY=https://registry.npmjs.org
-
 ENV NODE_ENV=production \
     PORT=25122 \
     ADMIN_PORT=25123 \
+    ADMIN_HOST=0.0.0.0 \
     STATIC_DIR=/app/docs \
-    DATA_DIR=/app/data
+    DATA_DIR=/app/data \
+    CONTENT_DIR=/app/mods
 
-# 不在运行阶段依赖 apk：部分 NAS 无法访问 Alpine CDN，
-# PID 1 / 信号回收由 compose 的 init: true 负责。
-RUN npm config set registry "$NPM_REGISTRY" \
- && npm install -g pnpm@10.13.1 \
- && pnpm config set registry "$NPM_REGISTRY"
+# 运行阶段只保留构建产物；ws 已在 build 阶段打包进 server-dist/main.js
+COPY --from=build --chown=node:node /app/server-dist ./server-dist
+COPY --from=build --chown=node:node /app/docs ./docs
 
-# production dependencies only (ws is external in the server bundle)
-COPY package.json pnpm-lock.yaml ./
-RUN --mount=type=cache,target=/root/.pnpm-store \
-    pnpm config set store-dir /root/.pnpm-store \
- && pnpm install --prod --frozen-lockfile --ignore-scripts
+# 空模组目录 + 可写数据目录，全部归属非 root 用户 node
+RUN mkdir -p /app/mods /app/data /app/data/players /app/data/backups \
+ && chown -R node:node /app/mods /app/data
 
-COPY --from=build /app/server-dist ./server-dist
-COPY --from=build /app/docs ./docs
-# 只内置插件包；mods/example 是供手动导入的示例内容包，浏览器默认不安装。
-# 若把 example 也放进镜像，服务端内容哈希会与默认客户端不一致，握手报客户端缺少 example。
-COPY --from=build /app/mods/example-arc-furnace ./mods/example-arc-furnace
+USER node
 
-RUN mkdir -p /app/data
 VOLUME ["/app/data"]
 
 EXPOSE 25122 25123

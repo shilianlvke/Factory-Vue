@@ -24,9 +24,16 @@ services:
       - "127.0.0.1:${FACTORY_ADMIN_PORT:-25123}:25123"
     volumes:
       - ./data:/app/data
+      # 需要模组时把签名后的内容包/插件放到这里，并配置信任公钥与 allowlist
+      # - ./mods:/app/mods
     environment:
       PORT: "25122"
       ADMIN_PORT: "25123"
+      # 生产默认 trust=required：未签名插件及其内容不会进入服务端世界。
+      # 官方/社区服请配置 FACTORY_PLUGIN_TRUST_KEYS 与 FACTORY_PLUGIN_ALLOWLIST。
+      FACTORY_PLUGIN_TRUST: "${FACTORY_PLUGIN_TRUST:-required}"
+      FACTORY_PLUGIN_TRUST_KEYS: "${FACTORY_PLUGIN_TRUST_KEYS:-}"
+      FACTORY_PLUGIN_ALLOWLIST: "${FACTORY_PLUGIN_ALLOWLIST:-}"
       # 容器内监听 0.0.0.0，宿主机侧端口映射已限制为 127.0.0.1。
       # 首次启动必须显式设置至少 8 位的 ADMIN_PASSWORD，否则后台拒绝启动并打印指引。
       ADMIN_HOST: "0.0.0.0"
@@ -39,9 +46,6 @@ services:
       MAX_ACCOUNT: "0"
       TICK_MS: "1000"
       AUTOSAVE_MS: "30000"
-      # 本地 fnOS 单机部署允许内置未签名示例插件；官方服务器应改用
-      # FACTORY_PLUGIN_TRUST=required + 公钥 + allowlist，并移除此项。
-      FACTORY_ALLOW_UNSIGNED: "1"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:25122/health"]
       interval: 30s

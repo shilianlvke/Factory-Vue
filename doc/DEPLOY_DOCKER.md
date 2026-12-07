@@ -1,6 +1,6 @@
 # 飞牛 fnOS Docker 部署
 
-项目使用「Vue 静态前端 + Node.js WebSocket 服务端」一体化镜像，默认暴露 **25122**（游戏）和 **25123**（后台管理）两个端口。
+项目使用「Vue 静态前端 + Node.js WebSocket 服务端」一体化镜像：**25122**（游戏）对外暴露，**25123**（后台管理）默认只绑定宿主机回环。容器以非 root 用户 `node` 运行，运行阶段不包含 pnpm 与 node_modules（`ws` 已打包进 `server-dist`）。
 
 当前仓库只维护飞牛 fnOS 的 Docker 部署方式，不再提供 Electron、Android、Go 服务端、旧版 Pages 静态站点、静态 nginx 镜像等部署文件。
 
@@ -8,7 +8,7 @@
 
 | 文件 | 用途 |
 |---|---|
-| `Dockerfile` | 多阶段构建前端 + Node 服务端，生产阶段只安装运行依赖 |
+| `Dockerfile` | 多阶段构建前端 + Node 服务端；运行阶段只保留构建产物，以 `node` 用户运行 |
 | `docker-compose.yml` | 飞牛默认运行配置，只使用本地 `noskyman:latest` 镜像 |
 | `deploy-fnos.sh` | 飞牛源码目录一键构建、启动、更新、查看日志 |
 | `docker-build.ps1` | Windows 电脑构建镜像并导出 `noskyman.tar` |
@@ -35,9 +35,14 @@ chmod +x deploy-fnos.sh
 
 脚本会构建 `noskyman:latest`，然后执行 `docker compose up -d`。
 
-镜像运行阶段只内置 `mods/example-arc-furnace` 插件包；`mods/example` 是供手动导入的示例内容包，默认不进入镜像，避免服务端与默认客户端内容哈希不一致。
+镜像默认不内置示例插件：前端构建时设置 `VITE_DISABLE_BUILTIN_PLUGIN=1`，服务端 `mods/` 为空，客户端与服务端都只加载 core 内容，避免内容哈希不一致。需要模组时：
 
-`docker-compose.yml` 默认设置 `FACTORY_ALLOW_UNSIGNED=1`，是因为内置示例插件尚未签名，仅适合本地/受信任的 fnOS 部署。正式对外服务器应改为签名 manifest + `FACTORY_PLUGIN_ALLOWLIST` + `FACTORY_PLUGIN_TRUST=required`，并删除该变量。
+1. 对插件 manifest 签名，并把公钥写入 `FACTORY_PLUGIN_TRUST_KEYS`；
+2. 把哈希写入 `FACTORY_PLUGIN_ALLOWLIST`；
+3. 把插件目录挂载到 `/app/mods`（compose 中取消 `./mods:/app/mods` 注释）；
+4. 保持 `FACTORY_PLUGIN_TRUST=required`。
+
+`docker-compose.yml` 默认 `FACTORY_PLUGIN_TRUST=required`，不再设置 `FACTORY_ALLOW_UNSIGNED=1`。仅在完全受信任的本地开发环境，才可临时改为 `optional` 并显式允许未签名插件。
 
 常用命令：
 
@@ -149,8 +154,8 @@ docker compose logs noskyman | grep '后台初始密码'
 | `TICK_MS` | 1000 | tick 间隔 |
 | `AUTOSAVE_MS` | 30000 | 自动存档间隔 |
 | `MAX_ACCOUNT` | 0 | 账号总数上限，0 = 不限 |
-| `FACTORY_ALLOW_UNSIGNED` | 空 | 仅本地 / 受信任环境允许未签名插件；正式服务器应移除 |
-| `FACTORY_PLUGIN_TRUST` | 有 allowlist 时 `required`，否则 `optional` | 插件信任模式：`required` / `optional` / `off` |
+| `FACTORY_ALLOW_UNSIGNED` | 空 | 仅本地 / 受信任环境允许未签名插件；Compose 生产示例不设置 |
+| `FACTORY_PLUGIN_TRUST` | Compose 中 `required` | 插件信任模式：`required` / `optional` / `off` |
 | `FACTORY_PLUGIN_ALLOWLIST` | 空 | 插件白名单，支持 `id` 或 `id@version#codeHash#contentHash~publisherKeyId` |
 | `FACTORY_PLUGIN_TRUST_KEYS` | 空 | Ed25519 公钥库 JSON：`{"keyId":"base64url-public-key"}` |
 | `FACTORY_PLUGIN_CONTENT_POLICY` | strict | `strict` 清理禁用插件内容；`compat` 仅禁用代码 |

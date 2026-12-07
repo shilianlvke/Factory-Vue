@@ -14,6 +14,10 @@ export default defineConfig({
   resolve: {
     alias: { '@': path.resolve(root, 'src') }
   },
+  // ws 是纯 JS 依赖；打进入口后运行阶段不再需要 node_modules / pnpm。
+  ssr: {
+    noExternal: ['ws']
+  },
   build: {
     ssr: path.resolve(root, 'server/main.ts'),
     outDir: path.resolve(root, 'server-dist'),

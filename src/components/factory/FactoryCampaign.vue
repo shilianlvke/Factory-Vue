@@ -5,7 +5,7 @@
         <CardTitle class="flex flex-wrap items-center gap-2 text-sm">
           <Flag class="h-4 w-4 text-primary" />战役任务
           <Badge variant="secondary" class="text-[10px]">第 {{ currentChapter }} 章 · {{ chapterName }}</Badge>
-          <span class="text-xs font-normal text-muted-foreground">{{ claimedCount }} / {{ campaignTotal }} 已领取</span>
+          <span class="text-xs font-normal text-muted-foreground">{{ completedCount }} / {{ campaignTotal }} 已完成</span>
         </CardTitle>
         <Button variant="ghost" size="sm" class="h-7 gap-1 px-2 text-xs" @click="open = !open">
           {{ open ? '收起' : '查看全图' }}
@@ -15,7 +15,7 @@
     </CardHeader>
 
     <div v-if="bare" class="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-      <span>第 {{ currentChapter }} 章 · {{ chapterName }} · {{ claimedCount }} / {{ campaignTotal }} 已领取</span>
+      <span>第 {{ currentChapter }} 章 · {{ chapterName }} · {{ completedCount }} / {{ campaignTotal }} 已完成</span>
       <Button variant="ghost" size="sm" class="h-6 gap-1 px-2 text-[11px]" @click="open = !open">
         {{ open ? '收起全图' : '查看全图' }}
         <ChevronDown class="h-3 w-3 transition-transform" :class="open ? 'rotate-180' : ''" />
@@ -29,7 +29,7 @@
           <span class="text-xs font-medium text-muted-foreground">{{ current.id }}</span>
           <span class="text-sm font-medium">{{ current.name }}</span>
         </div>
-        <Button v-if="statusOf(current) === 'ready'" size="sm" @click="claim(current.id)">领取奖励</Button>
+        <Button size="sm" :disabled="!readyQuests.length" @click="claimAll">一键领取</Button>
       </div>
       <div v-if="guidance" class="flex items-center gap-2 rounded-md border border-[var(--warn)]/30 bg-[var(--warn)]/5 px-2 py-1.5 text-[11px] text-[var(--warn)]">
         <Lock class="h-3.5 w-3.5 shrink-0" />
@@ -67,13 +67,14 @@
     <!-- 战役全图 -->
     <CardContent v-if="open" class="space-y-4 border-t pt-3">
       <div v-for="ch in chapters" :key="ch.number">
-        <div class="mb-1 flex items-center gap-2">
+        <button type="button" class="mb-1 flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-accent" :aria-expanded="chapterOpen(ch.number)" @click="toggleChapter(ch.number)">
           <h4 class="text-sm font-medium">第 {{ ch.number }} 章 · {{ ch.name }}</h4>
-          <span class="text-[11px] text-muted-foreground">{{ claimedIn(ch.number) }} / {{ ch.quests.length }}</span>
-        </div>
-        <div class="space-y-1">
-          <div v-for="quest in ch.quests" :key="quest.id" class="flex flex-wrap items-center gap-2 rounded-md border px-2 py-1.5 text-xs">
-            <span class="w-8 shrink-0 tabular-nums text-muted-foreground">{{ quest.id }}</span>
+          <span class="text-[11px] text-muted-foreground">{{ completedIn(ch.number) }} / {{ ch.quests.length }}</span>
+          <ChevronDown class="ml-auto size-4" :class="chapterOpen(ch.number) ? 'rotate-180' : ''" />
+        </button>
+        <div v-if="chapterOpen(ch.number)" class="space-y-1">
+          <div v-for="quest in ch.quests" :key="quest.id" class="flex flex-wrap items-center gap-2 rounded-md border px-2 py-1.5 text-xs transition-colors hover:bg-accent/60">
+            <span class="w-8 shrink-0 tabular-nums text-primary">{{ quest.id }}</span>
             <span class="min-w-0 flex-1 truncate font-medium" :class="statusOf(quest) === 'locked' ? 'text-muted-foreground' : ''">{{ quest.name }}</span>
             <span class="hidden truncate text-muted-foreground sm:inline">{{ goalLabel(quest.main) }}</span>
             <Badge :variant="statusVariant(statusOf(quest))" class="shrink-0 text-[10px]">{{ statusLabel(statusOf(quest)) }}</Badge>
@@ -86,7 +87,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, onUnmounted, ref } from 'vue'
+  import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { toast } from 'vue-sonner'
   import { CheckCircle2, ChevronDown, Circle, Flag, Lock } from 'lucide-vue-next'
@@ -94,6 +95,7 @@
   import { Button } from '@/components/ui/button'
   import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
   import { Progress } from '@/components/ui/progress'
+  import { useNetStore } from '@/stores/netStore'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { CAMPAIGN_CHAPTERS, CAMPAIGN_QUESTS } from '@/content/gameContent'
   import { goalProgress, questStatus, isGoalMet, questGuidance, type QuestStatus } from '@/logic/factory/campaign'
@@ -104,9 +106,24 @@
   import type { CampaignGoal, CampaignQuest, CampaignReward, EquipmentId, PayloadId, SuitTier } from '@/types/factory'
 
   const store = useFactoryStore()
+  const net = useNetStore()
   const router = useRouter()
   withDefaults(defineProps<{ bare?: boolean }>(), { bare: false })
-  const open = ref(false)
+  const open = ref(localStorage.getItem('factory-campaign-map-open') === 'true')
+  const chapterPrefs = ref<Record<number, boolean>>({})
+  try {
+    chapterPrefs.value = JSON.parse(localStorage.getItem('factory-campaign-chapters') ?? '{}') ?? {}
+  } catch {
+    chapterPrefs.value = {}
+  }
+  watch(open, value => localStorage.setItem('factory-campaign-map-open', String(value)))
+  function chapterOpen(chapter: number): boolean {
+    return chapterPrefs.value[chapter] ?? chapter === currentChapter.value
+  }
+  function toggleChapter(chapter: number): void {
+    chapterPrefs.value[chapter] = !chapterOpen(chapter)
+    localStorage.setItem('factory-campaign-chapters', JSON.stringify(chapterPrefs.value))
+  }
   // 产能窗口是普通对象（非响应式），用秒级 tick 驱动任务状态重算
   const refresh = ref(0)
   let refreshTimer: ReturnType<typeof setInterval> | null = null
@@ -120,7 +137,7 @@
   })
 
   const claimed = computed(() => new Set(store.campaignClaimed))
-  const claimedCount = computed(() => store.campaignClaimed.length)
+
   const campaignTotal = CAMPAIGN_QUESTS.length
 
   const chapters = CAMPAIGN_CHAPTERS
@@ -145,8 +162,17 @@
     return current.value ? questGuidance(current.value, store.campaignContext) : null
   })
 
-  function claimedIn(chapter: number): number {
-    return CAMPAIGN_QUESTS.filter(q => q.chapter === chapter && claimed.value.has(q.id)).length
+  const readyQuests = computed(() => CAMPAIGN_QUESTS.filter(quest => statusOf(quest) === 'ready'))
+  const completedCount = computed(() => claimed.value.size + readyQuests.value.length)
+  function completedIn(chapter: number): number {
+    return CAMPAIGN_QUESTS.filter(q => q.chapter === chapter && (claimed.value.has(q.id) || statusOf(q) === 'ready')).length
+  }
+
+  function claimAll(): void {
+    if (!readyQuests.value.length) return
+    const result = store.claimReadyRewards(readyQuests.value.map(quest => quest.id))
+    if (result.ok) toast.info(net.enabled ? '已发送领取请求' : '已领取可领取的任务奖励')
+    else toast.error('没有成功领取的奖励')
   }
 
   function met(goal: CampaignGoal): boolean {

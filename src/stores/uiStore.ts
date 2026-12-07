@@ -1,3 +1,4 @@
+import type { MaterialId } from '@/types/factory'
 import { defineStore } from 'pinia'
 
 type ToolId = 'statistics' | 'equipment' | 'progress' | 'recipes' | 'chat'
@@ -22,6 +23,7 @@ export const useUiStore = defineStore('ui', {
     settingsSection: 'appearance',
     paletteOpen: false,
     activeTool: null as ToolId | null,
+    recipeLookup: null as { materialId: MaterialId; mode: 'source' | 'uses' } | null,
     chatUnread: 0,
     galaxyView: 'system' as 'system' | 'region' | 'galaxy',
     mqState: { drawer: false, right: false, mobile: false } as MqState,
@@ -103,9 +105,11 @@ export const useUiStore = defineStore('ui', {
       this.galaxyView = view
     },
     toggleTool(id: ToolId) {
-      this.activeTool = this.activeTool === id ? null : id
+      if (this.activeTool === id) this.closeTool()
+      else this.openTool(id)
     },
     closeTool() {
+      this.recipeLookup = null
       this.activeTool = null
     }
   }

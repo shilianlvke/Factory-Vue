@@ -27,7 +27,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   })
 }
 
-export async function fileToAvatarDataUrl(file: File): Promise<string> {
+export async function fileToAvatarDataUrl(file: File, maxOutputChars = AVATAR_MAX_OUTPUT_CHARS): Promise<string> {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
     throw new AvatarImageError('type')
   }
@@ -45,21 +45,22 @@ export async function fileToAvatarDataUrl(file: File): Promise<string> {
     const side = Math.min(sourceWidth, sourceHeight)
     const sx = Math.floor((sourceWidth - side) / 2)
     const sy = Math.floor((sourceHeight - side) / 2)
-    const outputSide = Math.min(AVATAR_MAX_SIDE, side)
     const canvas = document.createElement('canvas')
-    canvas.width = outputSide
-    canvas.height = outputSide
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new AvatarImageError('encode')
 
-    ctx.fillStyle = '#f5f3ef'
-    ctx.fillRect(0, 0, outputSide, outputSide)
-    ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(img, sx, sy, side, side, 0, 0, outputSide, outputSide)
-
-    for (const quality of [0.86, 0.76, 0.66]) {
-      const dataUrl = canvas.toDataURL('image/jpeg', quality)
-      if (dataUrl.length <= AVATAR_MAX_OUTPUT_CHARS) return dataUrl
+    for (const size of [AVATAR_MAX_SIDE, 256, 128, 64]) {
+      const outputSide = Math.min(size, side)
+      canvas.width = outputSide
+      canvas.height = outputSide
+      ctx.fillStyle = '#f5f3ef'
+      ctx.fillRect(0, 0, outputSide, outputSide)
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, outputSide, outputSide)
+      for (const quality of [0.86, 0.76, 0.66]) {
+        const dataUrl = canvas.toDataURL('image/jpeg', quality)
+        if (dataUrl.length <= maxOutputChars) return dataUrl
+      }
     }
   } finally {
     URL.revokeObjectURL(objectUrl)

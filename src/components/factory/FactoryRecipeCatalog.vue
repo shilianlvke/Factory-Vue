@@ -15,15 +15,23 @@
             aria-label="搜索配方、材料、制作站或科技"
             @keydown.esc.stop="clearSearch()"
           />
-          <kbd v-if="!search" class="codex-kbd" aria-hidden="true">/</kbd>
+          <kbd v-if="!search" class="codex-kbd" aria-hidden="true">F</kbd>
           <button v-else type="button" class="codex-icon-btn" title="清除搜索" aria-label="清除搜索" @click="clearSearch()">
             <X class="h-3 w-3" />
           </button>
         </label>
+        <button v-if="history.length || forwardHistory.length" type="button" class="codex-icon-btn" title="后退" aria-label="后退" :disabled="!history.length" @click="goBack">‹</button>
+        <button v-if="history.length || forwardHistory.length" type="button" class="codex-icon-btn" title="前进" aria-label="前进" :disabled="!forwardHistory.length" @click="goForward">›</button>
         <span class="codex-count" aria-live="polite">
           <strong>{{ visibleRecipes.length }}</strong>
           <span>/ {{ RECIPES.length }}</span>
         </span>
+      </div>
+
+      <div v-if="lookup" class="flex flex-wrap items-center gap-2 px-3 py-1 text-xs">
+        <strong>{{ MATERIALS[lookup.materialId]?.name }} · {{ lookup.mode === 'source' ? '来源' : '用途' }}</strong>
+        <button type="button" class="rounded border px-2 py-1" @click="switchLookupMode">{{ lookup.mode === 'source' ? '看用途' : '看来源' }}</button>
+        <button type="button" class="rounded border px-2 py-1" @click="clearLookup">全部配方</button>
       </div>
 
       <!-- 解锁 / 库存 / 排序 -->
@@ -182,7 +190,7 @@
 
         <div v-else class="codex-empty">
           <SearchX class="h-6 w-6" />
-          <p>没有匹配的配方</p>
+          <p>{{ lookup?.mode === 'source' && MINEABLE.includes(lookup.materialId) ? '通过矿井开采，在矿种分配中选择此矿石。' : '没有匹配的配方' }}</p>
           <button type="button" class="codex-reset" @click="resetFilters">清除筛选</button>
         </div>
       </div>
@@ -195,16 +203,6 @@
         </button>
 
         <header class="codex-detail-head">
-          <button
-            v-if="history.length"
-            type="button"
-            class="codex-icon-btn"
-            title="返回上一配方"
-            aria-label="返回上一配方"
-            @click="goBack"
-          >
-            <ChevronLeft class="h-3.5 w-3.5" />
-          </button>
           <span class="codex-detail-icon">
             <FactoryIcon :id="RECIPE_ICON[selectedRecipe.id] ?? 'placeholder'" :size-px="42" />
           </span>
@@ -241,6 +239,8 @@
                 :is="ingredient.producerId ? 'button' : 'div'"
                 :type="ingredient.producerId ? 'button' : undefined"
                 class="codex-line"
+                :data-recipe-material="ingredient.materialId"
+                tabindex="0"
                 :class="{ 'is-action': ingredient.producerId }"
                 :title="ingredient.producerId ? `查看「${ingredient.name}」的生产配方` : `${ingredient.name} 是采掘或掉落材料`"
                 @click="ingredient.producerId ? openLinkedRecipe(ingredient.producerId) : undefined"
@@ -267,7 +267,7 @@
           <div class="codex-flow-label codex-flow-label--out">产出</div>
           <ul class="codex-flow-list codex-flow-list--out">
             <li v-for="product in detail.products" :key="product.key">
-              <div class="codex-line">
+              <div class="codex-line" :data-recipe-material="product.materialId" tabindex="0">
                 <FactoryIcon :id="product.icon" :size-px="18" />
                 <span class="codex-line-text">
                   <span class="codex-line-name">{{ product.name }}</span>
@@ -476,9 +476,10 @@
   } from 'lucide-vue-next'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-  import { MATERIALS } from '@/content/gameContent'
+  import { MATERIALS, MINEABLE } from '@/content/gameContent'
   import { RECIPES, RECIPE_MAP } from '@/content/gameContent'
   import { TECH_MAP } from '@/content/gameContent'
+  import { useUiStore } from '@/stores/uiStore'
   import { isRecipeUnlocked } from '@/logic/factory/engine'
   import {
     craftableRounds,
@@ -550,6 +551,7 @@
   }
 
   const store = useFactoryStore()
+  const ui = useUiStore()
 
   const search = ref('')
   const activeCategory = ref<RecipeCategory | 'all'>('all')
@@ -559,7 +561,43 @@
   const onlyCraftable = ref(false)
 
   const selectedId = ref<string | null>(null)
-  const history = ref<string[]>([])
+  type Lookup = typeof ui.recipeLookup
+  type Visit = { recipeId: string | null; lookup: Lookup }
+  const lookup = ref<Lookup>(null)
+  const history = ref<Visit[]>([])
+  const forwardHistory = ref<Visit[]>([])
+  const lookupRecipes = computed(() => {
+    const request = lookup.value
+    if (!request) return []
+    return request.mode === 'source' ? recipesProducing(request.materialId) : recipesConsuming(request.materialId)
+  })
+  const visit = (): Visit => ({ recipeId: selectedId.value, lookup: lookup.value })
+
+  function restoreVisit(page: Visit): void {
+    selectedId.value = page.recipeId
+    lookup.value = page.lookup
+  }
+
+  function switchLookupMode(): void {
+    if (!lookup.value) return
+    ui.recipeLookup = { ...lookup.value, mode: lookup.value.mode === 'source' ? 'uses' : 'source' }
+  }
+
+  function clearLookup(): void {
+    history.value.push(visit())
+    forwardHistory.value = []
+    lookup.value = null
+    selectedId.value = null
+  }
+
+  watch(() => ui.recipeLookup, request => {
+    if (!request) return
+    if (lookup.value || selectedId.value) history.value.push(visit())
+    forwardHistory.value = []
+    lookup.value = request
+    selectedId.value = lookupRecipes.value.length === 1 ? lookupRecipes.value[0]!.id : null
+  }, { immediate: true })
+
   const activeProductKey = ref<string | null>(null)
 
   const rootEl = ref<HTMLElement | null>(null)
@@ -615,6 +653,7 @@
   ])
 
   const visibleRecipes = computed(() => {
+    if (lookup.value) return lookupRecipes.value
     const list = filteredBase.value.filter(
       recipe => activeCategory.value === 'all' || recipe.category === activeCategory.value
     )
@@ -771,13 +810,21 @@
   }
 
   function selectRecipe(id: string): void {
+    if (lookup.value) {
+      openLinkedRecipe(id)
+      return
+    }
     selectedId.value = id
     history.value = []
+    forwardHistory.value = []
   }
 
   function openLinkedRecipe(id: string): void {
     if (!RECIPE_MAP[id]) return
-    if (selectedId.value && selectedId.value !== id) history.value.push(selectedId.value)
+    if (selectedId.value !== id) {
+      history.value.push(visit())
+      forwardHistory.value = []
+    }
     if (!visibleRecipes.value.some(recipe => recipe.id === id)) {
       search.value = ''
       activeCategory.value = 'all'
@@ -790,7 +837,15 @@
   function goBack(): void {
     const previous = history.value.pop()
     if (!previous) return
-    selectedId.value = previous
+    forwardHistory.value.push(visit())
+    restoreVisit(previous)
+  }
+
+  function goForward(): void {
+    const next = forwardHistory.value.pop()
+    if (!next) return
+    history.value.push(visit())
+    restoreVisit(next)
   }
 
   function closeDetail(): void {
@@ -850,13 +905,21 @@
     if (!next) return
     selectedId.value = next.id
     history.value = []
+    forwardHistory.value = []
   }
 
   function onWindowKeydown(event: KeyboardEvent): void {
+    if (ui.activeTool !== 'recipes' || ui.settingsOpen || ui.paletteOpen || event.defaultPrevented || event.isComposing) return
     const target = event.target as HTMLElement | null
     const typing =
-      target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || Boolean(target?.isContentEditable)
-    if (event.key === '/' && !typing) {
+      Boolean(target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"]'))
+    if (event.key === 'Backspace' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault()
+      if (event.shiftKey) goForward()
+      else goBack()
+      return
+    }
+    if (event.key.toLowerCase() === 'f' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
       event.preventDefault()
       searchInput.value?.focus()
       return
@@ -1184,7 +1247,7 @@
     align-content: start;
     gap: 4px;
     min-height: 0;
-    overflow: hidden;
+    overflow-y: auto;
   }
 
   @container (max-width: 760px) {
@@ -1486,7 +1549,7 @@
     align-content: start;
     gap: 9px 16px;
     min-height: 0;
-    overflow: hidden;
+    overflow-y: auto;
   }
 
   .codex-detail-col {

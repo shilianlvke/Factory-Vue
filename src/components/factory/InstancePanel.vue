@@ -102,6 +102,7 @@
               <span class="text-[11px] text-muted-foreground">槽 {{ index + 1 }}</span>
               <Badge variant="outline" class="text-[10px]">{{ STATUS_LABEL[slot.status] }}</Badge>
             </div>
+            <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-amber-600 dark:text-amber-400">{{ slotIssue(slot) }}</p>
             <div v-if="slot.powerMachine" class="flex flex-col items-center gap-1 py-1">
               <FactoryIcon :id="slot.powerMachine" size="lg" />
               <span class="text-[11px] font-medium">{{ powerMachineLabel }}</span>
@@ -186,10 +187,11 @@
               <span class="text-[11px] text-muted-foreground">槽 {{ index + 1 }}</span>
               <Badge variant="outline" class="text-[10px]">{{ STATUS_LABEL[slot.status] }}</Badge>
             </div>
+            <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-amber-600 dark:text-amber-400">{{ slotIssue(slot) }}</p>
 
             <Popover>
               <PopoverTrigger as-child>
-                <Button variant="outline" class="h-16 w-full flex-col gap-1 px-1">
+                <Button variant="outline" class="h-16 w-full flex-col gap-1 px-1" :data-recipe-material="slot.recipeId" :data-recipe-instance="instance.id" title="R 查看来源 · U 查看用途">
                   <FactoryIcon v-if="slot.recipeId" :id="slot.recipeId" size="lg" />
                   <span class="max-w-full truncate text-[11px]">
                     {{ slot.recipeId ? MATERIALS[slot.recipeId as MaterialId].name : (isVent ? '选择流体' : '选择产出') }}
@@ -202,6 +204,9 @@
                   <button
                     v-for="ore in slotOptions"
                     :key="ore"
+                    :data-recipe-material="ore"
+                    :data-recipe-instance="instance.id"
+                    title="R 查看来源 · U 查看用途"
                     type="button"
                     class="flex items-center gap-2 rounded-md border p-1.5 text-left transition-colors hover:bg-muted/70 disabled:cursor-not-allowed disabled:text-[var(--text-3)] disabled:opacity-100"
                     :class="slot.recipeId === ore ? 'border-primary/50 bg-primary/10' : ''"
@@ -264,10 +269,14 @@
               <span class="text-[11px] text-muted-foreground">槽 {{ index + 1 }}</span>
               <Badge variant="outline" class="text-[10px]">{{ STATUS_LABEL[slot.status] }}</Badge>
             </div>
+            <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-amber-600 dark:text-amber-400">{{ slotIssue(slot) }}</p>
 
             <Popover>
               <PopoverTrigger as-child>
-                <Button variant="outline" class="h-20 w-full flex-col gap-1 px-1">
+                <Button variant="outline" class="h-20 w-full flex-col gap-1 px-1"
+                  :data-recipe-material="slot.recipeId ? outputOf(slot.recipeId) : undefined"
+                  :data-recipe-instance="instance.id"
+                >
                   <FactoryIcon v-if="slot.recipeId" :id="outputOf(slot.recipeId)" size="lg" />
                   <span class="max-w-full truncate text-[11px]">
                     {{ slot.recipeId ? recipeName(slot.recipeId) : '选择配方' }}
@@ -374,11 +383,14 @@
   import { EQUIPMENT_ICON, EQUIPMENT_META, SUIT_ICON } from '@/content/gameContent'
   import { PAYLOAD_ICON, PAYLOAD_NAME } from '@/content/gameContent'
   import { MAX_LEVEL, TURRET_LEVEL_DAMAGE_BONUS, BOILER_COAL_PER_SECOND, BOILER_SOLID_FUEL_PER_SECOND, BOILER_GAS_PER_SECOND, STEAM_ENGINE_POWER, STEAM_ENGINE_WATER_PER_SECOND, STEAM_TURBINE_POWER, STEAM_TURBINE_WATER_PER_SECOND, REACTOR_FUEL_PER_SECOND } from '@/content/gameContent'
+  import { slotProductionIssue } from '@/logic/factory/diagnostics'
   import { isRecipeUnlocked, buildingLevelSpeed, buildingPowerDemand, labResearchSpeed, upgradeDeltaCost } from '@/logic/factory/engine'
+  import { useUiStore } from '@/stores/uiStore'
   import { toast } from 'vue-sonner'
   import type { BuildingId, MaterialId, ModuleType, PowerFuel, RecipeCategory, Slot, SlotStatus } from '@/types/factory'
 
   const props = defineProps<{ open: boolean; instanceId: string | null }>()
+  const ui = useUiStore()
   const emit = defineEmits<{ 'update:open': [boolean] }>()
 
   const store = useFactoryStore()
@@ -495,6 +507,10 @@
   )
   const canUpgrade = computed(() => Boolean(instance.value) && instance.value!.level < MAX_LEVEL && affordable(upgradeTargetCost.value))
   const lastPick = computed(() => (isFluidSlot.value ? lastOre.value : lastRecipe.value))
+  watch(() => ui.recipeLookup, lookup => {
+    if (lookup && props.open) emit('update:open', false)
+  })
+
   watch(
     () => props.instanceId,
     () => {
@@ -551,6 +567,10 @@
       a.name.localeCompare(b.name)
     )
   )
+
+  function slotIssue(slot: Slot): string {
+    return instance.value ? slotProductionIssue(store.factory, instance.value, slot) : ''
+  }
 
   function recipeName(recipeId: string): string {
     return RECIPE_MAP[recipeId]?.name ?? recipeId

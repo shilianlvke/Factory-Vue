@@ -4,6 +4,8 @@ import { onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUiStore } from '@/stores/uiStore'
 import { PANEL_SHORTCUTS, factoryShortcutKey, useFactoryShortcuts } from '@/composables/useFactoryShortcuts'
+import { MATERIALS } from '@/content/gameContent'
+import type { MaterialId } from '@/types/factory'
 import { allowShortcut } from '@/composables/useShortcutPace'
 
 const TOOL_BY_PANEL: Record<string, 'recipes' | 'progress' | 'statistics'> = {
@@ -56,9 +58,24 @@ export function useShellShortcuts(): void {
     }
     if (ui.settingsOpen || ui.paletteOpen) return
     if (route.path === '/') return
-    if (event.repeat || isTypingTarget(event.target) || hasBlockingDialog()) return
-    if (!preferences.value.panelsEnabled) return
+    if (event.repeat || isTypingTarget(event.target)) return
     const key = factoryShortcutKey(event)
+    if (ui.activeTool === 'recipes' && key === 'F') return
+    const focused = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-recipe-material]') : null
+    const hovered = document.querySelectorAll<HTMLElement>('[data-recipe-material]:hover')
+    const target = focused ?? hovered[hovered.length - 1]
+    const materialId = target?.dataset.recipeMaterial as MaterialId | undefined
+    const dialog = document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')
+    if (key && preferences.value.panelsEnabled && materialId && MATERIALS[materialId] &&
+        (!dialog || dialog.getAttribute('role') === 'dialog' && (dialog.contains(target ?? null) || Boolean(target?.dataset.recipeInstance))) &&
+        (key === preferences.value.keys.recipes || key === preferences.value.keys.recipeUses)) {
+      event.preventDefault()
+      ui.recipeLookup = { materialId, mode: key === preferences.value.keys.recipeUses ? 'uses' : 'source' }
+      ui.openTool('recipes')
+      return
+    }
+    if (hasBlockingDialog()) return
+    if (!preferences.value.panelsEnabled) return
     if (!key) return
     const shortcut = PANEL_SHORTCUTS.find(item => preferences.value.keys[item.id] === key)
     if (!shortcut) return

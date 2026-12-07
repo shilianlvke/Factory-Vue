@@ -263,8 +263,15 @@ export const applyConfigToBuildingsAccount = (
   options?: BuildingPasteOptions
 ) => applyConfigToBuildings(account.factory, ids, type, slots, options)
 
-export const batchUpgradeBuildingsAccount = (account: FactoryAccount, ids: string[]) =>
-  batchUpgradeBuildings(account.factory, ids)
+export const batchUpgradeBuildingsAccount = (account: FactoryAccount, ids: string[], max = false) => {
+  const first = batchUpgradeBuildings(account.factory, ids)
+  if (max && first.buildings > 0) {
+    while (batchUpgradeBuildings(account.factory, ids).buildings > 0) {
+      // 每轮沿用引擎的材料和等级上限校验。
+    }
+  }
+  return first
+}
 
 export const batchSetRecipeAccount = (account: FactoryAccount, ids: string[], recipeId: string, slotMode: 'all' | 'empty') =>
   batchSetRecipe(account.factory, ids, recipeId, slotMode)

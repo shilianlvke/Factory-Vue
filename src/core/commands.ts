@@ -64,7 +64,7 @@ export type GameCommand =
   | { type: 'factory.layout'; placements: Array<{ instanceId: string; x: number; y: number }> }
   | { type: 'factory.selection'; ids: string[]; action: 'enable' | 'disable' | 'clearSlots' | 'demolish' }
   | { type: 'factory.batchConfigure'; ids: string[]; buildingType: BuildingId; slots: Array<{ recipeId: string | null; powerMachine?: PowerMachine | null }>; options?: BuildingPasteOptions }
-  | { type: 'factory.batchUpgrade'; ids: string[] }
+  | { type: 'factory.batchUpgrade'; ids: string[]; max?: boolean }
   | { type: 'factory.batchRecipe'; ids: string[]; recipeId: string; slotMode: 'all' | 'empty' }
   | { type: 'factory.batchOre'; ids: string[]; ore: MaterialId | null }
   | { type: 'factory.batchModule'; ids: string[]; moduleType: ModuleType; count: number }
@@ -96,6 +96,7 @@ export type GameCommand =
   | { type: 'factory.market.cancel'; orderId: string }
   | { type: 'factory.market.cancelAll' }
   | { type: 'factory.campaign.claim'; questId: string }
+  | { type: 'factory.campaign.claimReady'; questIds: string[] }
   | { type: 'factory.faction.buyBlueprint' }
   | { type: 'factory.faction.useBlueprint'; techId: TechId }
   | { type: 'factory.faction.startEvent'; eventType: FreeFleetEventType }
@@ -460,8 +461,8 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       return result.buildings > 0 ? succeed({ batchConfig: result }) : fail('errors.requirementsNotMet')
     }
     case 'factory.batchUpgrade': {
-      const result = factoryActions.batchUpgradeBuildingsAccount(player.factory, command.ids)
-      return result.buildings > 0 ? succeed({ batchAction: result }) : fail('errors.requirementsNotMet')
+      const result = factoryActions.batchUpgradeBuildingsAccount(player.factory, command.ids, command.max === true)
+      return result.buildings > 0 ? succeed({ batchAction: result }) : fail('errors.insufficientResources')
     }
     case 'factory.batchRecipe': {
       const result = factoryActions.batchSetRecipeAccount(player.factory, command.ids, command.recipeId, command.slotMode)
@@ -639,6 +640,10 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
         factoryActions.cancelAllMarketOrdersAccount(player.factory)
       }
       return succeed()
+    }
+    case 'factory.campaign.claimReady': {
+      const count = [...new Set(command.questIds)].filter(id => factoryActions.claimQuestRewardAccount(player.factory, id)).length
+      return count > 0 ? succeed() : fail('errors.requirementsNotMet')
     }
     case 'factory.campaign.claim': {
       return factoryActions.claimQuestRewardAccount(player.factory, command.questId)

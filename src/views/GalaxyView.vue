@@ -31,8 +31,8 @@
         <button
           type="button"
           class="galaxy-icon-btn"
-          :title="t('nav.overview')"
-          :aria-label="t('nav.overview')"
+          title="返回上一页"
+          aria-label="返回上一页"
           @click="exitGalaxy"
         >
           <ArrowLeft class="h-4 w-4" />
@@ -685,7 +685,9 @@
   }
 
   const exitGalaxy = (): void => {
-    router.push('/overview')
+    const previous = router.options.history.state.back
+    if (typeof previous === 'string' && router.resolve(previous).matched.length) router.back()
+    else router.replace('/overview')
   }
 
   const setView = (view: GalaxyMapView): void => {

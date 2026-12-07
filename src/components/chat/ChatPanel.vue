@@ -650,7 +650,7 @@
           ? {
               ...player,
               name: profile.displayName || player.name,
-              avatarUrl: profile.avatarUrl || player.avatarUrl
+              avatarUrl: profile.avatarUrl ?? player.avatarUrl
             }
           : player
       )
@@ -664,7 +664,7 @@
   const avatarUrlFor = (id: string): string | undefined => {
     if (!id) return undefined
     const player = playersById.value.get(id)
-    if (id === myId.value) return profile.avatarUrl || player?.avatarUrl
+    if (id === myId.value) return profile.avatarUrl ?? player?.avatarUrl
     return player?.avatarUrl
   }
 

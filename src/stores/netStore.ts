@@ -388,6 +388,11 @@ export const useNetStore = defineStore('net', {
       client.connect()
     },
 
+    async upgradeBuildingsWithResult(ids: string[], max: boolean): Promise<CommandResult> {
+      if (!client || !this.isOnline) return { ok: false, reason: 'connection_lost' }
+      return client.sendCommandAndWait({ type: 'factory.batchUpgrade', ids, max })
+    },
+
     /**
      * 回到主菜单但不断开当前联机：清掉本机令牌，刷新后必须重新输入密码。
      * 当前 WebSocket 连接仍保留，页面内点「进入游戏」不会中断。

@@ -23,3 +23,14 @@ export const DEFAULT_ZONE_COLOR = ZONE_COLORS[0]!.color
 export function zoneColorName(color: string): string {
   return ZONE_COLORS.find(item => item.color.toLowerCase() === color.toLowerCase())?.name ?? color
 }
+
+/** 为区域图标选择稳定的预设颜色。 */
+export function zoneColorForIcon(id: string): string {
+  const key = id.toLowerCase()
+  if (key.includes('iron') || key.includes('steel')) return '#64748b'
+  if (key.includes('copper')) return '#f97316'
+  if (key.includes('water') || key.includes('oil')) return '#06b6d4'
+  let index = 0
+  for (const char of id) index = (index * 31 + char.charCodeAt(0)) % ZONE_COLORS.length
+  return ZONE_COLORS[index]?.color ?? DEFAULT_ZONE_COLOR
+}

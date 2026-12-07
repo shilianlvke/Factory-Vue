@@ -96,7 +96,7 @@
               已选 {{ selectedCells.length }} 个空格，可批量新建
             </span>
             <span v-if="hoverCell" class="tabular-nums">坐标 ({{ hoverCell.x }}, {{ hoverCell.y }})</span>
-            <span>左键选择 · Shift 多选/框选 · 双击空格新建 · 双击建筑配置 · 空格拖动平移 · 滚轮缩放 · Esc 取消</span>
+            <span>左键选择 · Shift 多选/框选 · 双击空格新建 · 双击建筑配置 · WASD 平移 · 滚轮缩放 · Esc 取消</span>
           </div>
         </div>
 
@@ -231,6 +231,7 @@
           槽位 {{ activeSlotCount(tooltipInstance) }} / {{ tooltipInstance.slots.length }}
           <span v-if="tooltipInstance.modules.length"> · 模块 {{ tooltipInstance.modules.length }}</span>
         </div>
+        <p v-for="issue in tooltipProductionIssues" :key="issue" class="mt-1 text-xs text-amber-600 dark:text-amber-400">{{ issue }}</p>
         <div class="mt-1.5 grid grid-cols-8 gap-0.5">
           <div
             v-for="(slot, index) in tooltipSlotCells"
@@ -263,6 +264,7 @@
             @click="openBuildFromSelection"
           >
             <Plus class="h-3.5 w-3.5" />新建建筑（{{ selectedCells.length }} 空格）
+            <kbd v-if="shortcutHint('build')" class="ml-auto text-[10px] text-muted-foreground">{{ shortcutHint('build') }}</kbd>
           </button>
           <button
             v-if="selectedRegionCells.length"
@@ -271,9 +273,11 @@
             @click="openZoneDialogFromContext"
           >
             <MapPinned class="h-3.5 w-3.5" />创建区域（{{ selectedRegionCells.length }} 格）
+            <kbd v-if="shortcutHint('createZone')" class="ml-auto text-[10px] text-muted-foreground">{{ shortcutHint('createZone') }}</kbd>
           </button>
           <button v-if="contextZone" type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="openZoneManager(contextZone)">
-            管理此区域
+            <MapPinned class="h-3.5 w-3.5" />管理此区域
+            <kbd v-if="shortcutHint('manageZone')" class="ml-auto text-[10px] text-muted-foreground">{{ shortcutHint('manageZone') }}</kbd>
           </button>
           <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="openContextInstance">
             <Settings2 class="h-3.5 w-3.5" />打开配置
@@ -312,6 +316,10 @@
             <ArrowUpCircle class="h-3.5 w-3.5" />升级
           <kbd v-if="shortcutHint('upgrade')" class="ml-auto text-[10px] text-muted-foreground">{{ shortcutHint('upgrade') }}</kbd>
           </button>
+        <button v-if="contextMenuInstance && contextMenuInstance.level < MAX_LEVEL" type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="upgradeBuildings([contextMenuInstance], true)">
+          <ArrowUpCircle class="h-3.5 w-3.5" />升至上限
+          <kbd v-if="shortcutHint('upgradeMax')" class="ml-auto text-[10px] text-muted-foreground">{{ shortcutHint('upgradeMax') }}</kbd>
+        </button>
           <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="clearContextSlots">
             <Eraser class="h-3.5 w-3.5" />清空槽位
           <kbd v-if="shortcutHint('clear')" class="ml-auto text-[10px] text-muted-foreground">{{ shortcutHint('clear') }}</kbd>
@@ -338,13 +346,16 @@
           <div class="px-2 py-1.5 text-[11px] font-medium">空格 × {{ cellContextMenu.cells.length }}</div>
           <div class="my-1 h-px bg-border" />
           <button v-if="cellContextMenu.zone" type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="openZoneManager(cellContextMenu.zone)">
-            管理此区域
+            <MapPinned class="h-3.5 w-3.5" />管理此区域
+            <kbd v-if="shortcutHint('manageZone')" class="ml-auto text-[10px] text-muted-foreground">{{ shortcutHint('manageZone') }}</kbd>
           </button>
           <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="openBuildFromCellMenu">
             <Plus class="h-3.5 w-3.5" />新建建筑
+            <kbd v-if="shortcutHint('build')" class="ml-auto text-[10px] text-muted-foreground">{{ shortcutHint('build') }}</kbd>
           </button>
           <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="openZoneDialogFromCellMenu">
             <MapPinned class="h-3.5 w-3.5" />创建区域（{{ selectedRegionCells.length }} 格）
+            <kbd v-if="shortcutHint('createZone')" class="ml-auto text-[10px] text-muted-foreground">{{ shortcutHint('createZone') }}</kbd>
           </button>
           <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[11px] hover:bg-accent" @click="clearCellContextSelection">
             <X class="h-3.5 w-3.5" />取消选择
@@ -384,6 +395,7 @@
 </template>
 
 <script setup lang="ts">
+  import { slotProductionIssue } from '@/logic/factory/diagnostics'
   import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
   import { toast } from 'vue-sonner'
   import {
@@ -439,6 +451,7 @@
   import FactoryPriority from '@/components/factory/FactoryPriority.vue'
   import FactoryTemplates from '@/components/factory/FactoryTemplates.vue'
   import FactoryToolDialog from '@/components/factory/FactoryToolDialog.vue'
+  import { useUiStore } from '@/stores/uiStore'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { useNetStore } from '@/stores/netStore'
   import { useTheme } from '@/composables/useTheme'
@@ -451,6 +464,7 @@
 
   const props = defineProps<{ embedded?: boolean }>()
   const store = useFactoryStore()
+  const ui = useUiStore()
   const netStore = useNetStore()
   const { isDark } = useTheme()
 
@@ -562,7 +576,6 @@
   const MAX_CELL = 512
   const cellSize = ref(24)
   const tool = ref<CanvasTool>('select')
-  const spaceDown = ref(false)
   const gridScroll = ref<HTMLElement | null>(null)
   const gridEl = ref<HTMLElement | null>(null)
   const viewportSize = ref({ w: 0, h: 0 })
@@ -593,6 +606,11 @@
   const dragState = ref<DragState | null>(null)
   const dragCell = ref<{ x: number; y: number } | null>(null)
   const tooltipInstance = ref<BuildingInstance | null>(null)
+  const tooltipProductionIssues = computed(() => {
+    const building = tooltipInstance.value
+    if (!building) return []
+    return [...new Set(building.slots.map(slot => slotProductionIssue(store.factory, building, slot)).filter(Boolean))]
+  })
   const tooltipPoint = ref({ x: 0, y: 0 })
   const contextMenu = ref<{ instanceId: string; x: number; y: number } | null>(null)
   const clipboard = ref<ConfigSource | null>(null)
@@ -602,7 +620,7 @@
   /** 最小缩放 = 36 列横向刚好铺满，左右不露白也不截断 */
   const minCell = computed(() => (viewportSize.value.w > 0 ? Math.max(MIN_CELL, viewportSize.value.w / gridSize) : 24))
   const zoomPercent = computed(() => Math.round((cellSize.value / minCell.value) * 100))
-  const panMode = computed(() => tool.value === 'pan' || spaceDown.value)
+  const panMode = computed(() => tool.value === 'pan')
 
   const gridStyle = computed(() => ({
     width: `${gridPixels.value}px`,
@@ -780,7 +798,11 @@
     const result = store.buildBatch(type, cells)
     buildDialogOpen.value = false
     if (result.ok) {
-      const built = result.batchBuild?.built ?? 0
+      if (!result.batchBuild) {
+        toast.info('已发送建造请求，等待服务器确认')
+        return
+      }
+      const built = result.batchBuild.built
       const skipped = result.batchBuild?.skipped ?? 0
       toast.success(`已建造 ${built} 座 ${BUILDINGS[type].name}`, skipped > 0 ? { description: `${skipped} 个格子已占用或材料不足` } : undefined)
       selectedCells.value = []
@@ -1306,7 +1328,10 @@
     upgradeBuildings(selectedBuildings.value)
   }
 
-  function upgradeBuildings(targets: BuildingInstance[]): void {
+  let upgradePending = false
+
+  async function upgradeBuildings(targets: BuildingInstance[], max = false): Promise<void> {
+    if (upgradePending) return
     if (!targets.length) {
       toast.info('请先选中要升级的建筑')
       return
@@ -1329,13 +1354,19 @@
       }
     }
 
-    const result = store.batchUpgrade(eligible.map(inst => inst.id))
+    const ids = eligible.map(inst => inst.id)
+    upgradePending = true
+    const result = await Promise.resolve(netStore.enabled ? netStore.upgradeBuildingsWithResult(ids, max) : store.batchUpgrade(ids, max))
+      .finally(() => { upgradePending = false })
     if (!result.ok) {
-      toast.error('升级未执行', { description: '材料不足，或暂时无法连接服务器' })
+      if (result.reason === 'connection_lost') toast.error('连接已断开，请重新连接后再试')
+      else if (result.reason === 'upgrade_timeout') toast.warning('暂未确认升级结果，请查看建筑等级')
+      else if (result.reason === 'errors.insufficientResources') toast.error('升级材料不足')
+      else toast.error('未能升级，请检查材料和建筑等级')
       return
     }
     if (!result.batchAction) {
-      toast.info('已发送升级请求，等待服务器确认')
+      toast.success('升级成功')
       return
     }
 
@@ -1345,7 +1376,7 @@
       atMax > 0 ? `跳过 ${atMax} 座满级建筑` : '',
       skipped > 0 ? `${skipped} 座未能升级` : ''
     ].filter(Boolean)
-    toast.success(`已升级 ${count} / ${targets.length} 座建筑`, { description: details.join('，') || undefined })
+    toast.success(`${max ? '已升至可达等级' : '已升级'} ${count} / ${targets.length} 座建筑`, { description: details.join('，') || undefined })
   }
 
   function batchRecipe(recipeId: string, slotMode: 'all' | 'empty'): void {
@@ -1684,6 +1715,33 @@
     else if (selectedBuildings.value.length > 1) batchConfigOpen.value = true
   }
 
+  const panDirections = { panUp: [0, 1], panLeft: [1, 0], panDown: [0, -1], panRight: [-1, 0] } as const
+  type PanDirection = keyof typeof panDirections
+  const panKeys = new Map<string, PanDirection>()
+  let panFrame = 0
+  let lastPanTime = 0
+
+  function advanceKeyboardPan(now: number): void {
+    panFrame = 0
+    if (!panKeys.size || ui.activeTool || ui.settingsOpen || ui.paletteOpen ||
+        document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]') ||
+        document.activeElement?.closest('input, textarea, select, [contenteditable="true"]')) {
+      panKeys.clear()
+      return
+    }
+    let x = 0
+    let y = 0
+    for (const direction of panKeys.values()) {
+      const [dx, dy] = panDirections[direction]
+      x += dx
+      y += dy
+    }
+    const distance = Math.min(now - lastPanTime, 32) * 0.96 * (preferences.value.panSpeed / 100) / Math.max(1, Math.hypot(x, y))
+    lastPanTime = now
+    applyOffset(offset.value.x + x * distance, offset.value.y + y * distance)
+    panFrame = requestAnimationFrame(advanceKeyboardPan)
+  }
+
   function onKeydown(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null
     if (!preferences.value.enabled || event.defaultPrevented || event.isComposing || event.keyCode === 229) return
@@ -1698,20 +1756,44 @@
       }
       return
     }
+    if (ui.activeTool || ui.settingsOpen || ui.paletteOpen) return
+    if (shortcut && shortcut in panDirections) {
+      if (dragState.value || panning.value) return
+      event.preventDefault()
+      if (!event.repeat) panKeys.set(event.code, shortcut as PanDirection)
+      if (!panFrame && panKeys.size) {
+        lastPanTime = performance.now()
+        panFrame = requestAnimationFrame(advanceKeyboardPan)
+      }
+      return
+    }
     if (shortcut) {
       if (event.repeat || dragState.value || panning.value) return
       event.preventDefault()
       const isZoom = shortcut === 'zoomIn' || shortcut === 'zoomOut'
       const delay = shortcut === 'upgrade' ? 500 : isZoom ? 120 : 250
       if (!allowShortcut(shortcut, delay)) return
+      if (shortcut === 'build' && cellContextMenu.value) {
+        openBuildFromCellMenu()
+        return
+      }
+      if (shortcut === 'manageZone') {
+        const zones = new Set(selectedRegionCells.value.map(cell => zoneByCell.value.get(cell)).filter(Boolean))
+        const zone = contextZone.value ?? cellContextMenu.value?.zone ?? (zones.size === 1 ? [...zones][0] : undefined)
+        if (zone) openZoneManager(zone)
+        return
+      }
       const contextBuilding = contextMenuInstance.value
       closeContextMenu()
       closeCellContextMenu()
       switch (shortcut) {
+        case 'createZone': openZoneDialog(); break
+        case 'build': openBuildDialogForSelection(); break
         case 'togglePower': toggleBuildings(contextBuilding ? [contextBuilding] : selectedBuildings.value); break
         case 'resetView': resetCanvas(); break
         case 'zoomIn': zoomBy(4); break
         case 'zoomOut': zoomBy(-4); break
+        case 'upgradeMax': upgradeBuildings(contextBuilding ? [contextBuilding] : selectedBuildings.value, true); break
         case 'upgrade': upgradeBuildings(contextBuilding ? [contextBuilding] : selectedBuildings.value); break
         case 'clear': requestClearSelection(); break
         case 'focus': focusBuildings(contextBuilding ? [contextBuilding] : selectedBuildings.value.length ? selectedBuildings.value : buildings.value); break
@@ -1722,11 +1804,6 @@
           break
         case 'paste': pasteSelection(); break
       }
-      return
-    }
-    if (event.code === 'Space') {
-      spaceDown.value = true
-      event.preventDefault()
       return
     }
     if (event.key === 'Escape') {
@@ -1779,7 +1856,7 @@
   }
 
   function onKeyup(event: KeyboardEvent): void {
-    if (event.code === 'Space') spaceDown.value = false
+    panKeys.delete(event.code)
   }
 
   let resizeObserver: ResizeObserver | null = null
@@ -1796,7 +1873,9 @@
   })
 
   function resetKeyboard(): void {
-    spaceDown.value = false
+    panKeys.clear()
+    cancelAnimationFrame(panFrame)
+    panFrame = 0
   }
 
   function attachKeyboard(): void {

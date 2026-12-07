@@ -50,6 +50,7 @@ export class OnlineClient {
   private paused = false
   /** 当前打开的建筑；服务端只为它下发槽位 progress */
   private focusBuildingId: string | undefined
+  private readonly commandWaiters = new Map<number, (result: CommandResult) => void>()
   private accountSeq = 0
   private readonly accountWaiters = new Map<string, {
     resolve: (message: AccountResultMessage) => void
@@ -126,9 +127,15 @@ export class OnlineClient {
         case 'patch':
           this.options.onPatch(message)
           break
-        case 'reject':
-          this.options.onReject(message)
+        case 'ack':
+          this.commandWaiters.get(message.seq)?.({ ok: true, batchAction: message.batchAction })
           break
+        case 'reject': {
+          const waiter = message.seq === undefined ? undefined : this.commandWaiters.get(message.seq)
+          if (waiter) waiter({ ok: false, reason: message.reason })
+          else this.options.onReject(message)
+          break
+        }
         case 'scan':
           this.options.onScan?.(message)
           break
@@ -153,6 +160,7 @@ export class OnlineClient {
     }
 
     socket.onclose = event => {
+      for (const finish of this.commandWaiters.values()) finish({ ok: false, reason: 'connection_lost' })
       this.stopPing()
       this.ws = null
       this.rejectAccountWaiters('connection_closed')
@@ -243,6 +251,21 @@ export class OnlineClient {
   sendCommand(command: GameCommand): CommandResult {
     const sent = this.send({ t: 'cmd', seq: ++this.seq, command })
     return sent ? { ok: true } : { ok: false }
+  }
+
+  /** 等待服务端按命令序号回传结果。 */
+  sendCommandAndWait(command: GameCommand): Promise<CommandResult> {
+    return new Promise(resolve => {
+      const seq = ++this.seq
+      const finish = (result: CommandResult) => {
+        clearTimeout(timer)
+        this.commandWaiters.delete(seq)
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish({ ok: false, reason: 'upgrade_timeout' }), 8000)
+      this.commandWaiters.set(seq, finish)
+      if (!this.send({ t: 'cmd', seq, command })) finish({ ok: false, reason: 'connection_lost' })
+    })
   }
 
   /**

@@ -1,0 +1,232 @@
+/**
+ * 存档后台门面：存档摘要、重置、删除、恢复、迁移与立即落盘。
+ *
+ * 后台管理与 Room 都通过这里操作玩家存档，避免把存档领域逻辑散落在房间里。
+ */
+import { join } from 'node:path'
+import type { Player } from '@/types/game'
+import type { World } from '@/core/types'
+import { positionKey } from '@/core/world'
+import { createFactoryAccount } from '@/logic/factory/account'
+import { getActivePlugins } from '@/plugins/active'
+import { removePlayerShard, saveWorld } from './persist'
+import { logEvent, metrics } from './observability'
+import type { Account, ServerState } from './state'
+import type { SessionRegistry } from './sessionRegistry'
+
+export interface SaveMigrationResult {
+  ok: boolean
+  error?: 'target_not_found' | 'source_not_found' | 'same_player'
+  /** 迁移前目标是否在线（用于后台提示“已断开”） */
+  targetOnline: boolean
+  /** 迁移前源是否在线 */
+  sourceOnline: boolean
+}
+
+export interface SaveAdminHost {
+  readonly state: ServerState
+  readonly sessions: SessionRegistry
+  readonly world: World
+  dataDir(): string
+  kick(playerId: string, reason?: string): boolean
+  syncPlayers(): void
+  markDirty(): void
+  markPlayerDirty(playerId: string): void
+  clearPlayerDirty(playerId: string): void
+  createPlayer(account: Account): Player
+}
+
+export class SaveAdminFacade {
+  private readonly host: SaveAdminHost
+
+  constructor(host: SaveAdminHost) {
+    this.host = host
+  }
+
+  /** 玩家存档摘要（在线状态 + 存档元信息） */
+  playerSaveSummaries(): Array<{
+    id: string
+    name: string
+    accountId: string
+    online: boolean
+    points: number
+    cycle: number
+    planets: number
+    lastSeenAt?: number
+    saveMeta?: Player['saveMeta']
+  }> {
+    return Object.values(this.host.state.players)
+      .sort((a, b) => (b.lastSeenAt ?? 0) - (a.lastSeenAt ?? 0))
+      .map(player => ({
+        id: player.id,
+        name: player.name,
+        accountId: player.id,
+        online: this.host.sessions.has(player.id),
+        points: player.points,
+        cycle: player.cycle ?? 1,
+        planets: player.planets.length,
+        lastSeenAt: player.lastSeenAt,
+        saveMeta: player.saveMeta
+      }))
+  }
+
+  /** 重置玩家进度：保留账号、身份与母星，工厂/科技/发现等回到新档 */
+  resetPlayerSave(playerId: string): { ok: boolean; wasOnline: boolean } {
+    const player = this.host.state.players[playerId]
+    if (!player) return { ok: false, wasOnline: false }
+    const wasOnline = this.host.sessions.has(playerId)
+    this.host.kick(playerId, 'save_reset')
+    player.factory = createFactoryAccount()
+    player.points = 0
+    player.cycle = 1
+    player.fleetMissions = []
+    player.chatMessages = []
+    player.discoveredSystems = {}
+    player.lastSimulatedAt = Date.now()
+    player.lastSeenAt = Date.now()
+    delete player.saveMeta
+    const home = player.planets[0]
+    for (const planet of player.planets.slice(1)) {
+      const key = positionKey(planet.position)
+      if (this.host.state.planets[key]?.ownerId === playerId) delete this.host.state.planets[key]
+    }
+    player.planets = home ? [home] : []
+    this.host.markPlayerDirty(playerId)
+    this.host.markDirty()
+    this.host.syncPlayers()
+    return { ok: true, wasOnline }
+  }
+
+  /** 删除玩家在线存档（账号保留，下次登录创建新档） */
+  deletePlayerSave(playerId: string): { ok: boolean; wasOnline: boolean } {
+    if (!this.host.state.players[playerId]) return { ok: false, wasOnline: false }
+    const wasOnline = this.host.sessions.has(playerId)
+    this.host.kick(playerId, 'save_deleted')
+    this.removePlayerData(playerId)
+    this.host.markDirty()
+    this.host.syncPlayers()
+    return { ok: true, wasOnline }
+  }
+
+  /** 用备份覆盖玩家存档（仅内存；落盘由自动存档/退出时完成） */
+  replacePlayerSave(player: Player): boolean {
+    if (!player || typeof player.id !== 'string' || !player.id) return false
+    this.host.kick(player.id, 'save_restored')
+    for (const [key, planet] of Object.entries(this.host.state.planets)) {
+      if (planet.ownerId === player.id) delete this.host.state.planets[key]
+    }
+    const account = this.host.state.accounts[player.id]
+    if (account) {
+      player.name = account.name
+      player.profile = { ...(account.profile ?? { bio: '', avatarUrl: '' }) }
+    }
+    if (player.factory?.factory) getActivePlugins()?.restoreState(player.factory.factory)
+    this.host.state.players[player.id] = player
+    this.host.markPlayerDirty(player.id)
+    this.host.markDirty()
+    this.host.syncPlayers()
+    return true
+  }
+
+  /**
+   * 把 `sourceId` 的存档迁移/复制到 `targetId`。
+   *
+   * - move：目标接管源进度，源玩家存档从世界与分片中移除（账号保留，下次登录新开档）；
+   * - copy：源存档保持不变，目标获得一份进度副本。
+   *
+   * 目标账号的昵称、头像、简介、母星与本地偏好保留；只替换工厂、科技、资源、
+   * 周目、发现等游戏进度。聊天记录不迁移，避免把源玩家的私聊带给另一个账号。
+   */
+  migratePlayerSave(targetId: string, sourceId: string, mode: 'move' | 'copy'): SaveMigrationResult {
+    const sourceOnline = this.host.sessions.has(sourceId)
+    if (targetId === sourceId) {
+      return { ok: false, error: 'same_player', targetOnline: this.host.sessions.has(targetId), sourceOnline }
+    }
+    const source = this.host.state.players[sourceId]
+    if (!source) {
+      return { ok: false, error: 'source_not_found', targetOnline: this.host.sessions.has(targetId), sourceOnline }
+    }
+    const targetAccount = this.host.state.accounts[targetId]
+    let target = this.host.state.players[targetId]
+    if (!target) {
+      if (!targetAccount) {
+        return { ok: false, error: 'target_not_found', targetOnline: false, sourceOnline }
+      }
+      target = this.host.createPlayer(targetAccount)
+    }
+
+    const targetOnline = this.host.sessions.has(targetId)
+    this.host.kick(targetId, 'save_migrated')
+    if (mode === 'move') this.host.kick(sourceId, 'save_migrated')
+
+    // 在线玩家的插件状态可能还在内存里，克隆前先捕获
+    if (source.factory?.factory) getActivePlugins()?.captureState(source.factory.factory)
+    const migrated = structuredClone(source)
+
+    // 身份与本地偏好以目标为准；进度字段沿用源存档
+    migrated.id = targetId
+    migrated.name = targetAccount?.name ?? target.name
+    migrated.profile = { ...(targetAccount?.profile ?? target.profile ?? { bio: '', avatarUrl: '' }) }
+    migrated.planets = target.planets
+    migrated.isGMEnabled = target.isGMEnabled
+    migrated.tutorialProgress = target.tutorialProgress
+    migrated.privacyAgreed = target.privacyAgreed
+    migrated.dismissedHints = target.dismissedHints
+    migrated.hintsEnabled = target.hintsEnabled
+    migrated.backgroundEnabled = target.backgroundEnabled
+    migrated.chatMessages = []
+    migrated.lastSeenAt = Date.now()
+    migrated.lastSimulatedAt = Date.now()
+    if (migrated.factory) migrated.factory.lastActiveAt = Date.now()
+    delete migrated.saveMeta
+
+    // 舰队任务与星系命名中的玩家引用改到目标账号
+    const homePlanetId = migrated.planets[0]?.id
+    migrated.fleetMissions = (migrated.fleetMissions ?? []).map(mission => ({
+      ...mission,
+      playerId: targetId,
+      originPlanetId: homePlanetId ?? mission.originPlanetId
+    }))
+    if (migrated.discoveredSystems) {
+      for (const record of Object.values(migrated.discoveredSystems)) {
+        if (record.namedBy === sourceId) record.namedBy = targetId
+      }
+    }
+    if (migrated.factory?.factory) getActivePlugins()?.restoreState(migrated.factory.factory)
+
+    this.host.state.players[targetId] = migrated
+    if (mode === 'move') this.removePlayerData(sourceId)
+    this.host.markPlayerDirty(targetId)
+    this.host.markDirty()
+    this.host.syncPlayers()
+    return { ok: true, targetOnline, sourceOnline }
+  }
+
+  /** 从世界状态与分片中移除玩家存档 */
+  removePlayerData(playerId: string): void {
+    const player = this.host.state.players[playerId]
+    if (player) {
+      for (const planet of player.planets) {
+        const key = positionKey(planet.position)
+        if (this.host.state.planets[key]?.ownerId === playerId) delete this.host.state.planets[key]
+      }
+    }
+    delete this.host.state.players[playerId]
+    const dataDir = this.host.dataDir()
+    if (dataDir) removePlayerShard(dataDir, playerId)
+    this.host.clearPlayerDirty(playerId)
+    this.host.markDirty()
+    this.host.syncPlayers()
+  }
+
+  /** 后台改档后立即落盘（全局 + 全部玩家分片），避免等待自动存档 */
+  persistNow(): boolean {
+    const dataDir = this.host.dataDir()
+    if (!dataDir) return false
+    const startedAt = Date.now()
+    const ok = saveWorld(join(dataDir, 'world.json'), this.host.state)
+    metrics.observeSave(ok, Date.now() - startedAt)
+    if (!ok) logEvent('error', 'persist.persist_now_failed', { players: Object.keys(this.host.state.players).length })
+    return ok
+  }
+}

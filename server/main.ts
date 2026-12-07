@@ -51,6 +51,7 @@ import { ADMIN_DEFAULT_HOST, canStartRemoteAdmin, loadServerConfig } from './con
 import { appendAudit } from './audit'
 import { startAdminServer } from './admin/adminServer'
 import type { RunningAdminServer } from './admin/adminServer'
+import { AdminDomainService } from './admin/adminDomain'
 import { ADMIN_PASSWORD_MIN_LENGTH, hasStoredAdminCredential } from './admin/adminAuth'
 import { logEvent, metrics } from './observability'
 
@@ -266,10 +267,8 @@ if (env.ADMIN_ENABLED !== '0') {
           serverPort: running.port,
           startedAt: Date.now(),
           contentDir: modsDir,
-          room: running.room,
-          state: running.room.state,
+          domain: new AdminDomainService(running.room, running.room.accounts, running.room.state),
           config: running.config,
-          accounts: running.room.accounts,
           content: () => contentMetaOf(getActiveContent()),
           plugins: () => pluginSupervisor.diagnostics(),
           pluginSimHash: () => pluginSupervisor.simHash

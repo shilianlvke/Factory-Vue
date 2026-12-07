@@ -13,12 +13,10 @@ import http from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ContentHandshake } from '@/core/protocol'
 import type { PluginDiagnostic } from '@/plugins/schema'
-import type { ServerState } from '../state'
-import type { Room } from '../room'
 import type { ServerConfigStore } from '../config'
 import { HOT_CONFIG_KEYS, RESTART_CONFIG_KEYS } from '../config'
 import type { OnlineConfig } from '../config'
-import type { AccountService } from '../accounts'
+import type { AdminDomainService } from './adminDomain'
 import { appendAudit, readAudit } from '../audit'
 import { readModDirectoryEntries } from '../modCatalog'
 import {
@@ -36,10 +34,9 @@ export interface AdminContext {
   serverPort: number
   startedAt: number
   contentDir: string
-  room: Room
-  state: ServerState
+  /** 领域服务：后台只能通过它读写世界与账号 */
+  domain: AdminDomainService
   config: ServerConfigStore
-  accounts: AccountService
   content: () => ContentHandshake
   plugins: () => PluginDiagnostic[] | null
   pluginSimHash: () => string | null
@@ -283,18 +280,19 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
 
     // ------------------------------ 总览 ------------------------------
     if (pathname === '/api/overview' && method === 'GET') {
-      const accounts = context.accounts.listAccounts()
+      const accounts = context.domain.listAccounts()
       const plugins = context.plugins() ?? []
+      const stats = context.domain.stats()
       json(res, 200, {
         server: {
           port: context.serverPort,
           uptime: Math.floor((now() - context.startedAt) / 1000),
           startedAt: context.startedAt,
-          online: context.room.onlineCount,
-          players: context.room.playerCount,
+          online: stats.online,
+          players: stats.players,
           accounts: accounts.length,
-          saves: Object.keys(context.state.players).length,
-          tick: context.room.tickCount,
+          saves: stats.saves,
+          tick: stats.tick,
           dataDir: context.dataDir,
           contentDir: context.contentDir
         },
@@ -348,11 +346,11 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
 
     // ------------------------------ 在线存档 ------------------------------
     if (pathname === '/api/saves' && method === 'GET') {
-      const accountList = context.accounts.listAccounts()
+      const accountList = context.domain.listAccounts()
       const names = new Map(accountList.map(account => [account.id, account.name]))
       const accountNameCounts = countNames(accountList.map(account => account.name))
-      const saveNameCounts = countNames(Object.values(context.state.players).map(player => player.name))
-      const saves = context.room.playerSaveSummaries().map(save => {
+      const saveNameCounts = countNames(context.domain.listPlayers().map(player => player.name))
+      const saves = context.domain.listSaveSummaries().map(save => {
         const info = playerShardInfo(options.dataDir, save.id)
         const accountName = names.get(save.accountId) ?? save.name
         const activeContent = context.content()
@@ -392,7 +390,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     if (saveMatch) {
       const playerId = sanitizeId(saveMatch[1]!)
       const action = saveMatch[2] ?? ''
-      const player = context.state.players[playerId]
+      const player = context.domain.getPlayer(playerId)
       if (!player) {
         json(res, 404, { ok: false, error: 'save_not_found' })
         return
@@ -432,9 +430,9 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
 
       if (action === 'reset' && method === 'POST') {
         const meta = backupPlayerShard(options.dataDir, playerId, 'before_reset', player)
-        const result = context.room.resetPlayerSave(playerId)
+        const result = context.domain.resetSave(playerId)
         removePlayerShard(options.dataDir, playerId)
-        const saved = context.room.persistNow()
+        const saved = context.domain.persistNow()
         appendAudit(options.dataDir, `admin:${address}`, {
           type: 'admin.save_reset',
           accountId: playerId,
@@ -460,8 +458,8 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           return
         }
         const safety = backupPlayerShard(options.dataDir, playerId, 'before_restore', player)
-        const ok = context.room.replacePlayerSave(restored)
-        const saved = ok ? context.room.persistNow() : false
+        const ok = context.domain.restoreSave(restored)
+        const saved = ok ? context.domain.persistNow() : false
         appendAudit(options.dataDir, `admin:${address}`, {
           type: 'admin.save_restore',
           accountId: playerId,
@@ -486,7 +484,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           json(res, 400, { ok: false, error: 'invalid_source' })
           return
         }
-        const source = context.state.players[sourceId]
+        const source = context.domain.getPlayer(sourceId)
         if (!source) {
           json(res, 404, { ok: false, error: 'source_not_found' })
           return
@@ -504,12 +502,12 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
             return
           }
         }
-        const result = context.room.migratePlayerSave(playerId, sourceId, mode)
+        const result = context.domain.migrateSave(playerId, sourceId, mode)
         if (!result.ok) {
           json(res, 400, { ok: false, error: result.error })
           return
         }
-        const saved = context.room.persistNow()
+        const saved = context.domain.persistNow()
         appendAudit(options.dataDir, `admin:${address}`, {
           type: 'admin.save_migrate',
           accountId: playerId,
@@ -530,9 +528,9 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
 
       if (!action && method === 'DELETE') {
         const meta = backupPlayerShard(options.dataDir, playerId, 'before_delete', player)
-        const result = context.room.deletePlayerSave(playerId)
+        const result = context.domain.deleteSave(playerId)
         removePlayerShard(options.dataDir, playerId)
-        const saved = context.room.persistNow()
+        const saved = context.domain.persistNow()
         appendAudit(options.dataDir, `admin:${address}`, {
           type: 'admin.save_delete',
           accountId: playerId,
@@ -546,10 +544,10 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
 
     // ------------------------------ 账号 ------------------------------
     if (pathname === '/api/accounts' && method === 'GET') {
-      const listed = context.accounts.listAccounts()
+      const listed = context.domain.listAccounts()
       const accountNameCounts = countNames(listed.map(account => account.name))
       const accounts = listed.map(account => {
-        const player = context.state.players[account.id]
+        const player = context.domain.getPlayer(account.id)
         const duplicateCount = accountNameCounts.get(nameKey(account.name)) ?? 0
         return {
           ...account,
@@ -560,7 +558,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
             : [],
           player: player
             ? {
-                online: context.room.onlinePlayerIds().includes(account.id),
+                online: context.domain.isOnline(account.id),
                 points: player.points,
                 lastSeenAt: player.lastSeenAt,
                 saveSize: playerShardInfo(options.dataDir, account.id).sizeBytes
@@ -576,22 +574,21 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     if (accountMatch) {
       const accountId = sanitizeId(accountMatch[1]!)
       const action = accountMatch[2] ?? ''
-      const account = context.accounts.findById(accountId)
+      const account = context.domain.findAccount(accountId)
       if (!account) {
         json(res, 404, { ok: false, error: 'account_not_found' })
         return
       }
 
       if (!action && method === 'DELETE') {
-        backupPlayerShard(options.dataDir, accountId, 'before_account_delete', context.state.players[accountId])
-        const result = context.accounts.adminDeleteAccount(accountId)
+        backupPlayerShard(options.dataDir, accountId, 'before_account_delete', context.domain.getPlayer(accountId))
+        const result = context.domain.removeAccount(accountId)
         if (!result.ok) {
           json(res, 400, { ok: false, error: result.error })
           return
         }
-        context.room.deletePlayerSave(accountId)
         removePlayerShard(options.dataDir, accountId)
-        context.room.persistNow()
+        context.domain.persistNow()
         appendAudit(options.dataDir, `admin:${address}`, {
           type: 'admin.account_delete',
           accountId,
@@ -615,14 +612,14 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           json(res, 400, { ok: false, error: 'invalid_merge' })
           return
         }
-        const mergedAccount = context.accounts.findById(mergeId)
+        const mergedAccount = context.domain.findAccount(mergeId)
         if (!mergedAccount) {
           json(res, 404, { ok: false, error: 'account_not_found' })
           return
         }
 
-        const keepPlayer = context.state.players[accountId]
-        const mergedPlayer = context.state.players[mergeId]
+        const keepPlayer = context.domain.getPlayer(accountId)
+        const mergedPlayer = context.domain.getPlayer(mergeId)
         let keepBackup: ReturnType<typeof backupPlayerShard> = null
         let mergedBackup: ReturnType<typeof backupPlayerShard> = null
         if (keepPlayer) {
@@ -640,29 +637,16 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           }
         }
 
-        let saveMigrated = false
-        if (mergedPlayer && saveMode === 'merge') {
-          const migrated = context.room.migratePlayerSave(accountId, mergeId, 'move')
-          if (!migrated.ok) {
-            json(res, 400, { ok: false, error: migrated.error })
-            return
-          }
-          saveMigrated = true
-        } else if (mergedPlayer) {
-          // 保留当前账号存档：先以“账号被合并”为由断开被合并账号，再删除其存档
-          context.room.kick(mergeId, 'account_merged')
-          context.room.deletePlayerSave(mergeId)
-        }
-
-        const merged = context.accounts.mergeAccounts(accountId, mergeId)
+        const merged = context.domain.mergeAccounts(accountId, mergeId, saveMode)
         if (!merged.ok) {
           json(res, 400, { ok: false, error: merged.error })
           return
         }
+        const saveMigrated = merged.saveMigrated
         removePlayerShard(options.dataDir, mergeId)
-        const mergedPlayerNow = context.state.players[accountId]
+        const mergedPlayerNow = context.domain.getPlayer(accountId)
         if (mergedPlayerNow) mergedPlayerNow.profile = { ...merged.account.profile }
-        const saved = context.room.persistNow()
+        const saved = context.domain.persistNow()
         appendAudit(options.dataDir, `admin:${address}`, {
           type: 'admin.account_merge',
           accountId,
@@ -692,13 +676,13 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           return
         }
         const deviceId = typeof body.deviceId === 'string' ? body.deviceId : ''
-        const result = context.accounts.adminUnbindDevice(accountId, deviceId)
+        const result = context.domain.unbindDevice(accountId, deviceId)
         if (!result.ok) {
           json(res, accountErrorStatus(result.error), { ok: false, error: result.error })
           return
         }
-        if (context.room.deviceOf(accountId) === deviceId) context.room.kick(accountId, 'device_unbound')
-        context.room.persistNow()
+        if (context.domain.deviceOf(accountId) === deviceId) context.domain.kick(accountId, 'device_unbound')
+        context.domain.persistNow()
         appendAudit(options.dataDir, `admin:${address}`, {
           type: 'admin.device_unbind',
           accountId,
@@ -718,13 +702,13 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           return
         }
         const status = body.status === 'disabled' ? 'disabled' : 'active'
-        const result = context.accounts.setStatus(accountId, status)
+        const result = context.domain.setStatus(accountId, status)
         if (!result.ok) {
           json(res, 400, { ok: false, error: result.error })
           return
         }
-        if (status === 'disabled') context.room.kick(accountId, 'account_disabled')
-        context.room.persistNow()
+        if (status === 'disabled') context.domain.kick(accountId, 'account_disabled')
+        context.domain.persistNow()
         appendAudit(options.dataDir, `admin:${address}`, {
           type: status === 'disabled' ? 'admin.account_disable' : 'admin.account_enable',
           accountId,
@@ -743,13 +727,13 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           return
         }
         const password = typeof body.password === 'string' ? body.password : ''
-        const result = context.accounts.adminResetPassword(accountId, password)
+        const result = context.domain.resetPassword(accountId, password)
         if (!result.ok) {
           json(res, accountErrorStatus(result.error), { ok: false, error: result.error })
           return
         }
-        context.room.kick(accountId, 'password_reset')
-        context.room.persistNow()
+        context.domain.kick(accountId, 'password_reset')
+        context.domain.persistNow()
         appendAudit(options.dataDir, `admin:${address}`, {
           type: 'admin.account_reset_password',
           accountId,

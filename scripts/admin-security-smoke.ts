@@ -20,6 +20,7 @@ import { startServer } from '../server/app'
 import type { RunningServer } from '../server/app'
 import { startAdminServer } from '../server/admin/adminServer'
 import type { RunningAdminServer } from '../server/admin/adminServer'
+import { AdminDomainService } from '../server/admin/adminDomain'
 import { AdminAuth } from '../server/admin/adminAuth'
 import { resolveClientAddress } from '../server/admin/adminServer'
 import { generateTotp, verifyTotp } from '../server/admin/totp'
@@ -110,10 +111,8 @@ const main = async (): Promise<void> => {
       serverPort: server.port,
       startedAt: Date.now(),
       contentDir: resolve('mods'),
-      room: server.room,
-      state: server.room.state,
+      domain: new AdminDomainService(server.room, server.room.accounts, server.room.state),
       config: server.config,
-      accounts: server.room.accounts,
       content: () => contentMetaOf(getActiveContent()),
       plugins: () => null,
       pluginSimHash: () => null

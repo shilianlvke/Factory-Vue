@@ -19,6 +19,7 @@ import { contentMetaOf, getActiveContent } from '@/content/active'
 import { Room } from './room'
 import type { ClientConnection } from './room'
 import { createStaticHandler, sendJson } from './http'
+import { logEvent, metrics, renderMetrics } from './observability'
 import { loadWorld, saveWorld } from './persist'
 import { createState } from './state'
 import type { ServerState } from './state'
@@ -163,6 +164,23 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       res.setHeader('Content-Length', Buffer.byteLength(body))
       // 登录页可能从其它源的静态站点访问，只开放只读公开信息
       res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(body)
+      return
+    }
+
+    if (pathname === '/metrics') {
+      const plugins = getActivePlugins()?.diagnostics() ?? []
+      const body = renderMetrics({
+        online: room.onlineCount,
+        players: room.playerCount,
+        tick: room.tickCount,
+        uptimeSeconds: Math.floor(process.uptime()),
+        pluginErrors: plugins.filter(plugin => plugin.status === 'error').length,
+        pluginTimeouts: plugins.filter(plugin => plugin.terminated).length
+      })
+      res.statusCode = 200
+      res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')
       res.setHeader('Cache-Control', 'no-store')
       res.end(body)
       return
@@ -400,8 +418,14 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     ? setInterval(() => {
         if (!room.isDirty()) return
         const dirty = room.consumeDirtyPlayers()
-        if (saveWorld(stateFile, state, dirty)) room.markClean()
-        else room.restoreDirtyPlayers(dirty)
+        const startedAt = Date.now()
+        const ok = saveWorld(stateFile, state, dirty)
+        metrics.observeSave(ok, Date.now() - startedAt)
+        if (ok) room.markClean()
+        else {
+          room.restoreDirtyPlayers(dirty)
+          logEvent('error', 'persist.autosave_failed', { players: dirty.length })
+        }
       }, autosaveMs)
     : null
 
@@ -420,7 +444,12 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     unsubscribeConfig()
     clearInterval(tickTimer)
     if (saveTimer) clearInterval(saveTimer)
-    if (stateFile) saveWorld(stateFile, state)
+    if (stateFile) {
+      const startedAt = Date.now()
+      const ok = saveWorld(stateFile, state)
+      metrics.observeSave(ok, Date.now() - startedAt)
+      if (!ok) logEvent('error', 'persist.shutdown_save_failed')
+    }
     for (const client of wss.clients) {
       try {
         client.terminate()

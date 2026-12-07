@@ -165,6 +165,55 @@ docker compose logs noskyman | grep '后台初始密码'
 
 > `docker-compose.yml` 中仍保留 `NPC_COUNT`、`NEWBIE_PROTECTION_HOURS` 等旧变量；当前服务端已不使用它们。`MAX_ACCOUNT` 已接入联机配置。插件信任与内容策略的完整说明见 [插件 SDK](PLUGIN_SDK.md) 第 7 节。
 
+## 观测与排障
+
+### 结构化日志
+
+服务端关键事件输出单行 JSON（`time / level / event / 字段`），密码、令牌、设备密钥、头像等敏感键统一输出 `[redacted]`。常用事件：
+
+| event | 含义 |
+| --- | --- |
+| `server.started` | 启动完成（端口、内容哈希、插件数） |
+| `room.slow_tick` | tick 超过 200ms（每 30 个 tick 采样一次） |
+| `room.command_rate_limited` / `room.command_rejected` | 命令限流 / 校验失败 |
+| `persist.autosave_failed` / `persist.persist_now_failed` | 存档失败 |
+| `plugin.simhash_changed` | 插件运行期失败导致模拟哈希变化 |
+| `admin.remote_refused` | 非回环后台未配置强密码被拒绝启动 |
+
+### `/metrics`
+
+`GET /metrics` 输出 Prometheus 文本格式：
+
+| 指标 | 说明 |
+| --- | --- |
+| `factory_uptime_seconds` / `factory_online_players` / `factory_players` | 运行时长与在线/存档玩家数 |
+| `factory_tick_count` / `_duration_ms_avg` / `_p95` / `_max` | tick 样本与耗时 |
+| `factory_slow_tick_total` | 超过 200ms 的 tick 次数 |
+| `factory_command_rejects_total` | 命令拒绝次数 |
+| `factory_saves_total` / `factory_save_failures_total` / `factory_save_duration_ms_avg` | 存档尝试、失败与耗时 |
+| `factory_market_match_duration_ms_avg` | 市场撮合耗时 |
+| `factory_plugin_errors` / `factory_plugin_timeouts` / `factory_plugin_runtime_errors_total` | 插件错误、硬超时与运行期失败 |
+
+告警建议（Prometheus）：
+
+```yaml
+- alert: FactorySlowTick
+  expr: factory_tick_duration_ms_p95 > 200
+  for: 5m
+- alert: FactorySaveFailing
+  expr: increase(factory_save_failures_total[5m]) > 0
+  for: 1m
+- alert: FactoryPluginError
+  expr: factory_plugin_errors > 0 or increase(factory_plugin_runtime_errors_total[5m]) > 0
+  for: 5m
+```
+
+### 排障演练
+
+1. **慢 tick**：`pnpm smoke:plugin-stress` 或临时调低 `TICK_MS`；观察 `room.slow_tick` 日志与 `factory_tick_duration_ms_p95`。
+2. **存档失败**：把 `data/world.json` 临时替换为目录或收紧目录权限；观察 `persist.autosave_failed` 与 `factory_save_failures_total`，恢复后确认计数不再增长。
+3. **插件崩溃/超时**：加载一个会超时的插件或使用 `pnpm smoke:plugin-worker`；观察 `plugin.simhash_changed`、`factory_plugin_timeouts` 与后台插件诊断。
+
 ## 反向代理 / HTTPS
 
 必须转发 WebSocket：

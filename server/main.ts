@@ -52,6 +52,7 @@ import { appendAudit } from './audit'
 import { startAdminServer } from './admin/adminServer'
 import type { RunningAdminServer } from './admin/adminServer'
 import { ADMIN_PASSWORD_MIN_LENGTH, hasStoredAdminCredential } from './admin/adminAuth'
+import { logEvent, metrics } from './observability'
 
 const env = process.env
 
@@ -189,6 +190,7 @@ const pluginSupervisor = await PluginSupervisor.create(pluginPackages, {
 })
 setActivePlugins(pluginSupervisor)
 const pluginErrors = pluginSupervisor.errorsList()
+metrics.inc('pluginStartupErrors', pluginErrors.length)
 console.log(
   `[plugin] 已加载 ${pluginSupervisor.pluginIds().length} 个插件，simHash=${pluginSupervisor.simHash}` +
     (pluginErrors.length ? `，${pluginErrors.length} 个错误` : '')
@@ -247,6 +249,7 @@ if (env.ADMIN_ENABLED !== '0') {
       hasStoredCredential: hasStoredAdminCredential(dataDir)
     })
   ) {
+    logEvent('error', 'admin.remote_refused', { host: adminHost })
     console.error(`[admin] 拒绝在非回环地址 ${adminHost} 启动后台：未设置 ADMIN_PASSWORD（≥${ADMIN_PASSWORD_MIN_LENGTH} 位）且没有 data/admin.json。`)
     console.error('[admin] 请显式设置强密码，或改用 ADMIN_HOST=127.0.0.1 并通过 SSH 隧道 / 受信任反向代理访问。')
   } else {
@@ -277,6 +280,15 @@ if (env.ADMIN_ENABLED !== '0') {
     }
   }
 }
+
+logEvent('info', 'server.started', {
+  port: running.port,
+  adminPort: admin?.port ?? null,
+  adminHost,
+  contentHash: loadedContent.index.hash,
+  plugins: pluginSupervisor.pluginIds().length,
+  pluginErrors: pluginErrors.length
+})
 
 console.log('=======================================')
 console.log('Factorio Vue TS 联机服务已启动')

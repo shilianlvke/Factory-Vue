@@ -39,6 +39,7 @@ import type { OnlineConfig } from './config'
 import type { Account, ServerState } from './state'
 import type { AccountRequestMessage, AccountResultMessage, AccountSummary } from '@/core/protocol'
 import { removePlayerShard, saveWorld } from './persist'
+import { logEvent, metrics } from './observability'
 /** 与具体 WebSocket 实现解耦的连接抽象 */
 export interface ClientConnection {
   send(message: ServerMessage): void
@@ -867,7 +868,11 @@ export class Room {
   enqueueCommand(session: Session, seq: number, command: GameCommand): void {
     if (!this.consumeBudget(session, Date.now())) {
       // 限流日志：便于发现异常客户端
-      console.warn(`[room] 命令限流：${session.playerId}（${this.options.commandRateLimit}/s）`)
+      metrics.inc('commandRejects')
+      logEvent('warn', 'room.command_rate_limited', {
+        playerId: session.playerId,
+        limit: this.options.commandRateLimit
+      })
       session.connection.send({ t: 'reject', seq })
       return
     }
@@ -926,10 +931,12 @@ export class Room {
       )
     }
     if (!result.ok) {
+      metrics.inc('commandRejects')
       // 未知命令类型通常意味着客户端被篡改，记一条日志便于排查
-      if (result.reason?.startsWith('unknown command')) {
-        console.warn(`[room] 非法命令：${player.id} ${result.reason}`)
-      }
+      logEvent(result.reason?.startsWith('unknown command') ? 'warn' : 'info', 'room.command_rejected', {
+        playerId: player.id,
+        reason: result.reason ?? 'rejected'
+      })
       item.session.connection.send({ t: 'reject', seq: item.seq, reason: result.reason })
       return false
     }
@@ -985,7 +992,10 @@ export class Room {
       return
     }
     if (next === this.pluginSimHash) return
+    const previous = this.pluginSimHash
     this.pluginSimHash = next
+    metrics.inc('pluginRuntimeErrors')
+    logEvent('warn', 'plugin.simhash_changed', { previous, next })
     for (const session of [...this.sessions.values()]) {
       session.connection.close('plugin state changed')
     }
@@ -1030,7 +1040,9 @@ export class Room {
         }
 
         // 阶段 2：全局异步市场撮合（60 秒一次）
+        const marketStartedAt = Date.now()
         const marketFills = tickGlobalMarket(this.world, Math.floor(now / 1000))
+        metrics.observeMarket(Date.now() - marketStartedAt)
         if (marketFills > 0) {
           for (const player of Object.values(this.state.players)) this.dirtyPlayers.add(player.id)
         }
@@ -1056,8 +1068,14 @@ export class Room {
     } finally {
       this.ticking = false
       const cost = Date.now() - startedAt
+      metrics.observeTick(cost)
       if (cost >= 200 && this.tick % 30 === 0) {
-        console.warn(`[room] tick 耗时 ${cost}ms，在线 ${this.sessions.size} 人，玩家 ${Object.keys(this.state.players).length} 人`)
+        logEvent('warn', 'room.slow_tick', {
+          tick: this.tick,
+          durationMs: cost,
+          online: this.sessions.size,
+          players: Object.keys(this.state.players).length
+        })
       }
     }
   }
@@ -1186,6 +1204,10 @@ export class Room {
   /** 后台改档后立即落盘（全局 + 全部玩家分片），避免等待自动存档 */
   persistNow(): boolean {
     if (!this.options.dataDir) return false
-    return saveWorld(join(this.options.dataDir, 'world.json'), this.state)
+    const startedAt = Date.now()
+    const ok = saveWorld(join(this.options.dataDir, 'world.json'), this.state)
+    metrics.observeSave(ok, Date.now() - startedAt)
+    if (!ok) logEvent('error', 'persist.persist_now_failed', { players: Object.keys(this.state.players).length })
+    return ok
   }
 }

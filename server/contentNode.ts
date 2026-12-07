@@ -10,6 +10,7 @@ import {
   CORE_PACK_ID,
   createContentIndex,
   type ContentIndex,
+  type ContentPackAllowlistEntry,
   type ContentPackBundle,
   type ContentPackManifest,
   type ContentValidationIssue
@@ -114,6 +115,50 @@ export interface ServerContentOptions {
   excludePackIds?: string[]
   /** 被排除插件所在的目录名；在读取 pack.json 前跳过，坏包不会阻断启动。 */
   excludeDirs?: string[]
+  /** 内容包哈希 allowlist；非空时未列出或哈希不符的包会被拒绝 */
+  allowedPackHashes?: ContentPackAllowlistEntry[]
+  /** 允许的外部资源前缀（http/https）；默认全部拒绝 */
+  allowedExternalAssets?: string[]
+}
+
+/**
+ * 解析内容包 allowlist。
+ *
+ * 支持 JSON 数组或逗号分隔的 `id@version#sha256`。
+ * 返回空数组表示未配置；调用方需自行判断“原始值非空但解析为空”的配置错误。
+ */
+export function parseContentAllowlist(raw: string | undefined): ContentPackAllowlistEntry[] {
+  const value = (raw ?? '').trim()
+  if (!value) return []
+  if (value.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(value) as unknown
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+          .map(entry => ({
+            id: String(entry.id ?? '').trim(),
+            version: entry.version === undefined ? undefined : String(entry.version).trim(),
+            hash: String(entry.hash ?? '').trim()
+          }))
+          .filter(entry => entry.id.length > 0 && entry.hash.length > 0)
+      }
+    } catch {
+      // 回退到逗号分隔语法
+    }
+  }
+  return value
+    .split(',')
+    .map(item => {
+      const [idVersion, hash = ''] = item.split('#')
+      const [id, version] = (idVersion ?? '').split('@')
+      return {
+        id: (id ?? '').trim(),
+        version: (version ?? '').trim() || undefined,
+        hash: hash.trim()
+      }
+    })
+    .filter(entry => entry.id.length > 0 && entry.hash.length > 0)
 }
 
 /**
@@ -126,6 +171,10 @@ export function loadServerContent(options: ServerContentOptions = {}): NodeConte
   const bundles = readModsDirectory(contentDir, options.excludeDirs ?? []).filter(
     bundle => bundle.manifest.id !== CORE_PACK_ID && !excluded.has(bundle.manifest.id)
   )
-  const index = createContentIndex(bundles, { allowExternalBehaviors: true })
+  const index = createContentIndex(bundles, {
+    allowExternalBehaviors: true,
+    allowedPackHashes: options.allowedPackHashes,
+    allowedExternalAssets: options.allowedExternalAssets
+  })
   return { index, packs: index.packs, warnings }
 }

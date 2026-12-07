@@ -294,9 +294,14 @@ export async function installPackFromFile(file: File, reservedPackIds: string[] 
     // 同 id 再次导入视为更新：先移除旧副本，避免组装时重复 ID
     const others = existing.filter(pack => pack.enabled && pack.id !== bundle.manifest.id)
     const enabledBundles = others.map(pack => mergeAssets(pack.bundle, pack.assetBlobs ?? {}))
-    const validation = validateContentBundle(bundle, ['core', ...enabledBundles.map(pack => pack.manifest.id)], {
-      allowExternalBehaviors: true
-    })
+    const validation = validateContentBundle(
+      bundle,
+      [
+        'core',
+        ...enabledBundles.map(pack => ({ id: pack.manifest.id, version: pack.manifest.version }))
+      ],
+      { allowExternalBehaviors: true }
+    )
     if (!validation.ok) return { ok: false, issues: validation.issues }
 
     try {

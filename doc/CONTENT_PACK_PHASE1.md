@@ -586,23 +586,31 @@ Node：
 | 官方内容 | `src/content/packs/core/*.json` | core 2.0.0，唯一数据源 |
 | 示例包 | `mods/example/` | 分类/物品/配方/建筑/本地化 |
 | 打包产物 | `public/content-packs/example-pack.zip` | `pnpm content:pack` 生成 |
-| 内容 CLI | `scripts/content-cli.ts` | `validate` / `hash` / `pack` |
+| 内容 CLI | `scripts/content-cli.ts` | `validate` / `hash` / `pack-hashes` / `pack` |
 | 内容冒烟 | `scripts/content-pack-smoke.ts` | 数量、哈希、zip、补丁、非法引用、示例生产、存档清洗、v1 迁移 |
 | 设置界面 | `src/components/settings/pages/ModsPage.vue` | 导入、启停、删除、哈希显示 |
 | 单机存档 | `src/services/gamePersistence.ts` | 外层 `{version, content, data}`，兼容裸加密字符串 |
 | 存档清洗 | `src/content/saveCompat.ts` | 未知材料进 `orphaned`，未知配方槽位清空，未知建筑/科技移除 |
-| 联机协议 | `src/core/protocol.ts`、`src/net/onlineClient.ts` | v5，握手携带内容哈希与包清单 |
+| 联机协议 | `src/core/protocol.ts`、`src/net/onlineClient.ts` | v8，握手携带 SHA-256 内容哈希、`hashAlgorithm` 与包清单 |
 | 服务端 | `server/app.ts`、`server/state.ts`、`server/main.ts` | 哈希校验、welcome 内容清单、`STATE_VERSION=2` 与 v1 迁移 |
 
 ### 9.2 关键口径
 
-- 内容哈希：稳定 JSON（键排序）+ 双 FNV-1a 32 位；包含包清单、内容与资源文件清单。
-- core 基线：63 种材料、67 条配方、23 座建筑、44 项科技、10 个分类。
-- core + example：65 种材料、68 条配方、24 座建筑、44 项科技、11 个分类；当前哈希 `0ac4e18d3593977b`。
+- 内容哈希：稳定 JSON（键排序）+ SHA-256（64 位十六进制）；包含包清单、内容与资源文件清单。
+- core 基线：63 种材料、67 条配方、23 座建筑、44 项科技、10 个分类；core-only 哈希 `3c3b3ba18c0ae1081312e529298c08afe16a01aad764fa2675ab83355107a8d7`。
+- core + mods 示例（example + example-arc-furnace）：66 个物品、69 条配方、25 座建筑、44 项科技、12 个分类；哈希 `a94b6d10cfdd8c55fb2d80fc0b74f5091c4455b4bc0d45309bffc9f8966eff72`。
 - 建筑行为白名单：`core:crafter`、`core:miner`、`core:extractor`、`core:power`、`core:lab`、
   `core:logistics`、`core:defense`、`core:silo`、`core:vent`。
 - 服务端 `mods/` 加载失败会拒绝启动；浏览器装配失败会回退 core，避免游戏无法进入。
 - 浏览器导入同 ID 包视为更新，先移除旧副本再联合校验，避免重复 ID。
+
+### 9.3 内容包硬化（B5）
+
+- **装配隔离**：`createContentIndex` 先深拷贝所有内容包，补丁只作用于克隆；安装失败或取消不会污染模块级 core。
+- **版本校验**：`dependencies.version` 与 `manifest.gameVersion` 统一使用 `satisfiesVersion`；缺失依赖、版本不满足、游戏版本不满足都会返回可读错误。
+- **哈希 allowlist**：服务端 `FACTORY_CONTENT_ALLOWLIST=id@version#sha256,...`（或 JSON 数组）；非空时未列出、版本或哈希不符的包直接拒绝。用 `pnpm content:pack-hashes` 生成条目。
+- **资源限制**：`http(s)` 外部资源默认拒绝，只有 `FACTORY_CONTENT_ALLOWED_ASSETS` 中的前缀可放行；包内相对路径、`blob:`、`data:` 不受影响。
+- **回归覆盖**：`pnpm smoke:content-hardening` 覆盖补丁污染、缺失目标、版本校验、外部资源、allowlist 与重复装配。
 - 存档未知材料按 `material:<id>` 存入 `orphaned`；未知配方槽位清空；未知建筑/科技移除。
 - 服务端内容不一致会返回 `content mismatch` 并列出缺失/多余包，然后关闭连接。
 

@@ -25,6 +25,8 @@
  *   FACTORY_ALLOW_UNSIGNED=1      仅本地/受信任环境允许无签名插件
  *   FACTORY_PLUGIN_CONTENT_POLICY=strict|compat  默认 strict；compat 仅用于旧存档兼容
  *   FACTORY_SAFE_MODE=1   只加载纯数据插件，禁用所有 WASM 行为
+ *   FACTORY_CONTENT_ALLOWLIST=id@version#sha256,...  非空时只加载哈希匹配的内容包
+ *   FACTORY_CONTENT_ALLOWED_ASSETS=https://cdn.example/  允许的外部资源前缀（逗号分隔）
  *   ADMIN_ENABLED=1       是否启动独立后台（默认 1）
  *   ADMIN_PORT=25123      后台管理端口（必须与游戏端口不同）
  *   ADMIN_HOST=127.0.0.1  后台监听地址；默认仅回环，远程访问必须显式配置
@@ -37,7 +39,7 @@ import { networkInterfaces } from 'node:os'
 import { resolve } from 'node:path'
 import { startServer } from './app'
 import { setRouteMode } from '@/config/routeMode'
-import { loadServerContent } from './contentNode'
+import { loadServerContent, parseContentAllowlist } from './contentNode'
 import { readPluginDirectoryPackages } from './pluginNode'
 import { readModDirectoryEntries } from './modCatalog'
 import { parseServerPluginPolicy } from './pluginPolicy'
@@ -82,6 +84,12 @@ process.on('unhandledRejection', reason => {
 
 // 航线距离口径：legacy（默认）/ v2（方案 C）
 setRouteMode(env.ROUTE_DISTANCE_MODE)
+
+const splitList = (value: string | undefined): string[] =>
+  (value ?? '')
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean)
 
 const dataDir = resolve(env.DATA_DIR ?? 'data')
 // 联机配置：默认值 ← 环境变量 ← data/server-config.json（后台可改）
@@ -142,7 +150,19 @@ const excludedPackIds = [...new Set([...allowlistExcludedIds, ...disabledContent
 const excludedPackDirs = [...new Set([...allowlistExcludedDirs, ...disabledContentDirs, ...adminDisabledDirs])]
 
 // 内容包必须在任何游戏逻辑/存档读取之前装配。
-const loadedContent = loadServerContent({ contentDir: modsDir, excludePackIds: excludedPackIds, excludeDirs: excludedPackDirs })
+const contentAllowlistRaw = env.FACTORY_CONTENT_ALLOWLIST
+const contentAllowlist = parseContentAllowlist(contentAllowlistRaw)
+if ((contentAllowlistRaw ?? '').trim() && contentAllowlist.length === 0) {
+  console.error('[content] FACTORY_CONTENT_ALLOWLIST 格式非法（示例：id@1.0.0#sha256），拒绝启动避免误放行')
+  process.exit(1)
+}
+const loadedContent = loadServerContent({
+  contentDir: modsDir,
+  excludePackIds: excludedPackIds,
+  excludeDirs: excludedPackDirs,
+  allowedPackHashes: contentAllowlist,
+  allowedExternalAssets: splitList(env.FACTORY_CONTENT_ALLOWED_ASSETS)
+})
 setActiveContent(loadedContent.index)
 console.log(`[content] 已加载内容包：${loadedContent.packs.map(pack => `${pack.id}@${pack.version}`).join(', ')}（hash=${loadedContent.index.hash}）`)
 if (loadedContent.packs.length === 1) {
@@ -212,12 +232,6 @@ const running = await startServer({
 })
 
 // ----------------------------- 独立后台管理 -----------------------------
-const splitList = (value: string | undefined): string[] =>
-  (value ?? '')
-    .split(',')
-    .map(item => item.trim())
-    .filter(Boolean)
-
 let admin: RunningAdminServer | null = null
 let adminHost = ADMIN_DEFAULT_HOST
 if (env.ADMIN_ENABLED !== '0') {

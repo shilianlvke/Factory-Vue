@@ -12,6 +12,7 @@ import type {
   TechId
 } from '@/types/factory'
 import { sha256Hex } from '@/core/sha256'
+import { GAME_VERSION, satisfiesVersion } from '@/core/version'
 import type {
   ContentAssetManifest,
   ContentBuildingDef,
@@ -116,11 +117,25 @@ export interface ContentIndex {
   text(key: string, locale?: string): string | undefined
 }
 
+/** 内容包哈希 allowlist 条目（P-05 默认方案：先哈希，签名接口预留） */
+export interface ContentPackAllowlistEntry {
+  id: string
+  version?: string
+  /** contentPackHash(bundle) 的 SHA-256 */
+  hash: string
+}
+
 export interface ContentLoadOptions {
   /** 插件宿主注册的自定义建筑行为；只允许已加载插件声明的前缀 */
   allowedBehaviors?: string[]
   /** 允许外部包声明命名空间化的行为；未加载插件的建筑会在引擎中跳过 */
   allowExternalBehaviors?: boolean
+  /** 当前游戏版本；用于校验 manifest.gameVersion，默认 GAME_VERSION */
+  gameVersion?: string
+  /** 允许的外部资源前缀（http/https）；默认全部拒绝 */
+  allowedExternalAssets?: string[]
+  /** 内容包哈希 allowlist；非空时未列出的包会被拒绝 */
+  allowedPackHashes?: ContentPackAllowlistEntry[]
 }
 
 export class ContentValidationError extends Error {
@@ -210,6 +225,29 @@ function stableStringify(value: unknown): string {
   return JSON.stringify(stableValue(value))
 }
 
+/** 单个内容包的稳定 SHA-256：用于 allowlist 与安装审计 */
+export function contentPackHash(bundle: ContentPackBundle): string {
+  return hashString(
+    stableStringify({
+      manifest: normalizeManifest(bundle.manifest),
+      items: bundle.items,
+      recipes: bundle.recipes,
+      buildings: bundle.buildings,
+      techs: bundle.techs,
+      categories: bundle.categories,
+      patches: bundle.patches ?? [],
+      assets: bundle.assets ?? null,
+      locales: bundle.locales ?? null
+    })
+  )
+}
+
+/** 深拷贝内容包：装配补丁只作用于克隆，失败/取消安装不会污染模块级 core。 */
+function cloneBundle(bundle: ContentPackBundle): ContentPackBundle {
+  if (typeof structuredClone === 'function') return structuredClone(bundle)
+  return JSON.parse(JSON.stringify(bundle)) as ContentPackBundle
+}
+
 /** 内容信任锚：同步 SHA-256；客户端和服务端必须得到同一结果。 */
 function hashString(input: string): string {
   return sha256Hex(input)
@@ -273,7 +311,8 @@ function sortBundles(bundles: ContentPackBundle[]): ContentPackBundle[] {
     let progressed = false
     for (const [id, bundle] of [...remaining]) {
       const deps = (bundle.manifest.dependencies ?? []).map(dep => (typeof dep === 'string' ? dep : dep.id))
-      const after = bundle.manifest.loadAfter ?? []
+      // loadAfter 只是排序提示：引用不存在的包时忽略，不阻塞装配
+      const after = (bundle.manifest.loadAfter ?? []).filter(dep => byId.has(dep))
       if ([...deps, ...after].every(dep => placed.has(dep))) {
         ordered.push(bundle)
         placed.add(id)
@@ -284,12 +323,26 @@ function sortBundles(bundles: ContentPackBundle[]): ContentPackBundle[] {
     if (!progressed) break
   }
   if (remaining.size) {
-    const issues: ContentValidationIssue[] = [...remaining.keys()].map(id => ({
-      level: 'error',
-      code: 'PACK_DEPENDENCY_CYCLE',
-      message: `内容包依赖成环或缺少依赖：${id}`,
-      packId: id
-    }))
+    const issues: ContentValidationIssue[] = []
+    for (const [id, bundle] of remaining) {
+      const deps = (bundle.manifest.dependencies ?? []).map(dep => (typeof dep === 'string' ? dep : dep.id))
+      const missing = deps.filter(dep => dep !== CORE_PACK_ID && !byId.has(dep))
+      if (missing.length > 0) {
+        issues.push({
+          level: 'error',
+          code: 'PACK_MISSING_DEP',
+          message: `缺少依赖包：${missing.join(', ')}`,
+          packId: id
+        })
+      } else {
+        issues.push({
+          level: 'error',
+          code: 'PACK_DEPENDENCY_CYCLE',
+          message: `内容包依赖成环或排序无法完成：${id}`,
+          packId: id
+        })
+      }
+    }
     throw new ContentValidationError(issues)
   }
   return ordered
@@ -339,11 +392,13 @@ function applyPatches(bundles: ContentPackBundle[], issues: ContentValidationIss
 
 function validateBundle(
   bundle: ContentPackBundle,
-  packIds: Set<string>,
+  packVersions: Map<string, string>,
   ids: { items: Set<string>; recipes: Set<string>; buildings: Set<string>; techs: Set<string>; categories: Set<string> },
   locales: Record<string, Record<string, string>>,
   allowedBehaviors: Set<string> = ALLOWED_BUILDING_BEHAVIORS,
-  allowExternalBehaviors = false
+  allowExternalBehaviors = false,
+  gameVersion: string = GAME_VERSION,
+  allowedExternalAssets: string[] = []
 ): ContentValidationResult {
   const issues: ContentValidationIssue[] = []
   const manifest = normalizeManifest(bundle.manifest)
@@ -357,6 +412,14 @@ function validateBundle(
       packId: manifest.id
     })
   }
+  if (manifest.gameVersion && !satisfiesVersion(gameVersion, manifest.gameVersion)) {
+    issues.push({
+      level: 'error',
+      code: 'PACK_GAME_VERSION',
+      message: `内容包要求游戏版本 ${manifest.gameVersion}，当前为 ${gameVersion}`,
+      packId: manifest.id
+    })
+  }
   if (manifest.id !== CORE_PACK_ID && !manifest.id.includes('.')) {
     // 允许字母数字、下划线、短横线；点号用于作者命名空间
     if (!/^[a-z0-9_-]+$/i.test(manifest.id)) {
@@ -365,8 +428,19 @@ function validateBundle(
   }
   for (const dependency of manifest.dependencies ?? []) {
     const id = typeof dependency === 'string' ? dependency : dependency.id
-    if (!packIds.has(id)) {
+    const range = typeof dependency === 'string' ? undefined : dependency.version
+    const actual = packVersions.get(id)
+    if (!actual) {
       issues.push({ level: 'error', code: 'PACK_MISSING_DEP', message: `缺少依赖包：${id}`, packId: manifest.id })
+      continue
+    }
+    if (range && !satisfiesVersion(actual, range)) {
+      issues.push({
+        level: 'error',
+        code: 'PACK_DEP_VERSION',
+        message: `依赖版本不满足：${id}@${actual}，需要 ${range}`,
+        packId: manifest.id
+      })
     }
   }
 
@@ -472,6 +546,19 @@ function validateBundle(
       issue('PATCH_TARGET_INVALID', `未知补丁目标：${String(patch.target)}`)
     }
   }
+
+  // 外部资源默认拒绝：只允许显式前缀（CDN allowlist），包内相对路径/blob 不受影响
+  const externalAllowed = (url: string): boolean => allowedExternalAssets.some(prefix => url.startsWith(prefix))
+  const checkAsset = (ref: string | undefined, where: string): void => {
+    if (!ref || !/^https?:\/\//i.test(ref)) return
+    if (!externalAllowed(ref)) warn('ASSET_EXTERNAL', `${where} 引用了外部资源（默认拒绝）：${ref}`)
+  }
+  checkAsset(bundle.assets?.base, 'assets.base')
+  for (const [key, url] of Object.entries(bundle.assets?.urls ?? {})) checkAsset(url, `assets.urls.${key}`)
+  for (const item of bundle.items) checkAsset(item.icon, `物品 ${item.id}`)
+  for (const building of bundle.buildings) checkAsset(building.icon, `建筑 ${building.id}`)
+  for (const recipe of bundle.recipes) checkAsset(recipe.icon, `配方 ${recipe.id}`)
+
   return { ok: !issues.some(item => item.level === 'error'), issues }
 }
 
@@ -480,10 +567,55 @@ function resolveName(nameKey: string | undefined, locales: Record<string, Record
 }
 
 function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoadOptions = {}): ContentIndex {
-  const ordered = sortBundles(rawBundles.map(bundle => ({ ...bundle, manifest: normalizeManifest(bundle.manifest) })))
-  const packIds = new Set(ordered.map(bundle => bundle.manifest.id))
+  // 深拷贝后再装配：补丁只修改克隆，安装失败/取消不会污染模块级 core
+  const ordered = sortBundles(
+    rawBundles.map(bundle => {
+      const cloned = cloneBundle(bundle)
+      cloned.manifest = normalizeManifest(cloned.manifest)
+      return cloned
+    })
+  )
+  const packVersions = new Map(ordered.map(bundle => [bundle.manifest.id, bundle.manifest.version]))
   const issues: ContentValidationIssue[] = []
   const allowedBehaviors = allowedBehaviorSet(options)
+  const externalAssetAllowed = (url: string): boolean =>
+    (options.allowedExternalAssets ?? []).some(prefix => url.startsWith(prefix))
+
+  // 内容包哈希 allowlist：非空时未列出或哈希不符的包直接拒绝
+  const allowlist = options.allowedPackHashes ?? []
+  if (allowlist.length > 0) {
+    for (const bundle of ordered) {
+      if (bundle.manifest.id === CORE_PACK_ID) continue
+      const entry = allowlist.find(item => item.id === bundle.manifest.id)
+      if (!entry) {
+        issues.push({
+          level: 'error',
+          code: 'PACK_NOT_ALLOWED',
+          message: `内容包不在 allowlist：${bundle.manifest.id}`,
+          packId: bundle.manifest.id
+        })
+        continue
+      }
+      if (entry.version && entry.version !== bundle.manifest.version) {
+        issues.push({
+          level: 'error',
+          code: 'PACK_ALLOWLIST_VERSION',
+          message: `内容包版本与 allowlist 不匹配：${bundle.manifest.id}@${bundle.manifest.version}，需要 ${entry.version}`,
+          packId: bundle.manifest.id
+        })
+        continue
+      }
+      if (entry.hash !== contentPackHash(bundle)) {
+        issues.push({
+          level: 'error',
+          code: 'PACK_HASH_MISMATCH',
+          message: `内容包哈希与 allowlist 不匹配：${bundle.manifest.id}@${bundle.manifest.version}`,
+          packId: bundle.manifest.id
+        })
+      }
+    }
+    if (issues.some(issue => issue.level === 'error')) throw new ContentValidationError(issues)
+  }
 
   applyPatches(ordered, issues)
   if (issues.some(issue => issue.level === 'error')) throw new ContentValidationError(issues)
@@ -510,7 +642,20 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
     }
   }
 
-  for (const bundle of ordered) issues.push(...validateBundle(bundle, packIds, ids, locales, allowedBehaviors, options.allowExternalBehaviors).issues)
+  for (const bundle of ordered) {
+    issues.push(
+      ...validateBundle(
+        bundle,
+        packVersions,
+        ids,
+        locales,
+        allowedBehaviors,
+        options.allowExternalBehaviors,
+        options.gameVersion ?? GAME_VERSION,
+        options.allowedExternalAssets ?? []
+      ).issues
+    )
+  }
   if (issues.some(issue => issue.level === 'error')) throw new ContentValidationError(issues)
 
   const items: Record<string, ContentItemDef> = {}
@@ -530,7 +675,11 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
     if (bundle.assets) {
       if (bundle.assets.base) assets.base = bundle.assets.base
       assets.files.push(...bundle.assets.files)
-      Object.assign(assets.urls!, bundle.assets.urls ?? {})
+      for (const [key, url] of Object.entries(bundle.assets.urls ?? {})) {
+        // 外部资源在合并阶段就过滤掉，避免通过 assets.urls 直接绕过限制
+        if (/^https?:\/\//i.test(url) && !externalAssetAllowed(url)) continue
+        assets.urls![key] = url
+      }
     }
   }
   if (issues.some(issue => issue.level === 'error')) throw new ContentValidationError(issues)
@@ -708,11 +857,18 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
   const assetUrls = assets.urls ?? {}
   const lookupAsset = (ref: string): string | undefined => {
     if (!ref) return undefined
-    if (/^(https?:|blob:|data:|\/)/.test(ref)) return ref
+    // 外部 http(s) 资源默认拒绝，只允许显式 allowlist 前缀
+    if (/^https?:\/\//i.test(ref)) return externalAssetAllowed(ref) ? ref : undefined
+    if (/^(blob:|data:|\/)/.test(ref)) return ref
     const normalized = normalizePath(ref)
     const base = basename(normalized)
     const candidates = [ref, normalized, base, stripExtension(normalized), stripExtension(base)]
-    for (const key of candidates) if (assetUrls[key]) return assetUrls[key]
+    for (const key of candidates) {
+      const mapped = assetUrls[key]
+      if (!mapped) continue
+      if (/^https?:\/\//i.test(mapped) && !externalAssetAllowed(mapped)) continue
+      return mapped
+    }
     return undefined
   }
 
@@ -815,7 +971,7 @@ export function getCoreContentBundle(): ContentPackBundle {
 
 export function validateContentBundle(
   bundle: ContentPackBundle,
-  knownPackIds: string[] = [CORE_PACK_ID],
+  knownPacks: Array<string | { id: string; version?: string }> = [CORE_PACK_ID],
   options: ContentLoadOptions = {}
 ): ContentValidationResult {
   if (bundle.manifest.id === CORE_PACK_ID) {
@@ -824,7 +980,12 @@ export function validateContentBundle(
       issues: [{ level: 'error', code: 'PACK_ID_RESERVED', message: 'core 是内置内容包，不能作为外部包导入', packId: CORE_PACK_ID }]
     }
   }
-  const packIds = new Set([CORE_PACK_ID, ...knownPackIds])
+  const packVersions = new Map<string, string>([[CORE_PACK_ID, coreBundle.manifest.version]])
+  for (const pack of knownPacks) {
+    const id = typeof pack === 'string' ? pack : pack.id
+    if (id === CORE_PACK_ID) continue
+    packVersions.set(id, typeof pack === 'string' ? '0.0.0' : pack.version ?? '0.0.0')
+  }
   const checkBundle = { ...bundle, manifest: normalizeManifest(bundle.manifest) }
   const ids = { items: new Set<string>(), recipes: new Set<string>(), buildings: new Set<string>(), techs: new Set<string>(), categories: new Set<string>() }
   for (const core of coreBundle.items) ids.items.add(qualify(CORE_PACK_ID, core.id))
@@ -838,7 +999,16 @@ export function validateContentBundle(
   for (const tech of checkBundle.techs) ids.techs.add(qualify(checkBundle.manifest.id, tech.id))
   for (const category of checkBundle.categories) ids.categories.add(qualify(checkBundle.manifest.id, category.id))
   const locales: Record<string, Record<string, string>> = { 'zh-CN': coreZhCN as Record<string, string>, ...(checkBundle.locales ?? {}) }
-  return validateBundle(checkBundle, packIds, ids, locales, allowedBehaviorSet(options), Boolean(options.allowExternalBehaviors))
+  return validateBundle(
+    checkBundle,
+    packVersions,
+    ids,
+    locales,
+    allowedBehaviorSet(options),
+    Boolean(options.allowExternalBehaviors),
+    options.gameVersion ?? GAME_VERSION,
+    options.allowedExternalAssets ?? []
+  )
 }
 
 /** 当前活动内容索引的启动默认值；会话/服务端可用 setActiveContent 替换。 */

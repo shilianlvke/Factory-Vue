@@ -159,6 +159,8 @@ docker compose logs noskyman | grep '后台初始密码'
 | `FACTORY_PLUGIN_ALLOWLIST` | 空 | 插件白名单，支持 `id` 或 `id@version#codeHash#contentHash~publisherKeyId` |
 | `FACTORY_PLUGIN_TRUST_KEYS` | 空 | Ed25519 公钥库 JSON：`{"keyId":"base64url-public-key"}` |
 | `FACTORY_PLUGIN_CONTENT_POLICY` | strict | `strict` 清理禁用插件内容；`compat` 仅禁用代码 |
+| `FACTORY_CONTENT_ALLOWLIST` | 空 | 内容包哈希 allowlist：`id@version#sha256,...` 或 JSON；非空时只加载匹配的包 |
+| `FACTORY_CONTENT_ALLOWED_ASSETS` | 空 | 允许的外部资源前缀（逗号分隔）；默认拒绝全部 `http(s)` 资源 |
 | `FACTORY_SAFE_MODE` | 空 | `1` 时只加载纯数据插件，禁用所有 WASM |
 
 > `docker-compose.yml` 中仍保留 `NPC_COUNT`、`NEWBIE_PROTECTION_HOURS` 等旧变量；当前服务端已不使用它们。`MAX_ACCOUNT` 已接入联机配置。插件信任与内容策略的完整说明见 [插件 SDK](PLUGIN_SDK.md) 第 7 节。

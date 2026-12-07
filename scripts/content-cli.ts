@@ -8,8 +8,8 @@
 import { readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { zipSync } from 'fflate'
-import { ContentValidationError, createContentIndex } from '@/content/runtime'
-import { loadServerContent, readPackDirectory } from '../server/contentNode'
+import { ContentValidationError, contentPackHash, createContentIndex } from '@/content/runtime'
+import { loadServerContent, readModsDirectory, readPackDirectory } from '../server/contentNode'
 
 function collectFiles(dir: string, root = dir): Array<{ path: string; data: Uint8Array }> {
   const out: Array<{ path: string; data: Uint8Array }> = []
@@ -36,6 +36,13 @@ try {
   } else if (command === 'hash') {
     const loaded = loadServerContent()
     console.log(loaded.index.hash)
+  } else if (command === 'pack-hashes') {
+    const dir = resolve(process.env.CONTENT_DIR ?? 'mods')
+    const bundles = readModsDirectory(dir).filter(bundle => bundle.manifest.id !== 'core')
+    for (const bundle of bundles) {
+      console.log(`${bundle.manifest.id}@${bundle.manifest.version}#${contentPackHash(bundle)}`)
+    }
+    if (bundles.length === 0) console.log('（mods/ 下没有内容包）')
   } else if (command === 'pack') {
     const dir = resolve('mods/example')
     const bundle = readPackDirectory(dir)
@@ -47,7 +54,7 @@ try {
     writeFileSync(out, zipped)
     console.log(`已生成 ${out}（${files.length} 个文件）`)
   } else {
-    console.error('用法：content-cli.ts <validate|hash|pack>')
+    console.error('用法：content-cli.ts <validate|hash|pack-hashes|pack>')
     process.exitCode = 1
   }
 } catch (error) {

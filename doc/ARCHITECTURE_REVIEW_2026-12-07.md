@@ -611,3 +611,26 @@ main.ts
 - 未审计所有内容包/插件示例的许可证与素材来源；
 - 未评估 UI 可访问性与移动端适配；
 - 未确认项目未来的目标平台、服务器托管模式与商业化边界，这些会影响架构优先级，详见战略评估报告。
+
+---
+
+## 10. 整改状态（2026-12-07 后续执行）
+
+> 本文是基线评估快照。以下为后续治理的落地结果，保留原文用于对照。
+
+| 原条目 | 状态 | 落地内容 | 提交 |
+| --- | --- | --- | --- |
+| R1 畸形 URL DoS | 已修复 | 静态服务 URL/解码/文件读取兜底；进程级异常优雅退出；`smoke:http` | `5ffcf90` |
+| R2 后台默认暴露 | 已修复 | 默认回环、随机初始密码、旧 `123456` 轮换、XFF 仅信任代理、socket 限流、可选 TOTP | `630a561` |
+| R3 令牌接管/明文/无过期 | 已修复（HttpOnly 待定） | 令牌 SHA-256、设备绑定强校验、TTL/续期、全部下线；前端令牌移出 localStorage | `486124f` |
+| R4 64 位非密码学哈希 | 已修复 | SHA-256（浏览器/Node 一致）、协议 v8 `hashAlgorithm`、迁移期双验 | `c9b65ea` |
+| R6 遗留双栈/死代码 | 已修复 | 删除旧 `gameConfig`/`achievementConfig`/`battleSimulator` 等与 0 emit 的 `queueComplete` | `1f12e9f` |
+| R7 内容版本/签名/core 污染/外链 | 已修复（签名可选） | 深拷贝装配、依赖/gameVersion 校验、哈希 allowlist、外部资源默认拒绝 | `efba503` |
+| R12 无观测性 | 已修复 | 结构化日志 + `/metrics` + 告警/演练文档 | `2142d7a` |
+| R13 Docker root/默认后台/未签名插件 | 已修复 | 非 root、移除运行期 pnpm、后台回环、Compose `trust=required` | `332e7f7` |
+| R14 账号策略弱 | 已修复（2FA/找回待定） | 8 位密码、统一错误文案、账号锁 + 地址限流、失败延迟、弱密码提示 | `43801e2` |
+| 5.3 配置双份 | 已修复 | 删除 `Room.options`/`onlineConfig`，统一 `ServerConfigStore` | `832af3d` |
+| 5.2/5.3 后台直操作状态 | 已修复 | 新增 `AdminDomainService`，后台只走领域服务 | `a35a67c` |
+| 4.3.3 内容兼容门面 | 已修复 | 删除 `content/gameContent.ts`，显式 `config/legacyGameConfig.ts` | `fe645f8` |
+
+**仍未完成**：R5（拆 `Room`）、R8（模组分发）、R9（插件调度预算）、R10（持久化事务/锁）、R11（lint/单测/CI）、R15（国际化）、R17（负载基线）、R18（大文件拆分）、R19（文档计数自动化）、R20（静态 CSP/HttpOnly）。对应清单条目 B1/B2/B3/B6/B8 与 C1–C9 仍在 `.local` 执行清单中跟踪。

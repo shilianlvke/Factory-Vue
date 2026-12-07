@@ -299,17 +299,21 @@ ProfilePage 编辑
 ### 8.1 启动方式
 
 - 与游戏服务同进程，默认端口 `25123`；
+- 默认只监听 `127.0.0.1`；远程访问必须显式设置 `ADMIN_HOST`，且已配置强密码或存在 `data/admin.json`；
 - `ADMIN_ENABLED=0` 可关闭；
 - `ADMIN_PORT` 与游戏端口相同则跳过后台启动并打印错误；
 - 后台启动失败只影响后台，游戏服务继续运行；
-- 首次启动无 `data/admin.json` 且未设置 `ADMIN_PASSWORD` 时，使用默认密码 `123456` 并打印一次；登录后请立即修改。
+- 首次启动无 `data/admin.json` 且未设置 `ADMIN_PASSWORD` 时，生成随机强密码并打印一次；旧版本遗留的 `123456` 会在启动时自动轮换。
 
 ### 8.2 鉴权
 
-- 密码使用 scrypt 哈希，写入 `data/admin.json`；
+- 密码使用 scrypt 哈希，写入 `data/admin.json`；`ADMIN_PASSWORD` 至少 8 位；
 - 登录成功：`fv_admin` HttpOnly + SameSite=Strict Cookie，8 小时会话；
 - 所有写请求要求 `x-admin-csrf`，与登录返回的 CSRF token 做定时安全比较；
-- 登录限流：同一 IP 每分钟 5 次；
+- 登录限流按 TCP 连接地址计数（每分钟 5 次），伪造 `X-Forwarded-For` 不能更换限流桶；
+- 只有来自 `ADMIN_TRUSTED_PROXIES` 的连接，其 `X-Forwarded-For` 才会用于审计地址；
+- 登录失败固定延迟 400ms，并对密码错误、动态码缺失/错误返回统一错误文案；
+- 可选 TOTP：配置 `ADMIN_TOTP_SECRET`（base32）后登录必须提供动态码；
 - 安全头：CSP、`X-Frame-Options: DENY`、`nosniff`、`no-referrer`。
 
 ### 8.3 API
@@ -401,9 +405,11 @@ data/backups/<backupId>/
 | `PORT` | `25122` | 游戏端口 |
 | `HOST` | `0.0.0.0` | 游戏监听地址 |
 | `ADMIN_PORT` | `25123` | 后台端口 |
-| `ADMIN_HOST` | `HOST` | 后台监听地址 |
+| `ADMIN_HOST` | `127.0.0.1` | 后台监听地址；远程访问必须显式配置，且需强密码或已有 `data/admin.json` |
 | `ADMIN_ENABLED` | 开启 | `0` 关闭后台 |
-| `ADMIN_PASSWORD` | 空 | ≥6 位；优先级高于 `data/admin.json`。设置后每次启动都会把文件密码覆盖成该值；空则读取文件，文件不存在时使用默认密码 `123456` |
+| `ADMIN_PASSWORD` | 空 | ≥8 位；优先级高于 `data/admin.json`。设置后每次启动都会把文件密码覆盖成该值；空则读取文件，文件不存在时生成随机强密码并打印一次 |
+| `ADMIN_TOTP_SECRET` | 空 | 可选 base32 TOTP 密钥；配置后登录需要动态码 |
+| `ADMIN_TRUSTED_PROXIES` | 空 | 受信任反向代理地址（逗号分隔），仅这些来源的 `X-Forwarded-For` 会被采信 |
 | `MAX_ACCOUNT` | `0` | 账号总数上限，0 = 不限 |
 | `GAME_SPEED` | `1` | 游戏倍速，0.1–100 |
 | `VISIBILITY` | `public` | `public` / `full` |
@@ -464,7 +470,7 @@ data/backups/<backupId>/
 5. **设备 ID 存储**：`${APP_ID}-device-id-v1`；设备密钥按服务器 origin 存 `${APP_ID}-device-secret-v1:<origin>`。清理浏览器站点数据会生成新设备，原绑定需管理员解绑。
 6. **多窗口**：同一浏览器共享 `deviceId`，因此共享一个账号登录态；要同时登录两个账号需不同浏览器 / 无痕窗口。
 7. **存档分片**：`world.json` 不再内嵌玩家；老版本内嵌玩家仍会在读取时合并。后台下载/恢复只操作单个玩家分片。
-8. **Docker**：新增 `25123` 暴露；仅映射 `25122` 时后台不可访问。后台默认对所有网卡开放，公网部署必须改密码、限制来源或关闭 `ADMIN_ENABLED`。
+8. **Docker**：`25123` 默认只绑定宿主机回环；远程访问需显式放开端口映射并配置 `ADMIN_HOST` 与强密码。后台不再使用默认密码 `123456`。
 9. **端口冲突**：`ADMIN_PORT` 与游戏端口相同会跳过后台，不影响游戏。
 
 ## 12. 验收标准
@@ -503,7 +509,7 @@ pnpm smoke:plugin-content
 2. 设置 → 个人资料：改昵称/头像/简介，保存后重新登录，资料仍在；
 3. 设置 → 账号管理：看到账号 ID、当前设备、设备数；修改密码后其它设备令牌失效；
 4. 另一浏览器用同昵称 + 密码登录：进入同一账号，旧设备收到 `device_replaced`；
-5. 后台 `http://localhost:25123`：用默认密码 `123456` 登录，修改公告/注册开关，刷新登录页可见；
+5. 后台 `http://localhost:25123`：用首次启动打印的随机密码登录（或 `ADMIN_PASSWORD`），修改公告/注册开关，刷新登录页可见；
 6. 后台在线存档：备份 → 重置 → 恢复，玩家数据恢复且在线玩家被踢下线；
 7. 后台在线存档：把 B 的存档「复制」给 A，A 获得 B 的进度、昵称/母星不变，B 存档保留；再用「迁移」把 C 的存档交给 A，C 下次登录重新开局；
 8. 后台账号：对同名账号执行「合并」，设备与存档归并到保留账号，被合并账号消失，原设备可用保留账号昵称登录；

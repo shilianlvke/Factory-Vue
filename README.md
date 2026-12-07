@@ -115,7 +115,7 @@ pnpm start:server
 PORT=8080 ADMIN_PORT=8081 STATIC_DIR=docs DATA_DIR=data pnpm start:server
 ```
 
-启动后：游戏页面 `http://localhost:25122`，后台管理 `http://localhost:25123`，健康检查 `/health`，WebSocket `ws://localhost:25122/ws`。首次部署且未设置 `ADMIN_PASSWORD` 时，后台默认密码为 `123456`，登录后请立即修改。
+启动后：游戏页面 `http://localhost:25122`，后台管理 `http://127.0.0.1:25123`（默认仅本机可访问），健康检查 `/health`，WebSocket `ws://localhost:25122/ws`。首次部署且未设置 `ADMIN_PASSWORD` 时会生成随机后台密码并打印到控制台，登录后请立即修改；远程管理需显式设置 `ADMIN_HOST` 与强密码。
 
 > 生产环境请使用 HTTPS/WSS，并自行完成访问控制、备份与安全加固。环境要求、脚本与测试详见 [开发与测试](doc/DEVELOPMENT.md)。
 

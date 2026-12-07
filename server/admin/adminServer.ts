@@ -50,6 +50,10 @@ export interface AdminServerOptions {
   host: string
   dataDir: string
   adminPassword?: string
+  /** 受信任反向代理的 socket 地址；只有这些来源的 X-Forwarded-For 会被采信 */
+  trustedProxies?: string[]
+  /** 可选 TOTP：base32 密钥；配置后登录必须提供动态码 */
+  totpSecret?: string
   context: AdminContext
 }
 
@@ -112,11 +116,30 @@ const cookieValue = (req: IncomingMessage, name: string): string => {
   return ''
 }
 
-const clientAddress = (req: IncomingMessage): string => {
+const normalizeAddress = (value: string): string => value.replace(/^::ffff:/i, '')
+
+/**
+ * 解析审计用客户端地址。
+ *
+ * 默认只信任 TCP 连接地址；只有 socket 地址出现在 `trustedProxies` 中时，
+ * 才采信 `X-Forwarded-For`。限流桶永远使用 socket 地址，伪造 XFF 无法绕过。
+ */
+export const resolveClientAddress = (req: IncomingMessage, trustedProxies: readonly string[] = []): string => {
+  const socketAddress = req.socket.remoteAddress ?? 'unknown'
+  if (trustedProxies.length === 0) return socketAddress
+  const trusted = new Set(trustedProxies.map(item => normalizeAddress(item.trim())).filter(Boolean))
+  if (!trusted.has(normalizeAddress(socketAddress))) return socketAddress
   const forwarded = req.headers['x-forwarded-for']
-  if (typeof forwarded === 'string' && forwarded) return forwarded.split(',')[0]!.trim()
-  return req.socket.remoteAddress ?? 'unknown'
+  if (typeof forwarded === 'string' && forwarded) {
+    const first = forwarded.split(',')[0]!.trim()
+    if (first) return first
+  }
+  return socketAddress
 }
+
+/** 登录失败固定延迟：提高暴力破解成本，同时避免错误响应成为账号探测器 */
+const LOGIN_FAILURE_DELAY_MS = 400
+const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
 const isSecure = (req: IncomingMessage): boolean => {
   const proto = req.headers['x-forwarded-proto']
@@ -153,14 +176,22 @@ const accountErrorStatus = (error: string): number => {
 
 export const startAdminServer = async (options: AdminServerOptions): Promise<RunningAdminServer> => {
   const { context } = options
-  const auth = new AdminAuth(options.dataDir)
+  const auth = new AdminAuth(options.dataDir, { totpSecret: options.totpSecret })
   const init = auth.init(options.adminPassword)
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://localhost')
+    let url: URL
+    try {
+      url = new URL(req.url ?? '/', 'http://localhost')
+    } catch {
+      json(res, 400, { ok: false, error: 'bad_request' })
+      return
+    }
     const pathname = url.pathname
     const method = (req.method ?? 'GET').toUpperCase()
-    const address = clientAddress(req)
+    const address = resolveClientAddress(req, options.trustedProxies ?? [])
+    // 限流桶只用 TCP 连接地址，不能使用可伪造的 X-Forwarded-For
+    const socketAddress = req.socket.remoteAddress ?? 'unknown'
 
     res.setHeader('X-Frame-Options', 'DENY')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -190,26 +221,34 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     // ------------------------------ 登录 / 会话 ------------------------------
     if (pathname === '/api/session' && method === 'GET') {
       if (!session) {
-        json(res, 200, { authenticated: false })
+        json(res, 200, { authenticated: false, totpEnabled: auth.totpEnabled })
         return
       }
-      json(res, 200, { authenticated: true, csrf: session.csrf, expiresAt: session.expiresAt })
+      json(res, 200, { authenticated: true, csrf: session.csrf, expiresAt: session.expiresAt, totpEnabled: auth.totpEnabled })
       return
     }
 
     if (pathname === '/api/login' && method === 'POST') {
-      let body: { password?: unknown }
+      let body: { password?: unknown; totp?: unknown }
       try {
-        body = (await readBody(req)) as { password?: unknown }
+        body = (await readBody(req)) as { password?: unknown; totp?: unknown }
       } catch (error) {
         json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
         return
       }
       const password = typeof body.password === 'string' ? body.password : ''
-      const result = auth.login(password, address)
+      const totp = typeof body.totp === 'string' ? body.totp : ''
+      const result = auth.login(password, socketAddress, totp)
       if (!result.ok) {
         appendAudit(options.dataDir, `admin:${address}`, { type: 'admin.login_failed', detail: result.error })
-        json(res, result.error === 'too_many_attempts' ? 429 : 401, { ok: false, error: result.error })
+        // 固定失败延迟；对外统一错误文案，不泄露密码是否正确 / TOTP 是否匹配
+        await sleep(LOGIN_FAILURE_DELAY_MS)
+        const tooMany = result.error === 'too_many_attempts'
+        json(res, tooMany ? 429 : 401, {
+          ok: false,
+          error: tooMany ? 'too_many_attempts' : 'wrong_password',
+          totpEnabled: auth.totpEnabled
+        })
         return
       }
       const secure = isSecure(req) ? '; Secure' : ''

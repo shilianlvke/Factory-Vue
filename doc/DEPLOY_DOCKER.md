@@ -102,7 +102,7 @@ docker compose up -d
 ```yaml
 ports:
   - "${FACTORIO_PORT:-25122}:25122"
-  - "${FACTORY_ADMIN_PORT:-25123}:25123"
+  - "127.0.0.1:${FACTORY_ADMIN_PORT:-25123}:25123"
 volumes:
   - ./data:/app/data
 ```
@@ -113,11 +113,19 @@ volumes:
 FACTORIO_PORT=8080 FACTORY_ADMIN_PORT=8081 docker compose up -d
 ```
 
-后台默认地址：`http://<NAS IP>:25123/`。首次启动未设置 `FACTORY_ADMIN_PASSWORD` 时，默认密码为 `123456`，也会打印在容器日志：
+后台默认只绑定宿主机回环，地址为 `http://127.0.0.1:25123/`；其它机器无法直接访问。首次启动未设置 `FACTORY_ADMIN_PASSWORD` 时会生成随机强密码并打印到容器日志（不再使用 `123456`）：
 
 ```bash
 docker compose logs noskyman | grep '后台初始密码'
 ```
+
+需要从其它机器访问后台时，必须同时满足：
+
+1. 显式设置至少 8 位的 `FACTORY_ADMIN_PASSWORD`（或已有 `data/admin.json`）；
+2. 显式设置 `ADMIN_HOST=0.0.0.0`，并自行限制来源（防火墙 / 反向代理 / VPN）；
+3. 把端口映射改为 `"${FACTORY_ADMIN_PORT:-25123}:25123"`（去掉 `127.0.0.1:` 前缀）。
+
+如经反向代理访问，还要把代理地址加入 `ADMIN_TRUSTED_PROXIES`，否则 `X-Forwarded-For` 不会被采信，审计与限流只按代理地址计算。
 
 ## 环境变量
 
@@ -125,7 +133,10 @@ docker compose logs noskyman | grep '后台初始密码'
 |---|---|---|
 | `PORT` | 25122 | 容器内游戏端口，需与端口映射右侧一致 |
 | `ADMIN_PORT` | 25123 | 容器内后台端口，需与端口映射右侧一致 |
-| `ADMIN_PASSWORD` | 空 | 后台密码（≥6 位）；空则读取 `data/admin.json`，文件不存在时使用默认密码 `123456` |
+| `ADMIN_HOST` | 127.0.0.1 | 后台监听地址；默认仅回环，远程必须显式配置 |
+| `ADMIN_PASSWORD` | 空 | 后台密码（≥8 位）；空则读取 `data/admin.json`，文件不存在时生成随机强密码并打印一次 |
+| `ADMIN_TOTP_SECRET` | 空 | 可选 base32 TOTP 密钥；配置后后台登录需要动态码 |
+| `ADMIN_TRUSTED_PROXIES` | 空 | 受信任反向代理地址（逗号分隔）；只有这些来源的 `X-Forwarded-For` 会被采信 |
 | `ADMIN_ENABLED` | 开启 | `0` 关闭后台 |
 | `HOST` | 0.0.0.0 | 监听地址 |
 | `STATIC_DIR` | docs | 前端构建产物目录 |

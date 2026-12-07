@@ -313,6 +313,10 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       <label for="login-password">管理密码</label>
       <input id="login-password" type="password" autocomplete="current-password" placeholder="ADMIN_PASSWORD" />
     </div>
+    <div class="field" id="login-totp-field">
+      <label for="login-totp">动态验证码</label>
+      <input id="login-totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="启用 2FA 后必填，否则留空" />
+    </div>
     <button class="btn primary" type="submit" id="login-btn">进入控制台</button>
     <p class="login-error" id="login-error" role="alert"></p>
   </form>
@@ -464,13 +468,14 @@ export const ADMIN_HTML = String.raw`<!doctype html>
     error.textContent = '';
     button.disabled = true;
     try {
-      var result = await api('/api/login', { method: 'POST', body: { password: $('login-password').value } });
+      var result = await api('/api/login', { method: 'POST', body: { password: $('login-password').value, totp: $('login-totp').value.trim() } });
       state.csrf = result.csrf;
       $('login-password').value = '';
+      $('login-totp').value = '';
       showShell();
       await switchView('overview');
     } catch (cause) {
-      error.textContent = cause.message === 'wrong_password' ? '密码错误' : (cause.message === 'too_many_attempts' ? '尝试次数过多，请稍后再试' : cause.message);
+      error.textContent = cause.message === 'wrong_password' ? '密码或动态验证码错误' : (cause.message === 'too_many_attempts' ? '尝试次数过多，请稍后再试' : cause.message);
     } finally {
       button.disabled = false;
     }
@@ -494,7 +499,7 @@ export const ADMIN_HTML = String.raw`<!doctype html>
     openModal('修改后台密码',
       '<div class="form-grid">' +
         '<div class="field span-3"><label>当前密码</label><input id="admin-current-password" type="password" autocomplete="current-password"></div>' +
-        '<div class="field span-3"><label>新密码（至少 6 位）</label><input id="admin-next-password" type="password" autocomplete="new-password"></div>' +
+        '<div class="field span-3"><label>新密码（至少 8 位）</label><input id="admin-next-password" type="password" autocomplete="new-password"></div>' +
         '<div class="field span-3"><label>确认新密码</label><input id="admin-confirm-password" type="password" autocomplete="new-password"></div>' +
       '</div>' +
       '<div class="warn-box">修改后所有后台会话会立即失效，需要用新密码重新登录。</div>',

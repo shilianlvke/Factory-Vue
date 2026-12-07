@@ -26,8 +26,11 @@
  *   FACTORY_SAFE_MODE=1   只加载纯数据插件，禁用所有 WASM 行为
  *   ADMIN_ENABLED=1       是否启动独立后台（默认 1）
  *   ADMIN_PORT=25123      后台管理端口（必须与游戏端口不同）
- *   ADMIN_HOST=0.0.0.0    后台监听地址
- *   ADMIN_PASSWORD=...    后台管理密码；缺省时首次启动使用默认密码 123456 并打印
+ *   ADMIN_HOST=127.0.0.1  后台监听地址；默认仅回环，远程访问必须显式配置
+ *   ADMIN_PASSWORD=...    后台管理密码（≥8 位）；缺省时首次启动生成随机密码并打印一次
+ *   ADMIN_TOTP_SECRET=... 可选：base32 TOTP 密钥；配置后后台登录需要动态码
+ *   ADMIN_TRUSTED_PROXIES=127.0.0.1,::1  可选：受信任反向代理地址列表（逗号分隔）；
+ *                         只有来自这些地址的 X-Forwarded-For 会被采信
  */
 import { networkInterfaces } from 'node:os'
 import { resolve } from 'node:path'
@@ -41,10 +44,11 @@ import { createNodeSandbox } from './pluginSandboxNode'
 import { contentMetaOf, getActiveContent, setActiveContent } from '@/content/active'
 import { setActivePlugins } from '@/plugins/active'
 import { PluginSupervisor } from '@/plugins/supervisor'
-import { loadServerConfig } from './config'
+import { ADMIN_DEFAULT_HOST, canStartRemoteAdmin, loadServerConfig } from './config'
 import { appendAudit } from './audit'
 import { startAdminServer } from './admin/adminServer'
 import type { RunningAdminServer } from './admin/adminServer'
+import { ADMIN_PASSWORD_MIN_LENGTH, hasStoredAdminCredential } from './admin/adminAuth'
 
 const env = process.env
 
@@ -206,18 +210,38 @@ const running = await startServer({
 })
 
 // ----------------------------- 独立后台管理 -----------------------------
+const splitList = (value: string | undefined): string[] =>
+  (value ?? '')
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean)
+
 let admin: RunningAdminServer | null = null
+let adminHost = ADMIN_DEFAULT_HOST
 if (env.ADMIN_ENABLED !== '0') {
   const adminPort = num(env.ADMIN_PORT, 25123)
+  adminHost = (env.ADMIN_HOST ?? ADMIN_DEFAULT_HOST).trim() || ADMIN_DEFAULT_HOST
+  const explicitPassword = (env.ADMIN_PASSWORD ?? '').trim()
   if (adminPort === running.port) {
     console.error(`[admin] ADMIN_PORT=${adminPort} 与游戏端口相同，已跳过后台启动；请换一个端口`)
+  } else if (
+    !canStartRemoteAdmin({
+      host: adminHost,
+      hasExplicitPassword: explicitPassword.length >= ADMIN_PASSWORD_MIN_LENGTH,
+      hasStoredCredential: hasStoredAdminCredential(dataDir)
+    })
+  ) {
+    console.error(`[admin] 拒绝在非回环地址 ${adminHost} 启动后台：未设置 ADMIN_PASSWORD（≥${ADMIN_PASSWORD_MIN_LENGTH} 位）且没有 data/admin.json。`)
+    console.error('[admin] 请显式设置强密码，或改用 ADMIN_HOST=127.0.0.1 并通过 SSH 隧道 / 受信任反向代理访问。')
   } else {
     try {
       admin = await startAdminServer({
         port: adminPort,
-        host: env.ADMIN_HOST ?? env.HOST ?? '0.0.0.0',
+        host: adminHost,
         dataDir,
         adminPassword: env.ADMIN_PASSWORD,
+        trustedProxies: splitList(env.ADMIN_TRUSTED_PROXIES),
+        totpSecret: env.ADMIN_TOTP_SECRET,
         context: {
           dataDir,
           serverPort: running.port,
@@ -247,10 +271,12 @@ console.log(`健康检查:   http://localhost:${running.port}/health`)
 console.log(`可见性模式: ${running.config.get().visibility}`)
 console.log(`注册模式:   ${running.config.get().registrationMode}（账号上限 ${running.config.get().maxAccounts || '不限'}）`)
 if (admin) {
-  console.log(`后台管理:   http://${env.ADMIN_HOST && env.ADMIN_HOST !== '0.0.0.0' ? env.ADMIN_HOST : lanAddress()}:${admin.port}/`)
+  const adminDisplayHost = adminHost === '0.0.0.0' || adminHost === '::' ? lanAddress() : adminHost
+  console.log(`后台管理:   http://${adminDisplayHost}:${admin.port}/`)
+  console.log(`后台监听:   ${adminHost}${adminHost === ADMIN_DEFAULT_HOST ? '（仅本机可访问；远程请显式设置 ADMIN_HOST）' : ''}`)
   if (admin.generatedPassword) {
     console.log(`后台初始密码: ${admin.generatedPassword}`)
-    console.log('（首次部署默认密码；已写入 data/admin.json，请登录后立即修改，或用 ADMIN_PASSWORD 覆盖）')
+    console.log('（首次部署随机生成；已写入 data/admin.json，请登录后立即修改，或用 ADMIN_PASSWORD 覆盖）')
   }
 }
 console.log('=======================================')

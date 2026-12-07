@@ -86,6 +86,35 @@ const num = (value: string | undefined, fallback: number): number => {
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
 
+/* ----------------------------- 后台管理默认值 ----------------------------- */
+
+/** 后台默认监听地址：默认只监听回环，远程访问必须显式配置。 */
+export const ADMIN_DEFAULT_HOST = '127.0.0.1'
+
+/** 是否为回环地址（含 localhost 与 IPv6 回环） */
+export const isLoopbackHost = (host: string): boolean => {
+  const normalized = host.trim().toLowerCase().replace(/^\[|\]$/g, '')
+  if (!normalized) return false
+  if (normalized === 'localhost' || normalized === '::1') return true
+  return normalized === '127.0.0.1' || normalized.startsWith('127.')
+}
+
+export interface AdminExposureInput {
+  host: string
+  /** 是否显式配置了满足最小长度的 ADMIN_PASSWORD */
+  hasExplicitPassword: boolean
+  /** 是否已有落盘的后台凭据（data/admin.json） */
+  hasStoredCredential: boolean
+}
+
+/**
+ * 非回环地址启动后台的前置条件：
+ * 必须显式设置强密码，或已经存在落盘凭据（首次启动生成的随机密码）。
+ * 否则默认密码会随容器/端口映射直接暴露到公网。
+ */
+export const canStartRemoteAdmin = (input: AdminExposureInput): boolean =>
+  isLoopbackHost(input.host) || input.hasExplicitPassword || input.hasStoredCredential
+
 /** 从环境变量构造基线配置 */
 export const configFromEnv = (env: NodeJS.ProcessEnv): OnlineConfig => ({
   ...ONLINE_CONFIG_DEFAULTS,

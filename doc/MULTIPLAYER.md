@@ -167,9 +167,9 @@ data/
 | `PORT` | `25122` | 游戏监听端口 |
 | `HOST` | `0.0.0.0` | 游戏监听地址 |
 | `ADMIN_PORT` | `25123` | 后台管理端口 |
-| `ADMIN_HOST` | `HOST` | 后台监听地址 |
+| `ADMIN_HOST` | `127.0.0.1` | 后台监听地址；默认仅回环，远程必须显式配置 |
 | `ADMIN_ENABLED` | 开启 | `0` 关闭后台 |
-| `ADMIN_PASSWORD` | 空 | 后台密码；空则读取 `data/admin.json`，文件不存在时使用默认密码 `123456` |
+| `ADMIN_PASSWORD` | 空 | 后台密码（≥8 位）；空则读取 `data/admin.json`，文件不存在时生成随机强密码并打印一次 |
 | `STATIC_DIR` | `docs` | 前端构建产物 |
 | `DATA_DIR` | `data` | 存档目录 |
 | `CONTENT_DIR` | `mods` | 内容包目录 |

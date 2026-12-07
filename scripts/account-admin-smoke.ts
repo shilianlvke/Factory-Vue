@@ -119,21 +119,23 @@ const connectPlayer = async (
 
 const main = async (): Promise<void> => {
   const dataDir = mkdtempSync(join(tmpdir(), 'factorio-account-'))
-  // 首次部署没有环境变量和 admin.json 时，默认密码必须是 123456，且落盘后再次启动沿用文件
+  // 首次部署没有环境变量和 admin.json 时，必须生成随机强密码（不得使用 123456），且落盘后再次启动沿用文件
   {
     const defaultAdminDir = mkdtempSync(join(tmpdir(), 'factorio-admin-default-'))
     try {
       const first = new AdminAuth(defaultAdminDir)
       const initialized = first.init()
       assert.equal(initialized.source, 'default')
-      assert.equal(initialized.generatedPassword, '123456')
-      assert.equal(first.login('123456', '127.0.0.1').ok, true)
+      assert.ok(initialized.generatedPassword && initialized.generatedPassword.length >= 12, '首次启动未生成随机后台密码')
+      assert.notEqual(initialized.generatedPassword, '123456', '默认后台密码不能是 123456')
+      assert.equal(first.login(initialized.generatedPassword!, '127.0.0.1').ok, true)
+      assert.equal(first.login('123456', '127.0.0.1').ok, false, '旧默认密码仍可登录')
 
       const second = new AdminAuth(defaultAdminDir)
       const reloaded = second.init()
       assert.equal(reloaded.source, 'file')
       assert.equal(reloaded.generatedPassword, undefined)
-      assert.equal(second.login('123456', '127.0.0.1').ok, true)
+      assert.equal(second.login(initialized.generatedPassword!, '127.0.0.1').ok, true)
     } finally {
       rmSync(defaultAdminDir, { recursive: true, force: true })
     }

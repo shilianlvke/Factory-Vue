@@ -244,6 +244,7 @@ const running = await startServer({
   host: env.HOST ?? '0.0.0.0',
   staticDir: resolve(env.STATIC_DIR ?? 'docs'),
   dataDir,
+  contentDir: modsDir,
   visibility,
   gameSpeed: config.get().gameSpeed,
   locale: config.get().locale,

@@ -34,6 +34,7 @@ import type {
 } from '@/core/protocol'
 import type { FleetMission, Player } from '@/types/game'
 import { clearDeviceSecret, getDeviceIdentity, getDeviceSecret, setDeviceSecret } from '@/net/deviceIdentity'
+import { applyModSync, collectLocalModState, fetchModManifest, planModSync, type ModSyncPlan } from '@/content/modSync'
 
 /** 联机配置的独立存储键（与单机存档完全分开） */
 const NET_STORAGE_KEY = `${APP_ID}-online`
@@ -260,7 +261,14 @@ export const useNetStore = defineStore('net', {
       /** 扫描结果序号（每收到一次 +1，用于等待特定扫描） */
       scanToken: 0,
       /** 服务端可能把旧连接踢掉 */
-      kicked: false
+      kicked: false,
+      /** 加入前的模组同步状态；null 表示未在同步流程中 */
+      modSync: null as {
+        status: 'checking' | 'needed' | 'downloading' | 'error'
+        plan?: ModSyncPlan
+        progress?: string
+        error?: string
+      } | null
     }
   },
   getters: {
@@ -326,7 +334,7 @@ export const useNetStore = defineStore('net', {
       this.persist()
     },
 
-    /** 连接服务器 */
+    /** 连接服务器：先做模组同步预检；旧服务端或预检失败时直接连接。 */
     connect(): void {
       if (client) return
       suppressTokenPersist = false
@@ -343,6 +351,65 @@ export const useNetStore = defineStore('net', {
         backupLocalSave()
       }
 
+      this.error = ''
+      this.accountError = ''
+      this.deviceReplaced = null
+      void this.preflightMods(url)
+    },
+
+    /** 加入前检查服务端清单；只要有差异就停在确认弹窗，不静默下载。 */
+    async preflightMods(url: string): Promise<void> {
+      this.modSync = { status: 'checking' }
+      this.status = 'connecting'
+      try {
+        const manifest = await fetchModManifest(url)
+        const plan = planModSync(manifest, await collectLocalModState())
+        if (plan.upToDate) {
+          this.modSync = null
+          this.openClient(url)
+          return
+        }
+        this.modSync = { status: 'needed', plan }
+        this.status = 'idle'
+      } catch (error) {
+        // 没有 /api/mods（旧服务端）或 IndexedDB 不可用时保持原有直连行为。
+        console.warn('[mods] 同步预检跳过', error)
+        this.modSync = null
+        this.openClient(url)
+      }
+    },
+
+    /** 用户确认后下载并安装；安装完成刷新页面以重新装配内容与插件。 */
+    async confirmModSync(): Promise<void> {
+      const plan = this.modSync?.plan
+      if (!plan) return
+      this.modSync = { status: 'downloading', plan, progress: '准备下载…' }
+      try {
+        await applyModSync(this.serverUrl.trim(), plan, progress => {
+          const label =
+            progress.phase === 'download'
+              ? `下载 ${progress.id}（${progress.index}/${progress.total}）`
+              : progress.phase === 'install'
+                ? `安装 ${progress.id}（${progress.index}/${progress.total}）`
+                : progress.phase === 'disable'
+                  ? `禁用本地多余内容包 ${progress.id}`
+                  : `启用 ${progress.id}`
+          this.modSync = { status: 'downloading', plan, progress: label }
+        })
+        if (typeof location !== 'undefined') location.reload()
+      } catch (error) {
+        this.modSync = { status: 'error', plan, error: error instanceof Error ? error.message : String(error) }
+      }
+    },
+
+    cancelModSync(): void {
+      this.modSync = null
+      this.status = 'idle'
+    },
+
+    /** 真正建立 WebSocket 连接（同步预检通过后调用）。 */
+    openClient(url: string): void {
+      if (client) return
       this.enabled = true
       this.error = ''
       this.accountError = ''

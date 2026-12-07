@@ -28,6 +28,7 @@
     <ToolPanels v-if="!isLogin && !isGalaxy" />
     <CommandPalette />
     <SettingsWindow />
+    <ModSyncDialog />
     <GuideOverlay v-if="!isGalaxy" />
     <HintToast v-if="!isGalaxy" />
     <Sonner position="top-center" />
@@ -48,6 +49,7 @@
   import ToolPanels from './ToolPanels.vue'
   import CommandPalette from './CommandPalette.vue'
   import SettingsWindow from './SettingsWindow.vue'
+  import ModSyncDialog from './ModSyncDialog.vue'
   import GuideOverlay from '@/components/guide/GuideOverlay.vue'
   import HintToast from '@/components/notifications/HintToast.vue'
   import Sonner from '@/components/ui/sonner/Sonner.vue'

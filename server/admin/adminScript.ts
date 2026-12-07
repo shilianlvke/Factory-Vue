@@ -665,12 +665,32 @@ export const ADMIN_SCRIPT = String.raw`
       ['内容目录', mods.contentDir],
       ['内容 hash', mods.content.hash],
       ['内容包', mods.content.packs.map(function (p) { return p.id + '@' + p.version; }).join(' · ') || '仅 core'],
-      ['安全模式', mods.safeMode ? '开启' : '关闭']
+      ['安全模式', mods.safeMode ? '开启' : '关闭'],
+      ['分发 pin', Object.keys(mods.pins || {}).map(function (id) { return id + '@' + mods.pins[id]; }).join(' · ') || '未设置']
     ]);
-    html += '<p class="form-note">启用 / 禁用会写入联机配置，需重启服务端后生效。</p></div></div>';
+    html += '<p class="form-note">启用 / 禁用 / 上传 / 回滚会写入磁盘，需重启服务端后生效。</p></div></div>';
 
-    html += '<div class="card"><div class="card-head"><h3>内容包与插件</h3><div class="right"><span class="badge">' + mods.packs.length + ' 个内容包</span></div></div><div style="overflow:auto"><table><thead><tr><th>模组</th><th>类型</th><th>运行时状态</th><th>哈希 / 行为</th><th>内容包</th><th>插件</th></tr></thead><tbody>';
-    if (!mods.packs.length) html += '<tr><td colspan="6"><div class="empty">mods/ 目录为空</div></td></tr>';
+    html += '<div class="card"><div class="card-head"><h3>上传模组包</h3></div><div class="card-body">';
+    html += '<p class="form-note">支持包含 pack.json 和/或 manifest.json 的 .zip；上传后先进入待审核区，确认信息无误再启用。</p>';
+    html += '<div class="save-bar" style="margin-top:12px"><input id="mods-upload" type="file" accept=".zip,application/zip" /><span class="spacer"></span><button class="btn primary" id="mods-upload-btn">上传</button></div>';
+    html += '</div></div>';
+
+    html += '<div class="card"><div class="card-head"><h3>待审核</h3><div class="right"><span class="badge">' + (mods.staged || []).length + ' 个</span></div></div><div style="overflow:auto"><table><thead><tr><th>模组</th><th>类型</th><th>哈希</th><th>文件</th><th>上传时间</th><th></th></tr></thead><tbody>';
+    if (!(mods.staged || []).length) html += '<tr><td colspan="6"><div class="empty">没有待审核的上传</div></td></tr>';
+    (mods.staged || []).forEach(function (item) {
+      html += '<tr>';
+      html += '<td><div><b>' + esc(item.name) + '</b></div><div class="mono dim">' + esc(item.id) + '@' + esc(item.version) + '</div></td>';
+      html += '<td><span class="badge accent">' + esc(item.kind) + '</span></td>';
+      html += '<td class="mono dim">' + shortHash(item.sha256) + '</td>';
+      html += '<td class="mono dim">' + esc(item.files.length) + ' 个 · ' + fmtSize(item.bytes) + '</td>';
+      html += '<td class="nowrap">' + fmtDate(item.createdAt) + '</td>';
+      html += '<td><button class="btn sm primary" data-enable-upload="' + esc(item.uploadId) + '">启用</button></td>';
+      html += '</tr>';
+    });
+    html += '</tbody></table></div></div>';
+
+    html += '<div class="card"><div class="card-head"><h3>内容包与插件</h3><div class="right"><span class="badge">' + mods.packs.length + ' 个内容包</span></div></div><div style="overflow:auto"><table><thead><tr><th>模组</th><th>类型</th><th>运行时状态</th><th>哈希 / 行为</th><th>内容包</th><th>插件</th><th>版本管理</th></tr></thead><tbody>';
+    if (!mods.packs.length) html += '<tr><td colspan="7"><div class="empty">mods/ 目录为空</div></td></tr>';
     var knownPacks = {};
     mods.packs.forEach(function (pack) {
       knownPacks[pack.id] = true;
@@ -682,6 +702,7 @@ export const ADMIN_SCRIPT = String.raw`
       html += '<td class="mono dim">' + (pack.codeHash ? shortHash(pack.codeHash) : '—') + (pack.hasPlugin ? '<br>' + pack.behaviors + ' 行为 · ' + pack.systems + ' 系统' : '') + '</td>';
       html += '<td><label class="toggle"><input type="checkbox" data-pack-toggle="' + esc(pack.id) + '"' + (pack.packEnabled ? ' checked' : '') + ' /><span>' + (pack.packEnabled ? '启用' : '禁用') + '</span></label></td>';
       html += '<td>' + (pack.hasPlugin ? '<label class="toggle"><input type="checkbox" data-plugin-toggle="' + esc(pack.id) + '"' + (pack.pluginEnabled ? ' checked' : '') + ' /><span>' + (pack.pluginEnabled ? '启用' : '禁用') + '</span></label>' : '<span class="dim">—</span>') + '</td>';
+      html += '<td><div class="actions"><button class="btn sm" data-rollback="' + esc(pack.id) + '">备份/回滚</button><button class="btn sm" data-pin="' + esc(pack.id) + '" data-version="' + esc(pack.version) + '">Pin</button></div>' + (mods.pins && mods.pins[pack.id] ? '<div class="badge warn">pin ' + esc(mods.pins[pack.id]) + '</div>' : '') + '</td>';
       html += '</tr>';
     });
     (mods.plugins || []).forEach(function (plugin) {
@@ -700,6 +721,103 @@ export const ADMIN_SCRIPT = String.raw`
     html += '<div class="save-bar"><span class="state" id="mods-state">分别控制内容包加载与插件运行；勾选后点击保存</span><span class="spacer"></span><button class="btn primary" id="mods-save">保存模组开关</button></div>';
     $('view').innerHTML = html;
     $('mods-save').addEventListener('click', saveMods);
+    $('mods-upload-btn').addEventListener('click', uploadMod);
+    bindModActions(mods);
+  }
+
+  async function apiRaw(path, bytes, contentType) {
+    var headers = { 'Content-Type': contentType || 'application/zip' };
+    if (state.csrf) headers['x-admin-csrf'] = state.csrf;
+    var response = await fetch(path, { method: 'POST', headers: headers, body: bytes, credentials: 'same-origin' });
+    if (response.status === 401) { showLogin(); throw new Error('未登录'); }
+    var payload = null;
+    try { payload = await response.json(); } catch (e) { payload = null; }
+    if (!response.ok) {
+      var detail = payload && payload.issues ? payload.issues.join('；') : '';
+      throw new Error((payload && payload.error ? payload.error : ('HTTP ' + response.status)) + (detail ? '：' + detail : ''));
+    }
+    return payload;
+  }
+
+  async function uploadMod() {
+    var input = $('mods-upload');
+    var file = input && input.files && input.files[0];
+    if (!file) { toast('请选择 .zip 模组包', 'err'); return; }
+    var button = $('mods-upload-btn');
+    button.disabled = true;
+    try {
+      var result = await apiRaw('/api/mods/upload', await file.arrayBuffer(), 'application/zip');
+      toast('已上传到待审核：' + result.staged.id + '@' + result.staged.version, 'ok');
+      loadView('mods');
+    } catch (cause) {
+      toast('上传失败：' + cause.message, 'err');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function bindModActions(mods) {
+    var enableButtons = document.querySelectorAll('[data-enable-upload]');
+    for (var i = 0; i < enableButtons.length; i += 1) {
+      enableButtons[i].addEventListener('click', function (event) {
+        var uploadId = event.currentTarget.getAttribute('data-enable-upload');
+        confirmDialog('启用模组', '将把暂存包写入 mods/ 目录，旧版本会先备份。需要重启服务端后生效。', '确认启用', async function () {
+          try {
+            var result = await api('/api/mods/staged/' + uploadId + '/enable', { method: 'POST', body: {} });
+            toast('已启用 ' + result.id + '@' + result.version + (result.backupId ? '，旧版本已备份' : ''), 'ok');
+            loadView('mods');
+          } catch (cause) {
+            toast('启用失败：' + cause.message, 'err');
+          }
+        });
+      });
+    }
+    var rollbackButtons = document.querySelectorAll('[data-rollback]');
+    for (var j = 0; j < rollbackButtons.length; j += 1) {
+      rollbackButtons[j].addEventListener('click', function (event) {
+        var id = event.currentTarget.getAttribute('data-rollback');
+        var backups = (mods.backups || []).filter(function (item) { return item.id === id; });
+        if (!backups.length) { toast('该模组还没有备份；启用新版本时会自动备份旧版本', 'err'); return; }
+        var rows = backups.map(function (item) {
+          return '<div class="item"><div class="grow"><div class="title">' + esc(item.version) + ' <span class="badge">' + esc(item.backupId) + '</span></div><div class="sub">' + fmtDate(item.createdAt) + '</div></div><button class="btn sm" data-restore="' + esc(item.backupId) + '">回滚</button></div>';
+        }).join('');
+        openModal('版本备份：' + id, '<div class="list">' + rows + '</div>', '<button class="btn" data-close>关闭</button>');
+        var restoreButtons = document.querySelectorAll('[data-restore]');
+        for (var k = 0; k < restoreButtons.length; k += 1) {
+          restoreButtons[k].addEventListener('click', async function (restoreEvent) {
+            var backupId = restoreEvent.currentTarget.getAttribute('data-restore');
+            restoreEvent.currentTarget.disabled = true;
+            try {
+              var result = await api('/api/mods/' + id + '/rollback', { method: 'POST', body: { backupId: backupId } });
+              toast('已回滚到 ' + result.version + '，重启服务端后生效', 'ok');
+              closeModal();
+              loadView('mods');
+            } catch (cause) {
+              toast('回滚失败：' + cause.message, 'err');
+              restoreEvent.currentTarget.disabled = false;
+            }
+          });
+        }
+      });
+    }
+    var pinButtons = document.querySelectorAll('[data-pin]');
+    for (var p = 0; p < pinButtons.length; p += 1) {
+      pinButtons[p].addEventListener('click', async function (pinEvent) {
+        var id = pinEvent.currentTarget.getAttribute('data-pin');
+        var version = pinEvent.currentTarget.getAttribute('data-version');
+        var current = (mods.pins || {})[id] || '';
+        var next = window.prompt('输入要 pin 的版本（留空取消 pin）', current || version);
+        if (next === null) return;
+        try {
+          var result = await api('/api/mods/' + id + '/pin', { method: 'POST', body: { version: next.trim() || null } });
+          toast('pin 已更新：' + (next.trim() || '已取消'), 'ok');
+          state.mods.pins = result.pins;
+          loadView('mods');
+        } catch (cause) {
+          toast('pin 失败：' + cause.message, 'err');
+        }
+      });
+    }
   }
 
   async function saveMods() {

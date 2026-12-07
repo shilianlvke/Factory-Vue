@@ -197,14 +197,27 @@ export function parseContentPackZip(file: File): Promise<ParsedContentPackZip> {
     if (filterError) throw new Error(filterError)
     const paths = Object.keys(entries).filter(path => !path.endsWith('/'))
     const packPath = paths.find(path => path === 'pack.json' || path.endsWith('/pack.json'))
-    if (!packPath) throw new Error('zip 根目录缺少 pack.json')
-    const root = packPath.slice(0, -'pack.json'.length).replace(/\/$/, '')
+    // 纯插件包只有 manifest.json，也允许通过分发/导入安装。
+    const pluginManifestPath = paths.find(path => path === 'manifest.json' || path.endsWith('/manifest.json'))
+    if (!packPath && !pluginManifestPath) throw new Error('zip 根目录缺少 pack.json 或 manifest.json')
+    const root = (packPath ?? pluginManifestPath)!
+      .slice(0, -(packPath ? 'pack.json' : 'manifest.json').length)
+      .replace(/\/$/, '')
     const readText = (path: string): string => {
       const entry = entries[path]
       if (!entry) throw new Error(`zip 缺少文件：${path}`)
       return strFromU8(entry)
     }
-    const manifest = JSON.parse(readText(packPath)) as ContentPackManifest
+    const plugin = readPluginZip(entries, paths, root, readText)
+    const manifest: ContentPackManifest = packPath
+      ? (JSON.parse(readText(packPath)) as ContentPackManifest)
+      : {
+          id: plugin!.manifest.id,
+          name: plugin!.manifest.name,
+          version: plugin!.manifest.version,
+          schemaVersion: 1,
+          content: []
+        }
     const bundle: ContentPackBundle = {
       manifest,
       items: [],
@@ -249,7 +262,6 @@ export function parseContentPackZip(file: File): Promise<ParsedContentPackZip> {
       }
       bundle.assets.files = files
     }
-    const plugin = readPluginZip(entries, paths, root, readText)
     return { bundle, assetBlobs, plugin }
   })
 }

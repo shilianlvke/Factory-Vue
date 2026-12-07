@@ -19,6 +19,15 @@ import type { OnlineConfig } from '../config'
 import type { AdminDomainService } from './adminDomain'
 import { appendAudit, readAudit } from '../audit'
 import { readModDirectoryEntries } from '../modCatalog'
+import {
+  listModBackups,
+  listStagedMods,
+  readModPinsForAdmin,
+  rollbackMod,
+  enableStagedMod,
+  setModPin,
+  stageModUpload
+} from '../modAdmin'
 import { backupPlayerShard, listPlayerBackups, playerShardInfo, readPlayerBackup, removePlayerShard } from '../persist'
 import { AdminAuth, ADMIN_COOKIE } from './adminAuth'
 import { ADMIN_HTML } from './adminUi'
@@ -67,6 +76,24 @@ const json = (res: ServerResponse, status: number, payload: unknown, extra: Reco
   for (const [key, value] of Object.entries(extra)) res.setHeader(key, value)
   res.end(body)
 }
+
+/** 读取二进制请求体（模组 zip 上传），超过上限直接拒绝。 */
+const readBinaryBody = (req: IncomingMessage, limit: number): Promise<Buffer> =>
+  new Promise((resolve, reject) => {
+    let size = 0
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length
+      if (size > limit) {
+        reject(new Error('body_too_large'))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks)))
+    req.on('error', reject)
+  })
 
 const readBody = (req: IncomingMessage): Promise<unknown> =>
   new Promise((resolve, reject) => {
@@ -787,8 +814,104 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         })),
         disabledMods: config.disabledMods,
         disabledPlugins: config.disabledPlugins,
-        safeMode: config.safeMode
+        safeMode: config.safeMode,
+        staged: listStagedMods(options.dataDir),
+        backups: listModBackups(options.dataDir),
+        pins: readModPinsForAdmin(options.dataDir)
       })
+      return
+    }
+
+    if (pathname === '/api/mods/upload' && method === 'POST') {
+      let bytes: Buffer
+      try {
+        bytes = await readBinaryBody(req, 32 * 1024 * 1024)
+      } catch (error) {
+        json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
+        return
+      }
+      const result = stageModUpload(options.dataDir, bytes)
+      if (!result.ok) {
+        json(res, 400, { ok: false, error: 'invalid_package', issues: result.issues })
+        return
+      }
+      appendAudit(options.dataDir, `admin:${address}`, {
+        type: 'admin.mod_upload',
+        detail: `${result.staged.id}@${result.staged.version} sha256=${result.staged.sha256.slice(0, 12)}`
+      })
+      json(res, 200, { ok: true, staged: result.staged, restartRequired: true })
+      return
+    }
+
+    if (pathname === '/api/mods/staged' && method === 'GET') {
+      json(res, 200, { staged: listStagedMods(options.dataDir) })
+      return
+    }
+
+    const stagedEnable = pathname.match(/^\/api\/mods\/staged\/([0-9a-f]{8})\/enable$/)
+    if (stagedEnable && method === 'POST') {
+      const result = enableStagedMod(options.dataDir, context.contentDir, stagedEnable[1]!)
+      if (!result.ok) {
+        json(res, result.error === 'version_pinned' ? 409 : 404, result)
+        return
+      }
+      appendAudit(options.dataDir, `admin:${address}`, {
+        type: 'admin.mod_enable',
+        detail: `${result.id}@${result.version}${result.backupId ? ` backup=${result.backupId}` : ''}`
+      })
+      json(res, 200, result)
+      return
+    }
+
+    if (pathname === '/api/mods/backups' && method === 'GET') {
+      const id = url.searchParams.get('id') ?? undefined
+      json(res, 200, { backups: listModBackups(options.dataDir, id) })
+      return
+    }
+
+    const rollbackRoute = pathname.match(/^\/api\/mods\/([a-z0-9][a-z0-9-]{0,63})\/rollback$/)
+    if (rollbackRoute && method === 'POST') {
+      let body: { backupId?: unknown }
+      try {
+        body = (await readBody(req)) as { backupId?: unknown }
+      } catch (error) {
+        json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
+        return
+      }
+      const backupId = typeof body.backupId === 'string' ? body.backupId : undefined
+      const result = rollbackMod(options.dataDir, context.contentDir, rollbackRoute[1]!, backupId)
+      if (!result.ok) {
+        json(res, 404, result)
+        return
+      }
+      appendAudit(options.dataDir, `admin:${address}`, {
+        type: 'admin.mod_rollback',
+        detail: `${result.id} -> ${result.backupId}`
+      })
+      json(res, 200, result)
+      return
+    }
+
+    const pinRoute = pathname.match(/^\/api\/mods\/([a-z0-9][a-z0-9-]{0,63})\/pin$/)
+    if (pinRoute && method === 'POST') {
+      let body: { version?: unknown }
+      try {
+        body = (await readBody(req)) as { version?: unknown }
+      } catch (error) {
+        json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
+        return
+      }
+      const version = typeof body.version === 'string' && body.version.trim() ? body.version.trim() : null
+      const result = setModPin(options.dataDir, pinRoute[1]!, version)
+      if (!result.ok) {
+        json(res, 400, result)
+        return
+      }
+      appendAudit(options.dataDir, `admin:${address}`, {
+        type: 'admin.mod_pin',
+        detail: version ? `${pinRoute[1]}@${version}` : `${pinRoute[1]} unpin`
+      })
+      json(res, 200, { ok: true, pins: readModPinsForAdmin(options.dataDir) })
       return
     }
 

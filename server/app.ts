@@ -22,6 +22,7 @@ import { applySecurityHeaders, createStaticHandler, sendJson } from './http'
 import { logEvent, metrics, renderMetrics } from './observability'
 import { loadWorld, saveWorld } from './persist'
 import { acquireServerLock } from './lock'
+import { buildModManifest, normalizeModDownload } from './modDistribution'
 import { createState } from './state'
 import type { ServerState } from './state'
 import { ServerConfigStore } from './config'
@@ -54,6 +55,8 @@ export interface StartOptions {
   accountTokenTtlMs?: number
   /** 显式内容/插件上下文；未提供时回退进程级单例（迁移期兼容） */
   context?: GameContext
+  /** 模组分发根目录；默认 CONTENT_DIR 或 mods */
+  contentDir?: string
 }
 
 export interface RunningServer {
@@ -195,6 +198,46 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')
       res.setHeader('Cache-Control', 'no-store')
       res.end(body)
+      return
+    }
+
+    if (pathname === '/api/mods/manifest' && req.method === 'GET') {
+      const manifest = buildModManifest({
+        contentDir: options.contentDir ?? process.env.CONTENT_DIR ?? 'mods',
+        dataDir: options.dataDir ?? process.cwd(),
+        content: contentMetaOf(context.content),
+        plugins: context.plugins?.simulationPlugins() ?? [],
+        simHash: context.plugins?.simHash,
+        uiHash: context.plugins?.uiHash
+      })
+      res.statusCode = 200
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.end(JSON.stringify(manifest))
+      return
+    }
+
+    if (pathname === '/api/mods/download' && req.method === 'GET') {
+      const url = new URL(req.url ?? '/', 'http://localhost')
+      const id = url.searchParams.get('id') ?? ''
+      const version = url.searchParams.get('version') ?? undefined
+      const found = normalizeModDownload(options.contentDir ?? process.env.CONTENT_DIR ?? 'mods', id, version)
+      if (!found.ok) {
+        sendJson(res, found.error === 'invalid_id' ? 400 : 404, { error: found.error })
+        return
+      }
+      res.statusCode = 200
+      res.setHeader('Content-Type', 'application/zip')
+      res.setHeader('Content-Length', found.zip.byteLength)
+      res.setHeader('Content-Disposition', `attachment; filename="${found.info.fileName}"`)
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('X-Mod-Id', found.info.id)
+      res.setHeader('X-Mod-Version', found.info.version)
+      res.setHeader('X-Mod-Sha256', found.info.sha256)
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.end(Buffer.from(found.zip))
       return
     }
 

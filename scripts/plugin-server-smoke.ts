@@ -32,9 +32,15 @@ const running = await startServer({
 })
 
 const base = `http://127.0.0.1:${running.port}`
-const info = await fetch(`${base}/api/info`).then(response => response.json()) as { simHash?: string; plugins?: Array<{ id: string }> }
+const info = (await fetch(`${base}/api/info`).then(response => response.json())) as {
+  simHash?: string
+  plugins?: Array<{ id: string }>
+}
 assert.equal(info.simHash, supervisor.simHash, '/api/info 应返回当前 simHash')
-assert.ok(info.plugins?.some(plugin => plugin.id === 'example-arc-furnace'), '/api/info 应包含示例插件')
+assert.ok(
+  info.plugins?.some(plugin => plugin.id === 'example-arc-furnace'),
+  '/api/info 应包含示例插件'
+)
 
 function connect(): Promise<WebSocket> {
   return new Promise((resolveSocket, reject) => {
@@ -56,36 +62,40 @@ function nextMessage(socket: WebSocket): Promise<ServerMessage> {
 
 const meta = contentMetaOf(content.index)
 const bad = await connect()
-bad.send(JSON.stringify({
-  t: 'hello',
-  protocolVersion: PROTOCOL_VERSION,
-  name: 'PluginMismatch',
-  deviceId: 'plugin-smoke-mismatch',
-  deviceLabel: 'Plugin Smoke',
-  contentHash: meta.hash,
-  contentPacks: meta.packs,
-  simHash: 'deadbeefdeadbeef',
-  plugins: []
-}))
+bad.send(
+  JSON.stringify({
+    t: 'hello',
+    protocolVersion: PROTOCOL_VERSION,
+    name: 'PluginMismatch',
+    deviceId: 'plugin-smoke-mismatch',
+    deviceLabel: 'Plugin Smoke',
+    contentHash: meta.hash,
+    contentPacks: meta.packs,
+    simHash: 'deadbeefdeadbeef',
+    plugins: []
+  })
+)
 const badMessage = await nextMessage(bad)
 assert.equal(badMessage.t, 'error')
 assert.match((badMessage as { message: string }).message, /plugin mismatch/)
 bad.close()
 
 const good = await connect()
-good.send(JSON.stringify({
-  t: 'hello',
-  protocolVersion: PROTOCOL_VERSION,
-  name: 'PluginGood',
-  deviceId: 'plugin-smoke-good',
-  deviceLabel: 'Plugin Smoke',
-  password: 'test1234',
-  contentHash: meta.hash,
-  contentPacks: meta.packs,
-  simHash: supervisor.simHash,
-  uiHash: supervisor.uiHash,
-  plugins: supervisor.simulationPlugins()
-}))
+good.send(
+  JSON.stringify({
+    t: 'hello',
+    protocolVersion: PROTOCOL_VERSION,
+    name: 'PluginGood',
+    deviceId: 'plugin-smoke-good',
+    deviceLabel: 'Plugin Smoke',
+    password: 'test1234',
+    contentHash: meta.hash,
+    contentPacks: meta.packs,
+    simHash: supervisor.simHash,
+    uiHash: supervisor.uiHash,
+    plugins: supervisor.simulationPlugins()
+  })
+)
 const welcome = await nextMessage(good)
 if (welcome.t !== 'welcome') console.error('welcome failed', welcome)
 assert.equal(welcome.t, 'welcome')

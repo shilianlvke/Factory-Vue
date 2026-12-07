@@ -44,25 +44,27 @@ function parseAllowlist(raw: string | undefined): PluginAllowlistEntry[] {
       // 回退到简单 id 列表，避免启动时因为格式错误整体崩溃。
     }
   }
-  return splitIds(value).map(item => {
-    // id@version#codeHash#contentHash~publisherKeyId
-    const publisherIndex = item.indexOf('~')
-    const publisherKeyId = publisherIndex >= 0 ? item.slice(publisherIndex + 1) : undefined
-    const body = publisherIndex >= 0 ? item.slice(0, publisherIndex) : item
-    const hashIndex = body.indexOf('#')
-    const beforeHashes = hashIndex >= 0 ? body.slice(0, hashIndex) : body
-    const hashes = hashIndex >= 0 ? body.slice(hashIndex + 1).split('#') : []
-    const atIndex = beforeHashes.indexOf('@')
-    const id = atIndex >= 0 ? beforeHashes.slice(0, atIndex) : beforeHashes
-    const version = atIndex >= 0 ? beforeHashes.slice(atIndex + 1) : undefined
-    return {
-      id,
-      version: version || undefined,
-      codeHash: hashes[0] || undefined,
-      contentHash: hashes[1] || undefined,
-      publisherKeyId: publisherKeyId || undefined
-    }
-  }).filter(entry => entry.id.length > 0)
+  return splitIds(value)
+    .map(item => {
+      // id@version#codeHash#contentHash~publisherKeyId
+      const publisherIndex = item.indexOf('~')
+      const publisherKeyId = publisherIndex >= 0 ? item.slice(publisherIndex + 1) : undefined
+      const body = publisherIndex >= 0 ? item.slice(0, publisherIndex) : item
+      const hashIndex = body.indexOf('#')
+      const beforeHashes = hashIndex >= 0 ? body.slice(0, hashIndex) : body
+      const hashes = hashIndex >= 0 ? body.slice(hashIndex + 1).split('#') : []
+      const atIndex = beforeHashes.indexOf('@')
+      const id = atIndex >= 0 ? beforeHashes.slice(0, atIndex) : beforeHashes
+      const version = atIndex >= 0 ? beforeHashes.slice(atIndex + 1) : undefined
+      return {
+        id,
+        version: version || undefined,
+        codeHash: hashes[0] || undefined,
+        contentHash: hashes[1] || undefined,
+        publisherKeyId: publisherKeyId || undefined
+      }
+    })
+    .filter(entry => entry.id.length > 0)
 }
 
 function parseKeys(raw: string | undefined): Record<string, string> {

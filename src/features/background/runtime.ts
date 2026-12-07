@@ -131,7 +131,9 @@ async function batteryOn(): Promise<boolean> {
       batteryManager = await nav.getBattery()
       batteryReady = true
       if (!batteryListening && batteryManager?.addEventListener) {
-        batteryManager.addEventListener('chargingchange', () => { void applyBackground() })
+        batteryManager.addEventListener('chargingchange', () => {
+          void applyBackground()
+        })
         batteryListening = true
       }
     } catch {
@@ -154,28 +156,31 @@ function stopSlideshow(reset = true): void {
 function startTimer(interval: string, shuffle: boolean, allowBattery: boolean, fit: string): void {
   clearTimer()
   const minutes = Math.max(1, Number(interval) || 30)
-  timer = window.setInterval(async () => {
-    if (document.visibilityState === 'hidden') return
-    if (!allowBattery && await batteryOn()) return
-    if (!slideUrls.length) return
-    if (shuffle && slideUrls.length > 1) {
-      let next = slideIndex
-      while (next === slideIndex) next = Math.floor(Math.random() * slideUrls.length)
-      slideIndex = next
-    } else {
-      slideIndex = (slideIndex + 1) % slideUrls.length
-    }
-    const nextUrl = slideUrls[slideIndex]
-    if (!nextUrl) return
-    slideUrl = nextUrl
-    writeImage(nextUrl, fit, 'slideshow')
-    wallpaperState.index = slideIndex
-  }, minutes * 60 * 1000)
+  timer = window.setInterval(
+    async () => {
+      if (document.visibilityState === 'hidden') return
+      if (!allowBattery && (await batteryOn())) return
+      if (!slideUrls.length) return
+      if (shuffle && slideUrls.length > 1) {
+        let next = slideIndex
+        while (next === slideIndex) next = Math.floor(Math.random() * slideUrls.length)
+        slideIndex = next
+      } else {
+        slideIndex = (slideIndex + 1) % slideUrls.length
+      }
+      const nextUrl = slideUrls[slideIndex]
+      if (!nextUrl) return
+      slideUrl = nextUrl
+      writeImage(nextUrl, fit, 'slideshow')
+      wallpaperState.index = slideIndex
+    },
+    minutes * 60 * 1000
+  )
 }
 
 async function ensureTimer(slideshow: BackgroundPrefs['slideshow'], fit: string): Promise<void> {
   if (!slideUrls.length) return
-  if (!slideshow.battery && await batteryOn()) {
+  if (!slideshow.battery && (await batteryOn())) {
     clearTimer()
     return
   }
@@ -266,7 +271,9 @@ export function setupBackgroundRuntime(): void {
   const ui = useUiStore()
   watch(
     [() => ui.settingsOpen, () => prefs.saved, () => prefs.draft],
-    () => { void applyBackground() },
+    () => {
+      void applyBackground()
+    },
     { deep: true, immediate: true }
   )
   document.addEventListener('visibilitychange', onVisibility)

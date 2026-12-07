@@ -40,7 +40,11 @@ export const assertPluginStateBudget = (
 }
 
 /** Worker 插件每个 tick 的状态镜像，保存时同步读取，避免等待异步 Worker。 */
-export const rememberPluginSandboxState = (runtime: RuntimePlugin, kv: Record<string, string>, wasmState?: Uint8Array): void => {
+export const rememberPluginSandboxState = (
+  runtime: RuntimePlugin,
+  kv: Record<string, string>,
+  wasmState?: Uint8Array
+): void => {
   if (!wasmState) return
   runtime.stateMirror = { wasm: bytesToBase64(wasmState), kv: { ...kv } }
 }
@@ -108,7 +112,12 @@ export const restorePluginState = (host: PluginStateHost, state: PlanetFactory):
       host.orphanedSince.add(id)
       continue
     }
-    if (runtime.codeHash && envelope.codeHash && runtime.codeHash !== envelope.codeHash && runtime.legacyCodeHash !== envelope.codeHash) {
+    if (
+      runtime.codeHash &&
+      envelope.codeHash &&
+      runtime.codeHash !== envelope.codeHash &&
+      runtime.legacyCodeHash !== envelope.codeHash
+    ) {
       orphaned.push(id)
       host.orphanedSince.add(id)
       continue

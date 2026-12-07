@@ -1,5 +1,12 @@
 ﻿import type { FactoryAccount, PlanetFactory } from '@/types/factory'
-import { createFactoryState, liveMaterialRates, normalizeFactoryState, storageCap, tickFactory, type TickReport } from './engine'
+import {
+  createFactoryState,
+  liveMaterialRates,
+  normalizeFactoryState,
+  storageCap,
+  tickFactory,
+  type TickReport
+} from './engine'
 import { productionWindowOf } from './diagnostics'
 import { applyDrops, baseDrops, isElite, rewardFactor, stepBattle } from './waves'
 import { tickOutpostCapped } from './outposts'
@@ -71,10 +78,12 @@ export const normalizeFactoryAccount = (account: FactoryAccount): FactoryAccount
   if (!Array.isArray(account.campaignClaimed)) account.campaignClaimed = []
   if (!Array.isArray(account.campaignReady)) account.campaignReady = []
   if (!account.productionRates || typeof account.productionRates !== 'object') account.productionRates = {}
-  if (!account.productionMaterialRates || typeof account.productionMaterialRates !== 'object') account.productionMaterialRates = {}
+  if (!account.productionMaterialRates || typeof account.productionMaterialRates !== 'object')
+    account.productionMaterialRates = {}
   if (typeof account.darkMatter !== 'number') account.darkMatter = 0
   if (!Array.isArray(account.achievements)) account.achievements = []
-  if (!account.achStats || typeof account.achStats.salvagedWreck !== 'number') account.achStats = createAchievementStats()
+  if (!account.achStats || typeof account.achStats.salvagedWreck !== 'number')
+    account.achStats = createAchievementStats()
   if (!account.factionRep || typeof account.factionRep !== 'object') account.factionRep = {}
   if (typeof account.blueprintsPurchased !== 'number') account.blueprintsPurchased = 0
   if (!Array.isArray(account.freeFleetEvents)) account.freeFleetEvents = []
@@ -87,7 +96,8 @@ export const normalizeFactoryAccount = (account: FactoryAccount): FactoryAccount
   }
   if (!Array.isArray(account.outposts)) account.outposts = []
   if (!account.ships || typeof account.ships !== 'object') account.ships = {}
-  if ((account.ships['太阳能卫星'] ?? 0) > SOLAR_SATELLITE_MAX_COUNT) account.ships['太阳能卫星'] = SOLAR_SATELLITE_MAX_COUNT
+  if ((account.ships['太阳能卫星'] ?? 0) > SOLAR_SATELLITE_MAX_COUNT)
+    account.ships['太阳能卫星'] = SOLAR_SATELLITE_MAX_COUNT
   return account
 }
 

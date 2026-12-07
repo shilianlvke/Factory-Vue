@@ -228,8 +228,14 @@ export const getPlanetProfile = (
   return {
     biome,
     sizeClass: randInt(rand, 1, 3) as 1 | 2 | 3,
-    resourceBias: weighted(RESOURCE_BIASES.map(item => ({ value: item.bias, weight: item.weight })), rand),
-    hazard: weighted(HAZARDS.map(item => ({ value: item.hazard, weight: item.weight })), rand),
+    resourceBias: weighted(
+      RESOURCE_BIASES.map(item => ({ value: item.bias, weight: item.weight })),
+      rand
+    ),
+    hazard: weighted(
+      HAZARDS.map(item => ({ value: item.hazard, weight: item.weight })),
+      rand
+    ),
     orbitDistance: orbit * 40 + Math.floor(rand() * 20)
   }
 }

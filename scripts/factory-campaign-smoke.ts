@@ -6,7 +6,17 @@ import assert from 'node:assert/strict'
 import { CAMPAIGN_CHAPTERS, CAMPAIGN_QUESTS, QUEST_MAP } from '@/config/factory/campaign'
 import { createFactoryState, grantBuilding, isRecipeUnlocked } from '@/logic/factory/engine'
 import { ProductionWindow } from '@/logic/factory/diagnostics'
-import { applyReward, goalProgress, isChapterUnlocked, isGoalMet, isQuestComplete, questGuidance, questStatus, type CampaignAccount, type CampaignContext } from '@/logic/factory/campaign'
+import {
+  applyReward,
+  goalProgress,
+  isChapterUnlocked,
+  isGoalMet,
+  isQuestComplete,
+  questGuidance,
+  questStatus,
+  type CampaignAccount,
+  type CampaignContext
+} from '@/logic/factory/campaign'
 
 const emptyCtx = (factory = createFactoryState('standard')): CampaignContext => ({
   factory,
@@ -58,7 +68,11 @@ assert.equal(ids.size, 132, '任务 id 应唯一')
   factory.fluids.heavyOil = 2000
   const ctx = emptyCtx(factory)
   assert.ok(isGoalMet({ type: 'material', target: 'heavyOil', amount: 2000 }, ctx), '重油任务应读取流体库存')
-  assert.equal(goalProgress({ type: 'material', target: 'heavyOil', amount: 2000 }, ctx).current, 2000, '重油任务进度应为 2000')
+  assert.equal(
+    goalProgress({ type: 'material', target: 'heavyOil', amount: 2000 }, ctx).current,
+    2000,
+    '重油任务进度应为 2000'
+  )
 }
 
 // ---------- 流体产能目标读取材料产能而不是配方 id ----------
@@ -66,7 +80,11 @@ assert.equal(ids.size, 132, '任务 id 应唯一')
   const factory = createFactoryState('standard')
   const ctx = { ...emptyCtx(factory), productionMaterialRates: { petroleumGas: 12 } }
   assert.ok(isGoalMet({ type: 'produce', target: 'petroleumGas', amount: 10 }, ctx), '石油气产能目标应读取材料产能')
-  assert.equal(goalProgress({ type: 'produce', target: 'petroleumGas', amount: 10 }, ctx).current, 12, '石油气任务进度应为 12/s')
+  assert.equal(
+    goalProgress({ type: 'produce', target: 'petroleumGas', amount: 10 }, ctx).current,
+    12,
+    '石油气任务进度应为 12/s'
+  )
 }
 
 // ---------- 3-19 前哨目标：不应再被大型货船需求卡死 ----------
@@ -144,7 +162,10 @@ assert.equal(ids.size, 132, '任务 id 应唯一')
   assert.ok((factory.stock.ironPlate ?? 0) >= 140, '材料奖励入仓')
 
   applyReward({ buildings: { stoneFurnace: 1 } }, factory, account)
-  assert.ok(factory.buildings.some(b => b.type === 'stoneFurnace'), '建筑实例奖励')
+  assert.ok(
+    factory.buildings.some(b => b.type === 'stoneFurnace'),
+    '建筑实例奖励'
+  )
 
   applyReward({ buildingLevels: { electricFurnace: 1 } }, factory, account)
   const ef = factory.buildings.find(b => b.type === 'electricFurnace')

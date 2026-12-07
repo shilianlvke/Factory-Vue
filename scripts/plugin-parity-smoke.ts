@@ -55,7 +55,11 @@ function makeState(): { state: PlanetFactory; arc: BuildingInstance } {
   const state = createFactoryState()
   for (let i = 0; i < 6; i += 1) add(state, `solar-${i}`, 'solarArray', i * 2, 0)
   const arc = add(state, 'arc-1', 'example-arc-furnace:arcFurnace', 10, 10)
-  arc.slots = Array.from({ length: 3 }, () => ({ recipeId: 'example-arc-furnace:arcSmeltOre', progress: 0, status: 'idle' }))
+  arc.slots = Array.from({ length: 3 }, () => ({
+    recipeId: 'example-arc-furnace:arcSmeltOre',
+    progress: 0,
+    status: 'idle'
+  }))
   state.stock.ironOre = 100
   state.stock.ironPlate = 0
   ;(state.stock as Record<string, number>)['example-arc-furnace:arcSlag'] = 0
@@ -77,13 +81,19 @@ function stockKey(state: PlanetFactory): string {
 }
 
 function buildingKey(state: PlanetFactory): string {
-  return JSON.stringify(state.buildings.map(building => ({
-    id: building.id,
-    type: building.type,
-    enabled: building.enabled,
-    slots: building.slots.map(slot => ({ recipeId: slot.recipeId, progress: Number(slot.progress.toFixed(6)), status: slot.status })),
-    modules: building.modules
-  })))
+  return JSON.stringify(
+    state.buildings.map(building => ({
+      id: building.id,
+      type: building.type,
+      enabled: building.enabled,
+      slots: building.slots.map(slot => ({
+        recipeId: slot.recipeId,
+        progress: Number(slot.progress.toFixed(6)),
+        status: slot.status
+      })),
+      modules: building.modules
+    }))
+  )
 }
 
 for (let tick = 0; tick < 180; tick += 1) {

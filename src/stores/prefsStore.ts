@@ -39,24 +39,39 @@ export interface Prefs {
 export const PREFS_KEY = 'factory-vue.prefs.v1'
 
 export const APPEARANCE_KEYS: Array<keyof Prefs> = [
-  'theme', 'platform', 'accent', 'material', 'opacity', 'blur', 'motionDuration'
+  'theme',
+  'platform',
+  'accent',
+  'material',
+  'opacity',
+  'blur',
+  'motionDuration'
 ]
 
 export const BACKGROUND_KEYS: Array<keyof Prefs> = [
-  'background.enabled', 'background.mode', 'background.image', 'background.recent',
-  'background.fit', 'background.solid', 'background.blur', 'background.slideshow'
+  'background.enabled',
+  'background.mode',
+  'background.image',
+  'background.recent',
+  'background.fit',
+  'background.solid',
+  'background.blur',
+  'background.slideshow'
 ]
 
 export const NOTIFICATION_KEYS: Array<keyof Prefs> = [
-  'notification.browser', 'notification.inApp', 'notification.suppressInFocus',
-  'notification.types.construction', 'notification.types.research', 'notification.types.unlock'
+  'notification.browser',
+  'notification.inApp',
+  'notification.suppressInFocus',
+  'notification.types.construction',
+  'notification.types.research',
+  'notification.types.unlock'
 ]
 
 export const ACCENT_VALUES: AccentMode[] = ['blue', 'teal', 'green', 'orange', 'pink']
 
-const clone = <T>(value: T): T => (value && typeof value === 'object'
-  ? JSON.parse(JSON.stringify(value)) as T
-  : value)
+const clone = <T>(value: T): T =>
+  value && typeof value === 'object' ? (JSON.parse(JSON.stringify(value)) as T) : value
 
 function detectPlatform(): PlatformMode {
   if (typeof navigator === 'undefined') return 'win'
@@ -100,7 +115,8 @@ export function normalizePrefs(raw: Partial<Prefs> = {}): Prefs {
   next.blur = Math.min(40, Math.max(0, Number(next.blur) || 0))
   next.motionDuration = Math.min(500, Math.max(0, Number(next.motionDuration) || 0))
   if (!['image', 'solid', 'slideshow'].includes(next['background.mode'])) next['background.mode'] = 'image'
-  if (!['fill', 'fit', 'stretch', 'tile', 'center', 'span'].includes(next['background.fit'])) next['background.fit'] = 'fill'
+  if (!['fill', 'fit', 'stretch', 'tile', 'center', 'span'].includes(next['background.fit']))
+    next['background.fit'] = 'fill'
   if (!Array.isArray(next['background.recent'])) next['background.recent'] = []
   if (!next['background.slideshow'] || typeof next['background.slideshow'] !== 'object') {
     next['background.slideshow'] = clone(base['background.slideshow'])
@@ -142,9 +158,8 @@ export const usePrefsStore = defineStore('prefs', {
     init() {
       if (this.ready) return
       const game = useGameStore()
-      this.systemDark = typeof window !== 'undefined'
-        ? window.matchMedia('(prefers-color-scheme: dark)').matches
-        : false
+      this.systemDark =
+        typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)').matches : false
       let stored: Partial<Prefs> | null = null
       try {
         const raw = localStorage.getItem(PREFS_KEY)
@@ -157,7 +172,8 @@ export const usePrefsStore = defineStore('prefs', {
       } else {
         const base = defaultPrefs()
         base.theme = game.isDark === 'dark' ? 'dark' : game.isDark === 'light' ? 'light' : 'auto'
-        base['background.enabled'] = (game.player as unknown as { backgroundEnabled?: boolean }).backgroundEnabled !== false
+        base['background.enabled'] =
+          (game.player as unknown as { backgroundEnabled?: boolean }).backgroundEnabled !== false
         const settings = game.notificationSettings
         base['notification.browser'] = !!settings?.browser
         base['notification.inApp'] = settings?.inApp !== false
@@ -214,11 +230,8 @@ export const usePrefsStore = defineStore('prefs', {
       this.applyAppearance()
     },
     resetGroup(group: 'appearance' | 'background' | 'notification') {
-      const keys = group === 'appearance'
-        ? APPEARANCE_KEYS
-        : group === 'background'
-          ? BACKGROUND_KEYS
-          : NOTIFICATION_KEYS
+      const keys =
+        group === 'appearance' ? APPEARANCE_KEYS : group === 'background' ? BACKGROUND_KEYS : NOTIFICATION_KEYS
       const defaults = defaultPrefs()
       const patch: Partial<Prefs> = {}
       keys.forEach(key => {

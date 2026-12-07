@@ -63,14 +63,16 @@ export interface RunningServer {
 export const startServer = async (options: StartOptions): Promise<RunningServer> => {
   const stateFile = options.dataDir ? join(options.dataDir, 'world.json') : null
 
-  const config = options.config ?? new ServerConfigStore({
-    gameSpeed: options.gameSpeed,
-    visibility: options.visibility,
-    locale: options.locale,
-    commandRateLimit: options.commandRateLimit,
-    tickMs: options.tickMs,
-    autosaveMs: options.autosaveMs
-  })
+  const config =
+    options.config ??
+    new ServerConfigStore({
+      gameSpeed: options.gameSpeed,
+      visibility: options.visibility,
+      locale: options.locale,
+      commandRateLimit: options.commandRateLimit,
+      tickMs: options.tickMs,
+      autosaveMs: options.autosaveMs
+    })
   const initialConfig: OnlineConfig = { ...config.get() }
 
   let state: ServerState | null = stateFile ? loadWorld(stateFile) : null
@@ -84,7 +86,9 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     console.log(`[server] 读取存档：${Object.keys(state.players).length} 名玩家`)
     const activeContent = contentMetaOf(getActiveContent())
     if (state.content && state.content.hash !== activeContent.hash) {
-      console.warn(`[content] 存档内容 hash=${state.content.hash} 与当前 hash=${activeContent.hash} 不一致，按当前内容包继续`)
+      console.warn(
+        `[content] 存档内容 hash=${state.content.hash} 与当前 hash=${activeContent.hash} 不一致，按当前内容包继续`
+      )
     }
     state.content = activeContent
     state.gameSpeed = initialConfig.gameSpeed
@@ -299,7 +303,9 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           const detail = [
             missing.length ? `客户端缺少：${missing.join(', ')}` : '',
             extra.length ? `客户端多出：${extra.join(', ')}` : ''
-          ].filter(Boolean).join('；')
+          ]
+            .filter(Boolean)
+            .join('；')
           sendError(`content mismatch${detail ? `（${detail}）` : ''}`)
           connection.close('content mismatch')
           return
@@ -316,7 +322,9 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             missing.length ? `客户端缺少插件：${missing.join(', ')}` : '',
             extra.length ? `客户端多出插件：${extra.join(', ')}` : '',
             !missing.length && !extra.length ? '插件版本或代码哈希不一致' : ''
-          ].filter(Boolean).join('；')
+          ]
+            .filter(Boolean)
+            .join('；')
           sendError(`plugin mismatch${detail ? `（${detail}）` : ''}`)
           connection.close('plugin mismatch')
           return
@@ -355,7 +363,11 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             motd: config.get().motd,
             content: serverContent,
             plugins: serverPlugins
-              ? { simHash: serverPlugins.simHash, uiHash: serverPlugins.uiHash, plugins: serverPlugins.simulationPlugins() }
+              ? {
+                  simHash: serverPlugins.simHash,
+                  uiHash: serverPlugins.uiHash,
+                  plugins: serverPlugins.simulationPlugins()
+                }
               : undefined
           })
           console.log(`[server] ${result.account.name}(${result.player.id}) 加入，在线 ${room.onlineCount} 人`)

@@ -78,7 +78,11 @@ export function readPackDirectory(dir: string): ContentPackBundle {
   for (const rel of manifest.locales ?? []) {
     const path = packFile(dir, rel)
     if (!existsSync(path)) throw new Error(`内容包 ${manifest.id} 缺少本地化文件：${rel}`)
-    const locale = rel.split('/').pop()?.replace(/\.json$/i, '') ?? 'zh-CN'
+    const locale =
+      rel
+        .split('/')
+        .pop()
+        ?.replace(/\.json$/i, '') ?? 'zh-CN'
     bundle.locales![locale] = readJson<Record<string, string>>(path)
   }
   if (bundle.assets) {

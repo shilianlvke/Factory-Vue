@@ -20,4 +20,3 @@ export function componentToastIcon(component: Component) {
     }
   })
 }
-

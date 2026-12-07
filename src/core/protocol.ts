@@ -210,7 +210,14 @@ export interface AccountRequestMessage {
   deviceId?: string
 }
 
-export type ClientMessage = HelloMessage | CommandMessage | PingMessage | PauseMessage | ResumeMessage | FocusMessage | AccountRequestMessage
+export type ClientMessage =
+  | HelloMessage
+  | CommandMessage
+  | PingMessage
+  | PauseMessage
+  | ResumeMessage
+  | FocusMessage
+  | AccountRequestMessage
 
 /* -------------------------------------------------------------------------- */
 /*                                    服务端                                   */
@@ -520,7 +527,12 @@ export interface PatchOptions extends SnapshotOptions {
  *
  * 只有当内容真的变化时才携带对应字段，避免每秒重复下发全宇宙。
  */
-export const buildPatch = (world: World, viewer: Player, state: PatchState, options: PatchOptions = {}): ServerPatch => {
+export const buildPatch = (
+  world: World,
+  viewer: Player,
+  state: PatchState,
+  options: PatchOptions = {}
+): ServerPatch => {
   const visibility = options.visibility ?? 'public'
   const now = options.now ?? Date.now()
   const patch: ServerPatch = { t: 'patch', tick: options.tick ?? 0, serverTime: now }

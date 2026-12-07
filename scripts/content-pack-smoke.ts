@@ -7,11 +7,7 @@ import { readFileSync } from 'node:fs'
 import { zipSync } from 'fflate'
 import type { MaterialId } from '@/types/factory'
 import { setActiveContent } from '@/content/active'
-import {
-  ContentValidationError,
-  createContentIndex,
-  type ContentPackBundle
-} from '@/content/runtime'
+import { ContentValidationError, createContentIndex, type ContentPackBundle } from '@/content/runtime'
 import { readPackDirectory } from '../server/contentNode'
 import { addBuilding, createFactoryState, grantBuilding, setSlot, tickFactory } from '@/logic/factory/engine'
 import { sanitizePlanetFactory } from '@/content/saveCompat'
@@ -54,7 +50,9 @@ assert.ok((parsedPluginZip.plugin?.wasm?.byteLength ?? 0) > 0, '插件 zip 应�
 assert.equal(Object.keys(parsedPluginZip.plugin?.panels ?? {}).length, 2, '插件 zip 应解析出声明式与 iframe 面板')
 
 // 路径穿越必须在解压前被拒绝
-const traversalZip = new File([zipSync({ '../evil.txt': new Uint8Array([1]) })], 'evil.zip', { type: 'application/zip' })
+const traversalZip = new File([zipSync({ '../evil.txt': new Uint8Array([1]) })], 'evil.zip', {
+  type: 'application/zip'
+})
 await assert.rejects(parseContentPackZip(traversalZip), /非法路径/, 'zip 路径穿越应被拒绝')
 
 // 数据补丁：按稳定 ID 合并，不影响其它字段
@@ -106,14 +104,19 @@ const invalid: ContentPackBundle = {
 }
 assert.throws(
   () => createContentIndex([invalid]),
-  (error: unknown) => error instanceof ContentValidationError && error.issues.some(issue => issue.code === 'REF_NOT_FOUND'),
+  (error: unknown) =>
+    error instanceof ContentValidationError && error.issues.some(issue => issue.code === 'REF_NOT_FOUND'),
   '非法引用应被 ContentValidationError 拒绝'
 )
 
 // 切换活动内容后，旧兼容视图和引擎必须立即使用同一份快照
 setActiveContent(withExample)
 assert.equal(MATERIALS['example:ore' as MaterialId]?.name, '示例矿', '兼容材料视图应读取活动内容')
-assert.equal(RECIPES.some(recipe => recipe.id === 'example:smeltOre'), true, '兼容配方视图应读取活动内容')
+assert.equal(
+  RECIPES.some(recipe => recipe.id === 'example:smeltOre'),
+  true,
+  '兼容配方视图应读取活动内容'
+)
 assert.equal(BUILDINGS['example:furnace' as keyof typeof BUILDINGS]?.name, '示例熔炉', '兼容建筑视图应读取活动内容')
 
 const state = createFactoryState()
@@ -123,7 +126,11 @@ assert.ok(grantBuilding(state, 'solarArray', 1, 0, 0), '应能放置太阳能板
 const furnace = addBuilding(state, 'example:furnace' as never, 1, 2, 0)
 assert.ok(furnace, '应能放置示例熔炉')
 assert.equal(setSlot(state, furnace!.id, 0, 'example:smeltOre'), true, '示例熔炉应接受示例配方')
-const report = tickFactory(state, { now: 0, preset: 'standard', techs: [], infinite: { mining: 0, smelting: 0, logistics: 0, weapon: 0 } }, 10)
+const report = tickFactory(
+  state,
+  { now: 0, preset: 'standard', techs: [], infinite: { mining: 0, smelting: 0, logistics: 0, weapon: 0 } },
+  10
+)
 assert.ok((state.stock['example:ingot' as MaterialId] ?? 0) > 0, '示例熔炉应实际产出示例锭')
 assert.ok((report.produced['example:ingot' as MaterialId] ?? 0) > 0, 'tick 报告应记录示例锭产出')
 
@@ -144,25 +151,36 @@ legacy.buildings.push({
 const legacyReport = sanitizePlanetFactory(legacy, withExample)
 assert.equal(legacy.stock['gone:material' as MaterialId], undefined, '未知材料应从库存移除')
 assert.equal(legacy.orphaned?.['material:gone:material'], 42, '未知材料应保留在 orphaned')
-assert.equal(legacy.buildings.some(building => building.type === ('gone:building' as never)), false, '未知建筑应移除')
+assert.equal(
+  legacy.buildings.some(building => building.type === ('gone:building' as never)),
+  false,
+  '未知建筑应移除'
+)
 assert.equal(legacy.techs.includes('gone:tech' as never), false, '未知科技应移除')
-assert.ok(legacyReport.orphaned >= 1 && legacyReport.removedBuildings === 1 && legacyReport.removedTechs === 1, '清洗报告应记录变更')
+assert.ok(
+  legacyReport.orphaned >= 1 && legacyReport.removedBuildings === 1 && legacyReport.removedTechs === 1,
+  '清洗报告应记录变更'
+)
 
 // 服务端 v1 世界存档迁移：补写当前内容元数据
-const migrated = parseState(JSON.stringify({
-  version: 1,
-  createdAt: Date.now(),
-  gameSpeed: 1,
-  locale: 'zh-CN',
-  accounts: {},
-  players: {},
-  planets: {},
-  debrisFields: {}
-}))
+const migrated = parseState(
+  JSON.stringify({
+    version: 1,
+    createdAt: Date.now(),
+    gameSpeed: 1,
+    locale: 'zh-CN',
+    accounts: {},
+    players: {},
+    planets: {},
+    debrisFields: {}
+  })
+)
 assert.ok(migrated, 'v1 世界存档应能迁移')
 assert.equal(migrated!.version, STATE_VERSION, '迁移后版本应升级')
 assert.equal(migrated!.content?.hash, withExample.hash, '迁移后应补写当前内容哈希')
 
 // 回到 core，避免影响后续同进程测试
 setActiveContent(createContentIndex())
-console.log('内容包冒烟通过：core、example、插件 zip、补丁、非法包/路径穿越拒绝、示例熔炉生产、旧存档清洗、服务端 v1 迁移')
+console.log(
+  '内容包冒烟通过：core、example、插件 zip、补丁、非法包/路径穿越拒绝、示例熔炉生产、旧存档清洗、服务端 v1 迁移'
+)

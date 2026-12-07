@@ -1,5 +1,28 @@
 ﻿import type { MaterialId, PlanetFactory } from '@/types/factory'
-import { AMMO, DEFENSE_BASE_SECONDS, DISTURBANCE_ENERGY_WEIGHT, DISTURBANCE_LEVEL_WEIGHT, DISTURBANCE_MAX_LEVEL, DISTURBANCE_PRODUCTION_WEIGHT, DISTURBANCE_THRESHOLD, ORE_PRESETS, OVERLOAD_AMMO, OVERLOAD_DPS, TURRET_LEVEL_DAMAGE_BONUS, WALL_SECONDS_PER_LEVEL, WAVE_BASE_HP, WAVE_DISTURBANCE_FACTOR, WAVE_ELITE_EVERY, WAVE_ELITE_HP, WAVE_ELITE_WRECK, WAVE_EXPONENT, WAVE_FLOOD_EVERY, WAVE_FLOOD_HP, WAVE_FLOOD_WRECK, WAVE_MAX } from '@/config/legacyGameConfig'
+import {
+  AMMO,
+  DEFENSE_BASE_SECONDS,
+  DISTURBANCE_ENERGY_WEIGHT,
+  DISTURBANCE_LEVEL_WEIGHT,
+  DISTURBANCE_MAX_LEVEL,
+  DISTURBANCE_PRODUCTION_WEIGHT,
+  DISTURBANCE_THRESHOLD,
+  ORE_PRESETS,
+  OVERLOAD_AMMO,
+  OVERLOAD_DPS,
+  TURRET_LEVEL_DAMAGE_BONUS,
+  WALL_SECONDS_PER_LEVEL,
+  WAVE_BASE_HP,
+  WAVE_DISTURBANCE_FACTOR,
+  WAVE_ELITE_EVERY,
+  WAVE_ELITE_HP,
+  WAVE_ELITE_WRECK,
+  WAVE_EXPONENT,
+  WAVE_FLOOD_EVERY,
+  WAVE_FLOOD_HP,
+  WAVE_FLOOD_WRECK,
+  WAVE_MAX
+} from '@/config/legacyGameConfig'
 
 export type OrePresetKey = keyof typeof ORE_PRESETS
 
@@ -123,7 +146,8 @@ export function stepBattle(state: PlanetFactory, battle: ActiveBattle, dt = 1): 
 
   let dps = 0
   let fired = false
-  const techBoost = 1 + 0.25 * (state.techs.includes('turretUpgrade') ? 1 : 0) + 0.1 * (state.infiniteResearch?.weapon ?? 0)
+  const techBoost =
+    1 + 0.25 * (state.techs.includes('turretUpgrade') ? 1 : 0) + 0.1 * (state.infiniteResearch?.weapon ?? 0)
 
   for (const ammo of AMMO) {
     const level = loadout.levels[ammo.id] ?? 0
@@ -141,7 +165,8 @@ export function stepBattle(state: PlanetFactory, battle: ActiveBattle, dt = 1): 
   }
 
   if (battle.overload) {
-    for (const k of Object.keys(battle.ammoUsed)) battle.ammoUsed[k as MaterialId] = (battle.ammoUsed[k as MaterialId] ?? 0) * OVERLOAD_AMMO
+    for (const k of Object.keys(battle.ammoUsed))
+      battle.ammoUsed[k as MaterialId] = (battle.ammoUsed[k as MaterialId] ?? 0) * OVERLOAD_AMMO
   }
 
   if (!fired) {

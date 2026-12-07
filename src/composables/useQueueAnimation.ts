@@ -71,7 +71,10 @@ const createAnimationElement = (type: string): HTMLElement => {
 }
 
 // 执行抛物线动画
-export const triggerQueueAnimation = (event: MouseEvent, type: 'building' | 'technology' | 'ship' | 'defense' = 'building'): void => {
+export const triggerQueueAnimation = (
+  event: MouseEvent,
+  type: 'building' | 'technology' | 'ship' | 'defense' = 'building'
+): void => {
   const startX = event.clientX
   const startY = event.clientY
   const target = getQueueButtonPosition()

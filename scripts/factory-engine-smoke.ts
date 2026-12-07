@@ -34,9 +34,19 @@ import { RECIPE_MAP } from '@/config/factory/recipes'
 import { equipAccount, equipmentEffects, unequipAccount } from '@/logic/factory/equipment'
 import { createFactoryAccount, tickFactoryAccount } from '@/logic/factory/account'
 import { statsHistoryOf } from '@/logic/factory/statsHistory'
-import { applyTemplateAccount, bindTechAccount, cancelResearchAccount, saveTemplateAccount } from '@/logic/factory/actions'
+import {
+  applyTemplateAccount,
+  bindTechAccount,
+  cancelResearchAccount,
+  saveTemplateAccount
+} from '@/logic/factory/actions'
 import { nextAutoWaveAccount } from '@/logic/factory/actions'
-import { buildShipBatchAccount, deleteOutpostAccount, dismantleShipAccount, setPowerFuelAccount } from '@/logic/factory/actions'
+import {
+  buildShipBatchAccount,
+  deleteOutpostAccount,
+  dismantleShipAccount,
+  setPowerFuelAccount
+} from '@/logic/factory/actions'
 import { createOutpost } from '@/logic/factory/outposts'
 import { applyFactoryDelta, diffFactory } from '@/core/factoryDelta'
 import { TECH_MAP } from '@/config/factory/techs'
@@ -160,8 +170,14 @@ function ctx(now = 0): FactoryContext {
   const configStats = applyConfigToBuildings(state, [configTargetA.id, configTargetB.id], 'mine', configSource.slots)
   assert.equal(configStats.buildings, 2, '批量配置应一次性覆盖所有目标建筑')
   assert.equal(configStats.slots, configTargetA.slots.length * 2, '批量配置应覆盖所有槽位')
-  assert.ok(configTargetA.slots.every(slot => slot.recipeId === 'ironOre'), '第一个目标的所有槽位都应写入')
-  assert.ok(configTargetB.slots.every(slot => slot.recipeId === 'ironOre'), '第二个目标的所有槽位都应写入')
+  assert.ok(
+    configTargetA.slots.every(slot => slot.recipeId === 'ironOre'),
+    '第一个目标的所有槽位都应写入'
+  )
+  assert.ok(
+    configTargetB.slots.every(slot => slot.recipeId === 'ironOre'),
+    '第二个目标的所有槽位都应写入'
+  )
 
   const batchBuild = buildBuildingsAt(state, 'mine', [
     { x: 20, y: 20 },
@@ -178,7 +194,10 @@ function ctx(now = 0): FactoryContext {
 
   const oreBatch = batchSetOre(state, [configSource.id], 'copperOre')
   assert.equal(oreBatch.buildings, 1, '批量矿种应一次处理目标')
-  assert.ok(configSource.slots.every(slot => slot.recipeId === 'copperOre'), '目标全部槽位应一次写入铜矿')
+  assert.ok(
+    configSource.slots.every(slot => slot.recipeId === 'copperOre'),
+    '目标全部槽位应一次写入铜矿'
+  )
 
   const groupSwap = swapBuildingGroups(state, [
     { instanceId: mineA.id, x: 11, y: 10 },
@@ -552,7 +571,10 @@ function ctx(now = 0): FactoryContext {
   assert.equal(setPowerFuelAccount(account, boilerInstance.id, 'solidFuel'), true, '火电应能切换固体燃料')
   assert.equal(boilerInstance.fuelType, 'solidFuel', '燃料应切换为固体燃料')
   const fuelOps = diffFactory(beforeFuelPatch, account.factory)
-  assert.ok(fuelOps.some(op => op.p.endsWith('fuelType')), '燃料切换应生成联机增量')
+  assert.ok(
+    fuelOps.some(op => op.p.endsWith('fuelType')),
+    '燃料切换应生成联机增量'
+  )
   const clientFactory = JSON.parse(JSON.stringify(beforeFuelPatch)) as typeof account.factory
   applyFactoryDelta(clientFactory as unknown as Record<string, unknown>, { ops: fuelOps })
   assert.equal(clientFactory.buildings.find(b => b.type === 'boiler')?.fuelType, 'solidFuel', '客户端应应用燃料增量')
@@ -611,7 +633,7 @@ function ctx(now = 0): FactoryContext {
   for (let i = 0; i < TECH_MAP.power.cost; i++) tickFactory(state, ctx(i))
   assert.ok(state.techs.includes('power'), '应当完成电力系统')
   assert.ok((state.stock.automationPack ?? 0) < 500, '应当消耗自动化包')
-  assert.equal((state.stock.automationPack ?? 0), 500 - TECH_MAP.power.cost, '消耗量应等于科技成本')
+  assert.equal(state.stock.automationPack ?? 0, 500 - TECH_MAP.power.cost, '消耗量应等于科技成本')
 }
 
 // ---------- 4. 库存上限：无仓库时封顶 50000 ----------
@@ -633,7 +655,8 @@ console.log('工厂引擎冒烟通过：自举链路、电力满足率、研究�
 
 // ---------- 5. 波次：炮塔输出与首通掉落 ----------
 {
-  const { createBattle, stepBattle, baseDrops, rewardFactor, waveHp, maxWave, disturbanceLevel, turretLoadout } = await import('@/logic/factory/waves')
+  const { createBattle, stepBattle, baseDrops, rewardFactor, waveHp, maxWave, disturbanceLevel, turretLoadout } =
+    await import('@/logic/factory/waves')
   const state = createFactoryState('standard')
   state.techs.push('basicMilitary')
   state.stock.ironPlate = 1000
@@ -668,7 +691,9 @@ console.log('工厂引擎冒烟通过：自举链路、电力满足率、研究�
 
 // ---------- 6. 诊断面板：产能窗口、状态聚合与缺失项 ----------
 {
-  const { ProductionWindow, recipeDiagnostics, recipeMissing, recipeStatus } = await import('@/logic/factory/diagnostics')
+  const { ProductionWindow, recipeDiagnostics, recipeMissing, recipeStatus } = await import(
+    '@/logic/factory/diagnostics'
+  )
   const productionWindow = new ProductionWindow()
   // 状态聚合
   assert.equal(recipeStatus([]), 'idle', '无槽位 = 无槽位')
@@ -783,7 +808,12 @@ console.log('工厂引擎冒烟通过：自举链路、电力满足率、研究�
 {
   const account = createFactoryAccount('standard')
   const history = statsHistoryOf(account)
-  history.record(60, 60, { powerRatio: 1, produced: { ironPlate: 60 }, consumed: { ironOre: 60 }, researched: [] }, account.factory.powerStats)
+  history.record(
+    60,
+    60,
+    { powerRatio: 1, produced: { ironPlate: 60 }, consumed: { ironOre: 60 }, researched: [] },
+    account.factory.powerStats
+  )
   const summary = history.summarize('30s')
   assert.equal(summary.seconds, 30, '统计窗口应只累计最后 30 秒')
   assert.equal(summary.produced.ironPlate, 30, '统计应按窗截取产量')
@@ -791,4 +821,6 @@ console.log('工厂引擎冒烟通过：自举链路、电力满足率、研究�
   assert.ok(history.series('30s', 'produced', 'ironPlate').length > 0, '统计曲线应有点')
 }
 
-console.log('工厂引擎冒烟通过：自举链路、电力满足率、研究推进、库存上限、波次结算、诊断面板、配给优先级、工程服装备、产线模板、生产统计')
+console.log(
+  '工厂引擎冒烟通过：自举链路、电力满足率、研究推进、库存上限、波次结算、诊断面板、配给优先级、工程服装备、产线模板、生产统计'
+)

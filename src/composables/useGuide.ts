@@ -219,9 +219,7 @@ function skipGuide(): void {
 function completeGuide(): void {
   if (!active.value) return
   const step = currentStep.value
-  const completed = step
-    ? [...new Set([...(readRecord()?.completedStepIds ?? []), step.id])]
-    : undefined
+  const completed = step ? [...new Set([...(readRecord()?.completedStepIds ?? []), step.id])] : undefined
   writeRecord({ status: 'completed', stepId: null, completedStepIds: completed, finishedAt: Date.now() })
   closeGuide()
   // 这两条弱提示与引导内容重复，引导后不再弹

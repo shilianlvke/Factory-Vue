@@ -8,7 +8,13 @@
  */
 import { ref } from 'vue'
 import { toast } from 'vue-sonner'
-import { fetchLatestBuildInfo, isBrowserRuntime, isBuildChanged, reloadForUpdate, type BuildInfo } from '@/utils/appUpdate'
+import {
+  fetchLatestBuildInfo,
+  isBrowserRuntime,
+  isBuildChanged,
+  reloadForUpdate,
+  type BuildInfo
+} from '@/utils/appUpdate'
 
 const POLL_INTERVAL_MS = 5 * 60 * 1000
 const IDLE_RELOAD_MS = 60 * 1000

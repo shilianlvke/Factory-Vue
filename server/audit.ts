@@ -40,7 +40,16 @@ const nextId = (): string => `a_${Date.now().toString(36)}_${(++seq).toString(36
 export const appendAudit = (
   dataDir: string,
   actor: string,
-  event: AccountAuditEvent | { type: string; detail?: string; accountId?: string; accountName?: string; deviceId?: string; deviceLabel?: string }
+  event:
+    | AccountAuditEvent
+    | {
+        type: string
+        detail?: string
+        accountId?: string
+        accountName?: string
+        deviceId?: string
+        deviceLabel?: string
+      }
 ): AuditEntry => {
   const entry: AuditEntry = {
     id: nextId(),

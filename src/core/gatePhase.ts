@@ -37,7 +37,11 @@ const systemIdOf = (world: World, position: { galaxy: number; system: number }):
  *
  * @returns 本次换手的星门（供调用方广播事件）
  */
-export const tickGatePhase = (world: World, deltaSeconds: number, now: number = Date.now()): Array<{ systemId: string; capturedBy: string }> => {
+export const tickGatePhase = (
+  world: World,
+  deltaSeconds: number,
+  now: number = Date.now()
+): Array<{ systemId: string; capturedBy: string }> => {
   if (deltaSeconds <= 0) return []
   const gates = ensureGateStates(world)
 

@@ -19,9 +19,7 @@ import type { Planet, Player } from '@/types/game'
 const makePlayer = (id: string, cycle: number, planetId: string): Player => {
   const player = gameLogic.initializePlayer(id, id)
   player.cycle = cycle
-  player.planets = [
-    planetLogic.createInitialPlanet(id, `${id}-home`)
-  ]
+  player.planets = [planetLogic.createInitialPlanet(id, `${id}-home`)]
   player.planets[0]!.id = planetId
   player.planets[0]!.position = { galaxy: galaxyOf(cycle, 1), system: 1, position: 1 }
   return player
@@ -59,10 +57,16 @@ const main = () => {
     cycle: 1
   })
 
-  assert.deepEqual(allPlayers(world).map(p => p.id), ['p_a'])
+  assert.deepEqual(
+    allPlayers(world).map(p => p.id),
+    ['p_a']
+  )
   world.cycle = 2
   world.player = bob
-  assert.deepEqual(allPlayers(world).map(p => p.id), ['p_b'])
+  assert.deepEqual(
+    allPlayers(world).map(p => p.id),
+    ['p_b']
+  )
   console.log('[cycle] allPlayers 按周目过滤')
 
   // 5) 星球收集与任务目标不跨层
@@ -74,12 +78,20 @@ const main = () => {
 
   world.cycle = 1
   world.player = alice
-  assert.equal(collectAllPlanets(world).some(p => p.id === poiPlanet.id), false, '第 1 层不应看到第 2 层的星球')
+  assert.equal(
+    collectAllPlanets(world).some(p => p.id === poiPlanet.id),
+    false,
+    '第 1 层不应看到第 2 层的星球'
+  )
   assert.equal(findMissionTarget(world, { targetPosition: poiPlanet.position }), undefined, '任务目标不应跨层解析')
 
   world.cycle = 2
   world.player = bob
-  assert.equal(collectAllPlanets(world).some(p => p.id === poiPlanet.id), true, '第 2 层应看到自己的星球')
+  assert.equal(
+    collectAllPlanets(world).some(p => p.id === poiPlanet.id),
+    true,
+    '第 2 层应看到自己的星球'
+  )
   assert.equal(findMissionTarget(world, { targetPosition: poiPlanet.position })?.id, poiPlanet.id)
   console.log('[cycle] 星球收集与任务目标按周目隔离')
 
@@ -99,7 +111,10 @@ const main = () => {
     locale: 'zh-CN'
   })
   delete legacyWorld.cycle
-  assert.deepEqual(allPlayers(legacyWorld).map(p => p.id), ['p_a'])
+  assert.deepEqual(
+    allPlayers(legacyWorld).map(p => p.id),
+    ['p_a']
+  )
   assert.equal(collectAllPlanets(legacyWorld).length, 1)
   console.log('[cycle] 未设置 cycle 时保持旧行为')
 

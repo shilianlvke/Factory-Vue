@@ -1,7 +1,17 @@
 import type { Component } from 'vue'
 import {
-  BookOpen, Boxes, Factory, FlaskConical, Globe2, LayoutDashboard,
-  ListChecks, MessageCircle, Rocket, Store, Swords, Trophy
+  BookOpen,
+  Boxes,
+  Factory,
+  FlaskConical,
+  Globe2,
+  LayoutDashboard,
+  ListChecks,
+  MessageCircle,
+  Rocket,
+  Store,
+  Swords,
+  Trophy
 } from 'lucide-vue-next'
 
 export interface ShellNavItem {
@@ -36,7 +46,12 @@ export const BASE_TABS: BaseTabItem[] = [
   { key: 'launch', label: '发射', icon: Rocket }
 ]
 
-export const TOOL_ITEMS: Array<{ id: 'statistics' | 'equipment' | 'progress' | 'recipes' | 'chat'; label: string; icon: Component; shortcut?: string }> = [
+export const TOOL_ITEMS: Array<{
+  id: 'statistics' | 'equipment' | 'progress' | 'recipes' | 'chat'
+  label: string
+  icon: Component
+  shortcut?: string
+}> = [
   { id: 'statistics', label: '生产统计', icon: Boxes, shortcut: 'T' },
   { id: 'equipment', label: '工程服装备', icon: BookOpen },
   { id: 'progress', label: '进度', icon: ListChecks, shortcut: 'L' },

@@ -93,11 +93,14 @@ function pushLog(player: Player, entry: MarketLogEntry): void {
 function pushNotice(player: Player, text: string, kind: MarketNotice['kind'], now: number): void {
   const market = player.factory.market
   if (!Array.isArray(market.notices)) market.notices = []
-  market.notices.push({ id: `mn${now.toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`, time: now, text, kind })
+  market.notices.push({
+    id: `mn${now.toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`,
+    time: now,
+    text,
+    kind
+  })
   if (market.notices.length > LOG_LIMIT) market.notices.splice(0, market.notices.length - LOG_LIMIT)
 }
-
-
 
 /** 服务端玩家挂单：不预扣资产，成交时结算 */
 export function placeGlobalOrder(
@@ -197,7 +200,12 @@ function expireGlobalOrders(world: World, now: number): void {
   for (const order of expired) {
     const player = findPlayer(world, order.ownerId)
     if (player && !order.escrow) {
-      pushNotice(player, `${order.side === 'buy' ? '买入' : '卖出'} ${MATERIALS[order.material]?.name ?? order.material} 挂单已过期`, 'expired', now)
+      pushNotice(
+        player,
+        `${order.side === 'buy' ? '买入' : '卖出'} ${MATERIALS[order.material]?.name ?? order.material} 挂单已过期`,
+        'expired',
+        now
+      )
     }
     refund(world, order)
   }
@@ -213,8 +221,12 @@ export function matchGlobalMarket(world: World, now: number): number {
   let fills = 0
   for (const material of tradableMaterials()) {
     const mine = market.orders.filter(order => order.material === material && !order.escrow)
-    const buys = mine.filter(order => order.side === 'buy').sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    const sells = mine.filter(order => order.side === 'sell').sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    const buys = mine
+      .filter(order => order.side === 'buy')
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    const sells = mine
+      .filter(order => order.side === 'sell')
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
     let bi = 0
     let si = 0
     let filled = false
@@ -286,13 +298,15 @@ export function matchGlobalMarket(world: World, now: number): number {
       for (const buy of buys) {
         if (buy.amount <= 0 || buy.price < lastPrice) continue
         const buyer = findPlayer(world, buy.ownerId)
-        if (buyer) pushNotice(buyer, `买入 ${MATERIALS[material]?.name ?? material} 失败：已被先到的买家买走`, 'failed', now)
+        if (buyer)
+          pushNotice(buyer, `买入 ${MATERIALS[material]?.name ?? material} 失败：已被先到的买家买走`, 'failed', now)
         buy.amount = 0
       }
       for (const sell of sells) {
         if (sell.amount <= 0 || sell.price > lastPrice) continue
         const seller = findPlayer(world, sell.ownerId)
-        if (seller) pushNotice(seller, `卖出 ${MATERIALS[material]?.name ?? material} 失败：已被先到的卖家卖出`, 'failed', now)
+        if (seller)
+          pushNotice(seller, `卖出 ${MATERIALS[material]?.name ?? material} 失败：已被先到的卖家卖出`, 'failed', now)
         sell.amount = 0
       }
     }

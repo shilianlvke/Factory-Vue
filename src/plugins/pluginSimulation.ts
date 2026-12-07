@@ -30,7 +30,13 @@ export interface PluginSimulationHost {
 }
 
 /** 引擎每 tick 调用：先全局 system，再自定义建筑行为。 */
-export const beforeTick = (host: PluginSimulationHost, state: PlanetFactory, ctx: FactoryContext, dt: number, ratio: number): void => {
+export const beforeTick = (
+  host: PluginSimulationHost,
+  state: PlanetFactory,
+  ctx: FactoryContext,
+  dt: number,
+  ratio: number
+): void => {
   host.sim.current = state
   host.sim.produced = null
   void ctx
@@ -161,7 +167,8 @@ export const commitRecipeEvents = async (
   host.sim.produced = produced
   for (const id of host.order) {
     const runtime = host.plugins.get(id)
-    if (!runtime?.sandbox || runtime.diagnostic.status !== 'loaded' || runtime.pendingRecipeEvents.length === 0) continue
+    if (!runtime?.sandbox || runtime.diagnostic.status !== 'loaded' || runtime.pendingRecipeEvents.length === 0)
+      continue
     const events = runtime.pendingRecipeEvents.splice(0)
     try {
       const result = await runtime.sandbox.recipe({
@@ -319,7 +326,11 @@ export const uiSnapshotAsync = async (
 }
 
 /** 通过通用 `plugin_ui_snapshot` 导出读取面板数据；没有该导出时返回空对象。 */
-export const uiSnapshot = (host: PluginSimulationHost, pluginId: string, buildingId: string): Record<string, unknown> => {
+export const uiSnapshot = (
+  host: PluginSimulationHost,
+  pluginId: string,
+  buildingId: string
+): Record<string, unknown> => {
   const runtime = host.plugins.get(pluginId)
   if (!runtime?.wasm || runtime.diagnostic.status !== 'loaded') return {}
   host.beginOperation(runtime)
@@ -365,7 +376,11 @@ const assertJournal = (journal: SandboxJournalEntry[]): void => {
   }
 }
 
-const applyJournal = (host: PluginSimulationHost, journal: SandboxJournalEntry[], produced?: Partial<Record<MaterialId, number>> | null): void => {
+const applyJournal = (
+  host: PluginSimulationHost,
+  journal: SandboxJournalEntry[],
+  produced?: Partial<Record<MaterialId, number>> | null
+): void => {
   if (!host.sim.current) throw new Error('插件库存提交缺少当前状态')
   const stock = host.sim.current.stock as Record<string, number>
   for (const entry of journal) {

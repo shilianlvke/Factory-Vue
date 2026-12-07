@@ -21,7 +21,9 @@ export function useShellShortcuts(): void {
 
   const isTypingTarget = (target: EventTarget | null): boolean => {
     if (!(target instanceof Element)) return false
-    return !!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"]')
+    return !!target.closest(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"]'
+    )
   }
 
   const hasBlockingDialog = (): boolean => {
@@ -66,9 +68,16 @@ export function useShellShortcuts(): void {
     const target = focused ?? hovered[hovered.length - 1]
     const materialId = target?.dataset.recipeMaterial as MaterialId | undefined
     const dialog = document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')
-    if (key && preferences.value.panelsEnabled && materialId && MATERIALS[materialId] &&
-        (!dialog || dialog.getAttribute('role') === 'dialog' && (dialog.contains(target ?? null) || Boolean(target?.dataset.recipeInstance))) &&
-        (key === preferences.value.keys.recipes || key === preferences.value.keys.recipeUses)) {
+    if (
+      key &&
+      preferences.value.panelsEnabled &&
+      materialId &&
+      MATERIALS[materialId] &&
+      (!dialog ||
+        (dialog.getAttribute('role') === 'dialog' &&
+          (dialog.contains(target ?? null) || Boolean(target?.dataset.recipeInstance)))) &&
+      (key === preferences.value.keys.recipes || key === preferences.value.keys.recipeUses)
+    ) {
       event.preventDefault()
       ui.recipeLookup = { materialId, mode: key === preferences.value.keys.recipeUses ? 'uses' : 'source' }
       ui.openTool('recipes')

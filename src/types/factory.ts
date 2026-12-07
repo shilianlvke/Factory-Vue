@@ -154,7 +154,17 @@ export type BuildingId =
   | 'ventValve'
   | 'fluidTank'
 
-export type RecipeCategory = 'smelt' | 'craft' | 'chem' | 'oil' | 'centrifuge' | 'science' | 'military' | 'salvage' | 'payload' | 'equipment'
+export type RecipeCategory =
+  | 'smelt'
+  | 'craft'
+  | 'chem'
+  | 'oil'
+  | 'centrifuge'
+  | 'science'
+  | 'military'
+  | 'salvage'
+  | 'payload'
+  | 'equipment'
 
 export type TechId =
   | 'power'
@@ -373,11 +383,7 @@ export interface PowerStats {
 }
 
 /** 顶部资源栏可置顶项：材料或电力来源 */
-export type ResourcePinId =
-  | MaterialId
-  | 'powerThermal'
-  | 'powerSolar'
-  | 'powerNuclear'
+export type ResourcePinId = MaterialId | 'powerThermal' | 'powerSolar' | 'powerNuclear'
 
 export interface PluginDataEnvelope {
   schemaVersion: number

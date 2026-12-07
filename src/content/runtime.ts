@@ -278,7 +278,9 @@ function iconFileName(id: string): string {
   return id
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .split('_')
-    .map((part, index) => (index === 0 ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : part.toLowerCase()))
+    .map((part, index) =>
+      index === 0 ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : part.toLowerCase()
+    )
     .join('_')
 }
 
@@ -393,7 +395,13 @@ function applyPatches(bundles: ContentPackBundle[], issues: ContentValidationIss
 function validateBundle(
   bundle: ContentPackBundle,
   packVersions: Map<string, string>,
-  ids: { items: Set<string>; recipes: Set<string>; buildings: Set<string>; techs: Set<string>; categories: Set<string> },
+  ids: {
+    items: Set<string>
+    recipes: Set<string>
+    buildings: Set<string>
+    techs: Set<string>
+    categories: Set<string>
+  },
   locales: Record<string, Record<string, string>>,
   allowedBehaviors: Set<string> = ALLOWED_BUILDING_BEHAVIORS,
   allowExternalBehaviors = false,
@@ -403,7 +411,8 @@ function validateBundle(
   const issues: ContentValidationIssue[] = []
   const manifest = normalizeManifest(bundle.manifest)
   if (!manifest.id) issues.push({ level: 'error', code: 'PACK_ID_MISSING', message: 'pack.json 缺少 id' })
-  if (!manifest.version) issues.push({ level: 'error', code: 'PACK_VERSION_MISSING', message: 'pack.json 缺少 version' })
+  if (!manifest.version)
+    issues.push({ level: 'error', code: 'PACK_VERSION_MISSING', message: 'pack.json 缺少 version' })
   if (manifest.schemaVersion !== 1) {
     issues.push({
       level: 'error',
@@ -423,7 +432,12 @@ function validateBundle(
   if (manifest.id !== CORE_PACK_ID && !manifest.id.includes('.')) {
     // 允许字母数字、下划线、短横线；点号用于作者命名空间
     if (!/^[a-z0-9_-]+$/i.test(manifest.id)) {
-      issues.push({ level: 'error', code: 'PACK_ID_INVALID', message: `内容包 id 含非法字符：${manifest.id}`, packId: manifest.id })
+      issues.push({
+        level: 'error',
+        code: 'PACK_ID_INVALID',
+        message: `内容包 id 含非法字符：${manifest.id}`,
+        packId: manifest.id
+      })
     }
   }
   for (const dependency of manifest.dependencies ?? []) {
@@ -461,7 +475,8 @@ function validateBundle(
   }
   for (const category of bundle.categories) {
     if (!category.id) issue('CATEGORY_ID_MISSING', '分类缺少 id')
-    if (!Number.isFinite(category.order)) warn('CATEGORY_ORDER_INVALID', `分类 ${category.id} 没有有效排序`, category.id)
+    if (!Number.isFinite(category.order))
+      warn('CATEGORY_ORDER_INVALID', `分类 ${category.id} 没有有效排序`, category.id)
   }
   for (const recipe of bundle.recipes) {
     if (!recipe.inputs?.length && !recipe.outputs?.length) {
@@ -562,8 +577,12 @@ function validateBundle(
   return { ok: !issues.some(item => item.level === 'error'), issues }
 }
 
-function resolveName(nameKey: string | undefined, locales: Record<string, Record<string, string>>, fallback: string): string {
-  return nameKey ? locales['zh-CN']?.[nameKey] ?? fallback : fallback
+function resolveName(
+  nameKey: string | undefined,
+  locales: Record<string, Record<string, string>>,
+  fallback: string
+): string {
+  return nameKey ? (locales['zh-CN']?.[nameKey] ?? fallback) : fallback
 }
 
 function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoadOptions = {}): ContentIndex {
@@ -667,11 +686,16 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
 
   for (const bundle of ordered) {
     const packId = bundle.manifest.id
-    for (const item of bundle.items) uniquePush(items, qualify(packId, item.id), { ...item, id: qualify(packId, item.id) }, issues)
-    for (const recipe of bundle.recipes) uniquePush(recipes, qualify(packId, recipe.id), { ...recipe, id: qualify(packId, recipe.id) }, issues)
-    for (const building of bundle.buildings) uniquePush(buildings, qualify(packId, building.id), { ...building, id: qualify(packId, building.id) }, issues)
-    for (const tech of bundle.techs) uniquePush(techs, qualify(packId, tech.id), { ...tech, id: qualify(packId, tech.id) }, issues)
-    for (const category of bundle.categories) uniquePush(categories, qualify(packId, category.id), { ...category, id: qualify(packId, category.id) }, issues)
+    for (const item of bundle.items)
+      uniquePush(items, qualify(packId, item.id), { ...item, id: qualify(packId, item.id) }, issues)
+    for (const recipe of bundle.recipes)
+      uniquePush(recipes, qualify(packId, recipe.id), { ...recipe, id: qualify(packId, recipe.id) }, issues)
+    for (const building of bundle.buildings)
+      uniquePush(buildings, qualify(packId, building.id), { ...building, id: qualify(packId, building.id) }, issues)
+    for (const tech of bundle.techs)
+      uniquePush(techs, qualify(packId, tech.id), { ...tech, id: qualify(packId, tech.id) }, issues)
+    for (const category of bundle.categories)
+      uniquePush(categories, qualify(packId, category.id), { ...category, id: qualify(packId, category.id) }, issues)
     if (bundle.assets) {
       if (bundle.assets.base) assets.base = bundle.assets.base
       assets.files.push(...bundle.assets.files)
@@ -768,9 +792,10 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
       energy: recipe.power,
       coal: recipe.coal,
       coalOnly: recipe.coalOnly,
-      unlockedBy: recipe.unlock?.type === 'tech' && recipe.unlock.tech
-        ? (canonicalToLegacyId(recipe.unlock.tech) as TechId)
-        : undefined,
+      unlockedBy:
+        recipe.unlock?.type === 'tech' && recipe.unlock.tech
+          ? (canonicalToLegacyId(recipe.unlock.tech) as TechId)
+          : undefined,
       byproduct: recipe.byproduct,
       randomOutput: randomPool.length ? { pool: randomPool as MaterialId[], weights: randomWeights } : undefined,
       payloadOutput,
@@ -793,7 +818,9 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
       description: building.description,
       behavior: building.behavior,
       baseCost,
-      categories: (building.categories ?? []).map(category => canonicalToLegacyId(qualify(packId, category))) as BuildingDef['categories'],
+      categories: (building.categories ?? []).map(category =>
+        canonicalToLegacyId(qualify(packId, category))
+      ) as BuildingDef['categories'],
       yieldPerSlot: building.yieldPerSlot,
       coalSpeedFactor: building.coalSpeedFactor,
       coalPerSlot: building.coalPerSlot,
@@ -814,9 +841,10 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
       speed: building.speed,
       moduleSlots: building.moduleSlots,
       defaultUnlocked: building.unlock?.type === 'always',
-      unlockedBy: building.unlock?.type === 'tech' && building.unlock.tech
-        ? (canonicalToLegacyId(building.unlock.tech) as TechId)
-        : undefined
+      unlockedBy:
+        building.unlock?.type === 'tech' && building.unlock.tech
+          ? (canonicalToLegacyId(building.unlock.tech) as TechId)
+          : undefined
     }
   }
 
@@ -833,7 +861,10 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
       unlocks: tech.unlocks,
       unlockBuildings: tech.unlockBuildings?.map(building => canonicalToLegacyId(building) as BuildingId),
       unlockRecipes: allRecipes
-        .filter(recipe => recipe.unlock?.type === 'tech' && recipe.unlock.tech && canonicalToLegacyId(recipe.unlock.tech) === id)
+        .filter(
+          recipe =>
+            recipe.unlock?.type === 'tech' && recipe.unlock.tech && canonicalToLegacyId(recipe.unlock.tech) === id
+        )
         .map(recipe => canonicalToLegacyId(recipe.id))
     }
   }
@@ -872,15 +903,17 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
     return undefined
   }
 
-  const packageHash = hashString(stableStringify({
-    manifests: ordered.map(bundle => normalizeManifest(bundle.manifest)),
-    items: allItems,
-    recipes: allRecipes,
-    buildings: allBuildings,
-    techs: allTechs,
-    categories: allCategories,
-    assets: { base: assets.base, files: [...new Set(assets.files)].sort() }
-  }))
+  const packageHash = hashString(
+    stableStringify({
+      manifests: ordered.map(bundle => normalizeManifest(bundle.manifest)),
+      items: allItems,
+      recipes: allRecipes,
+      buildings: allBuildings,
+      techs: allTechs,
+      categories: allCategories,
+      assets: { base: assets.base, files: [...new Set(assets.files)].sort() }
+    })
+  )
 
   const index: ContentIndex = {
     manifest: ordered[0]!.manifest,
@@ -922,8 +955,14 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
     buildingById: id => buildings[legacyToCanonical(id)] ?? buildings[id],
     techById: id => techs[legacyToCanonical(id)] ?? techs[id],
     categoryById: id => categories[legacyToCanonical(id)] ?? categories[id],
-    recipesProducing: itemId => allRecipes.filter(recipe => recipe.outputs.some(output => output.item === legacyToCanonical(itemId) || output.item === itemId)),
-    recipesConsuming: itemId => allRecipes.filter(recipe => recipe.inputs.some(input => input.item === legacyToCanonical(itemId) || input.item === itemId)),
+    recipesProducing: itemId =>
+      allRecipes.filter(recipe =>
+        recipe.outputs.some(output => output.item === legacyToCanonical(itemId) || output.item === itemId)
+      ),
+    recipesConsuming: itemId =>
+      allRecipes.filter(recipe =>
+        recipe.inputs.some(input => input.item === legacyToCanonical(itemId) || input.item === itemId)
+      ),
     recipesForBuilding: buildingId => {
       const building = buildings[legacyToCanonical(buildingId)] ?? buildings[buildingId]
       if (!building) return []
@@ -936,7 +975,9 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
     },
     recipesUnlockedBy: techId => {
       const canonical = legacyToCanonical(techId)
-      return allRecipes.filter(recipe => recipe.unlock?.type === 'tech' && (recipe.unlock.tech === canonical || recipe.unlock.tech === techId))
+      return allRecipes.filter(
+        recipe => recipe.unlock?.type === 'tech' && (recipe.unlock.tech === canonical || recipe.unlock.tech === techId)
+      )
     },
     assetUrl: lookupAsset,
     iconCandidates: ref => {
@@ -977,17 +1018,30 @@ export function validateContentBundle(
   if (bundle.manifest.id === CORE_PACK_ID) {
     return {
       ok: false,
-      issues: [{ level: 'error', code: 'PACK_ID_RESERVED', message: 'core 是内置内容包，不能作为外部包导入', packId: CORE_PACK_ID }]
+      issues: [
+        {
+          level: 'error',
+          code: 'PACK_ID_RESERVED',
+          message: 'core 是内置内容包，不能作为外部包导入',
+          packId: CORE_PACK_ID
+        }
+      ]
     }
   }
   const packVersions = new Map<string, string>([[CORE_PACK_ID, coreBundle.manifest.version]])
   for (const pack of knownPacks) {
     const id = typeof pack === 'string' ? pack : pack.id
     if (id === CORE_PACK_ID) continue
-    packVersions.set(id, typeof pack === 'string' ? '0.0.0' : pack.version ?? '0.0.0')
+    packVersions.set(id, typeof pack === 'string' ? '0.0.0' : (pack.version ?? '0.0.0'))
   }
   const checkBundle = { ...bundle, manifest: normalizeManifest(bundle.manifest) }
-  const ids = { items: new Set<string>(), recipes: new Set<string>(), buildings: new Set<string>(), techs: new Set<string>(), categories: new Set<string>() }
+  const ids = {
+    items: new Set<string>(),
+    recipes: new Set<string>(),
+    buildings: new Set<string>(),
+    techs: new Set<string>(),
+    categories: new Set<string>()
+  }
   for (const core of coreBundle.items) ids.items.add(qualify(CORE_PACK_ID, core.id))
   for (const core of coreBundle.recipes) ids.recipes.add(qualify(CORE_PACK_ID, core.id))
   for (const core of coreBundle.buildings) ids.buildings.add(qualify(CORE_PACK_ID, core.id))
@@ -998,7 +1052,10 @@ export function validateContentBundle(
   for (const building of checkBundle.buildings) ids.buildings.add(qualify(checkBundle.manifest.id, building.id))
   for (const tech of checkBundle.techs) ids.techs.add(qualify(checkBundle.manifest.id, tech.id))
   for (const category of checkBundle.categories) ids.categories.add(qualify(checkBundle.manifest.id, category.id))
-  const locales: Record<string, Record<string, string>> = { 'zh-CN': coreZhCN as Record<string, string>, ...(checkBundle.locales ?? {}) }
+  const locales: Record<string, Record<string, string>> = {
+    'zh-CN': coreZhCN as Record<string, string>,
+    ...(checkBundle.locales ?? {})
+  }
   return validateBundle(
     checkBundle,
     packVersions,

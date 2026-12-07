@@ -29,9 +29,12 @@ export const PANEL_SHORTCUTS = [
 
 export const RECIPE_SHORTCUTS = [{ id: 'recipeUses', label: '查看材料用途', key: 'U' }] as const
 export const ALL_FACTORY_SHORTCUTS = [...FACTORY_SHORTCUTS, ...PANEL_SHORTCUTS, ...RECIPE_SHORTCUTS]
-export type FactoryShortcut = typeof ALL_FACTORY_SHORTCUTS[number]['id']
+export type FactoryShortcut = (typeof ALL_FACTORY_SHORTCUTS)[number]['id']
 const storageKey = 'factorio-production-shortcuts'
-const defaultKeys = Object.fromEntries(ALL_FACTORY_SHORTCUTS.map(({ id, key }) => [id, key])) as Record<FactoryShortcut, string>
+const defaultKeys = Object.fromEntries(ALL_FACTORY_SHORTCUTS.map(({ id, key }) => [id, key])) as Record<
+  FactoryShortcut,
+  string
+>
 
 export function factoryShortcutKey(event: KeyboardEvent): string {
   if (event.ctrlKey || event.metaKey || event.altKey) return ''
@@ -72,7 +75,11 @@ function createFactoryShortcuts() {
         let key = saved?.keys?.[id]
         if (id === 'togglePower' && key === undefined) key = saved?.keys?.disable || saved?.keys?.enable
         if (id === 'focus' && saved?.keys?.resetView === undefined && key === 'F') key = ''
-        if (id === 'progress' && key === 'J' && !Object.entries(saved?.keys ?? {}).some(([action, binding]) => action !== 'progress' && binding === 'L')) {
+        if (
+          id === 'progress' &&
+          key === 'J' &&
+          !Object.entries(saved?.keys ?? {}).some(([action, binding]) => action !== 'progress' && binding === 'L')
+        ) {
           key = 'L'
         }
         const binding = typeof key === 'string' && /^(?:(?:Shift\+)?[A-Z0-9]|[+=-])?$/.test(key) ? key : defaultKeys[id]
@@ -84,11 +91,20 @@ function createFactoryShortcuts() {
   } catch {
     preferences.value = defaults()
   }
-  watch(preferences, value => {
-    localStorage.setItem(storageKey, JSON.stringify(value))
-  }, { deep: true })
+  watch(
+    preferences,
+    value => {
+      localStorage.setItem(storageKey, JSON.stringify(value))
+    },
+    { deep: true }
+  )
 
-  return { preferences, reset: () => { preferences.value = defaults() } }
+  return {
+    preferences,
+    reset: () => {
+      preferences.value = defaults()
+    }
+  }
 }
 
 const shortcuts = createFactoryShortcuts()

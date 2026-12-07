@@ -2,7 +2,13 @@ import type { BuildingId, MaterialId, TechId } from '@/types/factory'
 import { BUILDINGS, DEFAULT_BUILDINGS } from './buildings'
 import { RECIPES } from './recipes'
 import { TECHS, TECH_MAP } from './techs'
-import { MAX_LEVEL, UPGRADE_MULTIPLIER, UPGRADE_MULTIPLIER_POWER, UPGRADE_MULTIPLIER_SILO, DEMOLISH_REFUND } from './balance'
+import {
+  MAX_LEVEL,
+  UPGRADE_MULTIPLIER,
+  UPGRADE_MULTIPLIER_POWER,
+  UPGRADE_MULTIPLIER_SILO,
+  DEMOLISH_REFUND
+} from './balance'
 
 export * from './balance'
 export * from './buildings'

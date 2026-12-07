@@ -28,7 +28,7 @@ const world = createWorld({
   planets: {},
   debrisFields: {},
   locale: 'zh-CN',
-  gameSpeed: 1,
+  gameSpeed: 1
 })
 
 const fail = (msg: string): never => {
@@ -59,7 +59,9 @@ const run = async () => {
   await tick(world, ctx, now, 10)
   if (account.lastTickAt <= tickBefore) fail('工厂 lastTickAt 未推进')
   if ((account.factory.stock.ironOre ?? 0) <= oreBefore) fail('工厂矿井未产出铁矿')
-  console.log(`工厂命令层与核心 tick 正常：lastTickAt ${tickBefore} → ${account.lastTickAt}，铁矿 ${oreBefore} → ${account.factory.stock.ironOre}`)
+  console.log(
+    `工厂命令层与核心 tick 正常：lastTickAt ${tickBefore} → ${account.lastTickAt}，铁矿 ${oreBefore} → ${account.factory.stock.ironOre}`
+  )
 
   // 非法命令应被拒绝
   const invalid = applyCommand(world, ctx, { type: 'factory.build', buildingType: 'not-a-building' as never, level: 1 })

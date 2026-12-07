@@ -97,7 +97,10 @@ export const buildLocalLanes = (systems: StarSystem[], k = LAYOUT_CONFIG.LOCAL_L
 /**
  * 星区相邻关系：每个星区取最近的 K 个，再补连通
  */
-export const buildRegionAdjacency = (centers: Point[], k = LAYOUT_CONFIG.REGION_NEIGHBOR_K): Array<[number, number]> => {
+export const buildRegionAdjacency = (
+  centers: Point[],
+  k = LAYOUT_CONFIG.REGION_NEIGHBOR_K
+): Array<[number, number]> => {
   const pairs = new Set<string>()
   const uf = new UnionFind(centers.length)
 
@@ -137,10 +140,7 @@ export const buildRegionAdjacency = (centers: Point[], k = LAYOUT_CONFIG.REGION_
 /**
  * 跨区星门：每对相邻星区取「最近的一对恒星系」连一条
  */
-export const buildGateLanes = (
-  regions: RegionLayout[],
-  adjacency: Array<[number, number]>
-): Hyperlane[] => {
+export const buildGateLanes = (regions: RegionLayout[], adjacency: Array<[number, number]>): Hyperlane[] => {
   const gates: Hyperlane[] = []
   for (const [ai, bi] of adjacency) {
     const regionA = regions[ai]

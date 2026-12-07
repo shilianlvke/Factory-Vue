@@ -41,10 +41,19 @@ export const getSystemAt = (world: World, position: Position): StarSystem | unde
 
 /** 坐标 → 行星档案 */
 export const getProfileAt = (world: World, position: Position): PlanetProfile =>
-  getPlanetProfile(layoutSeedOf(world), worldCycle(world), regionOfGalaxy(position.galaxy), position.system, position.position)
+  getPlanetProfile(
+    layoutSeedOf(world),
+    worldCycle(world),
+    regionOfGalaxy(position.galaxy),
+    position.system,
+    position.position
+  )
 
 /** 坐标 → 矿脉修正 */
-export const oreModifiersAt = (world: World, position: Position): { metal: number; crystal: number; deuterium: number } =>
+export const oreModifiersAt = (
+  world: World,
+  position: Position
+): { metal: number; crystal: number; deuterium: number } =>
   oreModifiers(getSystemAt(world, position), getProfileAt(world, position))
 
 /** 两个坐标之间的航道跳数（用于传感器阵列射程） */
@@ -52,4 +61,5 @@ export const hopsBetween = (world: World, from: Position, to: Position, maxHops:
   laneHops(getWorldLayout(world).adjacency, systemIdAt(world, from), systemIdAt(world, to), maxHops)
 
 /** 星球所在的恒星系 */
-export const systemOfPlanet = (world: World, planet: Planet): StarSystem | undefined => getSystemAt(world, planet.position)
+export const systemOfPlanet = (world: World, planet: Planet): StarSystem | undefined =>
+  getSystemAt(world, planet.position)

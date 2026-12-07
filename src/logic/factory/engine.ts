@@ -102,7 +102,8 @@ export function normalizePowerPriority(input: unknown): PowerSourceKey[] {
   const order: PowerSourceKey[] = []
   if (Array.isArray(input)) {
     for (const item of input) {
-      if ((allowed as string[]).includes(item) && !order.includes(item as PowerSourceKey)) order.push(item as PowerSourceKey)
+      if ((allowed as string[]).includes(item) && !order.includes(item as PowerSourceKey))
+        order.push(item as PowerSourceKey)
     }
   }
   for (const key of DEFAULT_POWER_PRIORITY) if (!order.includes(key)) order.push(key)
@@ -214,7 +215,9 @@ export function normalizeFactoryState(state: PlanetFactory): PlanetFactory {
   }
   const normalizedBuildings = placed.slice(0, MAX_INSTANCES)
   const activeResearch = new Set(
-    normalizedBuildings.flatMap(instance => instance.slots.map(slot => slot.techId).filter((id): id is TechId => Boolean(id)))
+    normalizedBuildings.flatMap(instance =>
+      instance.slots.map(slot => slot.techId).filter((id): id is TechId => Boolean(id))
+    )
   )
   const researchProgress: Record<string, number> = { ...(state.researchProgress ?? {}) }
   for (const techId of Object.keys(researchProgress)) {
@@ -268,7 +271,9 @@ export function cellKey(x: number, y: number): string {
 }
 
 export function isInsideGrid(x: number, y: number): boolean {
-  return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < FACTORY_GRID_SIZE && y < FACTORY_GRID_SIZE
+  return (
+    Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < FACTORY_GRID_SIZE && y < FACTORY_GRID_SIZE
+  )
 }
 
 /** 当前已占用格子；excludeId 用于移动建筑时忽略自身 */
@@ -369,7 +374,8 @@ export function upgradeCost(type: BuildingId, nextLevel: number): Partial<Record
   if (nextLevel <= 1) return newCost(type)
   const factor = Math.pow(upgradeMultiplier(type), nextLevel - 1)
   const out: Partial<Record<MaterialId, number>> = {}
-  for (const [k, v] of Object.entries(BUILDINGS[type].baseCost)) out[k as MaterialId] = Math.ceil((v as number) * factor)
+  for (const [k, v] of Object.entries(BUILDINGS[type].baseCost))
+    out[k as MaterialId] = Math.ceil((v as number) * factor)
   return out
 }
 
@@ -388,7 +394,8 @@ export function upgradeDeltaCost(type: BuildingId, currentLevel: number): Partia
 
 export function demolishRefund(type: BuildingId, level: number): Partial<Record<MaterialId, number>> {
   const out: Partial<Record<MaterialId, number>> = {}
-  for (const [k, v] of Object.entries(BUILDINGS[type].baseCost)) out[k as MaterialId] = Math.floor((v as number) * level * DEMOLISH_REFUND)
+  for (const [k, v] of Object.entries(BUILDINGS[type].baseCost))
+    out[k as MaterialId] = Math.floor((v as number) * level * DEMOLISH_REFUND)
   return out
 }
 
@@ -422,10 +429,14 @@ export function createZone(
   icon?: string,
   mergeInto?: string
 ): FactoryZone | null {
-  const valid = [...new Set(cells.filter(key => {
-    const [x = NaN, y = NaN] = key.split(',').map(Number)
-    return isInsideGrid(x, y)
-  }))]
+  const valid = [
+    ...new Set(
+      cells.filter(key => {
+        const [x = NaN, y = NaN] = key.split(',').map(Number)
+        return isInsideGrid(x, y)
+      })
+    )
+  ]
   if (valid.length === 0) return null
   const zones = (state.zones ??= [])
   const selected = new Set(valid)
@@ -447,8 +458,14 @@ export function createZone(
   const remaining = zones.filter(zone => zone.cells.length > 0)
   const validIcon = icon && (MATERIALS[icon as MaterialId] || BUILDINGS[icon as BuildingId]) ? icon : undefined
   const zone: FactoryZone = {
-    id: `zone-${Date.now().toString(36)}-${zoneSequence += 1}`,
-    name: name.trim().slice(0, 24) || (validIcon ? (MATERIALS[validIcon as MaterialId]?.name ?? BUILDINGS[validIcon as BuildingId]?.name ?? `区域 ${remaining.length + 1}`) : `区域 ${remaining.length + 1}`),
+    id: `zone-${Date.now().toString(36)}-${(zoneSequence += 1)}`,
+    name:
+      name.trim().slice(0, 24) ||
+      (validIcon
+        ? (MATERIALS[validIcon as MaterialId]?.name ??
+          BUILDINGS[validIcon as BuildingId]?.name ??
+          `区域 ${remaining.length + 1}`)
+        : `区域 ${remaining.length + 1}`),
     color: /^#[0-9a-f]{6}$/i.test(color) ? color : '#3b82f6',
     icon: validIcon,
     cells: valid.sort()
@@ -458,13 +475,20 @@ export function createZone(
 }
 
 /** 更新区域标记，建筑位置保持原样。 */
-export function updateZone(state: PlanetFactory, id: string, change:
-  { name: string; color: string; icon?: string } | { mode: 'add' | 'remove'; cells: string[] }
+export function updateZone(
+  state: PlanetFactory,
+  id: string,
+  change: { name: string; color: string; icon?: string } | { mode: 'add' | 'remove'; cells: string[] }
 ): boolean {
   const zone = state.zones?.find(item => item.id === id)
   if (!zone || !change || typeof change !== 'object') return false
   if ('mode' in change) {
-    if ((change.mode !== 'add' && change.mode !== 'remove') || !Array.isArray(change.cells) || change.cells.some(cell => typeof cell !== 'string')) return false
+    if (
+      (change.mode !== 'add' && change.mode !== 'remove') ||
+      !Array.isArray(change.cells) ||
+      change.cells.some(cell => typeof cell !== 'string')
+    )
+      return false
     if (change.mode === 'add') return Boolean(createZone(state, change.cells, '', '', undefined, id))
     const selected = new Set(change.cells)
     const remaining = zone.cells.filter(cell => !selected.has(cell))
@@ -505,7 +529,8 @@ export function normalizeZones(state: PlanetFactory): void {
       id: String(zone.id || `zone-${result.length + 1}`),
       name: String(zone.name || `区域 ${result.length + 1}`).slice(0, 24),
       color: /^#[0-9a-f]{6}$/i.test(String(zone.color)) ? zone.color : '#3b82f6',
-      icon: zone.icon && (MATERIALS[zone.icon as MaterialId] || BUILDINGS[zone.icon as BuildingId]) ? zone.icon : undefined,
+      icon:
+        zone.icon && (MATERIALS[zone.icon as MaterialId] || BUILDINGS[zone.icon as BuildingId]) ? zone.icon : undefined,
       cells: cells.sort()
     })
   }
@@ -574,7 +599,8 @@ export function buildBuildingsAt(
 }
 
 /** 免费追加一座建筑实例（任务奖励用，不扣成本，受全星球实例数上限约束） */
-export function grantBuilding(state: PlanetFactory, type: BuildingId, level = 1, x?: number, y?: number): boolean {  if (state.buildings.length >= MAX_INSTANCES) return false
+export function grantBuilding(state: PlanetFactory, type: BuildingId, level = 1, x?: number, y?: number): boolean {
+  if (state.buildings.length >= MAX_INSTANCES) return false
   const position = x !== undefined && y !== undefined ? { x, y } : findFreeCell(state)
   if (!position || !canPlaceBuilding(state, position.x, position.y)) return false
   const slots = Array.from({ length: slotsOf(level, type) }, emptySlot)
@@ -603,7 +629,8 @@ export function upgradeBuildingFree(state: PlanetFactory, type: BuildingId, leve
     return
   }
   target.level = Math.min(MAX_LEVEL, target.level + levels)
-  while (target.type !== 'lab' && target.slots.length < slotsOf(target.level, target.type)) target.slots.push(emptySlot())
+  while (target.type !== 'lab' && target.slots.length < slotsOf(target.level, target.type))
+    target.slots.push(emptySlot())
 }
 
 /** 配方是否已解锁：默认解锁、科技解锁或任务解锁 */
@@ -739,7 +766,12 @@ export function isOreAllowedForBuilding(state: PlanetFactory, type: string, ore:
 }
 
 /** 采掘建筑指定矿种 */
-export function setOreSlot(state: PlanetFactory, instanceId: string, slotIndex: number, ore: MaterialId | null): boolean {
+export function setOreSlot(
+  state: PlanetFactory,
+  instanceId: string,
+  slotIndex: number,
+  ore: MaterialId | null
+): boolean {
   const inst = state.buildings.find(b => b.id === instanceId)
   if (!inst) return false
   const def = BUILDINGS[inst.type]
@@ -918,9 +950,15 @@ export function applyConfigToBuildings(
       if (options.slotMode === 'empty' && (to.recipeId || to.powerMachine || to.techId)) continue
       let applied = false
       if (from.recipeId) {
-        applied = def.yieldPerSlot || type === 'ventValve' ? setOreSlot(state, id, index, from.recipeId as MaterialId) : setSlot(state, id, index, from.recipeId)
+        applied =
+          def.yieldPerSlot || type === 'ventValve'
+            ? setOreSlot(state, id, index, from.recipeId as MaterialId)
+            : setSlot(state, id, index, from.recipeId)
       } else if (to.recipeId !== null) {
-        applied = def.yieldPerSlot || type === 'ventValve' ? setOreSlot(state, id, index, null) : setSlot(state, id, index, null)
+        applied =
+          def.yieldPerSlot || type === 'ventValve'
+            ? setOreSlot(state, id, index, null)
+            : setSlot(state, id, index, null)
       }
       if (applied) {
         changed = true
@@ -928,7 +966,11 @@ export function applyConfigToBuildings(
       } else if (from.recipeId || to.recipeId !== null) {
         stats.skipped += 1
       }
-      if (def.powerSlots && (from.powerMachine === def.powerSlots || from.powerMachine === null) && (to.powerMachine ?? null) !== from.powerMachine) {
+      if (
+        def.powerSlots &&
+        (from.powerMachine === def.powerSlots || from.powerMachine === null) &&
+        (to.powerMachine ?? null) !== from.powerMachine
+      ) {
         to.powerMachine = from.powerMachine ?? undefined
         to.recipeId = null
         changed = true
@@ -941,7 +983,8 @@ export function applyConfigToBuildings(
 }
 
 /** 批量把某配方的槽位分配到指定数量，不影响其他配方已占用的槽位 */
-export function assignRecipe(state: PlanetFactory, instanceId: string, recipeId: string, count: number): void {  const inst = state.buildings.find(b => b.id === instanceId)
+export function assignRecipe(state: PlanetFactory, instanceId: string, recipeId: string, count: number): void {
+  const inst = state.buildings.find(b => b.id === instanceId)
   if (!inst) return
   const target = Math.max(0, Math.min(count, inst.slots.length))
   const owned = inst.slots.filter(s => s.recipeId === recipeId).length
@@ -980,7 +1023,8 @@ export function setModuleCount(state: PlanetFactory, instanceId: string, type: M
   const current = inst.modules.filter(m => m === type).length
   const target = Math.max(0, Math.min(capacity - (inst.modules.length - current), count))
   if (target === current) return true
-  const material: MaterialId = type === 'speed' ? 'speedModule' : type === 'productivity' ? 'productivityModule' : 'efficiencyModule'
+  const material: MaterialId =
+    type === 'speed' ? 'speedModule' : type === 'productivity' ? 'productivityModule' : 'efficiencyModule'
   if (target > current) {
     const need = target - current
     if ((state.stock[material] ?? 0) < need) return false
@@ -1064,7 +1108,8 @@ function powerSources(state: PlanetFactory, ctx: FactoryContext, dt: number) {
     if (!source) continue
     const machine = def.powerSlots
     const perMachine = def.powerPerMachine ?? (source === 'thermal' ? STEAM_ENGINE_POWER : STEAM_TURBINE_POWER)
-    const waterPerMachine = def.waterPerMachine ?? (source === 'thermal' ? STEAM_ENGINE_WATER_PER_SECOND : STEAM_TURBINE_WATER_PER_SECOND)
+    const waterPerMachine =
+      def.waterPerMachine ?? (source === 'thermal' ? STEAM_ENGINE_WATER_PER_SECOND : STEAM_TURBINE_WATER_PER_SECOND)
     for (const slot of b.slots) {
       if (slot.powerMachine !== machine) {
         if (b.enabled) slot.status = 'idle'
@@ -1080,8 +1125,13 @@ function powerSources(state: PlanetFactory, ctx: FactoryContext, dt: number) {
       if (b.type === 'boiler') {
         const fuel = b.fuelType ?? 'coal'
         const fuelNeed =
-          fuel === 'petroleumGas' ? BOILER_GAS_PER_SECOND * dt : fuel === 'solidFuel' ? BOILER_SOLID_FUEL_PER_SECOND * dt : BOILER_COAL_PER_SECOND * dt
-        const hasFuel = fuel === 'petroleumGas' ? (state.fluids.petroleumGas ?? 0) >= fuelNeed : (state.stock[fuel] ?? 0) >= fuelNeed
+          fuel === 'petroleumGas'
+            ? BOILER_GAS_PER_SECOND * dt
+            : fuel === 'solidFuel'
+              ? BOILER_SOLID_FUEL_PER_SECOND * dt
+              : BOILER_COAL_PER_SECOND * dt
+        const hasFuel =
+          fuel === 'petroleumGas' ? (state.fluids.petroleumGas ?? 0) >= fuelNeed : (state.stock[fuel] ?? 0) >= fuelNeed
         if (!hasFuel) {
           slot.status = 'starved'
           continue
@@ -1139,7 +1189,10 @@ function settlePowerConsumption(
         state.fluids.petroleumGas = (state.fluids.petroleumGas ?? 0) + c.petroleumGas * unused
       } else {
         state.stock.nuclearFuelCell = (state.stock.nuclearFuelCell ?? 0) + c.nuclearFuelCell * unused
-        state.stock.depletedNuclearFuelCell = Math.max(0, (state.stock.depletedNuclearFuelCell ?? 0) - c.depletedNuclearFuelCell * unused)
+        state.stock.depletedNuclearFuelCell = Math.max(
+          0,
+          (state.stock.depletedNuclearFuelCell ?? 0) - c.depletedNuclearFuelCell * unused
+        )
       }
     }
     if (usedPercent >= 0.999) continue
@@ -1211,7 +1264,7 @@ function slotEnergy(inst: BuildingInstance, recipe: RecipeDef): number {
   const def = BUILDINGS[inst.type]
   // 纯燃煤建筑没有电力需求；可燃煤可电驱建筑只有切到燃煤时才免除电力
   if (def.coalPerSlot && (!def.canElectrify || inst.coalMode)) return 0
-  let energy = recipe.energy > 0 ? recipe.energy : def.powerPerSlot ?? 0
+  let energy = recipe.energy > 0 ? recipe.energy : (def.powerPerSlot ?? 0)
   energy *= buildingLevelSpeed(inst)
   const speedMods = inst.modules.filter(m => m === 'speed').length
   const productivityMods = inst.modules.filter(m => m === 'productivity').length
@@ -1242,9 +1295,13 @@ const recipeEntriesCache = new WeakMap<RecipeDef, RecipeEntries>()
 function recipeEntriesOf(recipe: RecipeDef): RecipeEntries {
   const cached = recipeEntriesCache.get(recipe)
   if (cached) return cached
-  const outputs = Object.entries(recipe.outputs).map(([id, amount]) => [id as MaterialId, amount as number] as [MaterialId, number])
+  const outputs = Object.entries(recipe.outputs).map(
+    ([id, amount]) => [id as MaterialId, amount as number] as [MaterialId, number]
+  )
   const entries: RecipeEntries = {
-    inputs: Object.entries(recipe.inputs).map(([id, amount]) => [id as MaterialId, amount as number] as [MaterialId, number]),
+    inputs: Object.entries(recipe.inputs).map(
+      ([id, amount]) => [id as MaterialId, amount as number] as [MaterialId, number]
+    ),
     outputs,
     fluidOutput: outputs.some(([id]) => Boolean(MATERIALS[id]?.fluid))
   }
@@ -1264,7 +1321,8 @@ function slotSpeed(
   speed *= buildingLevelSpeed(inst)
   if (inst.coalMode) speed *= def.coalSpeedFactor ?? 0.5
   speed *= 1 + inst.modules.filter(m => m === 'speed').length * MODULE_SPEED_BONUS
-  if (recipe.category === 'smelt') speed *= 1 + 0.1 * (ctx.techs.includes('smeltingOptimization') ? 1 : 0) + 0.05 * ctx.infinite.smelting
+  if (recipe.category === 'smelt')
+    speed *= 1 + 0.1 * (ctx.techs.includes('smeltingOptimization') ? 1 : 0) + 0.05 * ctx.infinite.smelting
   if (inst.type === 'assembler') speed *= 1 + 0.1 * (ctx.techs.includes('advancedAssembly') ? 1 : 0)
   speed *= 1 + (state.recipeBonus?.[recipe.id] ?? 0)
   speed *= 1 + (pre?.equipmentSpeedBonus ?? equipmentEffects(state).speedBonus)
@@ -1324,7 +1382,7 @@ function addStockBulk(state: PlanetFactory, material: MaterialId, amount: number
 
 function hasInput(state: PlanetFactory, material: MaterialId, amount: number): boolean {
   const def = MATERIALS[material]
-  const cur = def.fluid ? state.fluids[material] ?? 0 : state.stock[material] ?? 0
+  const cur = def.fluid ? (state.fluids[material] ?? 0) : (state.stock[material] ?? 0)
   return cur >= amount
 }
 
@@ -1355,7 +1413,12 @@ function scaleRates(rates: MaterialRates, factor: number): MaterialRates {
 
 /** 设备速率按配置计算，库存结算的批次进度不参与。 */
 function planMaterialDevice(
-  state: PlanetFactory, ctx: FactoryContext, inst: BuildingInstance, slot: Slot, index: number, pre?: SpeedContext
+  state: PlanetFactory,
+  ctx: FactoryContext,
+  inst: BuildingInstance,
+  slot: Slot,
+  index: number,
+  pre?: SpeedContext
 ): RatePlan | undefined {
   const def = BUILDINGS[inst.type]
   const ratio = state.powerRatio ?? 1
@@ -1366,15 +1429,26 @@ function planMaterialDevice(
     const fraction = source?.available && slot.status === 'running' ? Math.min(1, source.used / source.available) : 0
     if (isThermal) {
       const fuel = inst.fuelType ?? 'coal'
-      const rate = fuel === 'petroleumGas' ? BOILER_GAS_PER_SECOND : fuel === 'solidFuel' ? BOILER_SOLID_FUEL_PER_SECOND : BOILER_COAL_PER_SECOND
+      const rate =
+        fuel === 'petroleumGas'
+          ? BOILER_GAS_PER_SECOND
+          : fuel === 'solidFuel'
+            ? BOILER_SOLID_FUEL_PER_SECOND
+            : BOILER_COAL_PER_SECOND
       return {
-        ...base, produced: {}, consumed: { water: (def.waterPerMachine ?? STEAM_ENGINE_WATER_PER_SECOND) * fraction, [fuel]: rate * fraction },
+        ...base,
+        produced: {},
+        consumed: { water: (def.waterPerMachine ?? STEAM_ENGINE_WATER_PER_SECOND) * fraction, [fuel]: rate * fraction },
         reason: fraction > 0 ? undefined : '未调度'
       }
     }
     return {
-      ...base, produced: { depletedNuclearFuelCell: REACTOR_FUEL_PER_SECOND * fraction },
-      consumed: { water: (def.waterPerMachine ?? STEAM_TURBINE_WATER_PER_SECOND) * fraction, nuclearFuelCell: REACTOR_FUEL_PER_SECOND * fraction },
+      ...base,
+      produced: { depletedNuclearFuelCell: REACTOR_FUEL_PER_SECOND * fraction },
+      consumed: {
+        water: (def.waterPerMachine ?? STEAM_TURBINE_WATER_PER_SECOND) * fraction,
+        nuclearFuelCell: REACTOR_FUEL_PER_SECOND * fraction
+      },
       reason: fraction > 0 ? undefined : '未调度'
     }
   }
@@ -1384,38 +1458,62 @@ function planMaterialDevice(
     const power = state.techs.includes('power') ? ratio : 1
     const rate = RESEARCH_UNITS_PER_SLOT * labResearchSpeed(inst) * power
     const packs = packsForLayer(tech.layer)
-    return { ...base, label: tech.name, produced: {}, consumed: Object.fromEntries(packs.map(id => [id, rate])),
-      inputs: Object.fromEntries(packs.map(id => [id, 0.001])), reason: power <= 0 ? '供电不足' : undefined }
+    return {
+      ...base,
+      label: tech.name,
+      produced: {},
+      consumed: Object.fromEntries(packs.map(id => [id, rate])),
+      inputs: Object.fromEntries(packs.map(id => [id, 0.001])),
+      reason: power <= 0 ? '供电不足' : undefined
+    }
   }
   if (!slot.recipeId) return
-  const coal = inst.coalMode || !def.canElectrify ? def.coalPerSlot ?? 0 : 0
+  const coal = inst.coalMode || !def.canElectrify ? (def.coalPerSlot ?? 0) : 0
   if (def.yieldPerSlot) {
     const ore = slot.recipeId as MaterialId
     if (!MATERIALS[ore] || !isOreAllowedForBuilding(state, inst.type, ore)) return
     const power = inst.coalMode || (def.powerPerSlot ?? 0) <= 0 ? 1 : ratio
     const reserveEmpty = !(inst.type === 'waterPump' && ore === 'water') && (state.oreReserve[ore] ?? 0) < 1
-    return { ...base, label: `开采${MATERIALS[ore].name}`, produced: { [ore]: miningRate(inst, ctx, state, ore, pre) * power },
-      consumed: coal > 0 ? { coal } : {}, inputs: coal > 0 ? { coal } : {},
-      reason: reserveEmpty ? '储量不足' : power <= 0 ? '供电不足' : undefined }
+    return {
+      ...base,
+      label: `开采${MATERIALS[ore].name}`,
+      produced: { [ore]: miningRate(inst, ctx, state, ore, pre) * power },
+      consumed: coal > 0 ? { coal } : {},
+      inputs: coal > 0 ? { coal } : {},
+      reason: reserveEmpty ? '储量不足' : power <= 0 ? '供电不足' : undefined
+    }
   }
   if (inst.type === 'ventValve') {
     const fluid = slot.recipeId as MaterialId
     if (!MATERIALS[fluid]?.fluid) return
-    return { ...base, label: '排空', produced: {}, consumed: { [fluid]: (def.ventPerSlot ?? 5) * inst.level * (pre?.fluidMultiplier ?? fluidThroughput(state) / 100) },
-      inputs: { [fluid]: 0.001 } }
+    return {
+      ...base,
+      label: '排空',
+      produced: {},
+      consumed: {
+        [fluid]: (def.ventPerSlot ?? 5) * inst.level * (pre?.fluidMultiplier ?? fluidThroughput(state) / 100)
+      },
+      inputs: { [fluid]: 0.001 }
+    }
   }
   const recipe = RECIPE_MAP[slot.recipeId]
   if (!recipe) return
   const power = inst.coalMode ? 1 : ratio
-  const cycles = Math.min(1, slotSpeed(inst, recipe, ctx, state, pre) * power / recipe.time)
+  const cycles = Math.min(1, (slotSpeed(inst, recipe, ctx, state, pre) * power) / recipe.time)
   const bonus = 1 + inst.modules.filter(module => module === 'productivity').length * MODULE_PRODUCTIVITY_BONUS
   const outputs = scaleRates(recipe.outputs, bonus)
   const consumed = scaleRates(recipe.inputs, cycles)
   if (coal > 0) consumed.coal = (consumed.coal ?? 0) + coal
   const inputs = { ...recipe.inputs }
   if (coal > 0) inputs.coal = (inputs.coal ?? 0) + coal
-  return { ...base, label: recipe.name, produced: scaleRates(outputs, cycles), consumed, inputs,
-    reason: power <= 0 ? '供电不足' : undefined }
+  return {
+    ...base,
+    label: recipe.name,
+    produced: scaleRates(outputs, cycles),
+    consumed,
+    inputs,
+    reason: power <= 0 ? '供电不足' : undefined
+  }
 }
 
 function totalMaterialRates(devices: LiveMaterialDevice[]): Pick<TickReport, 'produced' | 'consumed'> {
@@ -1447,8 +1545,12 @@ export function liveMaterialRates(state: PlanetFactory, ctx: FactoryContext) {
   const isFluid = (id: MaterialId) => Boolean(MATERIALS[id].fluid)
   const stock = (id: MaterialId) => (isFluid(id) ? state.fluids[id] : state.stock[id]) ?? 0
   const mix = (plan: RatePlan, factor: number): LiveMaterialDevice => ({
-    instanceId: plan.instanceId, slot: plan.slot, label: plan.label, reason: plan.reason,
-    produced: scaleRates(plan.produced, factor), consumed: scaleRates(plan.consumed, factor)
+    instanceId: plan.instanceId,
+    slot: plan.slot,
+    label: plan.label,
+    reason: plan.reason,
+    produced: scaleRates(plan.produced, factor),
+    consumed: scaleRates(plan.consumed, factor)
   })
 
   let devices = plans.map(plan => mix(plan, plan.reason ? 0 : 1))
@@ -1473,7 +1575,12 @@ export function liveMaterialRates(state: PlanetFactory, ctx: FactoryContext) {
       }
       if (factor >= 0.9999) return device
       changed = true
-      return { ...device, reason, produced: scaleRates(device.produced, factor), consumed: scaleRates(device.consumed, factor) }
+      return {
+        ...device,
+        reason,
+        produced: scaleRates(device.produced, factor),
+        consumed: scaleRates(device.consumed, factor)
+      }
     })
     if (!changed) break
     totals = totalMaterialRates(devices)
@@ -1586,7 +1693,8 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
         slot.status = 'undervolt'
         continue
       }
-      const rate = miningRate(inst, ctx, state, ore, speedContext) * ((inst.coalMode || (def.powerPerSlot ?? 0) <= 0) ? 1 : ratio)
+      const rate =
+        miningRate(inst, ctx, state, ore, speedContext) * (inst.coalMode || (def.powerPerSlot ?? 0) <= 0 ? 1 : ratio)
       slot.progress += rate * dt
       if (slot.progress >= 1) {
         const infiniteWater = inst.type === 'waterPump' && ore === 'water'
@@ -1641,7 +1749,13 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
 
   // 4~5. 配方槽位推进
   // 收集可生产槽位，按「物品 → 配方」配给顺序排序；同一 tick 内先结算高优先配方。
-  const recipeSlots: Array<{ inst: BuildingInstance; slot: Slot; recipe: RecipeDef; order: number; slotIndex: number }> = []
+  const recipeSlots: Array<{
+    inst: BuildingInstance
+    slot: Slot
+    recipe: RecipeDef
+    order: number
+    slotIndex: number
+  }> = []
   let slotOrder = 0
   for (const inst of state.buildings) {
     if (!inst.enabled) continue
@@ -1664,7 +1778,8 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
     }
   }
   recipeSlots.sort(
-    (a, b) => recipePriorityScore(a.recipe, priorityRanks) - recipePriorityScore(b.recipe, priorityRanks) || a.order - b.order
+    (a, b) =>
+      recipePriorityScore(a.recipe, priorityRanks) - recipePriorityScore(b.recipe, priorityRanks) || a.order - b.order
   )
 
   for (const { inst, slot, recipe, slotIndex } of recipeSlots) {
@@ -1879,7 +1994,8 @@ function tryProduce(
     consumed[material] = (consumed[material] ?? 0) + amount
   }
   for (const [id, amount] of Object.entries(outputs)) {
-    if (MATERIALS[id as MaterialId].fluid) state.fluids[id as MaterialId] = (state.fluids[id as MaterialId] ?? 0) + amount
+    if (MATERIALS[id as MaterialId].fluid)
+      state.fluids[id as MaterialId] = (state.fluids[id as MaterialId] ?? 0) + amount
     else state.stock[id as MaterialId] = (state.stock[id as MaterialId] ?? 0) + amount
     produced[id as MaterialId] = (produced[id as MaterialId] ?? 0) + amount
   }

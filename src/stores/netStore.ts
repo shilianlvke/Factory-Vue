@@ -551,11 +551,7 @@ export const useNetStore = defineStore('net', {
       await this.performAccountRequest({ action: 'get' })
     },
 
-    async updateAccountProfile(patch: {
-      nickname?: string
-      bio?: string
-      avatarUrl?: string
-    }): Promise<boolean> {
+    async updateAccountProfile(patch: { nickname?: string; bio?: string; avatarUrl?: string }): Promise<boolean> {
       const result = await this.performAccountRequest({
         action: 'profile',
         nickname: patch.nickname,
@@ -612,12 +608,7 @@ export const useNetStore = defineStore('net', {
       }
     },
 
-    handleAccountResult(message: {
-      ok: boolean
-      error?: string
-      action?: string
-      account?: AccountSummary
-    }): void {
+    handleAccountResult(message: { ok: boolean; error?: string; action?: string; account?: AccountSummary }): void {
       if (message.ok && message.account) {
         this.account = message.account
         this.accountId = message.account.id
@@ -661,7 +652,9 @@ export const useNetStore = defineStore('net', {
       const carryOver: Partial<Player> = {}
       for (const field of LOCAL_PLAYER_FIELDS) {
         if (field in gameStore.player) {
-          ;(carryOver as Record<string, unknown>)[field] = (gameStore.player as unknown as Record<string, unknown>)[field]
+          ;(carryOver as Record<string, unknown>)[field] = (gameStore.player as unknown as Record<string, unknown>)[
+            field
+          ]
         }
       }
 
@@ -675,7 +668,8 @@ export const useNetStore = defineStore('net', {
       Object.assign(gameStore.player, carryOver)
       const account = markFactoryRaw(gameStore)
       resetOnlinePowerHistory(account)
-      if (account.factory.powerStats) recordOnlinePower(account, message.snapshot.serverTime / 1000, account.factory.powerStats)
+      if (account.factory.powerStats)
+        recordOnlinePower(account, message.snapshot.serverTime / 1000, account.factory.powerStats)
       bumpFactoryRevision()
 
       gameStore.currentPlanetId = currentPlanetId
@@ -710,7 +704,9 @@ export const useNetStore = defineStore('net', {
       const carryOver: Partial<Player> = {}
       for (const field of LOCAL_PLAYER_FIELDS) {
         if (field in gameStore.player) {
-          ;(carryOver as Record<string, unknown>)[field] = (gameStore.player as unknown as Record<string, unknown>)[field]
+          ;(carryOver as Record<string, unknown>)[field] = (gameStore.player as unknown as Record<string, unknown>)[
+            field
+          ]
         }
       }
 

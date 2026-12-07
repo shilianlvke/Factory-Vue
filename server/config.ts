@@ -93,7 +93,10 @@ export const ADMIN_DEFAULT_HOST = '127.0.0.1'
 
 /** 是否为回环地址（含 localhost 与 IPv6 回环） */
 export const isLoopbackHost = (host: string): boolean => {
-  const normalized = host.trim().toLowerCase().replace(/^\[|\]$/g, '')
+  const normalized = host
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
   if (!normalized) return false
   if (normalized === 'localhost' || normalized === '::1') return true
   return normalized === '127.0.0.1' || normalized.startsWith('127.')
@@ -131,7 +134,8 @@ export const configFromEnv = (env: NodeJS.ProcessEnv): OnlineConfig => ({
 
 const sanitizeConfig = (raw: Partial<OnlineConfig>, base: OnlineConfig): OnlineConfig => {
   const config: OnlineConfig = { ...base }
-  if (raw.registrationMode === 'open' || raw.registrationMode === 'closed') config.registrationMode = raw.registrationMode
+  if (raw.registrationMode === 'open' || raw.registrationMode === 'closed')
+    config.registrationMode = raw.registrationMode
   if (typeof raw.maxAccounts === 'number' && Number.isFinite(raw.maxAccounts)) {
     config.maxAccounts = Math.max(0, Math.floor(raw.maxAccounts))
   }
@@ -139,10 +143,14 @@ const sanitizeConfig = (raw: Partial<OnlineConfig>, base: OnlineConfig): OnlineC
     config.maxDevicesPerAccount = clamp(Math.floor(raw.maxDevicesPerAccount), 1, 32)
   }
   if (typeof raw.allowDeviceSelfUnbind === 'boolean') config.allowDeviceSelfUnbind = raw.allowDeviceSelfUnbind
-  if (typeof raw.gameSpeed === 'number' && Number.isFinite(raw.gameSpeed)) config.gameSpeed = clamp(raw.gameSpeed, 0.1, 100)
+  if (typeof raw.gameSpeed === 'number' && Number.isFinite(raw.gameSpeed))
+    config.gameSpeed = clamp(raw.gameSpeed, 0.1, 100)
   if (raw.visibility === 'public' || raw.visibility === 'full') config.visibility = raw.visibility
   if (raw.locale === 'zh-CN') config.locale = raw.locale
-  if (typeof raw.motd === 'string') config.motd = Array.from(raw.motd.replace(/[\u0000-\u001f\u007f]/g, '').trim()).slice(0, 200).join('')
+  if (typeof raw.motd === 'string')
+    config.motd = Array.from(raw.motd.replace(/[\u0000-\u001f\u007f]/g, '').trim())
+      .slice(0, 200)
+      .join('')
   if (typeof raw.commandRateLimit === 'number' && Number.isFinite(raw.commandRateLimit)) {
     config.commandRateLimit = clamp(Math.floor(raw.commandRateLimit), 1, 1000)
   }
@@ -153,10 +161,22 @@ const sanitizeConfig = (raw: Partial<OnlineConfig>, base: OnlineConfig): OnlineC
     config.autosaveMs = clamp(Math.floor(raw.autosaveMs), 1000, 3_600_000)
   }
   if (Array.isArray(raw.disabledMods)) {
-    config.disabledMods = [...new Set(raw.disabledMods.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).map(id => id.trim()))].slice(0, 200)
+    config.disabledMods = [
+      ...new Set(
+        raw.disabledMods
+          .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          .map(id => id.trim())
+      )
+    ].slice(0, 200)
   }
   if (Array.isArray(raw.disabledPlugins)) {
-    config.disabledPlugins = [...new Set(raw.disabledPlugins.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).map(id => id.trim()))].slice(0, 200)
+    config.disabledPlugins = [
+      ...new Set(
+        raw.disabledPlugins
+          .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          .map(id => id.trim())
+      )
+    ].slice(0, 200)
   }
   if (typeof raw.safeMode === 'boolean') config.safeMode = raw.safeMode
   return config

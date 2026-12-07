@@ -86,7 +86,13 @@ const solve = (): void => {
     }
 
     // 3. 通电：火力发电厂 + 抽水站 + 水 + 煤（蒸汽机安装不消耗材料）
-    if (!power && buildings.has('boiler') && buildings.has('waterPump') && materials.has('water') && materials.has('coal')) {
+    if (
+      !power &&
+      buildings.has('boiler') &&
+      buildings.has('waterPump') &&
+      materials.has('water') &&
+      materials.has('coal')
+    ) {
       power = true
       changed = true
     }
@@ -138,7 +144,9 @@ const unreachableTechs = TECHS.filter(tech => !techs.has(tech.id)).map(tech => `
 const unreachableBuildings = (Object.keys(BUILDINGS) as BuildingId[])
   .filter(id => !buildings.has(id))
   .map(id => `${id}(${BUILDINGS[id].name})`)
-const unreachableRecipes = RECIPES.filter(recipe => !recipes.has(recipe.id)).map(recipe => `${recipe.id}(${recipe.name})`)
+const unreachableRecipes = RECIPES.filter(recipe => !recipes.has(recipe.id)).map(
+  recipe => `${recipe.id}(${recipe.name})`
+)
 const unusedMaterials = Object.keys(MATERIALS).filter(id => !materials.has(id))
 
 const report = {

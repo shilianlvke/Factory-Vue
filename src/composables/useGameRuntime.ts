@@ -54,7 +54,9 @@ export function useGameRuntime(): void {
     return prefsStore.saved[`notification.types.${key}`] !== false
   }
 
-  const handleUnlockNotification = (items: Array<{ type: 'building' | 'technology'; id: string; name: string }>): void => {
+  const handleUnlockNotification = (
+    items: Array<{ type: 'building' | 'technology'; id: string; name: string }>
+  ): void => {
     if (!notificationEnabled('browser') && !notificationEnabled('inApp')) return
     if (!notificationType('unlock')) return
     items.forEach(item => {
@@ -93,7 +95,14 @@ export function useGameRuntime(): void {
         else if (event.variant === 'warning') toast.warning(message, options)
         else toast.info(message, options)
         feed.addEvent({
-          kind: event.variant === 'success' ? 'ok' : event.variant === 'error' ? 'err' : event.variant === 'warning' ? 'warn' : 'info',
+          kind:
+            event.variant === 'success'
+              ? 'ok'
+              : event.variant === 'error'
+                ? 'err'
+                : event.variant === 'warning'
+                  ? 'warn'
+                  : 'info',
           title: message,
           desc: description || '',
           category: 'system'
@@ -115,7 +124,9 @@ export function useGameRuntime(): void {
         break
       }
       case 'factoryMaterials': {
-        const summary = Object.entries(event.materials).map(([id, n]) => `${id} ×${n}`).join('、')
+        const summary = Object.entries(event.materials)
+          .map(([id, n]) => `${id} ×${n}`)
+          .join('、')
         toast.success(t('galaxyMap.poiReward'), { description: summary })
         feed.addEvent({
           kind: 'ok',
@@ -190,7 +201,9 @@ export function useGameRuntime(): void {
   const startGameLoop = (): void => {
     if (!gameSessionActive.value || gameStore.isPaused || route.path === '/') return
     if (gameLoop.value) clearInterval(gameLoop.value)
-    gameLoop.value = setInterval(() => { void updateGame() }, 1000)
+    gameLoop.value = setInterval(() => {
+      void updateGame()
+    }, 1000)
   }
 
   const stopGameLoop = (): void => {
@@ -201,7 +214,18 @@ export function useGameRuntime(): void {
   }
 
   const setupKonamiCode = (): (() => void) => {
-    const konamiCode = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowLeft', 'ArrowRight', 'ArrowRight', 'b', 'a']
+    const konamiCode = [
+      'ArrowUp',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowLeft',
+      'ArrowRight',
+      'ArrowRight',
+      'b',
+      'a'
+    ]
     let konamiIndex = 0
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (gameStore.player.isGMEnabled) return

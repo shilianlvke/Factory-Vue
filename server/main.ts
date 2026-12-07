@@ -106,30 +106,34 @@ const allPluginPackages = readPluginDirectoryPackages(modsDir)
 const pluginPackages = allPluginPackages.filter(
   pkg => pluginAllowlist.length === 0 || pluginAllowlist.includes(pkg.manifest.id)
 )
-const allowlistExcludedIds = pluginAllowlist.length === 0
-  ? []
-  : allPluginPackages
-      .filter(pkg => !pluginAllowlist.includes(pkg.manifest.id))
-      .flatMap(pkg => [pkg.manifest.id, pkg.content?.manifest.id].filter((id): id is string => Boolean(id)))
-const allowlistExcludedDirs = pluginAllowlist.length === 0
-  ? []
-  : allPluginPackages
-      .filter(pkg => !pluginAllowlist.includes(pkg.manifest.id))
-      .map(pkg => pkg.dirName)
-      .filter((name): name is string => Boolean(name))
+const allowlistExcludedIds =
+  pluginAllowlist.length === 0
+    ? []
+    : allPluginPackages
+        .filter(pkg => !pluginAllowlist.includes(pkg.manifest.id))
+        .flatMap(pkg => [pkg.manifest.id, pkg.content?.manifest.id].filter((id): id is string => Boolean(id)))
+const allowlistExcludedDirs =
+  pluginAllowlist.length === 0
+    ? []
+    : allPluginPackages
+        .filter(pkg => !pluginAllowlist.includes(pkg.manifest.id))
+        .map(pkg => pkg.dirName)
+        .filter((name): name is string => Boolean(name))
 // 兼容别名 FACTORY_DISABLED_PLUGINS 在 strict 内容策略下必须同时移除内容；
 // compat 模式保留旧行为：只禁用代码，存档和内容仍按旧版本读取。
-const disabledContentIds = pluginPolicy.contentPolicy === 'strict'
-  ? allPluginPackages
-      .filter(pkg => pluginPolicy.disabledPlugins.includes(pkg.manifest.id))
-      .flatMap(pkg => [pkg.manifest.id, pkg.content?.manifest.id].filter((id): id is string => Boolean(id)))
-  : []
-const disabledContentDirs = pluginPolicy.contentPolicy === 'strict'
-  ? allPluginPackages
-      .filter(pkg => pluginPolicy.disabledPlugins.includes(pkg.manifest.id))
-      .map(pkg => pkg.dirName)
-      .filter((name): name is string => Boolean(name))
-  : []
+const disabledContentIds =
+  pluginPolicy.contentPolicy === 'strict'
+    ? allPluginPackages
+        .filter(pkg => pluginPolicy.disabledPlugins.includes(pkg.manifest.id))
+        .flatMap(pkg => [pkg.manifest.id, pkg.content?.manifest.id].filter((id): id is string => Boolean(id)))
+    : []
+const disabledContentDirs =
+  pluginPolicy.contentPolicy === 'strict'
+    ? allPluginPackages
+        .filter(pkg => pluginPolicy.disabledPlugins.includes(pkg.manifest.id))
+        .map(pkg => pkg.dirName)
+        .filter((name): name is string => Boolean(name))
+    : []
 // 后台按模组 ID / 目录名禁用内容包（重启生效）
 const adminDisabledMods = config.get().disabledMods
 const adminDisabledEntries = readModDirectoryEntries(modsDir).filter(
@@ -137,13 +141,23 @@ const adminDisabledEntries = readModDirectoryEntries(modsDir).filter(
 )
 const adminDisabledIds = [
   ...allPluginPackages
-    .filter(pkg => adminDisabledMods.includes(pkg.manifest.id) || adminDisabledMods.includes(pkg.dirName ?? '') || (pkg.content ? adminDisabledMods.includes(pkg.content.manifest.id) : false))
+    .filter(
+      pkg =>
+        adminDisabledMods.includes(pkg.manifest.id) ||
+        adminDisabledMods.includes(pkg.dirName ?? '') ||
+        (pkg.content ? adminDisabledMods.includes(pkg.content.manifest.id) : false)
+    )
     .flatMap(pkg => [pkg.manifest.id, pkg.content?.manifest.id].filter((id): id is string => Boolean(id))),
   ...adminDisabledEntries.map(entry => entry.id)
 ]
 const adminDisabledDirs = [
   ...allPluginPackages
-    .filter(pkg => adminDisabledMods.includes(pkg.manifest.id) || adminDisabledMods.includes(pkg.dirName ?? '') || (pkg.content ? adminDisabledMods.includes(pkg.content.manifest.id) : false))
+    .filter(
+      pkg =>
+        adminDisabledMods.includes(pkg.manifest.id) ||
+        adminDisabledMods.includes(pkg.dirName ?? '') ||
+        (pkg.content ? adminDisabledMods.includes(pkg.content.manifest.id) : false)
+    )
     .map(pkg => pkg.dirName)
     .filter((name): name is string => Boolean(name)),
   ...adminDisabledEntries.map(entry => entry.dirName)
@@ -166,18 +180,24 @@ const loadedContent = loadServerContent({
   allowedExternalAssets: splitList(env.FACTORY_CONTENT_ALLOWED_ASSETS)
 })
 setActiveContent(loadedContent.index)
-console.log(`[content] 已加载内容包：${loadedContent.packs.map(pack => `${pack.id}@${pack.version}`).join(', ')}（hash=${loadedContent.index.hash}）`)
+console.log(
+  `[content] 已加载内容包：${loadedContent.packs.map(pack => `${pack.id}@${pack.version}`).join(', ')}（hash=${loadedContent.index.hash}）`
+)
 if (loadedContent.packs.length === 1) {
   console.warn('[content] 未发现 mods/ 内容包，服务端只加载了 core；客户端安装插件后会出现 content mismatch')
 }
 if (excludedPackIds.length > 0) {
-  console.log(`[content] 已排除插件内容：${excludedPackIds.join(', ')}（allowlist/disabled，content=${pluginPolicy.contentPolicy}）`)
+  console.log(
+    `[content] 已排除插件内容：${excludedPackIds.join(', ')}（allowlist/disabled，content=${pluginPolicy.contentPolicy}）`
+  )
 }
 
 // 插件在内容之后、世界状态读取之前加载；坏插件只禁用自己。
 // FACTORY_PLUGIN_ALLOWLIST 非空时作为官方房间白名单：未列出插件不进入服务端模拟。
 if (pluginAllowlist.length > 0) {
-  console.log(`[plugin] allowlist 已启用：${pluginAllowlist.join(', ')}（trust=${pluginPolicy.trust.mode}，content=${pluginPolicy.contentPolicy}）`)
+  console.log(
+    `[plugin] allowlist 已启用：${pluginAllowlist.join(', ')}（trust=${pluginPolicy.trust.mode}，content=${pluginPolicy.contentPolicy}）`
+  )
 }
 const pluginSupervisor = await PluginSupervisor.create(pluginPackages, {
   content: loadedContent.index,
@@ -251,7 +271,9 @@ if (env.ADMIN_ENABLED !== '0') {
     })
   ) {
     logEvent('error', 'admin.remote_refused', { host: adminHost })
-    console.error(`[admin] 拒绝在非回环地址 ${adminHost} 启动后台：未设置 ADMIN_PASSWORD（≥${ADMIN_PASSWORD_MIN_LENGTH} 位）且没有 data/admin.json。`)
+    console.error(
+      `[admin] 拒绝在非回环地址 ${adminHost} 启动后台：未设置 ADMIN_PASSWORD（≥${ADMIN_PASSWORD_MIN_LENGTH} 位）且没有 data/admin.json。`
+    )
     console.error('[admin] 请显式设置强密码，或改用 ADMIN_HOST=127.0.0.1 并通过 SSH 隧道 / 受信任反向代理访问。')
   } else {
     try {
@@ -296,11 +318,15 @@ console.log(`局域网访问: http://${lanAddress()}:${running.port}`)
 console.log(`WebSocket:  ws://localhost:${running.port}/ws`)
 console.log(`健康检查:   http://localhost:${running.port}/health`)
 console.log(`可见性模式: ${running.config.get().visibility}`)
-console.log(`注册模式:   ${running.config.get().registrationMode}（账号上限 ${running.config.get().maxAccounts || '不限'}）`)
+console.log(
+  `注册模式:   ${running.config.get().registrationMode}（账号上限 ${running.config.get().maxAccounts || '不限'}）`
+)
 if (admin) {
   const adminDisplayHost = adminHost === '0.0.0.0' || adminHost === '::' ? lanAddress() : adminHost
   console.log(`后台管理:   http://${adminDisplayHost}:${admin.port}/`)
-  console.log(`后台监听:   ${adminHost}${adminHost === ADMIN_DEFAULT_HOST ? '（仅本机可访问；远程请显式设置 ADMIN_HOST）' : ''}`)
+  console.log(
+    `后台监听:   ${adminHost}${adminHost === ADMIN_DEFAULT_HOST ? '（仅本机可访问；远程请显式设置 ADMIN_HOST）' : ''}`
+  )
   if (admin.generatedPassword) {
     console.log(`后台初始密码: ${admin.generatedPassword}`)
     console.log('（首次部署随机生成；已写入 data/admin.json，请登录后立即修改，或用 ADMIN_PASSWORD 覆盖）')

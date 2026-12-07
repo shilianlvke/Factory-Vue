@@ -6,7 +6,14 @@ import assert from 'node:assert/strict'
 import { ROCKET_ASSEMBLY_SECONDS, ROCKET_PARTS } from '@/config/factory/balance'
 import { addBuilding, createFactoryState, tickFactory, type FactoryContext } from '@/logic/factory/engine'
 import { createMarketState, placeOrder } from '@/logic/factory/market'
-import { createCycleState, cycleHpFactor, cycleRareOreFactor, nextCycle, resetFactory, resetMarket } from '@/logic/factory/cycle'
+import {
+  createCycleState,
+  cycleHpFactor,
+  cycleRareOreFactor,
+  nextCycle,
+  resetFactory,
+  resetMarket
+} from '@/logic/factory/cycle'
 
 const near = (a: number, b: number, msg: string) => {
   assert.ok(Math.abs(a - b) < 1e-9, `${msg}：期望 ${b}，实际 ${a}`)
@@ -54,7 +61,10 @@ function ctx(now = 0): FactoryContext {
   assert.equal(fresh.buildings.length, 1, '建筑仅保留工业种子指定 1 座')
   assert.equal(fresh.buildings[0]!.type, 'mine', '保留的建筑类型正确')
   assert.equal(fresh.buildings[0]!.level, 3, '保留的建筑等级不变')
-  assert.ok(fresh.buildings[0]!.slots.every(s => s.recipeId === null), '保留建筑的槽位清空')
+  assert.ok(
+    fresh.buildings[0]!.slots.every(s => s.recipeId === null),
+    '保留建筑的槽位清空'
+  )
   // 物资舱初始材料均分
   assert.equal(fresh.stock.ironOre, 2500, '物资舱折算铁矿石 2500')
   assert.equal(fresh.stock.copperOre, 2500, '物资舱折算铜矿石 2500')

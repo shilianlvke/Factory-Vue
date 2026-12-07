@@ -90,7 +90,14 @@ export function migratePluginContent(
     }
   }
 
-  for (const record of [factory.stock, factory.fluids, factory.payloads, factory.equipment, factory.oreReserve, factory.oreReserveMax]) {
+  for (const record of [
+    factory.stock,
+    factory.fluids,
+    factory.payloads,
+    factory.equipment,
+    factory.oreReserve,
+    factory.oreReserveMax
+  ]) {
     report.removedItems += removeRecordKeys(record as Partial<Record<string, number>> | undefined, allowed)
   }
 

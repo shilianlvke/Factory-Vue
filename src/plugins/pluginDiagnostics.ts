@@ -19,7 +19,10 @@ export interface SimulationPluginInfo {
 
 const logsOf = (runtime: RuntimePlugin): string[] => [...(runtime.logs.length ? runtime.logs : runtime.recentLogs)]
 
-export const listPluginDiagnostics = (order: readonly string[], plugins: ReadonlyMap<string, RuntimePlugin>): PluginDiagnostic[] =>
+export const listPluginDiagnostics = (
+  order: readonly string[],
+  plugins: ReadonlyMap<string, RuntimePlugin>
+): PluginDiagnostic[] =>
   order.map(id => {
     const runtime = plugins.get(id)!
     return { ...runtime.diagnostic, logs: logsOf(runtime) }
@@ -40,10 +43,18 @@ export const buildRuntimeSnapshot = (
 })
 
 /** 浏览器/服务端握手用：只包含参与模拟的插件。 */
-export const simulationPluginList = (order: readonly string[], plugins: ReadonlyMap<string, RuntimePlugin>): SimulationPluginInfo[] =>
+export const simulationPluginList = (
+  order: readonly string[],
+  plugins: ReadonlyMap<string, RuntimePlugin>
+): SimulationPluginInfo[] =>
   order
     .map(id => plugins.get(id)!)
-    .filter(runtime => (runtime.wasm || runtime.sandbox) && runtime.diagnostic.status === 'loaded' && runtime.manifest.side !== 'client')
+    .filter(
+      runtime =>
+        (runtime.wasm || runtime.sandbox) &&
+        runtime.diagnostic.status === 'loaded' &&
+        runtime.manifest.side !== 'client'
+    )
     .map(runtime => ({
       id: runtime.manifest.id,
       version: runtime.manifest.version,

@@ -78,5 +78,4 @@ export const isValidGalaxy = (galaxy: number): boolean =>
   Number.isInteger(galaxy) && galaxy >= 1 && galaxy <= MAX_GALAXY
 
 /** 是否是合法的周目号 */
-export const isValidCycle = (cycle: number): boolean =>
-  Number.isInteger(cycle) && cycle >= 1 && cycle <= CYCLE_COUNT
+export const isValidCycle = (cycle: number): boolean => Number.isInteger(cycle) && cycle >= 1 && cycle <= CYCLE_COUNT

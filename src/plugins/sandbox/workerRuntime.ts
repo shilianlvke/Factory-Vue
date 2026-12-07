@@ -4,12 +4,7 @@
  * 主线程不直接持有任何插件 Instance；Worker 被 terminate() 后线性内存和
  * 正在执行的循环一起消失。库存/状态先写本地 journal，操作成功后才由主线程原子提交。
  */
-import {
-  PLUGIN_API_VERSION,
-  MAX_PLUGIN_UI_BYTES,
-  type PluginHostLimits,
-  type PluginRegistration
-} from '../schema'
+import { PLUGIN_API_VERSION, MAX_PLUGIN_UI_BYTES, type PluginHostLimits, type PluginRegistration } from '../schema'
 import { hashText } from '../hash'
 import { instantiateWasmPlugin, type PluginHostBindings, type WasmPluginInstance } from '../wasmHost'
 import type {
@@ -93,7 +88,8 @@ export class SandboxRuntime {
       wasm.beginOperation()
       if (wasm.hasExport('plugin_api_version')) {
         const binaryApi = wasm.callNumber('plugin_api_version').value
-        if (binaryApi !== PLUGIN_API_VERSION) throw new Error(`WASM API 版本不兼容：${binaryApi}，需要 ${PLUGIN_API_VERSION}`)
+        if (binaryApi !== PLUGIN_API_VERSION)
+          throw new Error(`WASM API 版本不兼容：${binaryApi}，需要 ${PLUGIN_API_VERSION}`)
       }
       const registration = readRegistration(wasm)
       if (wasm.hasExport('plugin_init')) {
@@ -178,9 +174,18 @@ export class SandboxRuntime {
       const len = wasm.writeInput(request.buildingId)
       const result = wasm.callNumber('plugin_ui_snapshot', [len])
       if (result.value <= 0) return { ok: true, snapshot: {}, calls: wasm.callCount }
-      return { ok: true, snapshot: JSON.parse(wasm.readOutputText(result.value)) as Record<string, unknown>, calls: wasm.callCount }
+      return {
+        ok: true,
+        snapshot: JSON.parse(wasm.readOutputText(result.value)) as Record<string, unknown>,
+        calls: wasm.callCount
+      }
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error), snapshot: {}, calls: this.wasm?.callCount ?? 0 }
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+        snapshot: {},
+        calls: this.wasm?.callCount ?? 0
+      }
     }
   }
 
@@ -189,9 +194,7 @@ export class SandboxRuntime {
       const wasm = this.requireWasm()
       this.beginOperation()
       const wasmState =
-        wasm.hasExport('plugin_state_ptr') && wasm.hasExport('plugin_state_len')
-          ? wasm.readState()
-          : new Uint8Array(0)
+        wasm.hasExport('plugin_state_ptr') && wasm.hasExport('plugin_state_len') ? wasm.readState() : new Uint8Array(0)
       return { ok: true, wasmState }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error), wasmState: new Uint8Array(0) }
@@ -265,7 +268,8 @@ export class SandboxRuntime {
     const canState = () => Boolean(this.limits)
     const stateBytes = (next: Map<string, string>): number => {
       let total = 0
-      for (const [key, value] of next) total += this.encoder.encode(key).byteLength + this.encoder.encode(value).byteLength
+      for (const [key, value] of next)
+        total += this.encoder.encode(key).byteLength + this.encoder.encode(value).byteLength
       return total
     }
     const assertState = (key: string, value: string): void => {

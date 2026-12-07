@@ -29,7 +29,12 @@ export const decodeBase32 = (input: string): Buffer | null => {
 }
 
 /** 生成指定时间步的 6 位动态码（默认 30 秒一步） */
-export const generateTotp = (secretBase32: string, atMs: number = Date.now(), stepSeconds = 30, digits = 6): string | null => {
+export const generateTotp = (
+  secretBase32: string,
+  atMs: number = Date.now(),
+  stepSeconds = 30,
+  digits = 6
+): string | null => {
   const secret = decodeBase32(secretBase32)
   if (!secret) return null
   const counter = Math.floor(atMs / 1000 / stepSeconds)

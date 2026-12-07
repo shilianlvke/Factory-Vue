@@ -62,7 +62,8 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     hint: '主题、平台、强调色、材质与动效。',
     group: '个性化',
     icon: Palette,
-    keywords: '主题 浅色 深色 自动 跟随系统 平台 windows macos 强调色 蓝色 青色 绿色 橙色 粉色 材质 不透明度 虚化 背景模糊 动效 动画'
+    keywords:
+      '主题 浅色 深色 自动 跟随系统 平台 windows macos 强调色 蓝色 青色 绿色 橙色 粉色 材质 不透明度 虚化 背景模糊 动效 动画'
   },
   {
     id: 'background',

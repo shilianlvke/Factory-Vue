@@ -11,6 +11,10 @@ parentPort.on('message', async (request: AnySandboxRequest) => {
     const result = await handleSandboxRequest(runtime, request)
     parentPort!.postMessage({ id: request.id, ok: true, result })
   } catch (error) {
-    parentPort!.postMessage({ id: request.id, ok: false, error: error instanceof Error ? error.message : String(error) })
+    parentPort!.postMessage({
+      id: request.id,
+      ok: false,
+      error: error instanceof Error ? error.message : String(error)
+    })
   }
 })

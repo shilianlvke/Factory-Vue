@@ -42,11 +42,16 @@ const describePlatform = (): string => {
   else if (/Firefox\//.test(ua)) browser = 'Firefox'
   else if (/Chrome\//.test(ua)) browser = 'Chrome'
   else if (/Safari\//.test(ua)) browser = 'Safari'
-  const os = /Win/i.test(platform) ? 'Windows'
-    : /Mac/i.test(platform) ? 'macOS'
-      : /Linux/i.test(platform) ? 'Linux'
-        : /Android/i.test(ua) ? 'Android'
-          : /iPhone|iPad|iOS/i.test(ua) ? 'iOS'
+  const os = /Win/i.test(platform)
+    ? 'Windows'
+    : /Mac/i.test(platform)
+      ? 'macOS'
+      : /Linux/i.test(platform)
+        ? 'Linux'
+        : /Android/i.test(ua)
+          ? 'Android'
+          : /iPhone|iPad|iOS/i.test(ua)
+            ? 'iOS'
             : platform
   return `${os} · ${browser}`
 }

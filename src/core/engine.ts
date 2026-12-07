@@ -36,11 +36,7 @@ export const trimReportArrays = (player: World['player']): void => {
  *
  * 旧玩家成就已退役；工厂成就由 tickFactoryAccount 内部结算。
  */
-export const tickPlayerPostPhase = (
-  world: World,
-  _ctx: EngineContext,
-  _deltaSeconds: number = 1
-): void => {
+export const tickPlayerPostPhase = (world: World, _ctx: EngineContext, _deltaSeconds: number = 1): void => {
   // 报告上限（消息中心仍保留）
   trimReportArrays(world.player)
 }

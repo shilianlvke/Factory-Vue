@@ -95,7 +95,10 @@ assert.ok(!tradableMaterials().includes('water'))
   assert.ok(placeOrder(market, factory, 'sell', 'ironPlate', 1.0, 5, 2, 3600).ok)
   matchMarket(market, factory, 60)
   assert.equal(market.orders.length, 0, '后到买单应被移除')
-  assert.ok(market.notices?.some(notice => notice.text.includes('先到的买家')), '后到买家应收到失败通知')
+  assert.ok(
+    market.notices?.some(notice => notice.text.includes('先到的买家')),
+    '后到买家应收到失败通知'
+  )
 }
 
 // ---------- 过期自动撤回，并通知 ----------

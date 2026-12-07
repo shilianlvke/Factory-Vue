@@ -42,7 +42,10 @@ assert.equal(report.mode, 'strict')
 assert.ok(!hasArc(drop.factory), 'strict 应移除禁用插件建筑')
 assert.equal(stock(drop.factory)['example-arc-furnace:arcSlag'], undefined, 'strict 应移除禁用插件库存')
 assert.ok(!techs(drop.factory).includes('example-arc-furnace:arcTech'), 'strict 应移除禁用插件科技')
-assert.ok(!(drop.factory.unlockedRecipes as string[] | undefined)?.includes('example-arc-furnace:arcSmeltOre'), 'strict 应移除禁用插件配方')
+assert.ok(
+  !(drop.factory.unlockedRecipes as string[] | undefined)?.includes('example-arc-furnace:arcSmeltOre'),
+  'strict 应移除禁用插件配方'
+)
 assert.equal(slotRecipe(drop.factory, 'core-crafter'), null, 'strict 应清空核心建筑里的禁用插件配方')
 assert.equal(drop.factory.pluginData?.['example-arc-furnace'], undefined, 'strict 应移除禁用插件状态')
 assert.ok(report.removedBuildings >= 1 && report.removedItems >= 1 && report.removedRecipes >= 1)
@@ -86,7 +89,10 @@ function techs(factory: ReturnType<typeof createFactoryAccount>['factory']): str
   return factory.techs as unknown as string[]
 }
 
-function slotRecipe(factory: ReturnType<typeof createFactoryAccount>['factory'], buildingId: string): string | null | undefined {
+function slotRecipe(
+  factory: ReturnType<typeof createFactoryAccount>['factory'],
+  buildingId: string
+): string | null | undefined {
   return factory.buildings.find(building => building.id === buildingId)?.slots[0]?.recipeId
 }
 
@@ -113,7 +119,10 @@ function seed(factory: ReturnType<typeof createFactoryAccount>['factory']): void
   })
   stock(factory)['example-arc-furnace:arcSlag'] = 3
   factory.techs = [...techs(factory), 'example-arc-furnace:arcTech'] as never
-  factory.unlockedRecipes = [...((factory.unlockedRecipes as string[] | undefined) ?? []), 'example-arc-furnace:arcSmeltOre'] as never
+  factory.unlockedRecipes = [
+    ...((factory.unlockedRecipes as string[] | undefined) ?? []),
+    'example-arc-furnace:arcSmeltOre'
+  ] as never
   factory.pluginData = {
     ...(factory.pluginData ?? {}),
     'example-arc-furnace': { schemaVersion: 1, codeHash: '0000000000000000', data: '{}' }

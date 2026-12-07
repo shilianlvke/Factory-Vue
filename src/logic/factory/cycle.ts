@@ -1,5 +1,10 @@
 ﻿import type { LaunchSelection, MaterialId, PlanetFactory } from '@/types/factory'
-import { CARGO_POD_INITIAL_MATERIAL, CYCLE_HP_FACTOR, CYCLE_MAX, CYCLE_RARE_ORE_FACTOR } from '@/config/legacyGameConfig'
+import {
+  CARGO_POD_INITIAL_MATERIAL,
+  CYCLE_HP_FACTOR,
+  CYCLE_MAX,
+  CYCLE_RARE_ORE_FACTOR
+} from '@/config/legacyGameConfig'
 import type { OrePreset } from '@/config/legacyGameConfig'
 import { createFactoryState } from './engine'
 import { cancelAllOrders, type MarketState } from './market'
@@ -74,7 +79,11 @@ export function resetFactory(
         type: inst.type,
         level: inst.level,
         enabled: true,
-        slots: Array.from({ length: Math.max(1, inst.level) }, () => ({ recipeId: null, progress: 0, status: 'idle' as const })),
+        slots: Array.from({ length: Math.max(1, inst.level) }, () => ({
+          recipeId: null,
+          progress: 0,
+          status: 'idle' as const
+        })),
         modules: [],
         x: inst.x ?? 0,
         y: inst.y ?? 0

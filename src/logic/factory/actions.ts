@@ -42,7 +42,14 @@ import {
   type SlotConfigSnapshot
 } from './engine'
 import { shipCargoCapacity } from './ships'
-import { BUILDINGS, SHIP_COSTS, INFINITE_RESEARCH, TECH_MAP, RECIPE_MAP, SOLAR_SATELLITE_MAX_COUNT } from '@/config/legacyGameConfig'
+import {
+  BUILDINGS,
+  SHIP_COSTS,
+  INFINITE_RESEARCH,
+  TECH_MAP,
+  RECIPE_MAP,
+  SOLAR_SATELLITE_MAX_COUNT
+} from '@/config/legacyGameConfig'
 import { createOutpost, MAX_OUTPOSTS } from './outposts'
 import {
   cancelAllOrders as cancelAllMarketOrders,
@@ -79,7 +86,10 @@ import { equipAccount, unequipAccount } from './equipment'
  * 保证单机与联机走同一套校验/副作用。
  */
 
-export const grantMaterialsAccount = (account: FactoryAccount, materials: Partial<Record<MaterialId, number>>): void => {
+export const grantMaterialsAccount = (
+  account: FactoryAccount,
+  materials: Partial<Record<MaterialId, number>>
+): void => {
   const cap = storageCap(account.factory)
   for (const [k, v] of Object.entries(materials)) {
     const id = k as MaterialId
@@ -193,7 +203,11 @@ export const buildOutpostSolarAccount = (account: FactoryAccount, id: string): b
 }
 
 /** 前哨建造投入的 50% 返还 */
-export const outpostRefund = (op: { mineSlots: number; warehouseLevel: number; solarLevel: number }): Partial<Record<MaterialId, number>> => {
+export const outpostRefund = (op: {
+  mineSlots: number
+  warehouseLevel: number
+  solarLevel: number
+}): Partial<Record<MaterialId, number>> => {
   return {
     ironPlate: Math.floor(op.mineSlots * 20 * 0.5 + op.warehouseLevel * 50 * 0.5),
     stone: Math.floor(op.mineSlots * 10 * 0.5),
@@ -273,8 +287,12 @@ export const batchUpgradeBuildingsAccount = (account: FactoryAccount, ids: strin
   return first
 }
 
-export const batchSetRecipeAccount = (account: FactoryAccount, ids: string[], recipeId: string, slotMode: 'all' | 'empty') =>
-  batchSetRecipe(account.factory, ids, recipeId, slotMode)
+export const batchSetRecipeAccount = (
+  account: FactoryAccount,
+  ids: string[],
+  recipeId: string,
+  slotMode: 'all' | 'empty'
+) => batchSetRecipe(account.factory, ids, recipeId, slotMode)
 
 export const batchSetOreAccount = (account: FactoryAccount, ids: string[], ore: MaterialId | null) =>
   batchSetOre(account.factory, ids, ore)
@@ -324,12 +342,8 @@ export const setSlotAccount = (
   recipeId: string | null
 ) => setSlot(account.factory, instanceId, slotIndex, recipeId)
 
-export const setModuleAccount = (
-  account: FactoryAccount,
-  instanceId: string,
-  type: ModuleType,
-  count: number
-) => setModuleCount(account.factory, instanceId, type, count)
+export const setModuleAccount = (account: FactoryAccount, instanceId: string, type: ModuleType, count: number) =>
+  setModuleCount(account.factory, instanceId, type, count)
 
 /** 给火电/核电槽位安装或移除蒸汽机/汽轮机 */
 export const setPowerMachineAccount = (
@@ -490,12 +504,8 @@ export const placeMarketOrderAccount = (
   expiresIn?: number
 ) => placeMarketOrder(account.market, account.factory, side, material, price, amount, account.lastTickAt, expiresIn)
 
-export const guildTradeAccount = (
-  account: FactoryAccount,
-  side: OrderSide,
-  material: MaterialId,
-  amount: number
-) => guildTradeMarket(account.market, account.factory, side, material, amount, account.lastTickAt)
+export const guildTradeAccount = (account: FactoryAccount, side: OrderSide, material: MaterialId, amount: number) =>
+  guildTradeMarket(account.market, account.factory, side, material, amount, account.lastTickAt)
 
 export const cancelMarketOrderAccount = (account: FactoryAccount, orderId: string) =>
   cancelMarketOrder(account.market, account.factory, orderId)
@@ -504,11 +514,7 @@ export const cancelAllMarketOrdersAccount = (account: FactoryAccount) =>
   cancelAllMarketOrders(account.market, account.factory)
 
 /** 设置某物品的消费配方顺序（只保留真实消费该物品的配方） */
-export const setPriorityAccount = (
-  account: FactoryAccount,
-  material: MaterialId,
-  recipeIds: string[]
-): boolean => {
+export const setPriorityAccount = (account: FactoryAccount, material: MaterialId, recipeIds: string[]): boolean => {
   const valid = recipeIds.filter(id => {
     const recipe = RECIPE_MAP[id]
     return Boolean(recipe && (recipe.inputs[material] ?? 0) > 0)
@@ -612,7 +618,8 @@ export const launchRocketAccount = (
   if ((factory.rockets ?? 0) < 1) return { ok: false, reason: '缺少火箭，需在发射井装配' }
   if ((factory.payloads.seedPod ?? 0) < 1) return { ok: false, reason: '缺少种子舱' }
   if (factory.buildings.length <= 20) account.achStats.minimalLaunch = true
-  const carryDataCore = Boolean(selection.tech) && factory.techs.includes(selection.tech!) && (factory.payloads.dataCore ?? 0) >= 1
+  const carryDataCore =
+    Boolean(selection.tech) && factory.techs.includes(selection.tech!) && (factory.payloads.dataCore ?? 0) >= 1
   const carryIndustrial =
     Boolean(selection.buildingInstanceId) &&
     factory.buildings.some(b => b.id === selection.buildingInstanceId) &&
@@ -720,7 +727,14 @@ export const buyInfiniteAccount = (account: FactoryAccount, id: InfiniteResearch
   if (!meta) return false
   const level = account.factory.infiniteResearch[id]
   const cost = Math.round(meta.baseCost * Math.pow(meta.growth, level))
-  const packs: MaterialId[] = ['automationPack', 'logisticPack', 'chemicalPack', 'militaryPack', 'productionPack', 'utilityPack']
+  const packs: MaterialId[] = [
+    'automationPack',
+    'logisticPack',
+    'chemicalPack',
+    'militaryPack',
+    'productionPack',
+    'utilityPack'
+  ]
   for (const p of packs) {
     if ((account.factory.stock[p] ?? 0) < cost) return false
   }

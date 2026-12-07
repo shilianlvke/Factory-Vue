@@ -59,11 +59,17 @@ for (const r of RECIPES) {
   check(recipe('solidFuelHeavy')?.inputs.heavyOil === 20, '固体燃料（重油）应为 20 重油 → 1')
   check(recipe('solidFuelGas')?.inputs.petroleumGas === 20, '固体燃料（石油气）应为 20 石油气 → 1')
   const rocketFuel = recipe('rocketFuel')
-  check(rocketFuel?.inputs.solidFuel === 10 && rocketFuel.inputs.lightOil === 10, '火箭燃料应为 10 固体燃料 + 10 轻油 → 1')
+  check(
+    rocketFuel?.inputs.solidFuel === 10 && rocketFuel.inputs.lightOil === 10,
+    '火箭燃料应为 10 固体燃料 + 10 轻油 → 1'
+  )
   check(recipe('heavyCracking')?.time === 2 && recipe('lightCracking')?.time === 2, '重油/轻油裂解耗时应为 2s')
   check(recipe('coalLiquefaction')?.outputs.heavyOil === 90, '煤液化应产出 90 重油')
   const solar = recipe('solarPanel')
-  check(solar?.inputs.circuit === 3 && solar.inputs.copperPlate === 5 && solar.inputs.steel === undefined, '太阳能板应为 3 电路 + 5 铜板，不能依赖第 2 层钢材')
+  check(
+    solar?.inputs.circuit === 3 && solar.inputs.copperPlate === 5 && solar.inputs.steel === undefined,
+    '太阳能板应为 3 电路 + 5 铜板，不能依赖第 2 层钢材'
+  )
 }
 
 // ---------- 建筑 ----------
@@ -83,7 +89,10 @@ TECHS.forEach((t, i) => {
   check(t.index === i + 1, `科技编号不连续：${t.name} 期望 ${i + 1}，实际 ${t.index}`)
   for (const r of t.requires) check(Boolean(TECH_MAP[r]), `科技 ${t.name} 前置 ${r} 不存在`)
   for (const r of t.requires) {
-    check(TECH_MAP[r].layer <= t.layer, `科技 ${t.name}（第 ${t.layer} 层）前置 ${TECH_MAP[r].name} 在第 ${TECH_MAP[r].layer} 层`)
+    check(
+      TECH_MAP[r].layer <= t.layer,
+      `科技 ${t.name}（第 ${t.layer} 层）前置 ${TECH_MAP[r].name} 在第 ${TECH_MAP[r].layer} 层`
+    )
   }
   for (const id of t.unlockRecipes ?? []) check(recipeIds.has(id), `科技 ${t.name} 解锁的配方 ${id} 不存在`)
   for (const id of t.unlockBuildings ?? []) check(Boolean(BUILDINGS[id]), `科技 ${t.name} 解锁的建筑 ${id} 不存在`)
@@ -130,7 +139,10 @@ for (const [layerStr, packs] of Object.entries(LAYER_PACKS)) {
         if (l !== undefined) earliest = Math.min(earliest, l)
       }
       // 科技包的每一种输入都必须由更低层的科技制成，否则会形成跨层闭环
-      check(earliest < layer, `第 ${layer} 层科技包 ${pack} 需要的 ${MATERIALS[input as keyof typeof MATERIALS].name} 最早在第 ${earliest} 层解锁`)
+      check(
+        earliest < layer,
+        `第 ${layer} 层科技包 ${pack} 需要的 ${MATERIALS[input as keyof typeof MATERIALS].name} 最早在第 ${earliest} 层解锁`
+      )
     }
   }
 }
@@ -138,7 +150,8 @@ for (const [layerStr, packs] of Object.entries(LAYER_PACKS)) {
 // ---------- 材料图闭合 ----------
 const produced = new Set<string>()
 for (const r of RECIPES) for (const m of Object.keys(r.outputs)) produced.add(m)
-if (RECIPES.some(r => r.randomOutput)) for (const m of RECIPES.find(r => r.randomOutput)!.randomOutput!.pool) produced.add(m)
+if (RECIPES.some(r => r.randomOutput))
+  for (const m of RECIPES.find(r => r.randomOutput)!.randomOutput!.pool) produced.add(m)
 // 核反应堆在引擎里直接产出乏燃料棒，不是普通配方产物
 produced.add('depletedNuclearFuelCell')
 const orphan = MATERIAL_IDS.filter(id => {
@@ -152,4 +165,6 @@ if (fail.length) {
   for (const f of fail) console.error('  -', f)
   process.exit(1)
 }
-console.log(`工厂数据校验通过：材料 ${MATERIAL_IDS.length}、配方 ${RECIPES.length}、建筑 ${BUILDING_IDS.length}、科技 ${TECHS.length}`)
+console.log(
+  `工厂数据校验通过：材料 ${MATERIAL_IDS.length}、配方 ${RECIPES.length}、建筑 ${BUILDING_IDS.length}、科技 ${TECHS.length}`
+)

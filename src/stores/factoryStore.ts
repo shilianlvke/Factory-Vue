@@ -1,7 +1,20 @@
 ﻿import { markRaw, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import { useGameStore } from './gameStore'
-import type { BuildingId, BuildingPasteOptions, EquipmentId, FactoryAccount, InfiniteResearchId, LaunchSelection, MaterialId, ModuleType, PowerFuel, PowerMachine, PowerSourceKey, TechId } from '@/types/factory'
+import type {
+  BuildingId,
+  BuildingPasteOptions,
+  EquipmentId,
+  FactoryAccount,
+  InfiniteResearchId,
+  LaunchSelection,
+  MaterialId,
+  ModuleType,
+  PowerFuel,
+  PowerMachine,
+  PowerSourceKey,
+  TechId
+} from '@/types/factory'
 import type { CampaignContext } from '@/logic/factory/campaign'
 import { ORE_PRESETS } from '@/config/legacyGameConfig'
 import type { OrePreset } from '@/config/legacyGameConfig'
@@ -10,11 +23,7 @@ import { marketPrice } from '@/logic/factory/market'
 import { productionWindowOf } from '@/logic/factory/diagnostics'
 import type { OrderSide } from '@/logic/factory/market'
 import type { FactionId, FreeFleetEventType } from '@/logic/factory/factions'
-import {
-  createFactoryAccount,
-  normalizeFactoryAccount,
-  tickFactoryAccountAsync
-} from '@/logic/factory/account'
+import { createFactoryAccount, normalizeFactoryAccount, tickFactoryAccountAsync } from '@/logic/factory/account'
 import { previewHpAccount, waveCapAccount, waveCooldownLeftAccount, nextAutoWaveAccount } from '@/logic/factory/actions'
 import { shipCargoCapacity } from '@/logic/factory/ships'
 import { dispatchCommand } from '@/core/runtime'
@@ -265,7 +274,12 @@ export const useFactoryStore = defineStore('factory', {
       return dispatchCommand({ type: 'factory.selection', ids, action })
     },
 
-    batchConfigure(ids: string[], buildingType: BuildingId, slots: Array<{ recipeId: string | null; powerMachine?: PowerMachine | null }>, options?: BuildingPasteOptions) {
+    batchConfigure(
+      ids: string[],
+      buildingType: BuildingId,
+      slots: Array<{ recipeId: string | null; powerMachine?: PowerMachine | null }>,
+      options?: BuildingPasteOptions
+    ) {
       return dispatchCommand({ type: 'factory.batchConfigure', ids, buildingType, slots, options })
     },
 
@@ -293,7 +307,10 @@ export const useFactoryStore = defineStore('factory', {
       return dispatchCommand({ type: 'factory.zone.create', cells, name, color, icon, mergeInto })
     },
 
-    updateZone(zoneId: string, change: Extract<import('@/core/commands').GameCommand, { type: 'factory.zone.update' }>['change']) {
+    updateZone(
+      zoneId: string,
+      change: Extract<import('@/core/commands').GameCommand, { type: 'factory.zone.update' }>['change']
+    ) {
       return dispatchCommand({ type: 'factory.zone.update', zoneId, change })
     },
 
@@ -350,7 +367,11 @@ export const useFactoryStore = defineStore('factory', {
     },
 
     /** Worker 模式：绕过同步 command dispatcher，直接等待可终止的插件命令。 */
-    async pluginCommandAsync(pluginId: string, commandId: string, args?: Record<string, unknown>): Promise<{ ok: boolean; reason?: string }> {
+    async pluginCommandAsync(
+      pluginId: string,
+      commandId: string,
+      args?: Record<string, unknown>
+    ): Promise<{ ok: boolean; reason?: string }> {
       const supervisor = getActivePlugins()
       if (!supervisor) return { ok: false, reason: 'plugin.unavailable' }
       const result = await supervisor.runCommandAsync(accountOf().factory, pluginId, commandId, args)
@@ -468,7 +489,11 @@ export const useFactoryStore = defineStore('factory', {
 
     buyBlueprint(): { ok: boolean; price?: number; reason?: string } {
       const result = dispatchCommand({ type: 'factory.faction.buyBlueprint' })
-      return { ok: result.ok, price: result.ok ? result.price : undefined, reason: result.ok ? undefined : result.reason }
+      return {
+        ok: result.ok,
+        price: result.ok ? result.price : undefined,
+        reason: result.ok ? undefined : result.reason
+      }
     },
 
     useBlueprint(techId: TechId): boolean {

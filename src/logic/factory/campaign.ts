@@ -1,4 +1,15 @@
-﻿import type { BuildingId, CampaignGoal, CampaignQuest, CampaignReward, EquipmentId, MaterialId, PayloadId, PlanetFactory, SuitTier, TechId } from '@/types/factory'
+﻿import type {
+  BuildingId,
+  CampaignGoal,
+  CampaignQuest,
+  CampaignReward,
+  EquipmentId,
+  MaterialId,
+  PayloadId,
+  PlanetFactory,
+  SuitTier,
+  TechId
+} from '@/types/factory'
 import { instanceCount, totalLevel, grantBuilding, upgradeBuildingFree } from './engine'
 import type { ProductionWindow } from './diagnostics'
 import { CAMPAIGN_QUESTS } from '@/config/legacyGameConfig'
@@ -67,11 +78,11 @@ export function isGoalMet(goal: CampaignGoal, ctx: CampaignContext): boolean {
   switch (goal.type) {
     case 'produce':
       return (
-        ctx.productionMaterialRates?.[target] ??
-        ctx.productionWindow?.materialRate(target as MaterialId) ??
-        ctx.productionRates?.[target] ??
-        0
-      ) >= goal.amount
+        (ctx.productionMaterialRates?.[target] ??
+          ctx.productionWindow?.materialRate(target as MaterialId) ??
+          ctx.productionRates?.[target] ??
+          0) >= goal.amount
+      )
     case 'building':
       return instanceCount(ctx.factory, target as BuildingId) >= goal.amount
     case 'buildingLevel':

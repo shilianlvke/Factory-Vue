@@ -31,7 +31,8 @@ class TestClient {
   readonly ws: WebSocket
   readonly closed: Promise<{ code: number; reason: string }>
   private readonly buffered: ServerMessage[] = []
-  private readonly waiters: Array<{ predicate: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }> = []
+  private readonly waiters: Array<{ predicate: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }> =
+    []
 
   constructor(url: string) {
     this.ws = new WebSocket(url)
@@ -127,7 +128,10 @@ const main = async (): Promise<void> => {
       const first = new AdminAuth(defaultAdminDir)
       const initialized = first.init()
       assert.equal(initialized.source, 'default')
-      assert.ok(initialized.generatedPassword && initialized.generatedPassword.length >= 12, '首次启动未生成随机后台密码')
+      assert.ok(
+        initialized.generatedPassword && initialized.generatedPassword.length >= 12,
+        '首次启动未生成随机后台密码'
+      )
       assert.notEqual(initialized.generatedPassword, '123456', '默认后台密码不能是 123456')
       assert.equal(first.login(initialized.generatedPassword!, '127.0.0.1').ok, true)
       assert.equal(first.login('123456', '127.0.0.1').ok, false, '旧默认密码仍可登录')
@@ -423,18 +427,20 @@ const main = async (): Promise<void> => {
     }
     try {
       const savesWithDupe = await adminJson('/api/saves')
-      const bobSave = (savesWithDupe.body.saves as Array<{ id: string; duplicateName: boolean; accountExists: boolean }>).find(
-        item => item.id === bob.welcome.playerId
-      )
+      const bobSave = (
+        savesWithDupe.body.saves as Array<{ id: string; duplicateName: boolean; accountExists: boolean }>
+      ).find(item => item.id === bob.welcome.playerId)
       assert.equal(bobSave?.duplicateName, true, '同名存档没有被标记')
       assert.equal(bobSave?.accountExists, true, '有账号的存档被误判为孤儿')
 
       const accountsWithDupe = await adminJson('/api/accounts')
-      const dupeAccount = (accountsWithDupe.body.accounts as Array<{
-        id: string
-        duplicateName: boolean
-        duplicateIds: string[]
-      }>).find(item => item.id === bob.welcome.playerId)
+      const dupeAccount = (
+        accountsWithDupe.body.accounts as Array<{
+          id: string
+          duplicateName: boolean
+          duplicateIds: string[]
+        }>
+      ).find(item => item.id === bob.welcome.playerId)
       assert.equal(dupeAccount?.duplicateName, true, '同名账号没有被标记')
       assert.deepEqual(dupeAccount?.duplicateIds, ['p_dupe_bob'], '同名账号 ID 列表不正确')
 
@@ -573,7 +579,7 @@ const main = async (): Promise<void> => {
     })
     assert.equal(relogin.status, 200, '新后台密码无法登录')
 
-    const health = await fetch(`${gameBase}/health`).then(response => response.json()) as { ok: boolean }
+    const health = (await fetch(`${gameBase}/health`).then(response => response.json())) as { ok: boolean }
     assert.equal(health.ok, true, '游戏服务健康检查失败')
     console.log('[account-admin] 设备独占 / 换设备 / 资料 / 存档 / 配置 / 账号禁用 全部正常')
   } finally {
@@ -588,4 +594,3 @@ main().catch(error => {
   console.error('❌ 账号 / 后台冒烟失败', error)
   process.exit(1)
 })
-

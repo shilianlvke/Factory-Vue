@@ -188,7 +188,7 @@ export function recipeUnlockInfo(recipe: RecipeDef, state: PlanetFactory): Codex
 }
 
 export function stockOf(state: PlanetFactory, id: MaterialId): number {
-  return MATERIALS[id]?.fluid ? state.fluids[id] ?? 0 : state.stock[id] ?? 0
+  return MATERIALS[id]?.fluid ? (state.fluids[id] ?? 0) : (state.stock[id] ?? 0)
 }
 
 /** 当前库存最多能支撑几轮；没有输入时返回 Infinity */
@@ -256,7 +256,7 @@ export function salvageWeightOf(materialId: MaterialId): number | null {
   const random = RECIPE_MAP.salvageWreck?.randomOutput
   if (!random) return null
   const index = random.pool.indexOf(materialId)
-  return index >= 0 ? random.weights[index] ?? 0 : null
+  return index >= 0 ? (random.weights[index] ?? 0) : null
 }
 
 /* ------------------------------- 递归上游原料 ------------------------------- */
@@ -332,7 +332,7 @@ export function recipeSearchText(recipe: RecipeDef): string {
     ...recipeProducts(recipe).map(product => product.name),
     ...recipeIngredients(recipe).map(ingredient => ingredient.name),
     ...recipeStations(recipe).map(station => station.name),
-    recipe.unlockedBy ? TECH_MAP[recipe.unlockedBy]?.name ?? recipe.unlockedBy : ''
+    recipe.unlockedBy ? (TECH_MAP[recipe.unlockedBy]?.name ?? recipe.unlockedBy) : ''
   ]
   const text = parts.join(' ').toLowerCase()
   searchIndex.set(cacheKey, text)
@@ -354,7 +354,7 @@ export function recipeSearchScore(recipe: RecipeDef, query: string): number {
   if (products.some(product => product.name.toLowerCase().includes(keyword))) score = Math.max(score, 300)
   if (ingredients.some(ingredient => ingredient.name.toLowerCase().includes(keyword))) score = Math.max(score, 220)
   if (recipe.id.toLowerCase().includes(keyword)) score = Math.max(score, 160)
-  const techName = recipe.unlockedBy ? TECH_MAP[recipe.unlockedBy]?.name.toLowerCase() ?? '' : ''
+  const techName = recipe.unlockedBy ? (TECH_MAP[recipe.unlockedBy]?.name.toLowerCase() ?? '') : ''
   if (techName.includes(keyword)) score = Math.max(score, 130)
   if (recipeStations(recipe).some(station => station.name.toLowerCase().includes(keyword))) {
     score = Math.max(score, 90)

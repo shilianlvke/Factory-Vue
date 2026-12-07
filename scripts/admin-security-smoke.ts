@@ -28,7 +28,10 @@ import { canStartRemoteAdmin, isLoopbackHost } from '../server/config'
 import { contentMetaOf, getActiveContent } from '@/content/active'
 
 const fakeRequest = (socketAddress: string, forwarded?: string): IncomingMessage =>
-  ({ socket: { remoteAddress: socketAddress }, headers: forwarded ? { 'x-forwarded-for': forwarded } : {} }) as unknown as IncomingMessage
+  ({
+    socket: { remoteAddress: socketAddress },
+    headers: forwarded ? { 'x-forwarded-for': forwarded } : {}
+  }) as unknown as IncomingMessage
 
 const login = async (
   base: string,
@@ -167,7 +170,10 @@ const main = async (): Promise<void> => {
       context
     })
     const totpBase = `http://127.0.0.1:${totpAdmin.port}`
-    const sessionInfo = (await (await fetch(`${totpBase}/api/session`)).json()) as { authenticated: boolean; totpEnabled: boolean }
+    const sessionInfo = (await (await fetch(`${totpBase}/api/session`)).json()) as {
+      authenticated: boolean
+      totpEnabled: boolean
+    }
     assert.equal(sessionInfo.authenticated, false)
     assert.equal(sessionInfo.totpEnabled, true)
     const noCode = await login(totpBase, 'admin-totp-pass')

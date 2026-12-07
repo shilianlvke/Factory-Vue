@@ -49,7 +49,9 @@ const rawRequest = (port: number, target: string): Promise<{ status: number; bod
     })
   })
 
-const listen = (handler: ReturnType<typeof createStaticHandler>): Promise<{ port: number; close: () => Promise<void> }> =>
+const listen = (
+  handler: ReturnType<typeof createStaticHandler>
+): Promise<{ port: number; close: () => Promise<void> }> =>
   new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       try {

@@ -105,7 +105,11 @@ export class SandboxClient implements PluginSandbox {
     return 100
   }
 
-  private request<K extends SandboxOperation>(op: K, payload: unknown, timeoutMs: number): Promise<SandboxOperationMap[K]['result']> {
+  private request<K extends SandboxOperation>(
+    op: K,
+    payload: unknown,
+    timeoutMs: number
+  ): Promise<SandboxOperationMap[K]['result']> {
     if (this.closed || this.terminated) return Promise.reject(new PluginSandboxTimeoutError('插件 Worker 已终止'))
     const id = this.nextId++
     return new Promise((resolve, reject) => {

@@ -65,21 +65,19 @@ assert.equal(signed.diagnostics()[0]?.status, 'loaded', signed.errorsList().join
 assert.equal(signed.diagnostics()[0]?.trust, 'verified')
 assert.equal(signed.diagnostics()[0]?.publisher, 'dev-publisher')
 
-await expectTrustFail('allowlist 哈希不匹配', { ...policy, allowlist: [{ id: base.manifest.id, codeHash: '0000000000000000' }] })
+await expectTrustFail('allowlist 哈希不匹配', {
+  ...policy,
+  allowlist: [{ id: base.manifest.id, codeHash: '0000000000000000' }]
+})
 await expectTrustFail('未知密钥', { ...policy, keys: {} })
 await expectTrustFail('密钥吊销', { ...policy, revokedKeys: [keyId] })
 await expectTrustFail('发布者吊销', { ...policy, revokedPublishers: ['dev-publisher'] })
 await expectTrustFail('未签名在 required 模式被拒绝', { ...policy, mode: 'required' }, base.manifest)
-await expectTrustFail(
-  'manifest contentHash 被篡改',
-  policy,
-  { ...signedManifest, contentHash: '0000000000000000' }
-)
-await expectTrustFail(
-  '发布者 id 被篡改',
-  policy,
-  { ...signedManifest, publisher: { ...signedManifest.publisher!, id: 'other-publisher' } }
-)
+await expectTrustFail('manifest contentHash 被篡改', policy, { ...signedManifest, contentHash: '0000000000000000' })
+await expectTrustFail('发布者 id 被篡改', policy, {
+  ...signedManifest,
+  publisher: { ...signedManifest.publisher!, id: 'other-publisher' }
+})
 
 const optional = await PluginSupervisor.create([base], {
   content: content.index,
@@ -124,7 +122,11 @@ assert.equal(parsed.contentPolicy, 'compat')
 
 console.log('[plugin-trust-smoke] 通过：Ed25519 签名、哈希 allowlist、吊销、篡改与未签名策略')
 
-async function expectTrustFail(label: string, trust: Partial<PluginTrustPolicy>, manifest = signedManifest): Promise<void> {
+async function expectTrustFail(
+  label: string,
+  trust: Partial<PluginTrustPolicy>,
+  manifest = signedManifest
+): Promise<void> {
   const supervisor = await PluginSupervisor.create([{ ...base, manifest }], {
     content: content.index,
     gameVersion: '2.0.0',

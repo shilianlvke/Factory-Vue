@@ -413,7 +413,8 @@ export default {
     terraformingTechnology: '研究行星地形改造技术，每级为所有行星增加30个可用空间',
     planetDestructionTech: '研究如何摧毁整个行星的恐怖技术',
     miningTechnology: '改进采矿方法和设备，提升所有星球矿脉储量上限。每级增加15%矿脉上限',
-    intergalacticResearchNetwork: '连接多个星球的研究实验室，共享研究资源。每级可连接1个额外的研究实验室（取等级最高的N个实验室）',
+    intergalacticResearchNetwork:
+      '连接多个星球的研究实验室，共享研究资源。每级可连接1个额外的研究实验室（取等级最高的N个实验室）',
     mineralResearch: '研究更高效的金属提取技术，提升金属矿产量。每级增加金属产量2%',
     crystalResearch: '研究更高效的晶体提炼技术，提升晶体矿产量。每级增加晶体产量2%',
     fuelResearch: '研究更高效的重氢合成技术，提升重氢产量。每级增加重氢产量2%',
@@ -646,7 +647,8 @@ export default {
     recallFleet: '召回舰队',
     abortMission: '终止任务',
     abortMissionTitle: '确认终止任务',
-    abortMissionWarning: '警告：终止任务将永久损失 {ships} 艘舰船和 {resources} 资源！\n\n此操作不可撤销，舰队和资源将不会返回。',
+    abortMissionWarning:
+      '警告：终止任务将永久损失 {ships} 艘舰船和 {resources} 资源！\n\n此操作不可撤销，舰队和资源将不会返回。',
     abortMissionSuccess: '任务已终止',
     abortMissionSuccessMessage: '任务已终止，舰队和资源已损失。',
     sendFailed: '派遣失败',
@@ -1096,7 +1098,7 @@ export default {
       connecting: '连接中',
       online: '已连接',
       reconnecting: '重连中',
-      error: '连接失败',
+      error: '连接失败'
     },
     server: '服务器地址',
     useCurrentAddress: '使用当前地址',
@@ -1134,7 +1136,8 @@ export default {
     passwordNew: '首次进入该服务器时会自动注册账号，请牢记密码。',
     passwordKeep: '当前设备已保存登录令牌，密码可留空。',
     passwordKnown: '该昵称已在本设备登录过，请输入密码。',
-    multiWindowHint: '同一浏览器的多个窗口共享登录状态。想同时登录两个账号，请使用不同浏览器（或普通 + 无痕窗口）；换号请在「账号管理」解绑本设备后再登录。',
+    multiWindowHint:
+      '同一浏览器的多个窗口共享登录状态。想同时登录两个账号，请使用不同浏览器（或普通 + 无痕窗口）；换号请在「账号管理」解绑本设备后再登录。',
     error: {
       wrongPassword: '密码错误',
       invalidCredentials: '账号或密码不正确',
@@ -1161,13 +1164,14 @@ export default {
       accountMerged: '该账号已被管理员合并到其它账号，本连接已断开',
       invalidUrl: '服务器地址需要以 ws:// 或 wss:// 开头',
       localConnectionFailed: '无法连接本机联机服务。请确认联机后端已启动，并核对服务器地址和端口。',
-      connectionFailed: '无法连接联机服务器。请核对服务器地址，或检查网络和服务器是否在线。',
+      connectionFailed: '无法连接联机服务器。请核对服务器地址，或检查网络和服务器是否在线。'
     },
     account: {
       title: '账号管理',
       subtitle: '联机账号、设备绑定与安全设置。每台设备只能绑定一个账号。',
       offlineTitle: '本机身份',
-      offlineHint: '当前未连接联机服务器。连接后会自动创建账号并绑定本设备；已绑定账号的设备必须解绑后才能登录其它账号。',
+      offlineHint:
+        '当前未连接联机服务器。连接后会自动创建账号并绑定本设备；已绑定账号的设备必须解绑后才能登录其它账号。',
       guest: '未绑定联机账号',
       localId: '本机 ID',
       passport: '账号护照',
@@ -1237,9 +1241,9 @@ export default {
         device_not_found: '设备不存在或已解绑',
         self_unbind_disabled: '服务器已关闭玩家自助解绑，请联系管理员',
         account_disabled: '该账号已被禁用',
-        invalid_csrf: '会话校验失败，请刷新页面',
-      },
-    },
+        invalid_csrf: '会话校验失败，请刷新页面'
+      }
+    }
   },
   chat: {
     title: '银河频道',
@@ -1262,7 +1266,7 @@ export default {
     tradeDisabled: '交易暂未开放',
     mentionHint: '点击可 @ 该玩家',
     offline: '未连接服务器',
-    noPlayers: '暂无在线玩家',
+    noPlayers: '暂无在线玩家'
   },
   galaxyResources: {
     metal: '矿产',
@@ -1288,7 +1292,7 @@ export default {
     orbitIndex: '轨道序列',
     observing: '当前观测',
     emptyOrbit: '空闲轨道',
-    unknownPlanet: '未知行星',
+    unknownPlanet: '未知行星'
   },
   galaxy: {
     economy: {
@@ -1297,7 +1301,7 @@ export default {
       tech: '科技',
       trade: '贸易',
       agriculture: '农业',
-      military: '军事',
+      military: '军事'
     },
     biome: {
       lush: '乐土',
@@ -1308,43 +1312,43 @@ export default {
       toxic: '毒气',
       lava: '熔岩',
       gas: '气态',
-      barren: '贫瘠',
+      barren: '贫瘠'
     },
     starClass: {
       yellow: '黄矮星',
       red: '红矮星',
       blue: '蓝巨星',
       green: '绿星',
-      white: '白矮星',
+      white: '白矮星'
     },
     hazard: {
       none: '无',
       storm: '风暴',
       radiation: '辐射',
       extremeCold: '极寒',
-      extremeHeat: '极热',
+      extremeHeat: '极热'
     },
     danger: {
       low: '低',
       medium: '中',
-      high: '高',
+      high: '高'
     },
     scan: {
       needScan: '需要扫描',
       level1: '已扫描 · 恒星系档案',
       level2: '已扫描 · 行星明细',
-      cooldown: '扫描冷却中',
+      cooldown: '扫描冷却中'
     },
     route: {
       legs: '段',
       fuel: '燃料',
       toll: '过路费',
-      noPath: '无法抵达',
+      noPath: '无法抵达'
     },
     discovery: {
       unknownSignal: '未知信号',
-      explorePercent: '探索度',
-    },
+      explorePercent: '探索度'
+    }
   },
   cycle: {
     title: '周目',
@@ -1359,20 +1363,20 @@ export default {
     status: {
       active: '活跃',
       frozen: '冻结',
-      unexplored: '未探索',
+      unexplored: '未探索'
     },
     jump: {
       up: '跃迁到上一层',
       down: '下潜到低层',
       cancel: '取消',
-      confirm: '确认跃迁',
-    },
+      confirm: '确认跃迁'
+    }
   },
   faction: {
     miners_guild: '矿业联合会',
     deep_council: '深空议会',
     free_fleet: '自由舰队',
-    swarm: '虫群',
+    swarm: '虫群'
   },
   settings: {
     onlineControlled: '联机模式由服务端控制',
@@ -1566,7 +1570,8 @@ export default {
     npcWillSpyAndAttack: '{npcName}将在5秒后侦查，10秒后攻击',
     acceleratedMissions: '已加速{count}个任务至5秒后',
     npcFleetInitialized: '{npcName}舰队已初始化',
-    npcFleetDetails: '100 间谍探测器\n500 轻型战机\n300 重型战机\n200 巡洋舰\n100 战列舰\n50 轰炸机\n30 毁灭者\n20 战列巡洋舰',
+    npcFleetDetails:
+      '100 间谍探测器\n500 轻型战机\n300 重型战机\n200 巡洋舰\n100 战列舰\n50 轰炸机\n30 毁灭者\n20 战列巡洋舰',
     dangerZone: '危险区域',
     dangerZoneDesc: '以下操作不可撤销，请谨慎操作',
     resetGame: '重置游戏',
@@ -1739,7 +1744,8 @@ export default {
     diagnostic: {
       button: 'NPC状态诊断',
       title: 'NPC状态诊断',
-      description: '当前玩家积分：{points}，侦查间隔：{spyInterval}分钟，攻击间隔：{attackInterval}分钟，攻击概率：{attackProb}%',
+      description:
+        '当前玩家积分：{points}，侦查间隔：{spyInterval}分钟，攻击间隔：{attackInterval}分钟，攻击概率：{attackProb}%',
       noData: '暂无NPC数据',
       difficulty: '难度',
       difficultyLevels: {
@@ -1967,7 +1973,8 @@ export default {
     },
     resources: {
       title: '资源概览',
-      content: '这些是您的资源：金属、晶体和重氢。它们是建造建筑和研究科技的必需品。能量也很重要，用于为您的基础设施供电。'
+      content:
+        '这些是您的资源：金属、晶体和重氢。它们是建造建筑和研究科技的必需品。能量也很重要，用于为您的基础设施供电。'
     },
     planet: {
       title: '您的星球',
@@ -2004,7 +2011,8 @@ export default {
     },
     upgradeMines: {
       title: '升级资源矿',
-      content: '接下来，您需要升级三种资源矿（金属、晶体、重氢）到2级，以满足建造机器人工厂的要求。资源充足后，继续升级它们。'
+      content:
+        '接下来，您需要升级三种资源矿（金属、晶体、重氢）到2级，以满足建造机器人工厂的要求。资源充足后，继续升级它们。'
     },
     buildRobotics: {
       title: '建造机器人工厂',
@@ -2118,8 +2126,7 @@ export default {
     },
     baseTabs: {
       title: '更多基地页签',
-      content:
-        '生产、科技、前线、市场已固定在常驻图标栏；展开导航可进入前哨与发射。切换页签不会中断正在进行的生产。'
+      content: '生产、科技、前线、市场已固定在常驻图标栏；展开导航可进入前哨与发射。切换页签不会中断正在进行的生产。'
     },
     canvas: {
       title: '36×36 生产区',
@@ -2387,7 +2394,11 @@ export default {
         backgroundStory:
           '跃迁之后，你发现真正连接银河的不是星门，而是商路。只有掌握物流与超时空转移，才能让资源在文明之间流动。'
       },
-      '6': { title: '星海导航', description: '掌握星图、扫描、命名与跃迁', backgroundStory: '星图在你面前展开，新的航路等待命名。' },
+      '6': {
+        title: '星海导航',
+        description: '掌握星图、扫描、命名与跃迁',
+        backgroundStory: '星图在你面前展开，新的航路等待命名。'
+      },
       '1': {
         title: '起源之地',
         description: '建设你的家园，迈出星际征途的第一步',
@@ -2403,17 +2414,20 @@ export default {
       '3': {
         title: '银河外交',
         description: '与其他势力建立联系，在星际政治中立足',
-        backgroundStory: '银河系中并不只有你一方势力。其他文明正在崛起，你需要决定是与他们为敌还是结盟。外交的智慧将决定你的帝国能走多远...'
+        backgroundStory:
+          '银河系中并不只有你一方势力。其他文明正在崛起，你需要决定是与他们为敌还是结盟。外交的智慧将决定你的帝国能走多远...'
       },
       '4': {
         title: '暗影降临',
         description: '面对强大的敌人，保卫你的领地',
-        backgroundStory: '暗影中潜伏着危险。一个强大的敌对势力已经盯上了你的领地。战争不可避免，你必须做好准备，迎接即将到来的风暴...'
+        backgroundStory:
+          '暗影中潜伏着危险。一个强大的敌对势力已经盯上了你的领地。战争不可避免，你必须做好准备，迎接即将到来的风暴...'
       },
       '5': {
         title: '古代秘密',
         description: '揭开银河系最深处的秘密',
-        backgroundStory: '所有的线索都指向银河系最神秘的区域。在那里，隐藏着古代文明留下的终极秘密。你准备好揭开这一切了吗？'
+        backgroundStory:
+          '所有的线索都指向银河系最神秘的区域。在那里，隐藏着古代文明留下的终极秘密。你准备好揭开这一切了吗？'
       }
     },
     quests: {

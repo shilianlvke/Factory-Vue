@@ -28,7 +28,10 @@ const modsDir = join(root, 'mods')
 const content = loadServerContent({ contentDir: modsDir })
 setActiveContent(content.index)
 const packages = readPluginDirectoryPackages(modsDir)
-assert.ok(packages.some(pkg => pkg.manifest.id === 'example-arc-furnace'), '示例插件未被发现')
+assert.ok(
+  packages.some(pkg => pkg.manifest.id === 'example-arc-furnace'),
+  '示例插件未被发现'
+)
 
 const supervisor = await PluginSupervisor.create(packages, {
   content: content.index,
@@ -44,14 +47,27 @@ assert.ok(initialDiagnostics[0]?.commands.includes('example-arc-furnace:purge'))
 assert.ok(initialDiagnostics[0]?.panels.includes('example-arc-furnace:arcPanel'))
 assert.ok(initialDiagnostics[0]?.panels.includes('example-arc-furnace:arcIframe'))
 const behaviorPanels = supervisor.panelsForBehavior('example-arc-furnace:arcSmelter')
-assert.ok(behaviorPanels.some(panel => panel.iframe?.html.includes('postMessage')), 'iframe 面板应加载 sandbox HTML')
-assert.ok(behaviorPanels.some(panel => panel.elements?.some(element => element.type === 'button')), '声明式面板应保留按钮')
+assert.ok(
+  behaviorPanels.some(panel => panel.iframe?.html.includes('postMessage')),
+  'iframe 面板应加载 sandbox HTML'
+)
+assert.ok(
+  behaviorPanels.some(panel => panel.elements?.some(element => element.type === 'button')),
+  '声明式面板应保留按钮'
+)
 
 // 同一插件包两次装配必须得到相同 simHash
-const second = await PluginSupervisor.create(readPluginDirectoryPackages(modsDir), { content: content.index, gameVersion: '2.0.0', source: 'node-smoke' })
+const second = await PluginSupervisor.create(readPluginDirectoryPackages(modsDir), {
+  content: content.index,
+  gameVersion: '2.0.0',
+  source: 'node-smoke'
+})
 assert.equal(second.simHash, supervisor.simHash, 'simHash 必须可复现')
 assert.equal(second.uiHash, supervisor.uiHash, 'uiHash 必须可复现')
-assert.equal(hashBytes(new Uint8Array(readPluginDirectory(join(modsDir, 'example-arc-furnace'))!.wasm!)), initialDiagnostics[0]?.codeHash)
+assert.equal(
+  hashBytes(new Uint8Array(readPluginDirectory(join(modsDir, 'example-arc-furnace'))!.wasm!)),
+  initialDiagnostics[0]?.codeHash
+)
 
 // 同一 WASM 只改变 manifest 能力：能力会改变宿主绑定行为，必须改变 simHash。
 const noInventory = packages.map(pkg =>
@@ -65,7 +81,11 @@ const noInventory = packages.map(pkg =>
       }
     : pkg
 )
-const noInventorySupervisor = await PluginSupervisor.create(noInventory, { content: content.index, gameVersion: '2.0.0', source: 'node-smoke' })
+const noInventorySupervisor = await PluginSupervisor.create(noInventory, {
+  content: content.index,
+  gameVersion: '2.0.0',
+  source: 'node-smoke'
+})
 assert.notEqual(noInventorySupervisor.simHash, supervisor.simHash, '能力差异必须进入 simHash')
 
 // 同一 WASM 只改变 UI 面板内容：必须改变 uiHash，且不能改变 simHash。
@@ -76,7 +96,11 @@ const uiVariant = packages.map(pkg => {
   if (panel) panels['ui/panel.json'] = { ...panel, title: '电弧熔炉状态（改）' }
   return { ...pkg, panels }
 })
-const uiVariantSupervisor = await PluginSupervisor.create(uiVariant, { content: content.index, gameVersion: '2.0.0', source: 'node-smoke' })
+const uiVariantSupervisor = await PluginSupervisor.create(uiVariant, {
+  content: content.index,
+  gameVersion: '2.0.0',
+  source: 'node-smoke'
+})
 assert.equal(uiVariantSupervisor.simHash, supervisor.simHash, 'UI 变化不应影响 simHash')
 assert.notEqual(uiVariantSupervisor.uiHash, supervisor.uiHash, 'UI 内容必须进入 uiHash')
 
@@ -94,7 +118,11 @@ const brokenUi = packages.map(pkg => {
     }
   }
 })
-const brokenUiSupervisor = await PluginSupervisor.create(brokenUi, { content: content.index, gameVersion: '2.0.0', source: 'node-smoke' })
+const brokenUiSupervisor = await PluginSupervisor.create(brokenUi, {
+  content: content.index,
+  gameVersion: '2.0.0',
+  source: 'node-smoke'
+})
 const brokenRuntime = brokenUiSupervisor.diagnostics().find(item => item.pluginId === 'example-arc-furnace')
 assert.equal(brokenRuntime?.status, 'error')
 assert.equal(brokenUiSupervisor.panelsForBehavior('example-arc-furnace:arcSmelter').length, 0, '失败插件不应留下面板')
@@ -114,7 +142,11 @@ assert.match(overBudgetRuntime?.error ?? '', /总时间预算|总耗时预算|�
 
 // allowlist 必须在内容装配阶段排除插件内容，而不是只过滤插件代码。
 const filteredContent = loadServerContent({ contentDir: modsDir, excludePackIds: ['example-arc-furnace'] })
-assert.equal(Boolean(filteredContent.index.buildingMap['example-arc-furnace:arcFurnace']), false, 'allowlist 排除后不应保留插件建筑')
+assert.equal(
+  Boolean(filteredContent.index.buildingMap['example-arc-furnace:arcFurnace']),
+  false,
+  'allowlist 排除后不应保留插件建筑'
+)
 assert.notEqual(filteredContent.index.hash, content.index.hash, '排除插件内容后内容 hash 必须变化')
 
 // 排除目录必须在读取 pack.json 前生效：被排除插件的坏包不能阻断服务端启动。
@@ -123,7 +155,11 @@ try {
   mkdirSync(join(skippedTemp, 'broken-pack'))
   writeFileSync(join(skippedTemp, 'broken-pack', 'pack.json'), '{ this is not json')
   const skipped = loadServerContent({ contentDir: skippedTemp, excludeDirs: ['broken-pack'] })
-  assert.equal(skipped.packs.some(pack => pack.id === 'broken-pack'), false, '被排除目录不应被读取')
+  assert.equal(
+    skipped.packs.some(pack => pack.id === 'broken-pack'),
+    false,
+    '被排除目录不应被读取'
+  )
 } finally {
   rmSync(skippedTemp, { recursive: true, force: true })
 }
@@ -148,7 +184,11 @@ function makeProductionState(): { state: PlanetFactory; arc: BuildingInstance } 
   // 足够白天的光电，保证 120 kW 槽位有电。
   for (let i = 0; i < 6; i += 1) addBuilding(state, `solar-${i}`, 'solarArray', i * 2, 0)
   const arc = addBuilding(state, 'arc-1', 'example-arc-furnace:arcFurnace', 10, 10)
-  arc.slots = Array.from({ length: 3 }, () => ({ recipeId: 'example-arc-furnace:arcSmeltOre', progress: 0, status: 'idle' }))
+  arc.slots = Array.from({ length: 3 }, () => ({
+    recipeId: 'example-arc-furnace:arcSmeltOre',
+    progress: 0,
+    status: 'idle'
+  }))
   state.stock.ironOre = 100
   state.stock.ironPlate = 0
   ;(state.stock as Record<string, number>)['example-arc-furnace:arcSlag'] = 0
@@ -166,7 +206,10 @@ const first = makeProductionState()
 let report = tickFactory(first.state, ctx, 1)
 for (let i = 0; i < 30; i += 1) report = tickFactory(first.state, ctx, 1)
 assert.ok((first.state.stock.ironPlate ?? 0) >= 2, `电弧熔炉应生产铁板，实际 ${first.state.stock.ironPlate}`)
-assert.ok(((first.state.stock as Record<string, number>)['example-arc-furnace:arcSlag'] ?? 0) >= 1, '电弧熔炉应排出炉渣')
+assert.ok(
+  ((first.state.stock as Record<string, number>)['example-arc-furnace:arcSlag'] ?? 0) >= 1,
+  '电弧熔炉应排出炉渣'
+)
 assert.ok(report.powerRatio > 0, '电力满足率应大于 0')
 const snapshot = supervisor.uiSnapshot('example-arc-furnace', first.arc.id)
 assert.ok(typeof snapshot.temperature === 'number' && (snapshot.temperature as number) > 0.2, '炉温快照应升温')
@@ -175,7 +218,9 @@ assert.ok((snapshot.slag as number) >= 1, 'UI 应显示炉渣库存')
 
 // 命令：泄压降低炉温
 const beforePurge = supervisor.uiSnapshot('example-arc-furnace', first.arc.id).temperature as number
-const command = supervisor.runCommand(first.state, 'example-arc-furnace', 'example-arc-furnace:purge', { buildingId: first.arc.id })
+const command = supervisor.runCommand(first.state, 'example-arc-furnace', 'example-arc-furnace:purge', {
+  buildingId: first.arc.id
+})
 assert.equal(command.ok, true)
 const afterPurge = supervisor.uiSnapshot('example-arc-furnace', first.arc.id).temperature as number
 assert.ok(afterPurge < beforePurge, `泄压应降低炉温：${beforePurge} → ${afterPurge}`)
@@ -184,7 +229,11 @@ assert.ok(afterPurge < beforePurge, `泄压应降低炉温：${beforePurge} → 
 supervisor.captureState(first.state)
 const envelope = first.state.pluginData?.['example-arc-furnace']
 assert.ok(envelope?.data && envelope.codeHash, '插件状态应写入 pluginData')
-const restored = await PluginSupervisor.create(readPluginDirectoryPackages(modsDir), { content: content.index, gameVersion: '2.0.0', source: 'node-smoke' })
+const restored = await PluginSupervisor.create(readPluginDirectoryPackages(modsDir), {
+  content: content.index,
+  gameVersion: '2.0.0',
+  source: 'node-smoke'
+})
 setActivePlugins(restored)
 const orphaned = restored.restoreState(first.state)
 assert.deepEqual(orphaned, [])
@@ -220,7 +269,11 @@ for (let i = 0; i < 600; i += 1) tickFactory(limitedState.state, ctx, 1)
 const limitedRuntime = limitedInventory.diagnostics().find(item => item.pluginId === 'example-arc-furnace')
 assert.equal(limitedRuntime?.status, 'error', '超过库存写入上限应禁用插件')
 assert.match(limitedRuntime?.error ?? '', /库存写入/)
-assert.equal((limitedState.state.stock as Record<string, number>)['example-arc-furnace:arcSlag'] ?? 0, 0, '失败插件的库存写入必须回滚')
+assert.equal(
+  (limitedState.state.stock as Record<string, number>)['example-arc-furnace:arcSlag'] ?? 0,
+  0,
+  '失败插件的库存写入必须回滚'
+)
 setActivePlugins(restored)
 
 // 坏插件隔离：API 版本不兼容的包不能拖垮已加载插件
@@ -235,58 +288,73 @@ const bad: LoadedPluginPackage = {
   },
   source: 'file'
 }
-const isolated = await PluginSupervisor.create([...readPluginDirectoryPackages(modsDir), bad], { content: content.index, gameVersion: '2.0.0' })
+const isolated = await PluginSupervisor.create([...readPluginDirectoryPackages(modsDir), bad], {
+  content: content.index,
+  gameVersion: '2.0.0'
+})
 assert.ok(isolated.diagnostics().some(item => item.pluginId === 'bad-plugin' && item.status === 'error'))
 assert.equal(isolated.diagnostics().find(item => item.pluginId === 'example-arc-furnace')?.status, 'loaded')
 
 // 初始内存预检：必须在 instantiate 前拒绝 4 GiB 初始内存，而不是先分配再检查。
 const hugeMemoryWasm = Uint8Array.from([0, 97, 115, 109, 1, 0, 0, 0, 5, 5, 1, 0, 128, 128, 4])
 await assert.rejects(
-  () => instantiateWasmPlugin(hugeMemoryWasm.buffer, {
-    pluginId: 'huge-memory',
-    bindings: {
-      log: () => undefined,
-      getState: () => undefined,
-      setState: () => undefined,
-      inventoryGet: () => 0,
-      inventoryAdd: () => undefined,
-      inventoryRemove: () => false,
-      rngU32: () => 0,
-      emit: () => undefined
-    }
-  }),
+  () =>
+    instantiateWasmPlugin(hugeMemoryWasm.buffer, {
+      pluginId: 'huge-memory',
+      bindings: {
+        log: () => undefined,
+        getState: () => undefined,
+        setState: () => undefined,
+        inventoryGet: () => 0,
+        inventoryAdd: () => undefined,
+        inventoryRemove: () => false,
+        rngU32: () => 0,
+        emit: () => undefined
+      }
+    }),
   /初始内存超过上限/
 )
 
 // 声明最大内存同样必须在实例化前拒绝，避免初始内存很小但允许后续长到 4 GiB。
 const hugeMaxMemoryWasm = Uint8Array.from([0, 97, 115, 109, 1, 0, 0, 0, 5, 6, 1, 1, 1, 128, 128, 4])
 await assert.rejects(
-  () => instantiateWasmPlugin(hugeMaxMemoryWasm.buffer, {
-    pluginId: 'huge-max-memory',
-    bindings: {
-      log: () => undefined,
-      getState: () => undefined,
-      setState: () => undefined,
-      inventoryGet: () => 0,
-      inventoryAdd: () => undefined,
-      inventoryRemove: () => false,
-      rngU32: () => 0,
-      emit: () => undefined
-    }
-  }),
+  () =>
+    instantiateWasmPlugin(hugeMaxMemoryWasm.buffer, {
+      pluginId: 'huge-max-memory',
+      bindings: {
+        log: () => undefined,
+        getState: () => undefined,
+        setState: () => undefined,
+        inventoryGet: () => 0,
+        inventoryAdd: () => undefined,
+        inventoryRemove: () => false,
+        rngU32: () => 0,
+        emit: () => undefined
+      }
+    }),
   /声明最大内存超过上限/
 )
 
 // 路径穿越：manifest.entry 指向包外必须抛错
 const temp = mkdtempSync(join(tmpdir(), 'factory-plugin-'))
 try {
-  writeFileSync(join(temp, 'manifest.json'), JSON.stringify({
-    id: 'escape', name: 'Escape', version: '1.0.0', apiVersion: 1, side: 'simulation',
-    capabilities: ['sim:building'], entry: '../evil.wasm'
-  }))
+  writeFileSync(
+    join(temp, 'manifest.json'),
+    JSON.stringify({
+      id: 'escape',
+      name: 'Escape',
+      version: '1.0.0',
+      apiVersion: 1,
+      side: 'simulation',
+      capabilities: ['sim:building'],
+      entry: '../evil.wasm'
+    })
+  )
   assert.throws(() => readPluginDirectory(temp), /路径越界/)
 } finally {
   rmSync(temp, { recursive: true, force: true })
 }
 
-console.log('[plugin-smoke] 通过：注册、生产、副产物、命令、UI、存档、simHash/uiHash、资源预算、失败清理、库存回滚、allowlist 内容隔离、路径穿越')
+console.log(
+  '[plugin-smoke] 通过：注册、生产、副产物、命令、UI、存档、simHash/uiHash、资源预算、失败清理、库存回滚、allowlist 内容隔离、路径穿越'
+)

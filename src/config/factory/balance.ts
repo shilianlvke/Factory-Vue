@@ -130,9 +130,30 @@ export interface OrePresetDef {
 }
 
 export const ORE_PRESETS: Record<OrePreset, OrePresetDef> = {
-  poor: { id: 'poor', name: '贫穷', homeReserve: 25000000, outpostReserve: 80000000, wreckMultiplier: 2.0, rareOffset: 0.7 },
-  standard: { id: 'standard', name: '标准', homeReserve: 60000000, outpostReserve: 160000000, wreckMultiplier: 1.0, rareOffset: 1.0 },
-  rich: { id: 'rich', name: '富饶', homeReserve: 150000000, outpostReserve: 400000000, wreckMultiplier: 0.5, rareOffset: 1.4 }
+  poor: {
+    id: 'poor',
+    name: '贫穷',
+    homeReserve: 25000000,
+    outpostReserve: 80000000,
+    wreckMultiplier: 2.0,
+    rareOffset: 0.7
+  },
+  standard: {
+    id: 'standard',
+    name: '标准',
+    homeReserve: 60000000,
+    outpostReserve: 160000000,
+    wreckMultiplier: 1.0,
+    rareOffset: 1.0
+  },
+  rich: {
+    id: 'rich',
+    name: '富饶',
+    homeReserve: 150000000,
+    outpostReserve: 400000000,
+    wreckMultiplier: 0.5,
+    rareOffset: 1.4
+  }
 }
 
 /** 初始赠予 */

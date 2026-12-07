@@ -17,7 +17,13 @@ import {
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
-const UI_SLOTS = new Set<PluginUiSlot>(['factory.sidebar', 'building.inspector', 'tool.panel', 'overlay', 'settings.section'])
+const UI_SLOTS = new Set<PluginUiSlot>([
+  'factory.sidebar',
+  'building.inspector',
+  'tool.panel',
+  'overlay',
+  'settings.section'
+])
 export const CAPABILITY_SET = new Set<string>(PLUGIN_CAPABILITIES)
 const MAX_PANEL_KV_ITEMS = 64
 const MAX_PANEL_TEXT = 2048
@@ -36,34 +42,45 @@ const validatePanelElements = (pluginId: string, panel: PluginUiPanel, elements:
       continue
     }
     if (type === 'status') {
-      if (textLength(element.label) > 256 || textLength(element.value) > MAX_PANEL_TEXT) return `UI 面板 ${panel.id} 的状态文本过长`
+      if (textLength(element.label) > 256 || textLength(element.value) > MAX_PANEL_TEXT)
+        return `UI 面板 ${panel.id} 的状态文本过长`
       continue
     }
     if (type === 'progress') {
-      if (textLength(element.label) > 256 || textLength(element.value) > MAX_PANEL_TEXT) return `UI 面板 ${panel.id} 的进度文本过长`
-      if (element.max !== undefined && (typeof element.max !== 'number' || !Number.isFinite(element.max) || element.max < 0)) return `UI 面板 ${panel.id} 的进度上限非法`
+      if (textLength(element.label) > 256 || textLength(element.value) > MAX_PANEL_TEXT)
+        return `UI 面板 ${panel.id} 的进度文本过长`
+      if (
+        element.max !== undefined &&
+        (typeof element.max !== 'number' || !Number.isFinite(element.max) || element.max < 0)
+      )
+        return `UI 面板 ${panel.id} 的进度上限非法`
       if (element.unit !== undefined && textLength(element.unit) > 32) return `UI 面板 ${panel.id} 的进度单位过长`
       continue
     }
     if (type === 'kv') {
       const items = element.items
-      if (!Array.isArray(items) || items.length > MAX_PANEL_KV_ITEMS) return `UI 面板 ${panel.id} 的 kv 项过多或不是数组`
+      if (!Array.isArray(items) || items.length > MAX_PANEL_KV_ITEMS)
+        return `UI 面板 ${panel.id} 的 kv 项过多或不是数组`
       for (const item of items) {
         if (!item || typeof item !== 'object') return `UI 面板 ${panel.id} 的 kv 项非法`
         const entry = item as Record<string, unknown>
-        if (textLength(entry.label) > 256 || textLength(entry.value) > MAX_PANEL_TEXT) return `UI 面板 ${panel.id} 的 kv 文本过长`
+        if (textLength(entry.label) > 256 || textLength(entry.value) > MAX_PANEL_TEXT)
+          return `UI 面板 ${panel.id} 的 kv 文本过长`
       }
       continue
     }
     if (type === 'button') {
       if (textLength(element.label) > 256) return `UI 面板 ${panel.id} 的按钮文本过长`
-      if (typeof element.command !== 'string' || textLength(element.command) > 256) return `UI 面板 ${panel.id} 的按钮命令非法`
+      if (typeof element.command !== 'string' || textLength(element.command) > 256)
+        return `UI 面板 ${panel.id} 的按钮命令非法`
       if (element.args !== undefined) {
-        if (!element.args || typeof element.args !== 'object' || Array.isArray(element.args)) return `UI 面板 ${panel.id} 的按钮参数非法`
+        if (!element.args || typeof element.args !== 'object' || Array.isArray(element.args))
+          return `UI 面板 ${panel.id} 的按钮参数非法`
         const argsBytes = new TextEncoder().encode(JSON.stringify(element.args)).byteLength
         if (argsBytes > MAX_PANEL_BUTTON_ARGS_BYTES) return `UI 面板 ${panel.id} 的按钮参数过大`
       }
-      if (element.variant !== undefined && !['default', 'outline', 'danger'].includes(String(element.variant))) return `UI 面板 ${panel.id} 的按钮样式非法`
+      if (element.variant !== undefined && !['default', 'outline', 'danger'].includes(String(element.variant)))
+        return `UI 面板 ${panel.id} 的按钮样式非法`
       continue
     }
     return `UI 面板 ${panel.id} 的元素类型非法：${String(type)}`
@@ -76,7 +93,8 @@ export function manifestError(manifest: PluginManifest): string | undefined {
   if (!ID_PATTERN.test(manifest.id)) return `插件 id 非法：${manifest.id}`
   if (manifest.id === 'core') return '插件不能占用 core 命名空间'
   if (!VERSION_PATTERN.test(manifest.version)) return `插件版本不是语义化版本：${manifest.version}`
-  if (manifest.apiVersion !== PLUGIN_API_VERSION) return `API 版本不兼容：${manifest.apiVersion}，需要 ${PLUGIN_API_VERSION}`
+  if (manifest.apiVersion !== PLUGIN_API_VERSION)
+    return `API 版本不兼容：${manifest.apiVersion}，需要 ${PLUGIN_API_VERSION}`
   if (!['simulation', 'client', 'both'].includes(manifest.side)) return `插件 side 非法：${String(manifest.side)}`
   for (const capability of manifest.capabilities ?? []) {
     if (!CAPABILITY_SET.has(capability)) return `未知能力：${String(capability)}`
@@ -87,10 +105,15 @@ export function manifestError(manifest: PluginManifest): string | undefined {
   }
   if (manifest.publisher) {
     if (!ID_PATTERN.test(manifest.publisher.id)) return `发布者 id 非法：${manifest.publisher.id}`
-    if (typeof manifest.publisher.keyId !== 'string' || manifest.publisher.keyId.length === 0 || manifest.publisher.keyId.length > 128) {
+    if (
+      typeof manifest.publisher.keyId !== 'string' ||
+      manifest.publisher.keyId.length === 0 ||
+      manifest.publisher.keyId.length > 128
+    ) {
       return '发布者 keyId 非法'
     }
-    if (manifest.publisher.publicKey !== undefined && typeof manifest.publisher.publicKey !== 'string') return '发布者公钥格式非法'
+    if (manifest.publisher.publicKey !== undefined && typeof manifest.publisher.publicKey !== 'string')
+      return '发布者公钥格式非法'
   }
   if (manifest.signature) {
     if (manifest.signature.algorithm !== 'ed25519') return `签名算法不支持：${String(manifest.signature.algorithm)}`
@@ -98,20 +121,26 @@ export function manifestError(manifest: PluginManifest): string | undefined {
     if (typeof manifest.signature.value !== 'string' || manifest.signature.value.length === 0) return '签名值非法'
   }
   // 接受新 SHA-256（64 位）与迁移期旧 64 位哈希（16 位）
-  if (manifest.codeHash !== undefined && !/^(?:[0-9a-f]{16}|[0-9a-f]{64})$/.test(manifest.codeHash)) return 'manifest codeHash 格式非法'
-  if (manifest.contentHash !== undefined && !/^(?:[0-9a-f]{16}|[0-9a-f]{64})$/.test(manifest.contentHash)) return 'manifest contentHash 格式非法'
+  if (manifest.codeHash !== undefined && !/^(?:[0-9a-f]{16}|[0-9a-f]{64})$/.test(manifest.codeHash))
+    return 'manifest codeHash 格式非法'
+  if (manifest.contentHash !== undefined && !/^(?:[0-9a-f]{16}|[0-9a-f]{64})$/.test(manifest.contentHash))
+    return 'manifest contentHash 格式非法'
   return undefined
 }
 
 export function panelError(pluginId: string, panel: PluginUiPanel): string | undefined {
   if (!panel.id.startsWith(`${pluginId}:`)) return `UI 面板 id 必须命名空间化：${panel.id}`
   if (!UI_SLOTS.has(panel.slot)) return `UI 面板 slot 非法：${panel.slot}`
-  if (typeof panel.title !== 'string' || panel.title.length === 0 || panel.title.length > 256) return `UI 面板 ${panel.id} 的标题非法`
-  if (panel.description !== undefined && textLength(panel.description) > MAX_PANEL_TEXT) return `UI 面板 ${panel.id} 的描述过长`
+  if (typeof panel.title !== 'string' || panel.title.length === 0 || panel.title.length > 256)
+    return `UI 面板 ${panel.id} 的标题非法`
+  if (panel.description !== undefined && textLength(panel.description) > MAX_PANEL_TEXT)
+    return `UI 面板 ${panel.id} 的描述过长`
   if (panel.iframe) {
     if (panel.elements) return `UI 面板 ${panel.id} 不能同时声明 elements 和 iframe`
-    if (typeof panel.iframe.html !== 'string' || panel.iframe.html.trim().length === 0) return `UI 面板 ${panel.id} 的 iframe HTML 为空`
-    if (new TextEncoder().encode(panel.iframe.html).byteLength > MAX_PLUGIN_UI_BYTES) return `UI 面板 ${panel.id} 的 iframe HTML 超过上限`
+    if (typeof panel.iframe.html !== 'string' || panel.iframe.html.trim().length === 0)
+      return `UI 面板 ${panel.id} 的 iframe HTML 为空`
+    if (new TextEncoder().encode(panel.iframe.html).byteLength > MAX_PLUGIN_UI_BYTES)
+      return `UI 面板 ${panel.id} 的 iframe HTML 超过上限`
     return undefined
   }
   if (!Array.isArray(panel.elements)) return `UI 面板 ${panel.id} 缺少 elements`

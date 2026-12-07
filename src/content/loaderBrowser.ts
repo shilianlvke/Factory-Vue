@@ -228,7 +228,11 @@ export function parseContentPackZip(file: File): Promise<ParsedContentPackZip> {
     }
     for (const rel of manifest.locales ?? []) {
       const path = root ? `${root}/${rel}` : rel
-      const locale = rel.split('/').pop()?.replace(/\.json$/i, '') ?? 'zh-CN'
+      const locale =
+        rel
+          .split('/')
+          .pop()
+          ?.replace(/\.json$/i, '') ?? 'zh-CN'
       bundle.locales![locale] = JSON.parse(readText(path))
     }
     const assetBlobs: Record<string, Blob> = {}
@@ -288,7 +292,13 @@ export async function installPackFromFile(file: File, reservedPackIds: string[] 
     if (reservedPackIds.includes(bundle.manifest.id)) {
       return {
         ok: false,
-        issues: [{ level: 'error', code: 'PACK_BUILTIN_ID', message: `内容包 ${bundle.manifest.id} 是内置包，不能覆盖或重复安装` }]
+        issues: [
+          {
+            level: 'error',
+            code: 'PACK_BUILTIN_ID',
+            message: `内容包 ${bundle.manifest.id} 是内置包，不能覆盖或重复安装`
+          }
+        ]
       }
     }
     // 同 id 再次导入视为更新：先移除旧副本，避免组装时重复 ID
@@ -296,10 +306,7 @@ export async function installPackFromFile(file: File, reservedPackIds: string[] 
     const enabledBundles = others.map(pack => mergeAssets(pack.bundle, pack.assetBlobs ?? {}))
     const validation = validateContentBundle(
       bundle,
-      [
-        'core',
-        ...enabledBundles.map(pack => ({ id: pack.manifest.id, version: pack.manifest.version }))
-      ],
+      ['core', ...enabledBundles.map(pack => ({ id: pack.manifest.id, version: pack.manifest.version }))],
       { allowExternalBehaviors: true }
     )
     if (!validation.ok) return { ok: false, issues: validation.issues }
@@ -309,7 +316,13 @@ export async function installPackFromFile(file: File, reservedPackIds: string[] 
     } catch (error) {
       return {
         ok: false,
-        issues: [{ level: 'error', code: 'PACK_ASSEMBLY_FAILED', message: error instanceof Error ? error.message : String(error) }]
+        issues: [
+          {
+            level: 'error',
+            code: 'PACK_ASSEMBLY_FAILED',
+            message: error instanceof Error ? error.message : String(error)
+          }
+        ]
       }
     }
 
@@ -328,7 +341,9 @@ export async function installPackFromFile(file: File, reservedPackIds: string[] 
   } catch (error) {
     return {
       ok: false,
-      issues: [{ level: 'error', code: 'PACK_IMPORT_FAILED', message: error instanceof Error ? error.message : String(error) }]
+      issues: [
+        { level: 'error', code: 'PACK_IMPORT_FAILED', message: error instanceof Error ? error.message : String(error) }
+      ]
     }
   }
 }
@@ -337,9 +352,7 @@ export async function installPackFromFile(file: File, reservedPackIds: string[] 
 export async function bootstrapBrowserContent(extraBundles: ContentPackBundle[] = []): Promise<ContentIndex> {
   try {
     const packs = await listInstalledPacks()
-    const bundles = packs
-      .filter(pack => pack.enabled)
-      .map(pack => mergeAssets(pack.bundle, pack.assetBlobs ?? {}))
+    const bundles = packs.filter(pack => pack.enabled).map(pack => mergeAssets(pack.bundle, pack.assetBlobs ?? {}))
     return createContentIndex([...bundles, ...extraBundles], { allowExternalBehaviors: true })
   } catch (error) {
     console.error('[content] 内容包装配失败，回退 core', error)

@@ -6,13 +6,7 @@ import type { WasmPluginInstance } from './wasmHost'
 import type { PluginSandbox } from './sandbox/client'
 import type { SandboxEventBatch, SandboxJournalEntry } from './sandbox/protocol'
 import type { PluginUiTrustState } from './trust'
-import type {
-  LoadedPluginPackage,
-  PluginCapability,
-  PluginDiagnostic,
-  PluginManifest,
-  PluginUiPanel
-} from './schema'
+import type { LoadedPluginPackage, PluginCapability, PluginDiagnostic, PluginManifest, PluginUiPanel } from './schema'
 
 /** 监督器当前 tick 的共享状态；绑定、状态存档与模拟循环共用同一份引用。 */
 export interface PluginSimulationState {

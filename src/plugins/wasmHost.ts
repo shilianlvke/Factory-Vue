@@ -4,7 +4,13 @@
  * 只暴露 ABI 白名单里的 host imports，不提供 WASI、网络、文件或 DOM。
  * 同一份实现被浏览器与 Node 复用，保证两端调用结果一致。
  */
-import { DEFAULT_PLUGIN_LIMITS, MAX_PLUGIN_STATE_BYTES, MAX_PLUGIN_UI_BYTES, MAX_PLUGIN_WASM_BYTES, type PluginHostLimits } from './schema'
+import {
+  DEFAULT_PLUGIN_LIMITS,
+  MAX_PLUGIN_STATE_BYTES,
+  MAX_PLUGIN_UI_BYTES,
+  MAX_PLUGIN_WASM_BYTES,
+  type PluginHostLimits
+} from './schema'
 
 const HOST_IMPORTS = new Set([
   'host_log',
@@ -285,7 +291,10 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string)
   })
 }
 
-export async function instantiateWasmPlugin(bytes: ArrayBuffer, options: InstantiateOptions): Promise<WasmPluginInstance> {
+export async function instantiateWasmPlugin(
+  bytes: ArrayBuffer,
+  options: InstantiateOptions
+): Promise<WasmPluginInstance> {
   const limits = { ...DEFAULT_PLUGIN_LIMITS, ...(options.limits ?? {}) }
   if (bytes.byteLength > MAX_PLUGIN_WASM_BYTES) throw new Error('WASM 文件过大')
   assertInitialMemoryWithinLimit(new Uint8Array(bytes), limits.maxMemoryBytes)
@@ -339,7 +348,9 @@ export async function instantiateWasmPlugin(bytes: ArrayBuffer, options: Instant
       },
       host_inventory_remove: (itemPtr: number, itemLen: number, amount: number): number => {
         if (!memory) return 0
-        return options.bindings.inventoryRemove(decoder.decode(new Uint8Array(memory.buffer, itemPtr, itemLen)), amount) ? 1 : 0
+        return options.bindings.inventoryRemove(decoder.decode(new Uint8Array(memory.buffer, itemPtr, itemLen)), amount)
+          ? 1
+          : 0
       },
       host_rng_u32: (): number => options.bindings.rngU32() >>> 0,
       host_emit: (eventPtr: number, eventLen: number): void => {
@@ -349,7 +360,11 @@ export async function instantiateWasmPlugin(bytes: ArrayBuffer, options: Instant
     }
   }
 
-  const instance = await withTimeout(WebAssembly.instantiate(module, importsObject), limits.loadTimeoutMs, 'WASM 实例化超时')
+  const instance = await withTimeout(
+    WebAssembly.instantiate(module, importsObject),
+    limits.loadTimeoutMs,
+    'WASM 实例化超时'
+  )
   memory = requireMemory(instance.exports)
   return new WasmPluginInstance(options.pluginId, module, instance, limits, logBudget)
 }

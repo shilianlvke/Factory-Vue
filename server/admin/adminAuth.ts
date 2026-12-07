@@ -151,7 +151,11 @@ export class AdminAuth {
    * @param address 限流桶键：必须是 TCP 连接地址，不能使用可伪造的 X-Forwarded-For。
    * @param totpCode 启用 TOTP 时必填。
    */
-  login(password: string, address: string, totpCode?: string): { ok: true; session: AdminSession } | { ok: false; error: string } {
+  login(
+    password: string,
+    address: string,
+    totpCode?: string
+  ): { ok: true; session: AdminSession } | { ok: false; error: string } {
     const now = Date.now()
     if (this.tooManyAttempts(address, now)) return { ok: false, error: 'too_many_attempts' }
     if (!this.credential) return { ok: false, error: 'not_initialized' }

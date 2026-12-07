@@ -19,13 +19,7 @@ import type { OnlineConfig } from '../config'
 import type { AdminDomainService } from './adminDomain'
 import { appendAudit, readAudit } from '../audit'
 import { readModDirectoryEntries } from '../modCatalog'
-import {
-  backupPlayerShard,
-  listPlayerBackups,
-  playerShardInfo,
-  readPlayerBackup,
-  removePlayerShard
-} from '../persist'
+import { backupPlayerShard, listPlayerBackups, playerShardInfo, readPlayerBackup, removePlayerShard } from '../persist'
 import { AdminAuth, ADMIN_COOKIE } from './adminAuth'
 import { ADMIN_HTML } from './adminUi'
 
@@ -221,7 +215,12 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         json(res, 200, { authenticated: false, totpEnabled: auth.totpEnabled })
         return
       }
-      json(res, 200, { authenticated: true, csrf: session.csrf, expiresAt: session.expiresAt, totpEnabled: auth.totpEnabled })
+      json(res, 200, {
+        authenticated: true,
+        csrf: session.csrf,
+        expiresAt: session.expiresAt,
+        totpEnabled: auth.totpEnabled
+      })
       return
     }
 
@@ -327,13 +326,14 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
         return
       }
-      const patch = body && typeof body === 'object' && !Array.isArray(body)
-        ? (body as { config?: unknown }).config ?? body
-        : {}
+      const patch =
+        body && typeof body === 'object' && !Array.isArray(body) ? ((body as { config?: unknown }).config ?? body) : {}
       const change = context.config.update(patch as Partial<OnlineConfig>)
       appendAudit(options.dataDir, `admin:${address}`, {
         type: 'admin.config',
-        detail: change.changed.join(',') + (change.restartRequired.length ? `；需重启：${change.restartRequired.join(',')}` : '')
+        detail:
+          change.changed.join(',') +
+          (change.restartRequired.length ? `；需重启：${change.restartRequired.join(',')}` : '')
       })
       json(res, 200, {
         ok: true,
@@ -408,7 +408,11 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         res.setHeader('Content-Disposition', `attachment; filename="${playerId.replace(/[^a-zA-Z0-9._-]/g, '_')}.json"`)
         res.setHeader('Cache-Control', 'no-store')
         res.end(payload)
-        appendAudit(options.dataDir, `admin:${address}`, { type: 'admin.save_download', accountId: playerId, accountName: player.name })
+        appendAudit(options.dataDir, `admin:${address}`, {
+          type: 'admin.save_download',
+          accountId: playerId,
+          accountName: player.name
+        })
         return
       }
 
@@ -423,7 +427,12 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           json(res, 400, { ok: false, error: 'backup_failed' })
           return
         }
-        appendAudit(options.dataDir, `admin:${address}`, { type: 'admin.save_backup', accountId: playerId, accountName: player.name, detail: meta.id })
+        appendAudit(options.dataDir, `admin:${address}`, {
+          type: 'admin.save_backup',
+          accountId: playerId,
+          accountName: player.name,
+          detail: meta.id
+        })
         json(res, 200, { ok: true, backup: meta })
         return
       }
@@ -553,9 +562,12 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           ...account,
           duplicateName: duplicateCount > 1,
           duplicateCount,
-          duplicateIds: duplicateCount > 1
-            ? listed.filter(item => item.id !== account.id && nameKey(item.name) === nameKey(account.name)).map(item => item.id)
-            : [],
+          duplicateIds:
+            duplicateCount > 1
+              ? listed
+                  .filter(item => item.id !== account.id && nameKey(item.name) === nameKey(account.name))
+                  .map(item => item.id)
+              : [],
           player: player
             ? {
                 online: context.domain.isOnline(account.id),

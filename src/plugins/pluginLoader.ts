@@ -164,13 +164,10 @@ export const loadPluginPackage = async (host: PluginLoadHost, pkg: LoadedPluginP
       manifest.contentHash === runtime.legacyContentHash
     if (!manifestCodeOk) throw new Error('manifest codeHash 与包内代码不一致')
     if (!manifestContentOk) throw new Error('manifest contentHash 与包内容不一致')
-    const trust = await verifyPluginTrust(
-      manifest,
-      runtime.codeHash,
-      runtime.contentHash,
-      host.trustPolicy,
-      { codeHash: runtime.legacyCodeHash, contentHash: runtime.legacyContentHash }
-    )
+    const trust = await verifyPluginTrust(manifest, runtime.codeHash, runtime.contentHash, host.trustPolicy, {
+      codeHash: runtime.legacyCodeHash,
+      contentHash: runtime.legacyContentHash
+    })
     runtime.trust = trust.trust
     diagnostic.trust = trust.trust
     diagnostic.publisher = manifest.publisher?.id

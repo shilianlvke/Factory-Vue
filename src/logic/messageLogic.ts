@@ -51,11 +51,7 @@ export const deleteMessage = (player: Player, collection: MessageCollection, id:
 }
 
 /** 标记通知为已读；省略 id 时标记集合内全部 */
-export const markMessagesRead = (
-  player: Player,
-  collections: readonly MessageCollection[],
-  id?: string
-): void => {
+export const markMessagesRead = (player: Player, collections: readonly MessageCollection[], id?: string): void => {
   for (const collection of collections) {
     const messages = getMessages(player, collection)
     if (!messages) continue

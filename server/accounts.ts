@@ -150,7 +150,10 @@ export const sanitizeDeviceLabel = (value?: string): string => {
 }
 
 export const normalizeAccountProfile = (raw: Partial<AccountProfile> | undefined): AccountProfile => {
-  const bio = typeof raw?.bio === 'string' ? Array.from(raw.bio.replace(CONTROL_CHARS, '').trim()).slice(0, MAX_BIO_LENGTH).join('') : ''
+  const bio =
+    typeof raw?.bio === 'string'
+      ? Array.from(raw.bio.replace(CONTROL_CHARS, '').trim()).slice(0, MAX_BIO_LENGTH).join('')
+      : ''
   const avatarUrl = typeof raw?.avatarUrl === 'string' ? raw.avatarUrl.trim() : ''
   return { bio, avatarUrl }
 }
@@ -221,9 +224,7 @@ export class AccountService {
   findByName(name: string): Account | undefined {
     const normalized = sanitizeName(name).toLowerCase()
     // 历史昵称可能带尾随空格或零宽字符，比较时统一清洗，避免“看起来同名”却绕过查重
-    return Object.values(this.state.accounts).find(
-      account => sanitizeName(account.name).toLowerCase() === normalized
-    )
+    return Object.values(this.state.accounts).find(account => sanitizeName(account.name).toLowerCase() === normalized)
   }
 
   /** 令牌有效期（毫秒） */
@@ -554,7 +555,9 @@ export class AccountService {
     label: string,
     address: string | undefined,
     existing?: DeviceBinding
-  ): { ok: true; binding: DeviceBinding; replaced?: { id: string; label: string } } | { ok: false; error: 'device_bound' } {
+  ):
+    | { ok: true; binding: DeviceBinding; replaced?: { id: string; label: string } }
+    | { ok: false; error: 'device_bound' } {
     const now = Date.now()
     if (existing) {
       if (existing.accountId !== account.id) return { ok: false, error: 'device_bound' }
@@ -670,7 +673,8 @@ export class AccountService {
       nextName = nickname
     }
 
-    const nextBio = patch.bio !== undefined ? normalizeAccountProfile({ bio: patch.bio }).bio : (account.profile?.bio ?? '')
+    const nextBio =
+      patch.bio !== undefined ? normalizeAccountProfile({ bio: patch.bio }).bio : (account.profile?.bio ?? '')
     if (patch.bio !== undefined && Array.from(patch.bio).length > MAX_BIO_LENGTH) {
       return { ok: false, error: 'bio_too_long' }
     }
@@ -786,7 +790,10 @@ export class AccountService {
   }
 
   /** 注销账号：返回被一并删除的玩家 ID，由 Room 清理世界数据 */
-  deleteAccount(accountId: string, password: string): { ok: true; playerId: string } | { ok: false; error: AccountActionError } {
+  deleteAccount(
+    accountId: string,
+    password: string
+  ): { ok: true; playerId: string } | { ok: false; error: AccountActionError } {
     const account = this.state.accounts[accountId]
     if (!account) return { ok: false, error: 'not_found' }
     if (account.passwordHash) {

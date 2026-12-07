@@ -58,14 +58,19 @@ account.factory = makeState()
 account.running = true
 for (let i = 0; i < 31; i += 1) await tickFactoryAccountAsync(account, 1)
 assert.ok((account.factory.stock.ironPlate ?? 0) >= 2, `Worker 插件应生产铁板，实际 ${account.factory.stock.ironPlate}`)
-assert.ok(((account.factory.stock as Record<string, number>)['example-arc-furnace:arcSlag'] ?? 0) >= 1, `Worker 插件应排出炉渣；errors=${supervisor.errorsList().join(' | ')}；diag=${JSON.stringify(supervisor.diagnostics())}`)
+assert.ok(
+  ((account.factory.stock as Record<string, number>)['example-arc-furnace:arcSlag'] ?? 0) >= 1,
+  `Worker 插件应排出炉渣；errors=${supervisor.errorsList().join(' | ')}；diag=${JSON.stringify(supervisor.diagnostics())}`
+)
 
 const arc = account.factory.buildings.find(building => building.id === 'arc-1')!
 const snapshot = await supervisor.uiSnapshotAsync('example-arc-furnace', arc.id, account.factory)
 assert.ok(typeof snapshot.temperature === 'number' && (snapshot.temperature as number) > 0.2, 'Worker UI 快照应有效')
 
 const before = snapshot.temperature as number
-const command = await supervisor.runCommandAsync(account.factory, 'example-arc-furnace', 'example-arc-furnace:purge', { buildingId: arc.id })
+const command = await supervisor.runCommandAsync(account.factory, 'example-arc-furnace', 'example-arc-furnace:purge', {
+  buildingId: arc.id
+})
 assert.equal(command.ok, true)
 const after = (await supervisor.uiSnapshotAsync('example-arc-furnace', arc.id, account.factory)).temperature as number
 assert.ok(after < before, `Worker 命令应降低炉温：${before} → ${after}`)
@@ -83,7 +88,10 @@ setActivePlugins(restored)
 assert.deepEqual(restored.restoreState(account.factory), [])
 await tickFactoryAccountAsync(account, 1)
 const restoredSnapshot = await restored.uiSnapshotAsync('example-arc-furnace', arc.id, account.factory)
-assert.ok(Math.abs((restoredSnapshot.temperature as number) - after) < 1.5, `读档后炉温应恢复：${after} → ${restoredSnapshot.temperature}`)
+assert.ok(
+  Math.abs((restoredSnapshot.temperature as number) - after) < 1.5,
+  `读档后炉温应恢复：${after} → ${restoredSnapshot.temperature}`
+)
 
 // 客户端超时边界：Worker 永不回消息时必须在 100ms 级别终止。
 class SilentWorker implements WorkerPort {
@@ -169,25 +177,47 @@ function section(id: number, payload: number[]): number[] {
 /** 生成一个合法但 plugin_tick 永不返回的最小 WASM，用于验证 Worker 硬终止。 */
 function infiniteLoopWasm(): ArrayBuffer {
   const bytes = [
-    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    0x00,
+    0x61,
+    0x73,
+    0x6d,
+    0x01,
+    0x00,
+    0x00,
+    0x00,
     ...section(1, [0x02, 0x60, 0x00, 0x01, 0x7f, 0x60, 0x02, 0x7f, 0x7f, 0x01, 0x7f]),
     ...section(3, [0x04, 0x00, 0x01, 0x00, 0x00]),
     ...section(5, [0x01, 0x01, 0x01, 0x01]),
     ...section(7, [
       0x05,
-      0x0f, ...Array.from(new TextEncoder().encode('plugin_register')), 0x00, 0x00,
-      0x0b, ...Array.from(new TextEncoder().encode('plugin_tick')), 0x00, 0x01,
-      0x11, ...Array.from(new TextEncoder().encode('plugin_output_ptr')), 0x00, 0x02,
-      0x11, ...Array.from(new TextEncoder().encode('plugin_output_cap')), 0x00, 0x03,
-      0x06, ...Array.from(new TextEncoder().encode('memory')), 0x02, 0x00
+      0x0f,
+      ...Array.from(new TextEncoder().encode('plugin_register')),
+      0x00,
+      0x00,
+      0x0b,
+      ...Array.from(new TextEncoder().encode('plugin_tick')),
+      0x00,
+      0x01,
+      0x11,
+      ...Array.from(new TextEncoder().encode('plugin_output_ptr')),
+      0x00,
+      0x02,
+      0x11,
+      ...Array.from(new TextEncoder().encode('plugin_output_cap')),
+      0x00,
+      0x03,
+      0x06,
+      ...Array.from(new TextEncoder().encode('memory')),
+      0x02,
+      0x00
     ]),
-    ...section(10, [
-      0x04,
-      0x04, 0x00, 0x41, 0x02, 0x0b,
-      0x09, 0x00, 0x03, 0x40, 0x0c, 0x00, 0x0b, 0x41, 0x00, 0x0b,
-      0x05, 0x00, 0x41, 0x80, 0x08, 0x0b,
-      0x05, 0x00, 0x41, 0x80, 0x20, 0x0b
-    ]),
+    ...section(
+      10,
+      [
+        0x04, 0x04, 0x00, 0x41, 0x02, 0x0b, 0x09, 0x00, 0x03, 0x40, 0x0c, 0x00, 0x0b, 0x41, 0x00, 0x0b, 0x05, 0x00,
+        0x41, 0x80, 0x08, 0x0b, 0x05, 0x00, 0x41, 0x80, 0x20, 0x0b
+      ]
+    ),
     ...section(11, [0x01, 0x00, 0x41, 0x80, 0x08, 0x0b, 0x02, 0x7b, 0x7d])
   ]
   return new Uint8Array(bytes).buffer
@@ -212,7 +242,11 @@ function makeState() {
     type: 'example-arc-furnace:arcFurnace' as BuildingInstance['type'],
     level: 1,
     enabled: true,
-    slots: Array.from({ length: 3 }, () => ({ recipeId: 'example-arc-furnace:arcSmeltOre', progress: 0, status: 'idle' as const })),
+    slots: Array.from({ length: 3 }, () => ({
+      recipeId: 'example-arc-furnace:arcSmeltOre',
+      progress: 0,
+      status: 'idle' as const
+    })),
     modules: [],
     x: 10,
     y: 10

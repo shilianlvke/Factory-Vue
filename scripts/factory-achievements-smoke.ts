@@ -5,7 +5,13 @@
 import assert from 'node:assert/strict'
 import { ACHIEVEMENTS, ACHIEVEMENT_MAP } from '@/config/factory/achievements'
 import { createFactoryState } from '@/logic/factory/engine'
-import { createAchievementStats, evaluateAchievements, hasAllMaterials, totalMaterials, type AchievementContext } from '@/logic/factory/achievements'
+import {
+  createAchievementStats,
+  evaluateAchievements,
+  hasAllMaterials,
+  totalMaterials,
+  type AchievementContext
+} from '@/logic/factory/achievements'
 import type { Outpost } from '@/logic/factory/outposts'
 
 const emptyCtx = (factory = createFactoryState('standard')): AchievementContext => ({
@@ -60,7 +66,13 @@ assert.equal(new Set(ACHIEVEMENTS.map(a => a.id)).size, 12, '成就 id 应唯一
 // ---------- 收藏家 / 循环者 / 星际矿工 ----------
 {
   const factory = createFactoryState('standard')
-  const ctx: AchievementContext = { factory, outposts: [outpost(1), outpost(1), outpost(1), outpost(1), outpost(1)], cycle: 12, launchCount: 12, now: 0 }
+  const ctx: AchievementContext = {
+    factory,
+    outposts: [outpost(1), outpost(1), outpost(1), outpost(1), outpost(1)],
+    cycle: 12,
+    launchCount: 12,
+    now: 0
+  }
   const stats = createAchievementStats()
   assert.ok(evaluateAchievements(ctx, stats).has('cycler'), '循环者')
   assert.ok(evaluateAchievements(ctx, stats).has('miner'), '星际矿工')

@@ -66,7 +66,11 @@ const main = async () => {
   const again = buildCycleLayout(cycleLayoutSeed(SEED, 1), 1, { noCache: true })
   const fingerprint = (value: CycleLayout) =>
     value.regions
-      .map(region => region.systems.map(system => `${system.id}|${system.name}|${Math.round(system.coords.x)}|${Math.round(system.coords.y)}`).join(','))
+      .map(region =>
+        region.systems
+          .map(system => `${system.id}|${system.name}|${Math.round(system.coords.x)}|${Math.round(system.coords.y)}`)
+          .join(',')
+      )
       .join(';')
   assert.equal(fingerprint(layout), fingerprint(again), '同一 seed 两次构建结果不一致')
   const layout2 = buildCycleLayout(cycleLayoutSeed(SEED, 2), 2)
@@ -84,10 +88,7 @@ const main = async () => {
       }
     }
   }
-  assert.ok(
-    minSpacing >= LAYOUT_CONFIG.SYSTEM_MIN_SPACING * 0.85,
-    `恒星系最小间距过小：${minSpacing.toFixed(1)}`
-  )
+  assert.ok(minSpacing >= LAYOUT_CONFIG.SYSTEM_MIN_SPACING * 0.85, `恒星系最小间距过小：${minSpacing.toFixed(1)}`)
   let minCenterGap = Infinity
   for (let i = 0; i < layout.regions.length; i += 1) {
     for (let j = i + 1; j < layout.regions.length; j += 1) {
@@ -111,9 +112,7 @@ const main = async () => {
   assert.equal(economies.size, 6, '经济类型没有覆盖全')
   assert.equal(starClasses.size, 5, '恒星类型没有覆盖全')
   const withStation = allSystems(layout).filter(system => system.hasStation).length
-  console.log(
-    `[galaxy] 属性：经济 ${economies.size}/6 · 恒星 ${starClasses.size}/5 · 有空间站 ${withStation}/1024`
-  )
+  console.log(`[galaxy] 属性：经济 ${economies.size}/6 · 恒星 ${starClasses.size}/5 · 有空间站 ${withStation}/1024`)
 
   // 6) 路径规划：跨图可达 + 射程限制生效
   const start = layout.regions[0]!.systems[0]!
@@ -122,10 +121,7 @@ const main = async () => {
   assert.ok(route && route.length > 0, '跨图路径规划失败')
   const totalLength = route!.reduce((sum, lane) => sum + lane.length, 0)
   const constrained = planRoute(layout.adjacency, start.id, goal.id, 1500)
-  assert.ok(
-    constrained === null || constrained.length >= route!.length,
-    '射程限制没有生效'
-  )
+  assert.ok(constrained === null || constrained.length >= route!.length, '射程限制没有生效')
   console.log(
     `[galaxy] 路径：${start.id} → ${goal.id} 共 ${route!.length} 段 / ${(totalLength / 1024).toFixed(1)} 光年` +
       (constrained ? `，限射程后 ${constrained.length} 段` : '，限射程后不可达')
@@ -174,17 +170,29 @@ const main = async () => {
   })
 
   const homeSystemId = '1:1:1'
-  const firstScan = applyCommand(scanWorld, ctx, { type: 'galaxy.scan', planetId: home.id, targetSystemId: homeSystemId })
+  const firstScan = applyCommand(scanWorld, ctx, {
+    type: 'galaxy.scan',
+    planetId: home.id,
+    targetSystemId: homeSystemId
+  })
   assert.equal(firstScan.ok, true, '扫描自己的恒星系应该成功')
   assert.ok(player.discoveredSystems?.[homeSystemId], '扫描后应记录发现')
   assert.equal(player.discoveredSystems![homeSystemId]!.scans, 1)
 
-  const cooldownScan = applyCommand(scanWorld, ctx, { type: 'galaxy.scan', planetId: home.id, targetSystemId: homeSystemId })
+  const cooldownScan = applyCommand(scanWorld, ctx, {
+    type: 'galaxy.scan',
+    planetId: home.id,
+    targetSystemId: homeSystemId
+  })
   assert.equal(cooldownScan.ok === false && cooldownScan.reason === 'errors.scanCooldown', true, '冷却没有生效')
 
   // 跳过冷却后二次扫描 → 解锁行星明细
   player.discoveredSystems![homeSystemId]!.at = Date.now() - GALAXY_SCAN_COOLDOWN_MS - 1
-  const secondScan = applyCommand(scanWorld, ctx, { type: 'galaxy.scan', planetId: home.id, targetSystemId: homeSystemId })
+  const secondScan = applyCommand(scanWorld, ctx, {
+    type: 'galaxy.scan',
+    planetId: home.id,
+    targetSystemId: homeSystemId
+  })
   assert.equal(secondScan.ok, true)
   assert.equal(secondScan.ok && secondScan.galaxyScan?.tier, 2, '二次扫描应解锁 tier 2')
 
@@ -212,7 +220,9 @@ const main = async () => {
   assert.equal(stolen.ok === false && stolen.reason === 'errors.renameAlreadyNamed', true, '他人改名没有被拒绝')
   scanWorld.player = player
 
-  console.log(`[galaxy] 扫描/命名：tier ${secondScan.ok ? secondScan.galaxyScan?.tier : '?'}，命名「${player.discoveredSystems?.[homeSystemId]?.name}」`)
+  console.log(
+    `[galaxy] 扫描/命名：tier ${secondScan.ok ? secondScan.galaxyScan?.tier : '?'}，命名「${player.discoveredSystems?.[homeSystemId]?.name}」`
+  )
 
   // 12) 3D 相机数学（V1 星图）
   const viewport = { width: 1000, height: 800, space: LAYOUT_CONFIG.SPACE }
@@ -228,13 +238,18 @@ const main = async () => {
   assert.ok(nodeRadius(4, 3) < nodeRadius(3, 3), '远处节点应更小')
   assert.ok(depthAlpha(4, 3) < depthAlpha(3, 3), '远处节点应更暗')
   assert.equal(regionDepth(layout.seed, 3, 6000), regionDepth(layout.seed, 3, 6000), '区域深度不确定')
-  console.log(`[galaxy] 3D：中心投影 (${screenCenter.x.toFixed(0)}, ${screenCenter.y.toFixed(0)})，旋转视差 Δx=${Math.abs(viewA.x - viewB.x).toFixed(0)}px`)
+  console.log(
+    `[galaxy] 3D：中心投影 (${screenCenter.x.toFixed(0)}, ${screenCenter.y.toFixed(0)})，旋转视差 Δx=${Math.abs(viewA.x - viewB.x).toFixed(0)}px`
+  )
 
   // 13) 飞行相机（第一人称视图）
   const flightCam = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }
   const flightView = { width: 1000, height: 800 }
   const frontPoint = projectInView({ x: 1000, y: 0, z: 0 }, flightCam, flightView)
-  assert.ok(frontPoint && Math.abs(frontPoint.x - 500) < 1 && Math.abs(frontPoint.y - 400) < 1, '正前方应投影到屏幕中心')
+  assert.ok(
+    frontPoint && Math.abs(frontPoint.x - 500) < 1 && Math.abs(frontPoint.y - 400) < 1,
+    '正前方应投影到屏幕中心'
+  )
   assert.equal(projectInView({ x: -1000, y: 0, z: 0 }, flightCam, flightView), null, '相机后方的点应被剔除')
   assert.ok(fogAlpha(0, 1000) > fogAlpha(500, 1000), '雾化应随距离递减')
   assert.equal(fogAlpha(1000, 1000), 0, '超出视距应完全不可见')
@@ -279,7 +294,10 @@ const main = async () => {
 
   // 防守方更强时不会被推进
   const defended = createGateState('1:1:2', 'p_defender')
-  const weak = [{ ownerId: 'p_weak', power: 5000 }, { ownerId: 'p_defender', power: 80000 }]
+  const weak = [
+    { ownerId: 'p_weak', power: 5000 },
+    { ownerId: 'p_defender', power: 80000 }
+  ]
   for (let i = 0; i < 10; i += 1) advanceGateControl(defended, weak, 60)
   assert.equal(defended.owner, 'p_defender', '防守方优势时不应丢门')
 
@@ -376,7 +394,10 @@ const main = async () => {
   const stockBefore = Object.values(player.factory.factory.stock).reduce<number>((sum, value) => sum + (value ?? 0), 0)
   const signalCtx = { now: () => Date.now(), t: (key: string) => key, emit: () => {} } as never
 
-  const collectResult = applyCommand(signalWorld, signalCtx, { type: 'signal.collect', systemId: collectible!.systemId })
+  const collectResult = applyCommand(signalWorld, signalCtx, {
+    type: 'signal.collect',
+    systemId: collectible!.systemId
+  })
   assert.equal(collectResult.ok, true, '领取信号应成功')
   const stockAfter = Object.values(player.factory.factory.stock).reduce<number>((sum, value) => sum + (value ?? 0), 0)
   assert.ok(stockAfter > stockBefore, '奖励应到账')
@@ -443,7 +464,9 @@ const main = async () => {
   assert.equal(snapshot.caravans?.[0]?.toSystemId, '1:1:2', '快照应包含商队终点')
   console.log('[gate] 快照：商队已暴露给客户端')
 
-  console.log('✅ 星图冒烟通过：规模 / 确定性 / 布局 / 连通 / 属性 / 路径 / 性能 / 经济 / 跳数 / 扫描命名 / 3D / 飞行 全部正常')
+  console.log(
+    '✅ 星图冒烟通过：规模 / 确定性 / 布局 / 连通 / 属性 / 路径 / 性能 / 经济 / 跳数 / 扫描命名 / 3D / 飞行 全部正常'
+  )
 }
 
 void main()

@@ -113,7 +113,11 @@ export const testWebDAVConnection = async (config: WebDAVConfig): Promise<WebDAV
       return { success: false, messageKey: WebDAVMessageKey.directoryNotExist }
     }
 
-    return { success: false, messageKey: WebDAVMessageKey.connectionFailedHttp, messageParams: { status: response.status } }
+    return {
+      success: false,
+      messageKey: WebDAVMessageKey.connectionFailedHttp,
+      messageParams: { status: response.status }
+    }
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error)
     // CORS 错误的处理
@@ -274,7 +278,11 @@ export const downloadFromWebDAV = async (config: WebDAVConfig, fileName: string)
       if (response.status === 404) {
         return { success: false, messageKey: WebDAVMessageKey.fileNotExist }
       }
-      return { success: false, messageKey: WebDAVMessageKey.downloadFailedHttp, messageParams: { status: response.status } }
+      return {
+        success: false,
+        messageKey: WebDAVMessageKey.downloadFailedHttp,
+        messageParams: { status: response.status }
+      }
     }
 
     const data = await response.text()

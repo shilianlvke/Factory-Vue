@@ -69,19 +69,31 @@ export class ExtensionRegistry {
   }
 
   behaviorIds(pluginId: string): string[] {
-    return [...this.behaviors].filter(([, owner]) => owner === pluginId).map(([id]) => id).sort()
+    return [...this.behaviors]
+      .filter(([, owner]) => owner === pluginId)
+      .map(([id]) => id)
+      .sort()
   }
 
   systemIds(pluginId: string): string[] {
-    return [...this.systems].filter(([, owner]) => owner === pluginId).map(([id]) => id).sort()
+    return [...this.systems]
+      .filter(([, owner]) => owner === pluginId)
+      .map(([id]) => id)
+      .sort()
   }
 
   commandIds(pluginId: string): string[] {
-    return [...this.commands].filter(([, owner]) => owner === pluginId).map(([id]) => id).sort()
+    return [...this.commands]
+      .filter(([, owner]) => owner === pluginId)
+      .map(([id]) => id)
+      .sort()
   }
 
   panelIds(pluginId: string): string[] {
-    return [...this.panels].filter(([, entry]) => entry.pluginId === pluginId).map(([id]) => id).sort()
+    return [...this.panels]
+      .filter(([, entry]) => entry.pluginId === pluginId)
+      .map(([id]) => id)
+      .sort()
   }
 
   panelsForBehavior(behavior: string): PluginUiPanel[] {

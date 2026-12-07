@@ -81,10 +81,14 @@ export const useFeedStore = defineStore('feed', {
       if (event) event.unread = true
     },
     markAllRead() {
-      this.events.forEach(event => { event.unread = false })
+      this.events.forEach(event => {
+        event.unread = false
+      })
     },
     markAllUnread() {
-      this.events.forEach(event => { event.unread = true })
+      this.events.forEach(event => {
+        event.unread = true
+      })
     },
     clear() {
       this.events = []

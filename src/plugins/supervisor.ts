@@ -50,7 +50,12 @@ import {
 import type { PluginSimulationHost } from './pluginSimulation'
 import { capturePluginState, orphanedPluginIds, restorePluginState } from './pluginStateStore'
 import type { PluginStateHost } from './pluginStateStore'
-import { buildRuntimeSnapshot, listPluginDiagnostics, loadedContentPluginIds, simulationPluginList } from './pluginDiagnostics'
+import {
+  buildRuntimeSnapshot,
+  listPluginDiagnostics,
+  loadedContentPluginIds,
+  simulationPluginList
+} from './pluginDiagnostics'
 
 export type { PluginCommandResult } from './pluginRuntime'
 
@@ -121,7 +126,10 @@ export class PluginSupervisor {
     this.source = source
   }
 
-  static async create(packages: LoadedPluginPackage[], options: PluginSupervisorOptions = {}): Promise<PluginSupervisor> {
+  static async create(
+    packages: LoadedPluginPackage[],
+    options: PluginSupervisorOptions = {}
+  ): Promise<PluginSupervisor> {
     const limits = { ...DEFAULT_PLUGIN_LIMITS, ...(options.limits ?? {}) }
     const gameVersion = options.gameVersion ?? '2.0.0'
     const sorted = sortPackages(packages, gameVersion)
@@ -160,7 +168,12 @@ export class PluginSupervisor {
     const contentHash = this.content?.hash ?? 'no-content'
     const simulation = this.order
       .map(id => this.plugins.get(id)!)
-      .filter(runtime => (runtime.wasm || runtime.sandbox) && runtime.diagnostic.status === 'loaded' && runtime.manifest.side !== 'client')
+      .filter(
+        runtime =>
+          (runtime.wasm || runtime.sandbox) &&
+          runtime.diagnostic.status === 'loaded' &&
+          runtime.manifest.side !== 'client'
+      )
       .map(runtime =>
         stableJson({
           id: runtime.manifest.id,
@@ -180,7 +193,9 @@ export class PluginSupervisor {
       if (runtime.diagnostic.status !== 'loaded') return []
       return [...runtime.panels.values()]
         .sort((a, b) => a.id.localeCompare(b.id))
-        .map(panel => stableJson({ declaration: (runtime.manifest.ui ?? []).find(ui => ui.id === panel.id) ?? null, panel }))
+        .map(panel =>
+          stableJson({ declaration: (runtime.manifest.ui ?? []).find(ui => ui.id === panel.id) ?? null, panel })
+        )
     })
     this.uiHash = combineHashes([contentHash, ...ui])
   }
@@ -307,11 +322,22 @@ export class PluginSupervisor {
   }
 
   /** 配方完成 hook：允许插件追加副产物或副作用。 */
-  afterRecipe(state: PlanetFactory, buildingId: string, slotIndex: number, recipeId: string, produced: Partial<Record<MaterialId, number>>): void {
+  afterRecipe(
+    state: PlanetFactory,
+    buildingId: string,
+    slotIndex: number,
+    recipeId: string,
+    produced: Partial<Record<MaterialId, number>>
+  ): void {
     afterRecipe(this.simulationHost(), state, buildingId, slotIndex, recipeId, produced)
   }
 
-  runCommand(state: PlanetFactory, pluginId: string, commandId: string, args: Record<string, unknown> = {}): PluginCommandResult {
+  runCommand(
+    state: PlanetFactory,
+    pluginId: string,
+    commandId: string,
+    args: Record<string, unknown> = {}
+  ): PluginCommandResult {
     return runCommand(this.simulationHost(), state, pluginId, commandId, args)
   }
 
@@ -324,7 +350,11 @@ export class PluginSupervisor {
     return runCommandAsync(this.simulationHost(), state, pluginId, commandId, args)
   }
 
-  async uiSnapshotAsync(pluginId: string, buildingId: string, stateInput?: PlanetFactory): Promise<Record<string, unknown>> {
+  async uiSnapshotAsync(
+    pluginId: string,
+    buildingId: string,
+    stateInput?: PlanetFactory
+  ): Promise<Record<string, unknown>> {
     return uiSnapshotAsync(this.simulationHost(), pluginId, buildingId, stateInput)
   }
 

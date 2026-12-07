@@ -106,7 +106,13 @@ export type PluginUiElement =
   | { type: 'status'; label: string; value: string; tone?: 'ok' | 'warn' | 'danger' | 'muted' }
   | { type: 'progress'; label: string; value: string; max?: number; unit?: string }
   | { type: 'kv'; items: Array<{ label: string; value: string; tone?: 'ok' | 'warn' | 'danger' | 'muted' }> }
-  | { type: 'button'; label: string; command: string; args?: Record<string, unknown>; variant?: 'default' | 'outline' | 'danger' }
+  | {
+      type: 'button'
+      label: string
+      command: string
+      args?: Record<string, unknown>
+      variant?: 'default' | 'outline' | 'danger'
+    }
   | { type: 'divider' }
 
 export interface PluginUiPanel {

@@ -165,7 +165,8 @@ export async function verifyPluginTrust(
   if (publisher.publicKey && publisher.publicKey !== trustedKey) {
     return { ok: false, error: `manifest 公钥与受信任密钥不一致：${signature.keyId}`, trust: 'unverified' }
   }
-  const codeOk = !manifest.codeHash || manifest.codeHash === codeHash || (legacyAllowed && manifest.codeHash === legacy?.codeHash)
+  const codeOk =
+    !manifest.codeHash || manifest.codeHash === codeHash || (legacyAllowed && manifest.codeHash === legacy?.codeHash)
   if (manifest.codeHash && !codeOk) {
     return { ok: false, error: `manifest codeHash 与包内代码不一致`, trust: 'unverified' }
   }

@@ -116,7 +116,10 @@ for (const systemId of allSystemIds) {
   assert.equal(strong.ok, true, `战力足够时巢穴挑战应成功：${'reason' in strong ? strong.reason : ''}`)
   assert.equal(player.factory.factory.stock.rustAlloy, rustBefore + 20, '巢穴应写入 20 个锈蚀合金')
   assert.equal(player.factory.factory.stock.neuralCord, cordBefore + 2, '巢穴应写入 2 个神经索')
-  assert.ok(events.some(event => event.kind === 'factoryMaterials'), '巢穴应产出工厂材料事件')
+  assert.ok(
+    events.some(event => event.kind === 'factoryMaterials'),
+    '巢穴应产出工厂材料事件'
+  )
   assert.ok((player.factory.ships['轻型战斗机'] ?? 0) < 1_000_000, '巢穴战损应扣除舰船')
 
   const again = applyCommand(world, ctx, { type: 'signal.lair', systemId })

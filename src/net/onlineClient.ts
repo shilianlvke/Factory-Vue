@@ -52,10 +52,13 @@ export class OnlineClient {
   private focusBuildingId: string | undefined
   private readonly commandWaiters = new Map<number, (result: CommandResult) => void>()
   private accountSeq = 0
-  private readonly accountWaiters = new Map<string, {
-    resolve: (message: AccountResultMessage) => void
-    timer: ReturnType<typeof setTimeout>
-  }>()
+  private readonly accountWaiters = new Map<
+    string,
+    {
+      resolve: (message: AccountResultMessage) => void
+      timer: ReturnType<typeof setTimeout>
+    }
+  >()
 
   constructor(options: OnlineClientOptions) {
     this.options = options
@@ -219,7 +222,10 @@ export class OnlineClient {
    * 账号管理请求（登录后可用）。
    * 同一时间允许多个请求；按 requestId 匹配响应，超时 reject。
    */
-  accountRequest(request: Omit<AccountRequestMessage, 't' | 'requestId'>, timeoutMs = 10_000): Promise<AccountResultMessage> {
+  accountRequest(
+    request: Omit<AccountRequestMessage, 't' | 'requestId'>,
+    timeoutMs = 10_000
+  ): Promise<AccountResultMessage> {
     const requestId = `acc_${++this.accountSeq}_${Date.now().toString(36)}`
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

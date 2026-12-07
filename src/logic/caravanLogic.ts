@@ -45,7 +45,7 @@ export const spawnCaravans = (world: World, layout: CycleLayout, now: number, co
   const created: Caravan[] = []
 
   for (let i = 0; i < total; i += 1) {
-    const lane = gates[(now / 1000 + i + (world.layoutSeed ?? 0)) % gates.length | 0]!
+    const lane = gates[((now / 1000 + i + (world.layoutSeed ?? 0)) % gates.length) | 0]!
     const travelMs = 4 * 60 * 1000
     created.push({
       id: `caravan_${now}_${i}`,

@@ -26,11 +26,12 @@ export interface EquipmentEffects {
   moduleSlots: number
 }
 
-export const gridOf = (state: PlanetFactory): { width: number; height: number } =>
-  SUIT_GRID[state.suit ?? 'basic']
+export const gridOf = (state: PlanetFactory): { width: number; height: number } => SUIT_GRID[state.suit ?? 'basic']
 
-const overlaps = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }): boolean =>
-  a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+const overlaps = (
+  a: { x: number; y: number; w: number; h: number },
+  b: { x: number; y: number; w: number; h: number }
+): boolean => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
 
 export const equippedRect = (item: EquippedItem): { x: number; y: number; w: number; h: number } => {
   const meta = EQUIPMENT_META[item.equipmentId]
@@ -38,12 +39,7 @@ export const equippedRect = (item: EquippedItem): { x: number; y: number; w: num
 }
 
 /** 指定位置是否可以放下某装备 */
-export const canPlaceEquipment = (
-  state: PlanetFactory,
-  equipmentId: EquipmentId,
-  x: number,
-  y: number
-): boolean => {
+export const canPlaceEquipment = (state: PlanetFactory, equipmentId: EquipmentId, x: number, y: number): boolean => {
   const grid = gridOf(state)
   const meta = EQUIPMENT_META[equipmentId]
   if (x < 0 || y < 0 || x + meta.width > grid.width || y + meta.height > grid.height) return false
@@ -52,10 +48,7 @@ export const canPlaceEquipment = (
 }
 
 /** 找到第一个可放置位置（从上到下、从左到右） */
-export const findFreePosition = (
-  state: PlanetFactory,
-  equipmentId: EquipmentId
-): { x: number; y: number } | null => {
+export const findFreePosition = (state: PlanetFactory, equipmentId: EquipmentId): { x: number; y: number } | null => {
   const grid = gridOf(state)
   const meta = EQUIPMENT_META[equipmentId]
   for (let y = 0; y + meta.height <= grid.height; y++) {

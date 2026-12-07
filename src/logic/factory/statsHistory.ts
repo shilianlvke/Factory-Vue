@@ -20,7 +20,7 @@ export const STAT_RANGES = [
   { id: 'all', label: '全部', seconds: Infinity }
 ] as const
 
-export type StatRangeId = typeof STAT_RANGES[number]['id']
+export type StatRangeId = (typeof STAT_RANGES)[number]['id']
 
 export interface StatBucket {
   /** 游戏时间（秒），桶结束时刻 */

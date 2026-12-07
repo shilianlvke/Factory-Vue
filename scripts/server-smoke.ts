@@ -44,7 +44,8 @@ class TestClient {
   /** 连接被关闭时解析（用于验证「顶号」行为） */
   readonly closed: Promise<{ code: number; reason: string }>
   private readonly buffered: ServerMessage[] = []
-  private readonly waiters: Array<{ predicate: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }> = []
+  private readonly waiters: Array<{ predicate: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }> =
+    []
 
   constructor(url: string) {
     this.ws = new WebSocket(url)
@@ -166,7 +167,10 @@ const main = async () => {
     const client = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
     await client.ready()
     client.send({ t: 'hello', protocolVersion: 999, name: 'Mismatch' })
-    const error = (await client.next(m => m.t === 'error', 3000, '协议不匹配错误')) as Extract<ServerMessage, { t: 'error' }>
+    const error = (await client.next(m => m.t === 'error', 3000, '协议不匹配错误')) as Extract<
+      ServerMessage,
+      { t: 'error' }
+    >
     assert(error.message.includes('protocol'), '协议不匹配未返回 protocol 错误')
     client.close()
   }
@@ -182,7 +186,10 @@ const main = async () => {
       contentHash: 'deadbeefdeadbeef',
       contentPacks: [{ id: 'ghost', version: '1.0.0' }]
     })
-    const error = (await client.next(m => m.t === 'error', 3000, '内容哈希不匹配')) as Extract<ServerMessage, { t: 'error' }>
+    const error = (await client.next(m => m.t === 'error', 3000, '内容哈希不匹配')) as Extract<
+      ServerMessage,
+      { t: 'error' }
+    >
     assert(error.message.includes('content mismatch'), '内容哈希不一致未返回 content mismatch')
     assert(error.message.includes('ghost'), '内容不一致提示未列出多余包')
     const closed = await client.closed
@@ -198,7 +205,10 @@ const main = async () => {
   assert(bob.snapshot.self.planets[0].position !== alice.snapshot.self.planets[0].position, '两个玩家母星坐标冲突')
   assert(alice.snapshot.self.planets[0].name !== 'planet.homePlanet', '中文母星名称未翻译')
   assert(bob.snapshot.self.planets[0].name !== 'planet.homePlanet', '英文母星名称未翻译')
-  assert(alice.snapshot.self.planets[0].name !== bob.snapshot.self.planets[0].name, '不同语言的母星名称相同（语言未生效）')
+  assert(
+    alice.snapshot.self.planets[0].name !== bob.snapshot.self.planets[0].name,
+    '不同语言的母星名称相同（语言未生效）'
+  )
   // Bob 上线后，Alice 必须立刻收到在线状态补丁
   await alice.client.next(
     m => m.t === 'patch' && !!m.players?.some(player => player.id === bob.playerId && player.online === true),
@@ -226,7 +236,10 @@ const main = async () => {
       contentHash: content.hash,
       contentPacks: content.packs
     })
-    const wrongError = (await wrong.next(m => m.t === 'error', 3000, '密码错误')) as Extract<ServerMessage, { t: 'error' }>
+    const wrongError = (await wrong.next(m => m.t === 'error', 3000, '密码错误')) as Extract<
+      ServerMessage,
+      { t: 'error' }
+    >
     assert(wrongError.message === 'auth:invalid_credentials', `密码错误提示不正确：${wrongError.message}`)
     wrong.close()
 
@@ -283,7 +296,9 @@ const main = async () => {
   }
 
   // Bob 的初始快照里已经能看到 Alice 的星球
-  const aliceHomeKey = Object.keys(bob.snapshot.planets).find(key => bob.snapshot.planets[key].ownerId === alice.playerId)
+  const aliceHomeKey = Object.keys(bob.snapshot.planets).find(
+    key => bob.snapshot.planets[key].ownerId === alice.playerId
+  )
   assert(!!aliceHomeKey, 'Bob 看不到 Alice 的星球')
 
   // —— 可见性：公开视图只有身份与坐标 ——
@@ -416,10 +431,7 @@ const main = async () => {
     await waitFor(() => (bobPlayer.chatMessages?.length ?? 0) === bobPrivateBefore + 1, 3000, 'Bob 收到私聊')
 
     if (carolPlayer) {
-      assert(
-        !(carolPlayer.chatMessages ?? []).some(message => message.text === 'secret'),
-        '私聊泄露给了其他玩家'
-      )
+      assert(!(carolPlayer.chatMessages ?? []).some(message => message.text === 'secret'), '私聊泄露给了其他玩家')
     }
     console.log('[chat] 公共频道 / 私聊 / 防刷屏 全部正常')
   }
@@ -463,10 +475,7 @@ const main = async () => {
   const resumed = await connectAndJoin(server.port, 'Alice', alice.token)
   assert(resumed.playerId === alice.playerId, '重启后令牌失效')
   assert(resumed.snapshot.self.planets.length === 1, '重启后星球丢失')
-  assert(
-    (resumed.snapshot.self.factory.factory.stock.ironOre ?? 0) > 0,
-    '服务端停机后的离线快进没有产出'
-  )
+  assert((resumed.snapshot.self.factory.factory.stock.ironOre ?? 0) > 0, '服务端停机后的离线快进没有产出')
   console.log('[offline] 服务端停机 1 小时后，重启快进正常')
 
   // 9) 在线人数统计
@@ -546,11 +555,7 @@ const runClientStoreScenario = async (port: number, room: Room): Promise<void> =
   const before = serverPlayer.factory.factory.buildings.length
   const buildResult = dispatchCommand({ type: 'factory.build', buildingType: 'mine', level: 1 })
   assert(buildResult.ok, '联机模式下工厂建造命令未提交')
-  await waitFor(
-    () => gameStore.player.factory.factory.buildings.length === before + 1,
-    5000,
-    '工厂建造补丁回写'
-  )
+  await waitFor(() => gameStore.player.factory.factory.buildings.length === before + 1, 5000, '工厂建造补丁回写')
   assert(
     gameStore.player.factory.factory.buildings.some(instance => instance.type === 'mine'),
     '客户端没有收到工厂矿井'

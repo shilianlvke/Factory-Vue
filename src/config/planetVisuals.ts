@@ -24,15 +24,7 @@ import voidTideImage from '@/assets/planets/void-tide.webp'
  * 仅用于界面表达，不改变既有星系生成规则。
  */
 
-export type PlanetResourceKey =
-  | 'metal'
-  | 'oil'
-  | 'crystal'
-  | 'organic'
-  | 'ice'
-  | 'energy'
-  | 'rare'
-  | 'darkMatter'
+export type PlanetResourceKey = 'metal' | 'oil' | 'crystal' | 'organic' | 'ice' | 'energy' | 'rare' | 'darkMatter'
 
 export interface PlanetTrait {
   key: PlanetResourceKey
@@ -262,8 +254,7 @@ export const HOME_VISUAL_ID = 'verdant-home'
 
 const visualById = new Map(PLANET_VISUALS.map(visual => [visual.id, visual]))
 
-export const getVisualById = (id: string): PlanetVisual =>
-  visualById.get(id) ?? PLANET_VISUALS[0]!
+export const getVisualById = (id: string): PlanetVisual => visualById.get(id) ?? PLANET_VISUALS[0]!
 
 const hashString = (value: string): number => {
   let hash = 2166136261
@@ -275,11 +266,13 @@ const hashString = (value: string): number => {
 }
 
 /** 用稳定哈希把游戏内星球、星系或星区映射到某一张素材。 */
-export const visualForKey = (key: string): PlanetVisual =>
-  PLANET_VISUALS[hashString(key) % PLANET_VISUALS.length]!
+export const visualForKey = (key: string): PlanetVisual => PLANET_VISUALS[hashString(key) % PLANET_VISUALS.length]!
 
 export const visualForPlanet = (
-  planet: { id: string; name?: string; position?: { galaxy: number; system: number; position: number } } | null | undefined,
+  planet:
+    | { id: string; name?: string; position?: { galaxy: number; system: number; position: number } }
+    | null
+    | undefined,
   homePlanetId?: string | null
 ): PlanetVisual | null => {
   if (!planet) return null

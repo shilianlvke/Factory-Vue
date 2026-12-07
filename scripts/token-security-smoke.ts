@@ -28,7 +28,8 @@ const PASS = 'alice-pass-1234'
 class TestClient {
   readonly ws: WebSocket
   private readonly buffered: ServerMessage[] = []
-  private readonly waiters: Array<{ predicate: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }> = []
+  private readonly waiters: Array<{ predicate: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }> =
+    []
 
   constructor(url: string) {
     this.ws = new WebSocket(url)
@@ -275,7 +276,9 @@ const main = async (): Promise<void> => {
     for (const token of [token1, token2, token3, currentToken, otherToken]) {
       assert.ok(token && !worldRaw.includes(token), 'world.json 中出现明文令牌')
     }
-    const world = JSON.parse(worldRaw) as { accounts: Record<string, { tokens?: Record<string, { hash?: string; token?: string }> }> }
+    const world = JSON.parse(worldRaw) as {
+      accounts: Record<string, { tokens?: Record<string, { hash?: string; token?: string }> }>
+    }
     for (const account of Object.values(world.accounts)) {
       for (const tokenEntry of Object.values(account.tokens ?? {})) {
         assert.ok(tokenEntry.hash, '落盘令牌缺少哈希')

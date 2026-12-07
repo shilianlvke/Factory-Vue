@@ -28,8 +28,7 @@ import type { Player } from '@/types/game'
 
 const safeId = (playerId: string): string => playerId.replace(/[^a-zA-Z0-9._-]/g, '_')
 
-const playerFile = (playersDir: string, playerId: string): string =>
-  join(playersDir, `${safeId(playerId)}.json`)
+const playerFile = (playersDir: string, playerId: string): string => join(playersDir, `${safeId(playerId)}.json`)
 
 /** 原子写入（先写临时文件再重命名，避免写一半断电损坏） */
 const writeAtomic = (file: string, content: string): void => {
@@ -138,7 +137,10 @@ export const saveWorld = (file: string, state: ServerState, dirtyPlayerIds?: rea
 export const playerShardPath = (dataDir: string, playerId: string): string =>
   playerFile(join(dataDir, 'players'), playerId)
 
-export const playerShardInfo = (dataDir: string, playerId: string): { exists: boolean; sizeBytes: number; mtime: number } => {
+export const playerShardInfo = (
+  dataDir: string,
+  playerId: string
+): { exists: boolean; sizeBytes: number; mtime: number } => {
   const path = playerShardPath(dataDir, playerId)
   if (!existsSync(path)) return { exists: false, sizeBytes: 0, mtime: 0 }
   const stat = statSync(path)
@@ -181,7 +183,10 @@ export interface PlayerBackupMeta {
 const backupsDir = (dataDir: string): string => join(dataDir, 'backups')
 
 const backupIdOf = (playerId: string): string => {
-  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)
+  const stamp = new Date()
+    .toISOString()
+    .replace(/[-:TZ.]/g, '')
+    .slice(0, 14)
   const rand = Math.random().toString(36).slice(2, 6)
   return `${stamp}-${safeId(playerId)}-${rand}`
 }

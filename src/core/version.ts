@@ -19,7 +19,10 @@ export function satisfiesVersion(version: string, range?: string): boolean {
     }
     return 0
   }
-  for (const part of range.split('||').map(value => value.trim()).filter(Boolean)) {
+  for (const part of range
+    .split('||')
+    .map(value => value.trim())
+    .filter(Boolean)) {
     const operator = part.match(/^(>=|<=|>|<|=|\^|~)?\s*(.+)$/)
     if (!operator) continue
     const targetMatch = operator[2]!.match(/^(\d+)\.(\d+)\.(\d+)/)

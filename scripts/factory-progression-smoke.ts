@@ -3,7 +3,14 @@
  * 运行：pnpm run smoke:factory-progression
  */
 import assert from 'node:assert/strict'
-import { addBuilding, assignRecipe, createFactoryState, setOreSlot, tickFactory, type FactoryContext } from '@/logic/factory/engine'
+import {
+  addBuilding,
+  assignRecipe,
+  createFactoryState,
+  setOreSlot,
+  tickFactory,
+  type FactoryContext
+} from '@/logic/factory/engine'
 
 const infinite = { mining: 0, smelting: 0, logistics: 0, weapon: 0 }
 
@@ -11,7 +18,8 @@ function ctx(state: ReturnType<typeof createFactoryState>, now: number): Factory
   return { now, preset: 'standard', techs: state.techs, infinite }
 }
 
-const count = (state: ReturnType<typeof createFactoryState>, id: string) => state.buildings.filter(b => b.type === id).length
+const count = (state: ReturnType<typeof createFactoryState>, id: string) =>
+  state.buildings.filter(b => b.type === id).length
 
 /** 贪心推进：目标 = 研究「电力系统」→ 抽水站 + 火力发电厂 → 继续研究「自动化」 */
 function autoBootstrap() {
@@ -44,7 +52,9 @@ function autoBootstrap() {
       const f = addBuilding(state, 'stoneFurnace')
       if (f) assignRecipe(state, f.id, 'stoneBrick', 1)
     } else if (!(count(state, 'boiler') < 1 && brick < 20)) {
-      const brickFurnace = state.buildings.find(b => b.type === 'stoneFurnace' && b.slots.some(s => s.recipeId === 'stoneBrick'))
+      const brickFurnace = state.buildings.find(
+        b => b.type === 'stoneFurnace' && b.slots.some(s => s.recipeId === 'stoneBrick')
+      )
       if (brickFurnace) for (const s of brickFurnace.slots) if (s.recipeId === 'stoneBrick') s.recipeId = null
     }
     // 实验室优先：先保证研究入口，再建装配机产包
@@ -103,8 +113,14 @@ function autoBootstrap() {
 {
   const state = autoBootstrap()
   assert.ok(state.techs.includes('power'), '应研究完电力系统')
-  assert.ok(state.buildings.some(b => b.type === 'waterPump'), '应建成抽水站')
-  assert.ok(state.buildings.some(b => b.type === 'boiler'), '应建成火力发电厂')
+  assert.ok(
+    state.buildings.some(b => b.type === 'waterPump'),
+    '应建成抽水站'
+  )
+  assert.ok(
+    state.buildings.some(b => b.type === 'boiler'),
+    '应建成火力发电厂'
+  )
   console.log(
     `S0 自举通过：矿井 ${count(state, 'mine')} · 石炉 ${count(state, 'stoneFurnace')} · 装配机 ${count(state, 'assembler')} · 实验室 ${count(state, 'lab')} · 抽水站 ${count(state, 'waterPump')}`
   )

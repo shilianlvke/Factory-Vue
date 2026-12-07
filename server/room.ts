@@ -100,9 +100,7 @@ export class Room {
     for (const player of players) player.factory.market.global = true
     syncGlobalMarketMirror(this.world)
 
-    this.translators = new TranslatorRegistry((playerId, event) =>
-      this.services.sessions.pushEvent(playerId, event)
-    )
+    this.translators = new TranslatorRegistry((playerId, event) => this.services.sessions.pushEvent(playerId, event))
     this.services = createRoomServices({
       state: this.state,
       world: this.world,
@@ -128,7 +126,10 @@ export class Room {
 
     // 服务端停机期间最多补算 3 分钟；超过宽限后冻结，不再追平离线时长。
     const restartAt = Date.now()
-    const elapsedMs = Math.min(Math.max(0, restartAt - (state.lastTickAt ?? restartAt)), OFFLINE_SETTLE_MAX_SECONDS * 1_000)
+    const elapsedMs = Math.min(
+      Math.max(0, restartAt - (state.lastTickAt ?? restartAt)),
+      OFFLINE_SETTLE_MAX_SECONDS * 1_000
+    )
     this.restartAt = restartAt
     this.pendingRestartSeconds = elapsedMs >= 60_000 ? Math.floor(elapsedMs / 1000) : 0
     state.lastTickAt = restartAt

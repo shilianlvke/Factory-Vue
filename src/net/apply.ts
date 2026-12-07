@@ -62,7 +62,11 @@ export const applySnapshot = (target: GameStateTarget, snapshot: WorldSnapshot):
  *
  * @returns 如果当前星球需要切换，返回新的 ID；否则返回空对象
  */
-export const applyPatch = (target: GameStateTarget, patch: ServerPatch, currentPlanetId: string): { currentPlanetId?: string } => {
+export const applyPatch = (
+  target: GameStateTarget,
+  patch: ServerPatch,
+  currentPlanetId: string
+): { currentPlanetId?: string } => {
   if (patch.self) {
     Object.assign(target.player, patch.self)
   }

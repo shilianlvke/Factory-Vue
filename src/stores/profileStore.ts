@@ -46,20 +46,19 @@ function cloneProfile(profile: LocalProfile): LocalProfile {
 }
 
 function normalizeProfile(raw: unknown): LocalProfile {
-  const source = raw && typeof raw === 'object' ? raw as Partial<LocalProfile> : {}
-  const avatarUrl = typeof source.avatarUrl === 'string' && source.avatarUrl.startsWith('data:image/')
-    ? source.avatarUrl
-    : ''
+  const source = raw && typeof raw === 'object' ? (raw as Partial<LocalProfile>) : {}
+  const avatarUrl =
+    typeof source.avatarUrl === 'string' && source.avatarUrl.startsWith('data:image/') ? source.avatarUrl : ''
   return {
-    userId: typeof source.userId === 'string' && /^usr_[a-z0-9]+$/i.test(source.userId)
-      ? source.userId
-      : randomUserId(),
+    userId:
+      typeof source.userId === 'string' && /^usr_[a-z0-9]+$/i.test(source.userId) ? source.userId : randomUserId(),
     nickname: typeof source.nickname === 'string' ? source.nickname.slice(0, PROFILE_NICKNAME_MAX) : '',
     bio: typeof source.bio === 'string' ? source.bio.slice(0, PROFILE_BIO_MAX) : '',
     avatarUrl,
     createdAt: typeof source.createdAt === 'number' && source.createdAt > 0 ? source.createdAt : Date.now(),
     customized: source.customized === true,
-    accountId: typeof source.accountId === 'string' && /^p_[a-z0-9]+$/i.test(source.accountId) ? source.accountId : undefined,
+    accountId:
+      typeof source.accountId === 'string' && /^p_[a-z0-9]+$/i.test(source.accountId) ? source.accountId : undefined,
     accountName: typeof source.accountName === 'string' ? source.accountName.slice(0, PROFILE_NICKNAME_MAX) : undefined
   }
 }
@@ -142,17 +141,18 @@ export const useProfileStore = defineStore('profile', {
       const net = useNetStore()
       const game = useGameStore()
       if (net.enabled && net.account) {
-        return state.draft.nickname.trim() !== net.account.name
-          || state.draft.bio !== net.account.profile.bio
-          || state.draft.avatarUrl !== net.account.profile.avatarUrl
+        return (
+          state.draft.nickname.trim() !== net.account.name ||
+          state.draft.bio !== net.account.profile.bio ||
+          state.draft.avatarUrl !== net.account.profile.avatarUrl
+        )
       }
-      const savedNickname = state.saved.customized && state.saved.nickname.trim()
-        ? state.saved.nickname.trim()
-        : (game.player.name || '指挥官').trim()
+      const savedNickname =
+        state.saved.customized && state.saved.nickname.trim()
+          ? state.saved.nickname.trim()
+          : (game.player.name || '指挥官').trim()
       const nicknameDirty = !net.enabled && state.draft.nickname.trim() !== savedNickname
-      return nicknameDirty
-        || state.draft.bio !== state.saved.bio
-        || state.draft.avatarUrl !== state.saved.avatarUrl
+      return nicknameDirty || state.draft.bio !== state.saved.bio || state.draft.avatarUrl !== state.saved.avatarUrl
     }
   },
   actions: {
@@ -197,9 +197,10 @@ export const useProfileStore = defineStore('profile', {
       const net = useNetStore()
       if (!net.enabled || !net.account) return
       const account = net.account
-      const draftClean = this.draft.nickname === this.saved.nickname
-        && this.draft.bio === this.saved.bio
-        && this.draft.avatarUrl === this.saved.avatarUrl
+      const draftClean =
+        this.draft.nickname === this.saved.nickname &&
+        this.draft.bio === this.saved.bio &&
+        this.draft.avatarUrl === this.saved.avatarUrl
       const next: LocalProfile = {
         ...cloneProfile(this.saved),
         nickname: account.name,

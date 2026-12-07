@@ -140,12 +140,7 @@ export class TickLoop {
         for (const player of cyclePlayers) {
           this.host.world.player = player
           this.host.world.locale = this.localeOf(player.id)
-          await tickPlayerPhase(
-            this.host.world,
-            this.host.ctxFor(player, this.localeOf(player.id)),
-            now,
-            delta
-          )
+          await tickPlayerPhase(this.host.world, this.host.ctxFor(player, this.localeOf(player.id)), now, delta)
           player.lastSimulatedAt = now
           this.host.markPlayerDirty(player.id)
         }

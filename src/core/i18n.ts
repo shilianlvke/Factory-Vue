@@ -34,4 +34,7 @@ export const translate = (messages: unknown, key: string, params?: Record<string
 }
 
 /** 用一份语言包创建翻译函数 */
-export const createTranslator = (messages: unknown): TranslateFn => (key, params) => translate(messages, key, params)
+export const createTranslator =
+  (messages: unknown): TranslateFn =>
+  (key, params) =>
+    translate(messages, key, params)

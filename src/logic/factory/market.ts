@@ -108,7 +108,15 @@ function pushNotice(market: MarketState, text: string, kind: MarketNotice['kind'
 }
 
 export function createMarketState(now = 0): MarketState {
-  return { credit: 0, minersGuildRep: 0, orders: [], book: [], notices: [], nextMatchAt: now + MARKET_MATCH_INTERVAL, log: [] }
+  return {
+    credit: 0,
+    minersGuildRep: 0,
+    orders: [],
+    book: [],
+    notices: [],
+    nextMatchAt: now + MARKET_MATCH_INTERVAL,
+    log: []
+  }
 }
 
 function round2(n: number): number {
@@ -212,7 +220,12 @@ export function expireOrders(market: MarketState, factory: PlanetFactory, now: n
   for (const o of expired) {
     refundOrder(market, factory, o)
     if (!o.escrow) {
-      pushNotice(market, `${o.side === 'buy' ? '买入' : '卖出'} ${MATERIALS[o.material]?.name ?? o.material} 挂单已过期`, 'expired', now)
+      pushNotice(
+        market,
+        `${o.side === 'buy' ? '买入' : '卖出'} ${MATERIALS[o.material]?.name ?? o.material} 挂单已过期`,
+        'expired',
+        now
+      )
     }
   }
   market.orders = market.orders.filter(o => o.expiresAt > now)
@@ -263,8 +276,12 @@ export function matchMarket(market: MarketState, factory: PlanetFactory, now: nu
 
   for (const material of tradableMaterials()) {
     const mine = market.orders.filter(o => o.material === material && !o.escrow)
-    const buys = mine.filter(o => o.side === 'buy').sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-    const sells = mine.filter(o => o.side === 'sell').sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    const buys = mine
+      .filter(o => o.side === 'buy')
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+    const sells = mine
+      .filter(o => o.side === 'sell')
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
     let bi = 0
     let si = 0
     let filled = false
@@ -308,7 +325,15 @@ export function matchMarket(market: MarketState, factory: PlanetFactory, now: nu
       market.credit = round2(market.credit + gross - fee)
       addRep(market, units)
 
-      const entry: MarketLogEntry = { time: now, material, side: 'sell', units, price: tradePrice, fee, counterparty: 'player' }
+      const entry: MarketLogEntry = {
+        time: now,
+        material,
+        side: 'sell',
+        units,
+        price: tradePrice,
+        fee,
+        counterparty: 'player'
+      }
       entries.push(entry)
       pushLog(market, entry)
       buy.amount -= units

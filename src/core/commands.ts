@@ -20,7 +20,19 @@ import { laneHops } from '@/logic/hyperlaneLogic'
 import { signalOf, tradeBucketOf } from '@/logic/signalLogic'
 import * as messageLogic from '@/logic/messageLogic'
 import type { MessageCollection } from '@/logic/messageLogic'
-import type { BuildingId, BuildingPasteOptions, EquipmentId, InfiniteResearchId, LaunchSelection, MaterialId, ModuleType, PowerFuel, PowerMachine, PowerSourceKey, TechId } from '@/types/factory'
+import type {
+  BuildingId,
+  BuildingPasteOptions,
+  EquipmentId,
+  InfiniteResearchId,
+  LaunchSelection,
+  MaterialId,
+  ModuleType,
+  PowerFuel,
+  PowerMachine,
+  PowerSourceKey,
+  TechId
+} from '@/types/factory'
 import type { OrderSide } from '@/logic/factory/market'
 import type { FreeFleetEventType } from '@/logic/factory/factions'
 import * as factoryActions from '@/logic/factory/actions'
@@ -63,14 +75,24 @@ export type GameCommand =
   | { type: 'factory.swap'; firstId: string; secondId: string }
   | { type: 'factory.layout'; placements: Array<{ instanceId: string; x: number; y: number }> }
   | { type: 'factory.selection'; ids: string[]; action: 'enable' | 'disable' | 'clearSlots' | 'demolish' }
-  | { type: 'factory.batchConfigure'; ids: string[]; buildingType: BuildingId; slots: Array<{ recipeId: string | null; powerMachine?: PowerMachine | null }>; options?: BuildingPasteOptions }
+  | {
+      type: 'factory.batchConfigure'
+      ids: string[]
+      buildingType: BuildingId
+      slots: Array<{ recipeId: string | null; powerMachine?: PowerMachine | null }>
+      options?: BuildingPasteOptions
+    }
   | { type: 'factory.batchUpgrade'; ids: string[]; max?: boolean }
   | { type: 'factory.batchRecipe'; ids: string[]; recipeId: string; slotMode: 'all' | 'empty' }
   | { type: 'factory.batchOre'; ids: string[]; ore: MaterialId | null }
   | { type: 'factory.batchModule'; ids: string[]; moduleType: ModuleType; count: number }
   | { type: 'factory.swapGroups'; placements: Array<{ instanceId: string; x: number; y: number }> }
   | { type: 'factory.zone.create'; cells: string[]; name: string; color: string; icon?: string; mergeInto?: string }
-  | { type: 'factory.zone.update'; zoneId: string; change: { name: string; color: string; icon?: string } | { mode: 'add' | 'remove'; cells: string[] } }
+  | {
+      type: 'factory.zone.update'
+      zoneId: string
+      change: { name: string; color: string; icon?: string } | { mode: 'add' | 'remove'; cells: string[] }
+    }
   | { type: 'factory.zone.delete'; zoneId: string }
   | { type: 'factory.upgrade'; instanceId: string }
   | { type: 'factory.demolish'; instanceId: string }
@@ -91,7 +113,14 @@ export type GameCommand =
   | { type: 'factory.power.fuel'; instanceId: string; fuel: PowerFuel }
   | { type: 'factory.power.priority'; order: PowerSourceKey[] }
   | { type: 'factory.building.batch'; buildingType: BuildingId; action: 'clearSlots' | 'enable' | 'disable' }
-  | { type: 'factory.market.place'; side: OrderSide; material: MaterialId; price: number; amount: number; expiresIn?: number }
+  | {
+      type: 'factory.market.place'
+      side: OrderSide
+      material: MaterialId
+      price: number
+      amount: number
+      expiresIn?: number
+    }
   | { type: 'factory.market.direct'; side: OrderSide; material: MaterialId; amount: number }
   | { type: 'factory.market.cancel'; orderId: string }
   | { type: 'factory.market.cancelAll' }
@@ -269,7 +298,9 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       if (!record) return { ok: false, reason: 'errors.requiresDiscovery' }
       if (record.wormholeUsed) return { ok: false, reason: 'errors.alreadyClaimed' }
 
-      const signal = signalOf(world.layoutSeed ?? 20261018, command.systemId, [...getWorldLayout(world).systemIndex.keys()])
+      const signal = signalOf(world.layoutSeed ?? 20261018, command.systemId, [
+        ...getWorldLayout(world).systemIndex.keys()
+      ])
       if (!signal || signal.kind !== 'wormhole' || !signal.targetSystemId) {
         return { ok: false, reason: 'errors.noSignal' }
       }
@@ -403,9 +434,8 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       if (takenBySystem || takenByCustom) return fail('errors.nameTaken')
 
       // 命名权归首个命名者；已命名后其它人不能再改
-      const owner = allPlayers(world).find(other => other.discoveredSystems?.[command.systemId]?.namedBy)?.discoveredSystems?.[
-        command.systemId
-      ]?.namedBy
+      const owner = allPlayers(world).find(other => other.discoveredSystems?.[command.systemId]?.namedBy)
+        ?.discoveredSystems?.[command.systemId]?.namedBy
       if (owner && owner !== player.id) return fail('errors.renameAlreadyNamed')
 
       // 名字随发现记录同步：所有"已发现该星系"的玩家都会看到新名字
@@ -430,11 +460,22 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       return result.ok ? succeed() : fail(result.reason ?? 'errors.requirementsNotMet')
     }
     case 'factory.build': {
-      const inst = factoryActions.buildBuildingAccount(player.factory, command.buildingType, command.level ?? 1, command.x, command.y)
+      const inst = factoryActions.buildBuildingAccount(
+        player.factory,
+        command.buildingType,
+        command.level ?? 1,
+        command.x,
+        command.y
+      )
       return inst ? succeed() : fail('errors.requirementsNotMet')
     }
     case 'factory.buildBatch': {
-      const result = factoryActions.buildBuildingsAtAccount(player.factory, command.buildingType, command.cells, command.level ?? 1)
+      const result = factoryActions.buildBuildingsAtAccount(
+        player.factory,
+        command.buildingType,
+        command.cells,
+        command.level ?? 1
+      )
       return result.built > 0 ? succeed({ batchBuild: result }) : fail('errors.requirementsNotMet')
     }
     case 'factory.move': {
@@ -457,7 +498,13 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       return count > 0 ? succeed() : fail('errors.requirementsNotMet')
     }
     case 'factory.batchConfigure': {
-      const result = factoryActions.applyConfigToBuildingsAccount(player.factory, command.ids, command.buildingType, command.slots, command.options)
+      const result = factoryActions.applyConfigToBuildingsAccount(
+        player.factory,
+        command.ids,
+        command.buildingType,
+        command.slots,
+        command.options
+      )
       return result.buildings > 0 ? succeed({ batchConfig: result }) : fail('errors.requirementsNotMet')
     }
     case 'factory.batchUpgrade': {
@@ -465,7 +512,12 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       return result.buildings > 0 ? succeed({ batchAction: result }) : fail('errors.insufficientResources')
     }
     case 'factory.batchRecipe': {
-      const result = factoryActions.batchSetRecipeAccount(player.factory, command.ids, command.recipeId, command.slotMode)
+      const result = factoryActions.batchSetRecipeAccount(
+        player.factory,
+        command.ids,
+        command.recipeId,
+        command.slotMode
+      )
       return result.buildings > 0 ? succeed({ batchAction: result }) : fail('errors.requirementsNotMet')
     }
     case 'factory.batchOre': {
@@ -473,7 +525,12 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       return result.buildings > 0 ? succeed({ batchAction: result }) : fail('errors.requirementsNotMet')
     }
     case 'factory.batchModule': {
-      const result = factoryActions.batchSetModulesAccount(player.factory, command.ids, command.moduleType, command.count)
+      const result = factoryActions.batchSetModulesAccount(
+        player.factory,
+        command.ids,
+        command.moduleType,
+        command.count
+      )
       return result.buildings > 0 ? succeed({ batchAction: result }) : fail('errors.requirementsNotMet')
     }
     case 'factory.swapGroups': {
@@ -481,13 +538,24 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       return result.buildings > 0 ? succeed({ batchAction: result }) : fail('errors.requirementsNotMet')
     }
     case 'factory.zone.create': {
-      const zone = factoryActions.createZoneAccount(player.factory, command.cells, command.name, command.color, command.icon, command.mergeInto)
+      const zone = factoryActions.createZoneAccount(
+        player.factory,
+        command.cells,
+        command.name,
+        command.color,
+        command.icon,
+        command.mergeInto
+      )
       return zone ? succeed({ zoneId: zone.id }) : fail('errors.requirementsNotMet')
     }
     case 'factory.zone.update':
-      return factoryActions.updateZoneAccount(player.factory, command.zoneId, command.change) ? succeed() : fail('errors.requirementsNotMet')
+      return factoryActions.updateZoneAccount(player.factory, command.zoneId, command.change)
+        ? succeed()
+        : fail('errors.requirementsNotMet')
     case 'factory.zone.delete': {
-      return factoryActions.deleteZoneAccount(player.factory, command.zoneId) ? succeed() : fail('errors.requirementsNotMet')
+      return factoryActions.deleteZoneAccount(player.factory, command.zoneId)
+        ? succeed()
+        : fail('errors.requirementsNotMet')
     }
     case 'factory.upgrade': {
       return factoryActions.upgradeBuildingAccount(player.factory, command.instanceId)
@@ -565,7 +633,12 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
         : fail('errors.requirementsNotMet')
     }
     case 'factory.power.machine': {
-      return factoryActions.setPowerMachineAccount(player.factory, command.instanceId, command.slotIndex, command.machine)
+      return factoryActions.setPowerMachineAccount(
+        player.factory,
+        command.instanceId,
+        command.slotIndex,
+        command.machine
+      )
         ? succeed()
         : fail('errors.requirementsNotMet')
     }
@@ -642,7 +715,9 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       return succeed()
     }
     case 'factory.campaign.claimReady': {
-      const count = [...new Set(command.questIds)].filter(id => factoryActions.claimQuestRewardAccount(player.factory, id)).length
+      const count = [...new Set(command.questIds)].filter(id =>
+        factoryActions.claimQuestRewardAccount(player.factory, id)
+      ).length
       return count > 0 ? succeed() : fail('errors.requirementsNotMet')
     }
     case 'factory.campaign.claim': {

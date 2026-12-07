@@ -19,7 +19,9 @@ export function iconFileName(id: string): string {
   return id
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .split('_')
-    .map((part, index) => (index === 0 ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : part.toLowerCase()))
+    .map((part, index) =>
+      index === 0 ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : part.toLowerCase()
+    )
     .join('_')
 }
 

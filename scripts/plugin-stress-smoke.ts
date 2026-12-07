@@ -45,12 +45,16 @@ function add(state: PlanetFactory, id: string, type: string, x: number, y: numbe
 const state = createFactoryState()
 for (let i = 0; i < 1000; i += 1) {
   const arc = add(state, `arc-${i}`, 'example-arc-furnace:arcFurnace', i % 40, Math.floor(i / 40))
-  arc.slots = Array.from({ length: 3 }, () => ({ recipeId: 'example-arc-furnace:arcSmeltOre', progress: 0, status: 'idle' }))
+  arc.slots = Array.from({ length: 3 }, () => ({
+    recipeId: 'example-arc-furnace:arcSmeltOre',
+    progress: 0,
+    status: 'idle'
+  }))
 }
 state.stock.ironOre = 1_000_000
 state.stock.ironPlate = 0
 const started = performance.now()
-let report
+let report: ReturnType<typeof tickFactory> | undefined
 for (let i = 0; i < 30; i += 1) {
   report = tickFactory(state, { now: i * 1000, preset: 'standard', techs: [], infinite: state.infiniteResearch }, 1)
 }
@@ -58,7 +62,9 @@ const elapsed = performance.now() - started
 assert.ok(report, '压力 tick 应有报告')
 assert.ok((supervisor.diagnostics()[0]?.calls ?? 0) > 0, '1000 建筑应触发插件调用')
 assert.ok(elapsed < 5000, `1000 建筑 30 tick 耗时过高：${elapsed.toFixed(1)}ms`)
-console.log(`[plugin-stress] 1000 建筑 30 tick：${elapsed.toFixed(1)}ms，插件调用 ${supervisor.diagnostics()[0]?.calls ?? 0} 次`)
+console.log(
+  `[plugin-stress] 1000 建筑 30 tick：${elapsed.toFixed(1)}ms，插件调用 ${supervisor.diagnostics()[0]?.calls ?? 0} 次`
+)
 
 const noopBindings: PluginHostBindings = {
   log: () => undefined,
@@ -79,19 +85,22 @@ for (let i = 0; i < 40; i += 1) {
 }
 
 for (let i = 0; i < 40; i += 1) {
-  const fuzz = await PluginSupervisor.create([
-    {
-      manifest: {
-        id: `fuzz-${i}`,
-        name: 'Fuzz',
-        version: '0.0.0',
-        apiVersion: 999,
-        side: 'simulation',
-        capabilities: []
-      },
-      source: 'file'
-    }
-  ], { content: content.index, gameVersion: '2.0.0' })
+  const fuzz = await PluginSupervisor.create(
+    [
+      {
+        manifest: {
+          id: `fuzz-${i}`,
+          name: 'Fuzz',
+          version: '0.0.0',
+          apiVersion: 999,
+          side: 'simulation',
+          capabilities: []
+        },
+        source: 'file'
+      }
+    ],
+    { content: content.index, gameVersion: '2.0.0' }
+  )
   assert.equal(fuzz.diagnostics()[0]?.status, 'error', '非法 manifest 应被隔离')
 }
 

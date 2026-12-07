@@ -50,7 +50,7 @@ export function readPluginDirectory(dir: string): LoadedPluginPackage | null {
     }
     files.push(declaration.entry)
   }
-  let content
+  let content: LoadedPluginPackage['content']
   if (existsSync(join(dir, 'pack.json'))) content = readPackDirectory(dir)
   return { manifest, content, wasm, panels, source: 'server', files }
 }

@@ -16,6 +16,7 @@
  *   COMMAND_RATE_LIMIT=30       每秒每人命令上限
  *   TICK_MS=1000          tick 间隔
  *   AUTOSAVE_MS=30000     自动存档间隔
+ *   ACCOUNT_TOKEN_TTL_DAYS=30   登录令牌有效期（天）；每次使用滑动续期
  *   FACTORY_DISABLED_PLUGINS=a,b  兼容别名：strict 内容策略下同时禁用代码与内容
  *   FACTORY_PLUGIN_ALLOWLIST=a,b  非空时只允许列表内插件（官方房间；未列出插件的内容也会排除）
  *   FACTORY_PLUGIN_ALLOWLIST 可写 JSON 或 id@version#codeHash#contentHash~publisherKeyId
@@ -204,6 +205,7 @@ const running = await startServer({
   tickMs: config.get().tickMs,
   autosaveMs: config.get().autosaveMs,
   config,
+  accountTokenTtlMs: Math.max(1, num(env.ACCOUNT_TOKEN_TTL_DAYS, 30)) * 24 * 60 * 60_000,
   audit: event => {
     appendAudit(dataDir, 'system', event)
   }

@@ -181,7 +181,7 @@ export interface AccountRequestMessage {
   t: 'account'
   /** 请求序号；服务端原样回传，便于并发请求匹配 */
   requestId?: string
-  action: 'get' | 'profile' | 'password' | 'unbind' | 'delete'
+  action: 'get' | 'profile' | 'password' | 'unbind' | 'delete' | 'logout_all'
   /** profile：新昵称 */
   nickname?: string
   /** profile：简介 */
@@ -192,7 +192,7 @@ export interface AccountRequestMessage {
   current?: string
   /** password：新密码 */
   next?: string
-  /** password / unbind / delete：当前密码 */
+  /** password / unbind / delete / logout_all：当前密码 */
   password?: string
   /** unbind：要解绑的设备 ID；省略表示当前设备 */
   deviceId?: string

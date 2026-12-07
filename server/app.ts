@@ -48,6 +48,8 @@ export interface StartOptions {
   config?: ServerConfigStore
   /** 账号审计（后台日志） */
   audit?: (event: AccountAuditEvent) => void
+  /** 登录令牌有效期（毫秒）；不传使用默认 30 天 */
+  accountTokenTtlMs?: number
 }
 
 export interface RunningServer {
@@ -93,7 +95,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     commandRateLimit: initialConfig.commandRateLimit,
     config: initialConfig,
     dataDir: options.dataDir,
-    audit: options.audit
+    audit: options.audit,
+    accountTokenTtlMs: options.accountTokenTtlMs
   })
   await room.settleServerRestart()
 

@@ -96,6 +96,7 @@ export type JoinFailure =
   | 'server_full'
   | 'account_disabled'
   | 'account_locked'
+  | 'token_expired'
 
 export type JoinResult =
   | {
@@ -123,6 +124,8 @@ export interface RoomOptions {
   dataDir?: string
   /** 账号审计回调 */
   audit?: (event: AccountAuditEvent) => void
+  /** 登录令牌有效期（毫秒）；<=0 使用默认 30 天 */
+  accountTokenTtlMs?: number
 }
 
 interface PendingCommand {
@@ -182,7 +185,8 @@ export class Room {
       defaultLocale: this.onlineConfig.locale,
       maxEventsPerSession: options.maxEventsPerSession ?? 200,
       commandRateLimit: this.onlineConfig.commandRateLimit,
-      dataDir: options.dataDir ?? ''
+      dataDir: options.dataDir ?? '',
+      accountTokenTtlMs: options.accountTokenTtlMs ?? 0
     }
     this.accounts = new AccountService(state, {
       policy: () => ({
@@ -191,7 +195,8 @@ export class Room {
         maxDevicesPerAccount: this.onlineConfig.maxDevicesPerAccount,
         allowDeviceSelfUnbind: this.onlineConfig.allowDeviceSelfUnbind
       }),
-      audit: options.audit
+      audit: options.audit,
+      tokenTtlMs: () => this.options.accountTokenTtlMs
     })
 
     const players = Object.values(state.players)
@@ -574,6 +579,13 @@ export class Room {
         if (!updated.ok) return respond({ ok: false, error: updated.error })
         this.persistNow()
         return respond({ ok: true, account: updated.account, message: '密码已更新' })
+      }
+
+      case 'logout_all': {
+        const updated = this.accounts.revokeOtherTokens(account.id, request.password ?? '', currentDeviceId)
+        if (!updated.ok) return respond({ ok: false, error: updated.error })
+        this.persistNow()
+        return respond({ ok: true, account: updated.account, message: '其他设备已全部下线' })
       }
 
       case 'unbind': {

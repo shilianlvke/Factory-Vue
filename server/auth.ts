@@ -3,7 +3,7 @@
  *
  * 使用 Node 内置 scrypt（无第三方依赖），每个账号独立随机盐。
  */
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 
 const KEY_LENGTH = 32
 
@@ -29,3 +29,6 @@ export const verifyPassword = (password: string, hash?: string, salt?: string): 
 
 /** 生成重连令牌 */
 export const createToken = (bytes: number = 24): string => randomBytes(bytes).toString('hex')
+
+/** 令牌哈希：服务端只保存 SHA-256，不保存明文令牌 */
+export const hashToken = (token: string): string => createHash('sha256').update(token, 'utf8').digest('hex')

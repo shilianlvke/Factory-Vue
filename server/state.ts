@@ -9,15 +9,21 @@ import { sanitizeFactoryAccount } from '@/content/saveCompat'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
 import type { GlobalMarketState } from '@/logic/factory/globalMarket'
 import { getActivePlugins } from '@/plugins/active'
+import { hashToken } from './auth'
 
 /** 存档格式版本（v3：设备绑定账号 + 账号资料 + 每设备令牌） */
 export const STATE_VERSION = 3
 
 /** 每个设备独立的重连令牌；换设备登录不会踢掉其它已绑定设备 */
 export interface AccountToken {
-  token: string
+  /** SHA-256(令牌) 十六进制；服务端不再保存明文令牌 */
+  hash?: string
+  /** 旧版明文令牌（仅迁移期读取；加载后立即转为 hash 并清空） */
+  token?: string
   issuedAt: number
   lastUsedAt: number
+  /** 过期时间戳；旧版令牌没有该字段，首次使用后补写 */
+  expiresAt?: number
 }
 
 /**
@@ -31,6 +37,8 @@ export interface Account {
   name: string
   /** 旧版单令牌（v2 及以前）；首次登录后迁移到 tokens[deviceId]，然后清空 */
   token?: string
+  /** 旧版单令牌的 SHA-256；加载迁移后代替明文 token 参与校验 */
+  legacyTokenHash?: string
   /** 设备 ID → 令牌（v3） */
   tokens?: Record<string, AccountToken>
   locale: Locale
@@ -114,15 +122,29 @@ export const createState = (options: CreateStateOptions = {}): ServerState => {
 /** 账号资料默认值 */
 export const defaultAccountProfile = (): AccountProfile => ({ bio: '', avatarUrl: '' })
 
-/** 把旧账号补成 v3 结构（幂等） */
+/**
+ * 把旧账号补成 v3 结构（幂等）。
+ *
+ * 迁移期安全处理：任何旧版明文令牌（单令牌或设备令牌）都会转成 SHA-256 哈希后清空，
+ * 保证落盘的 world.json 不再出现明文令牌。
+ */
 export const normalizeAccount = (account: Account): Account => {
+  if (typeof account.token === 'string' && account.token) {
+    account.legacyTokenHash = hashToken(account.token)
+    delete account.token
+  }
   if (!account.tokens || typeof account.tokens !== 'object' || Array.isArray(account.tokens)) {
     account.tokens = {}
   } else {
     for (const [deviceId, entry] of Object.entries(account.tokens)) {
-      if (!entry || typeof entry !== 'object' || typeof (entry as { token?: unknown }).token !== 'string') {
+      if (!entry || typeof entry !== 'object') {
         delete account.tokens[deviceId]
+        continue
       }
+      const legacyToken = (entry as { token?: unknown }).token
+      if (typeof legacyToken === 'string' && legacyToken) entry.hash = hashToken(legacyToken)
+      delete (entry as { token?: unknown }).token
+      if (typeof entry.hash !== 'string' || !entry.hash) delete account.tokens[deviceId]
     }
   }
   const rawProfile = (account.profile ?? {}) as Partial<AccountProfile>

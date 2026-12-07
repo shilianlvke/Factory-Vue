@@ -102,28 +102,75 @@ const normalizeLegacyServerUrl = (serverUrl: string, fallback: string): string =
   return serverUrl === legacyDefault ? fallback : serverUrl
 }
 
+/**
+ * 联机登录令牌单独存放（IndexedDB 优先），不再写入 localStorage 的联机设置。
+ * 这是 A3 的止血方案；HttpOnly Cookie 方案仍在待确认项 P-13。
+ */
+const TOKEN_STORAGE_KEY = `${APP_ID}-net-token-v1`
+
+const readPersistedToken = (): string => {
+  try {
+    const stored = saveStorage.getItem(TOKEN_STORAGE_KEY)
+    if (stored) return stored
+  } catch {
+    // ignore
+  }
+  // 迁移旧版本：把 localStorage 设置里的 token 挪到独立存储
+  try {
+    if (typeof localStorage === 'undefined') return ''
+    const raw = localStorage.getItem(NET_STORAGE_KEY)
+    if (!raw) return ''
+    const parsed = JSON.parse(raw) as Partial<NetSettings> & Record<string, unknown>
+    const legacy = typeof parsed.token === 'string' ? parsed.token : ''
+    if (legacy) {
+      saveStorage.setItem(TOKEN_STORAGE_KEY, legacy)
+      delete parsed.token
+      localStorage.setItem(NET_STORAGE_KEY, JSON.stringify(parsed))
+    }
+    return legacy
+  } catch {
+    return ''
+  }
+}
+
+const persistToken = (token: string): void => {
+  try {
+    if (token) saveStorage.setItem(TOKEN_STORAGE_KEY, token)
+    else saveStorage.removeItem(TOKEN_STORAGE_KEY)
+  } catch {
+    // ignore
+  }
+}
+
 const readSettings = (): NetSettings => {
   const fallback: NetSettings = { enabled: false, serverUrl: defaultServerUrl(), name: '', token: '', accountName: '' }
   if (typeof localStorage === 'undefined') return fallback
   try {
     const raw = localStorage.getItem(NET_STORAGE_KEY)
-    if (!raw) return fallback
+    if (!raw) return { ...fallback, token: readPersistedToken() }
     const parsed = JSON.parse(raw) as Partial<NetSettings>
     return {
       enabled: parsed.enabled === true,
       serverUrl: normalizeLegacyServerUrl(parsed.serverUrl || fallback.serverUrl, fallback.serverUrl),
       name: parsed.name ?? '',
-      token: parsed.token ?? '',
+      token: readPersistedToken(),
       accountName: parsed.accountName ?? ''
     }
   } catch {
-    return fallback
+    return { ...fallback, token: readPersistedToken() }
   }
 }
 
 const writeSettings = (settings: NetSettings): void => {
   try {
-    localStorage.setItem(NET_STORAGE_KEY, JSON.stringify(settings))
+    const persisted: Omit<NetSettings, 'token'> = {
+      enabled: settings.enabled,
+      serverUrl: settings.serverUrl,
+      name: settings.name,
+      accountName: settings.accountName
+    }
+    localStorage.setItem(NET_STORAGE_KEY, JSON.stringify(persisted))
+    persistToken(settings.token)
   } catch {
     // 隐私模式/配额不足时忽略
   }
@@ -520,6 +567,12 @@ export const useNetStore = defineStore('net', {
 
     async changeAccountPassword(current: string, next: string): Promise<boolean> {
       const result = await this.performAccountRequest({ action: 'password', current, next })
+      return Boolean(result?.ok)
+    },
+
+    /** 让其他设备全部下线（保留当前设备令牌） */
+    async logoutOtherDevices(password: string): Promise<boolean> {
+      const result = await this.performAccountRequest({ action: 'logout_all', password })
       return Boolean(result?.ok)
     },
 

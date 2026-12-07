@@ -29,6 +29,8 @@ export const describeNetError = (raw: string | undefined | null, t: Translator, 
       return t('online.error.accountDisabled')
     case 'auth:account_locked':
       return t('online.error.accountLocked')
+    case 'auth:token_expired':
+      return t('online.error.tokenExpired')
     case 'session:replaced':
       return t('online.error.replaced')
     case 'session:device_replaced':

@@ -77,8 +77,9 @@ src/
 interface Account {
   id: string                    // 同时作为 playerId，形如 p_xxx
   name: string                  // 昵称，账号内唯一（忽略大小写）
-  token?: string                // 旧版单令牌，仅迁移期使用
-  tokens?: Record<string, AccountToken>  // deviceId -> 设备令牌
+  token?: string                // 旧版单令牌，仅迁移期使用；加载后转为 legacyTokenHash
+  legacyTokenHash?: string      // 旧版单令牌的 SHA-256（迁移期兼容）
+  tokens?: Record<string, AccountToken>  // deviceId -> 设备令牌（仅保存 hash）
   locale: 'zh-CN'
   createdAt: number
   lastSeenAt: number
@@ -180,12 +181,13 @@ interface PlayerSaveMeta {
 
 1. 校验 `deviceId`，缺失返回 `auth:device_required`；
 2. 如果设备表指向不存在的账号，删除孤儿绑定；
-3. 有令牌：按令牌找账号；若令牌与昵称不匹配，按“新登录”处理；
+3. 有令牌：按 SHA-256 找账号；令牌与昵称不匹配时按“新登录”处理；令牌过期 → `auth:token_expired`；
 4. 有令牌且设备已绑定其它账号 → `auth:device_bound`；
 5. 有令牌但 `deviceSecret` 不匹配 → `auth:device_verification_failed`；
-6. 无令牌但昵称已存在：必须用密码登录；密码错误累计 5 次锁定 5 分钟；
-7. 设备未绑定且昵称不存在：校验注册开关 / 账号上限 / 密码长度后创建账号；
-8. 绑定设备，签发该设备令牌，返回 `welcome.account` 与 `welcome.device.secret`。
+6. 有令牌但设备从未绑定：必须提供密码或有效设备密钥，否则 `auth:password_required`（不能仅凭令牌接管账号）；
+7. 无令牌但昵称已存在：必须用密码登录；密码错误累计 5 次锁定 5 分钟；
+8. 设备未绑定且昵称不存在：校验注册开关 / 账号上限 / 密码长度后创建账号；
+9. 绑定设备，签发该设备令牌，返回 `welcome.account` 与 `welcome.device.secret`。
 
 ### 5.2 边界情况
 
@@ -204,11 +206,13 @@ interface PlayerSaveMeta {
 
 ### 5.3 令牌模型
 
-- `Account.tokens[deviceId]` 是该设备的独立令牌；
-- 令牌重连保留原令牌；密码登录会轮换该设备令牌；
+- `Account.tokens[deviceId]` 是该设备的独立令牌，服务端只保存 SHA-256，不保存明文；
+- 令牌重连保留原令牌，并滑动续期（默认 30 天，`ACCOUNT_TOKEN_TTL_DAYS` 可配）；过期返回 `auth:token_expired`；
+- 密码登录会轮换该设备令牌；
 - 修改密码：保留当前设备令牌，删除其它设备令牌；
+- 账号管理支持“其他设备全部下线”（`account.logout_all`）：保留当前设备令牌，吊销其它设备；
 - 管理员禁用 / 重置密码：清空全部令牌；
-- 旧版 `Account.token` 在首次令牌登录时迁移到 `tokens[deviceId]`。
+- 旧版 `Account.token` / `tokens[*].token` 在加载或首次登录时迁移为哈希，`world.json` 不出现明文令牌。
 
 ## 6. 个人资料关联
 
@@ -416,6 +420,7 @@ data/backups/<backupId>/
 | `COMMAND_RATE_LIMIT` | `30` | 每秒每人命令上限 |
 | `TICK_MS` | `1000` | tick 间隔，需重启 |
 | `AUTOSAVE_MS` | `30000` | 自动存档间隔，需重启 |
+| `ACCOUNT_TOKEN_TTL_DAYS` | `30` | 登录令牌有效期（天）；每次使用滑动续期 |
 | `FACTORY_DISABLED_PLUGINS` | 空 | 逗号分隔的禁用插件 ID |
 | `FACTORY_SAFE_MODE` | 空 | `1` 只加载纯数据插件 |
 

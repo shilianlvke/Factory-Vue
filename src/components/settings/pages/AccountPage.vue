@@ -134,6 +134,29 @@
             </SettingsButton>
           </div>
         </form>
+
+        <form class="sw-account-form" @submit.prevent="submitLogoutAll">
+          <p class="sw-note">{{ t('online.account.logoutAllHint') }}</p>
+          <template v-if="!logoutAllOpen">
+            <div class="sw-account-actions">
+              <SettingsButton size="sm" variant="ghost" @click="logoutAllOpen = true">
+                {{ t('online.account.logoutAll') }}
+              </SettingsButton>
+            </div>
+          </template>
+          <template v-else>
+            <label class="sw-field-label" for="account-logout-all-password">{{ t('online.account.password') }}</label>
+            <input id="account-logout-all-password" v-model="logoutAllPassword" class="sw-field" type="password" autocomplete="current-password" />
+            <p v-if="logoutAllError" class="sw-error" role="alert">{{ logoutAllError }}</p>
+            <div class="sw-account-actions">
+              <SettingsButton size="sm" variant="ghost" :disabled="logoutAllBusy" @click="cancelLogoutAll">取消</SettingsButton>
+              <SettingsButton size="sm" variant="danger" :disabled="logoutAllBusy || !logoutAllPassword" @click="submitLogoutAll">
+                <Loader2 v-if="logoutAllBusy" class="sw-spin" />
+                {{ t('online.account.logoutAll') }}
+              </SettingsButton>
+            </div>
+          </template>
+        </form>
       </SettingsCard>
 
       <SettingsCard :title="t('online.account.dangerZone')" :hint="t('online.account.deleteHint')">
@@ -209,6 +232,11 @@
   const passwordError = ref('')
   const passwordBusy = ref(false)
 
+  const logoutAllOpen = ref(false)
+  const logoutAllPassword = ref('')
+  const logoutAllError = ref('')
+  const logoutAllBusy = ref(false)
+
   const deleteOpen = ref(false)
   const deletePassword = ref('')
   const deleteConfirm = ref('')
@@ -244,6 +272,9 @@
         unbindDeviceId.value = ''
         unbindPassword.value = ''
         deleteOpen.value = false
+        logoutAllOpen.value = false
+        logoutAllPassword.value = ''
+        logoutAllError.value = ''
       }
     }
   )
@@ -313,6 +344,34 @@
       toast.success(t('online.account.passwordUpdated'))
     } finally {
       passwordBusy.value = false
+    }
+  }
+
+  function cancelLogoutAll(): void {
+    logoutAllOpen.value = false
+    logoutAllPassword.value = ''
+    logoutAllError.value = ''
+  }
+
+  async function submitLogoutAll(): Promise<void> {
+    if (logoutAllBusy.value) return
+    logoutAllError.value = ''
+    if (account.value?.hasPassword && !logoutAllPassword.value) {
+      logoutAllError.value = t('online.account.logoutAllNeedPassword')
+      return
+    }
+    logoutAllBusy.value = true
+    try {
+      const ok = await netStore.logoutOtherDevices(logoutAllPassword.value)
+      if (!ok) {
+        logoutAllError.value = describeAccountError(netStore.accountError, t)
+        return
+      }
+      toast.success(t('online.account.logoutAllDone'))
+      cancelLogoutAll()
+      refresh()
+    } finally {
+      logoutAllBusy.value = false
     }
   }
 

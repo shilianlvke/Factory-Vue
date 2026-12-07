@@ -8,7 +8,7 @@
  * - 每个设备有独立令牌，登录新设备不会让旧设备令牌立刻失效；
  * - 旧存档（无设备表 / 单令牌 / 无资料）首次登录时自动迁移。
  */
-import { createToken, hashPassword, verifyPassword } from './auth'
+import { createToken, hashPassword, hashToken, verifyPassword } from './auth'
 import type { Account, AccountToken, DeviceBinding, ServerState } from './state'
 import { defaultAccountProfile, normalizeAccount } from './state'
 import type { AccountProfile, AccountSummary } from '@/core/protocol'
@@ -23,6 +23,8 @@ export const MAX_AVATAR_CHARS = 160_000
 const MAX_FAILED_ATTEMPTS = 5
 const LOCK_MS = 5 * 60_000
 const MAX_DEVICE_LABEL = 48
+/** 令牌默认有效期：30 天；每次成功使用会滑动续期 */
+const DEFAULT_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000
 
 export type AccountAuthError =
   | 'device_required'
@@ -35,6 +37,7 @@ export type AccountAuthError =
   | 'server_full'
   | 'account_disabled'
   | 'account_locked'
+  | 'token_expired'
 
 export type AccountActionError =
   | 'not_found'
@@ -109,6 +112,8 @@ export type AccountActionResult<T = AccountSummary> =
 export interface AccountServiceOptions {
   policy: () => AccountPolicy
   audit?: (event: AccountAuditEvent) => void
+  /** 令牌有效期（毫秒）；未配置或非法时使用 30 天默认值 */
+  tokenTtlMs?: () => number
 }
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g
@@ -179,15 +184,48 @@ export class AccountService {
     )
   }
 
+  /** 令牌有效期（毫秒） */
+  private tokenTtlMs(): number {
+    const raw = this.options.tokenTtlMs?.()
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return DEFAULT_TOKEN_TTL_MS
+    return Math.floor(raw)
+  }
+
+  /** 查找令牌所属账号（只比较 SHA-256，不保存明文） */
   findAccountByToken(token?: string): Account | undefined {
     if (!token) return undefined
+    const hashed = hashToken(token)
     for (const account of Object.values(this.state.accounts)) {
+      if (account.legacyTokenHash === hashed) return account
+      // 兼容迁移前的内存状态（正常加载后明文已清空）
       if (account.token === token) return account
       for (const entry of Object.values(account.tokens ?? {})) {
-        if (entry.token === token) return account
+        if (entry.hash === hashed || entry.token === token) return account
       }
     }
     return undefined
+  }
+
+  private tokenMatches(entry: AccountToken, presented: string, presentedHash: string): boolean {
+    if (entry.hash) return entry.hash === presentedHash
+    if (entry.token) return entry.token === presented
+    return false
+  }
+
+  private findTokenEntry(
+    account: Account,
+    presented: string,
+    presentedHash: string
+  ): { deviceId: string; entry: AccountToken } | null {
+    for (const [deviceId, entry] of Object.entries(account.tokens ?? {})) {
+      if (this.tokenMatches(entry, presented, presentedHash)) return { deviceId, entry }
+    }
+    return null
+  }
+
+  private matchesLegacyToken(account: Account, presented: string, presentedHash: string): boolean {
+    if (account.legacyTokenHash && account.legacyTokenHash === presentedHash) return true
+    return Boolean(account.token && account.token === presented)
   }
 
   /** 账号摘要（供登录欢迎、账号管理界面使用） */
@@ -242,15 +280,47 @@ export class AccountService {
       const account = tokenAccount
       const blocked = this.assertAccountUsable(account)
       if (blocked) return { ok: false, error: blocked }
+      const presented = input.token ?? ''
+      const presentedHash = hashToken(presented)
+      const tokenEntry = this.findTokenEntry(account, presented, presentedHash)
+      // 令牌过期：删除该设备的令牌，客户端需要重新用密码登录
+      if (tokenEntry?.entry.expiresAt && tokenEntry.entry.expiresAt <= now) {
+        delete account.tokens![tokenEntry.deviceId]
+        this.audit({
+          type: 'account.token_expired',
+          accountId: account.id,
+          accountName: account.name,
+          deviceId,
+          deviceLabel
+        })
+        return { ok: false, error: 'token_expired' }
+      }
       if (binding && binding.accountId !== account.id) {
         return { ok: false, error: 'device_bound' }
       }
       if (binding && input.deviceSecret && binding.secret && binding.secret !== input.deviceSecret) {
         return { ok: false, error: 'device_verification_failed' }
       }
+      // 新设备绑定：只有令牌不足以接管账号，必须提供密码或有效设备密钥
+      if (!binding) {
+        let proven = false
+        if (input.password && account.passwordHash) {
+          if (!verifyPassword(input.password, account.passwordHash, account.passwordSalt)) {
+            this.recordFailedPassword(account, now)
+            return { ok: false, error: 'wrong_password' }
+          }
+          proven = true
+        }
+        if (!proven && input.deviceSecret) {
+          proven = Object.values(this.state.devices).some(
+            item => item.accountId === account.id && item.secret && item.secret === input.deviceSecret
+          )
+        }
+        if (!proven) return { ok: false, error: 'password_required' }
+      }
       const bound = this.bindDevice(account, deviceId, deviceLabel, input.address, binding)
       if (!bound.ok) return { ok: false, error: bound.error }
-      const token = this.migrateOrKeepToken(account, deviceId, input.token)
+      const token = this.migrateOrKeepToken(account, deviceId, presented, presentedHash)
       account.lastSeenAt = now
       account.lastDeviceId = deviceId
       this.audit({
@@ -287,11 +357,7 @@ export class AccountService {
         return { ok: false, error: 'account_locked' }
       }
       if (!verifyPassword(input.password, existing.passwordHash, existing.passwordSalt)) {
-        existing.failedAttempts = (existing.failedAttempts ?? 0) + 1
-        if (existing.failedAttempts >= MAX_FAILED_ATTEMPTS) {
-          existing.failedAttempts = 0
-          existing.lockedUntil = now + LOCK_MS
-        }
+        this.recordFailedPassword(existing, now)
         this.audit({
           type: 'account.login_failed',
           accountId: existing.id,
@@ -379,6 +445,15 @@ export class AccountService {
     return null
   }
 
+  /** 记录密码失败次数；连续失败达到上限后锁定 */
+  private recordFailedPassword(account: Account, now: number): void {
+    account.failedAttempts = (account.failedAttempts ?? 0) + 1
+    if (account.failedAttempts >= MAX_FAILED_ATTEMPTS) {
+      account.failedAttempts = 0
+      account.lockedUntil = now + LOCK_MS
+    }
+  }
+
   private createAccount(name: string, locale: Locale, password: string, deviceId: string): Account {
     let id = ''
     do {
@@ -460,33 +535,50 @@ export class AccountService {
     return { ok: true, binding, replaced }
   }
 
-  /** 令牌登录：保留原令牌并迁移旧单令牌；没有则签发 */
-  private migrateOrKeepToken(account: Account, deviceId: string, presented?: string): string {
+  /**
+   * 令牌登录：保留原令牌并滑动续期；迁移旧单令牌；没有则签发新令牌。
+   *
+   * 返回给客户端的仍是明文令牌，服务端只保存 SHA-256。
+   */
+  private migrateOrKeepToken(account: Account, deviceId: string, presented: string, presentedHash: string): string {
     account.tokens ??= {}
+    const now = Date.now()
     const existing = account.tokens[deviceId]
-    if (existing && (!presented || existing.token === presented)) {
-      existing.lastUsedAt = Date.now()
-      return existing.token
+    if (existing && (!presented || this.tokenMatches(existing, presented, presentedHash))) {
+      existing.lastUsedAt = now
+      existing.expiresAt = now + this.tokenTtlMs()
+      if (!existing.hash) existing.hash = presentedHash
+      delete existing.token
+      return presented
     }
-    if (presented && account.token === presented) {
-      const migrated: AccountToken = { token: presented, issuedAt: Date.now(), lastUsedAt: Date.now() }
-      account.tokens[deviceId] = migrated
+    if (presented && this.matchesLegacyToken(account, presented, presentedHash)) {
+      account.tokens[deviceId] = {
+        hash: presentedHash,
+        issuedAt: now,
+        lastUsedAt: now,
+        expiresAt: now + this.tokenTtlMs()
+      }
       delete account.token
-      return migrated.token
+      delete account.legacyTokenHash
+      return presented
     }
     return this.rotateToken(account, deviceId)
   }
 
   private rotateToken(account: Account, deviceId: string): string {
+    const token = createToken(24)
+    const now = Date.now()
     account.tokens ??= {}
     account.tokens[deviceId] = {
-      token: createToken(24),
-      issuedAt: Date.now(),
-      lastUsedAt: Date.now()
+      hash: hashToken(token),
+      issuedAt: now,
+      lastUsedAt: now,
+      expiresAt: now + this.tokenTtlMs()
     }
     // 旧单令牌已经迁移到设备维度，不再保留
     delete account.token
-    return account.tokens[deviceId]!.token
+    delete account.legacyTokenHash
+    return token
   }
 
   /* ------------------------------- 账号资料 ------------------------------- */
@@ -557,6 +649,32 @@ export class AccountService {
     delete account.token
     this.audit({
       type: 'account.password',
+      accountId: account.id,
+      accountName: account.name,
+      deviceId: currentDeviceId
+    })
+    return { ok: true, account: this.summary(account, currentDeviceId) }
+  }
+
+  /**
+   * 让其他设备全部下线：保留当前设备的令牌，吊销其它设备令牌。
+   * 需要账号密码确认；旧账号没有密码时允许直接执行。
+   */
+  revokeOtherTokens(accountId: string, password: string, currentDeviceId?: string): AccountActionResult {
+    const account = this.state.accounts[accountId]
+    if (!account) return { ok: false, error: 'not_found' }
+    if (account.passwordHash) {
+      if (!password) return { ok: false, error: 'password_required' }
+      if (!verifyPassword(password, account.passwordHash, account.passwordSalt)) {
+        return { ok: false, error: 'wrong_password' }
+      }
+    }
+    const keep = currentDeviceId ? account.tokens?.[currentDeviceId] : undefined
+    account.tokens = keep && currentDeviceId ? { [currentDeviceId]: keep } : {}
+    delete account.token
+    delete account.legacyTokenHash
+    this.audit({
+      type: 'account.logout_all',
       accountId: account.id,
       accountName: account.name,
       deviceId: currentDeviceId

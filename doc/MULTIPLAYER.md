@@ -177,6 +177,7 @@ data/
 | `VISIBILITY` | `public` | `public` / `full` |
 | `COMMAND_RATE_LIMIT` | `30` | 每秒每人命令上限 |
 | `MAX_ACCOUNT` | `0` | 账号总数上限，0 = 不限 |
+| `ACCOUNT_TOKEN_TTL_DAYS` | `30` | 登录令牌有效期（天）；每次使用滑动续期 |
 | `TICK_MS` | `1000` | tick 间隔 |
 | `AUTOSAVE_MS` | `30000` | 自动存档间隔 |
 | `FACTORY_PLUGIN_TRUST` | 有 allowlist 时 `required`，否则 `optional` | 插件信任模式 |

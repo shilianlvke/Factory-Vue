@@ -22,7 +22,6 @@ import type { ServerConfigStore } from './config'
 import type { ServerState } from './state'
 import type { ClientConnection, Session } from './session'
 import type { JoinInput, JoinResult } from './joinService'
-import type { SaveMigrationResult } from './saveAdminFacade'
 import { TranslatorRegistry } from './translatorRegistry'
 import { createPlayerForAccount, syncWorldPlayers } from './playerFactory'
 import { createRoomServices } from './roomServices'
@@ -221,25 +220,9 @@ export class Room {
   }
 
   /* ----------------------------- 存档 / 后台 ----------------------------- */
-
-  playerSaveSummaries(): ReturnType<RoomServices['saveAdmin']['playerSaveSummaries']> {
-    return this.services.saveAdmin.playerSaveSummaries()
-  }
-
-  resetPlayerSave(playerId: string): { ok: boolean; wasOnline: boolean } {
-    return this.services.saveAdmin.resetPlayerSave(playerId)
-  }
-
-  deletePlayerSave(playerId: string): { ok: boolean; wasOnline: boolean } {
-    return this.services.saveAdmin.deletePlayerSave(playerId)
-  }
-
-  replacePlayerSave(player: Player): boolean {
-    return this.services.saveAdmin.replacePlayerSave(player)
-  }
-
-  migratePlayerSave(targetId: string, sourceId: string, mode: 'move' | 'copy'): SaveMigrationResult {
-    return this.services.saveAdmin.migratePlayerSave(targetId, sourceId, mode)
+  /** 后台存档门面；台账查询/重置/恢复/迁移都从这里走，Room 不再逐个转发。 */
+  get saveAdmin(): RoomServices['saveAdmin'] {
+    return this.services.saveAdmin
   }
 
   kick(playerId: string, reason = 'kicked'): boolean {

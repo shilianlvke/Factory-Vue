@@ -12,6 +12,7 @@ import type { Account, ServerState } from '../state'
 import type { AccountService } from '../accounts'
 import type { AccountActionResult } from '../accounts'
 import type { Room, SaveMigrationResult } from '../room'
+import type { RoomServices } from '../roomServices'
 
 export interface AdminServerStats {
   online: number
@@ -58,8 +59,8 @@ export class AdminDomainService {
     return this.accounts.findById(accountId)
   }
 
-  listSaveSummaries(): ReturnType<Room['playerSaveSummaries']> {
-    return this.room.playerSaveSummaries()
+  listSaveSummaries(): ReturnType<RoomServices['saveAdmin']['playerSaveSummaries']> {
+    return this.room.saveAdmin.playerSaveSummaries()
   }
 
   /** 只读玩家快照；调用方不得直接修改返回值 */
@@ -76,19 +77,19 @@ export class AdminDomainService {
   }
 
   resetSave(playerId: string): { ok: boolean; wasOnline: boolean } {
-    return this.room.resetPlayerSave(playerId)
+    return this.room.saveAdmin.resetPlayerSave(playerId)
   }
 
   deleteSave(playerId: string): { ok: boolean; wasOnline: boolean } {
-    return this.room.deletePlayerSave(playerId)
+    return this.room.saveAdmin.deletePlayerSave(playerId)
   }
 
   restoreSave(player: Player): boolean {
-    return this.room.replacePlayerSave(player)
+    return this.room.saveAdmin.replacePlayerSave(player)
   }
 
   migrateSave(targetId: string, sourceId: string, mode: 'move' | 'copy'): SaveMigrationResult {
-    return this.room.migratePlayerSave(targetId, sourceId, mode)
+    return this.room.saveAdmin.migratePlayerSave(targetId, sourceId, mode)
   }
 
   kick(playerId: string, reason?: string): boolean {
@@ -106,7 +107,7 @@ export class AdminDomainService {
   removeAccount(accountId: string): { ok: true; playerId: string } | { ok: false; error: string } {
     const result = this.accounts.adminDeleteAccount(accountId)
     if (!result.ok) return { ok: false, error: result.error }
-    this.room.deletePlayerSave(accountId)
+    this.room.saveAdmin.deletePlayerSave(accountId)
     return result
   }
 
@@ -130,12 +131,12 @@ export class AdminDomainService {
     const mergedPlayer = this.state.players[mergeId]
     let saveMigrated = false
     if (mergedPlayer && saveMode === 'merge') {
-      const migrated = this.room.migratePlayerSave(keepId, mergeId, 'move')
+      const migrated = this.room.saveAdmin.migratePlayerSave(keepId, mergeId, 'move')
       if (!migrated.ok) return { ok: false, error: migrated.error ?? 'migrate_failed' }
       saveMigrated = true
     } else if (mergedPlayer) {
       this.room.kick(mergeId, 'account_merged')
-      this.room.deletePlayerSave(mergeId)
+      this.room.saveAdmin.deletePlayerSave(mergeId)
     }
     const merged = this.accounts.mergeAccounts(keepId, mergeId)
     if (!merged.ok) return { ok: false, error: merged.error }

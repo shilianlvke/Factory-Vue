@@ -19,18 +19,7 @@
 
         <div v-if="!mergeInto">
           <div class="mb-1 text-[11px] text-muted-foreground">区域颜色</div>
-          <div class="flex flex-wrap gap-1.5">
-            <button
-              v-for="item in ZONE_COLORS"
-              :key="item.id"
-              type="button"
-              class="h-7 w-7 rounded-md border-2 transition-transform hover:scale-105"
-              :class="color === item.color ? 'border-foreground' : 'border-transparent'"
-              :style="{ backgroundColor: item.color }"
-              :title="item.name"
-              @click="color = item.color"
-            />
-          </div>
+          <ZoneColorPicker v-model="color" />
         </div>
 
         <div v-if="!mergeInto" class="space-y-2">
@@ -53,7 +42,7 @@
                 class="flex aspect-square items-center justify-center rounded border transition-colors"
                 :class="icon === item.id ? 'border-primary bg-primary/10' : 'border-transparent hover:border-primary/40 hover:bg-accent'"
                 :title="`${item.label} · ${item.kind}`"
-                @click="icon = item.id"
+                @click="selectIcon(item)"
               >
                 <FactoryIcon :id="item.id" size="md" />
               </button>
@@ -93,6 +82,8 @@
   import { Button } from '@/components/ui/button'
   import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
   import { Input } from '@/components/ui/input'
+  import ZoneColorPicker from './ZoneColorPicker.vue'
+  import { zoneColorForIcon } from '@/config/factory/zoneColors'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { DEFAULT_ZONE_COLOR, ZONE_COLORS } from '@/content/gameContent'
   import { BUILDINGS } from '@/content/gameContent'
@@ -120,7 +111,7 @@
 
   watch(open, value => {
     if (!value) return
-    name.value = `区域 ${props.zones.length + 1}`
+    name.value = ''
     color.value = ZONE_COLORS[props.zones.length % ZONE_COLORS.length]?.color ?? DEFAULT_ZONE_COLOR
     mergeInto.value = ''
     useIcon.value = false
@@ -139,18 +130,25 @@
   })
   const selectedIconLabel = computed(() => iconOptions.value.find(item => item.id === icon.value)?.label ?? '')
 
-  const canSubmit = computed(() => Boolean(mergeInto.value || name.value.trim() || (useIcon.value && icon.value)))
+  const canSubmit = computed(() => Boolean(mergeInto.value || name.value.trim() || !useIcon.value || icon.value))
 
+
+  function selectIcon(item: { id: string; label: string }): void {
+    const previousLabel = selectedIconLabel.value
+    if (!name.value.trim() || name.value === previousLabel) name.value = item.label
+    icon.value = item.id
+    color.value = zoneColorForIcon(item.id)
+  }
 
   function enableIconMode(): void {
     useIcon.value = true
-    if (!icon.value) icon.value = MATERIALS.ironPlate?.id ?? Object.keys(MATERIALS)[0] ?? ''
+
   }
 
   function submit(): void {
     if (!canSubmit.value) return
     emit('create', {
-      name: name.value.trim() || selectedIconLabel.value || '图标区域',
+      name: name.value.trim() || selectedIconLabel.value || `区域 ${props.zones.length + 1}`,
       color: color.value,
       icon: useIcon.value && icon.value ? icon.value : undefined,
       mergeInto: mergeInto.value || undefined

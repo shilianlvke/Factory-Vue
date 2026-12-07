@@ -4,6 +4,15 @@
       <SettingSwitch v-model="preferences.enabled" label="启用生产快捷键" />
     </SettingRow>
 
+    <SettingRow title="WASD 移动灵敏度" desc="拖动滑块调整生产画布的移动速度。">
+      <div class="flex items-center gap-2">
+        <input v-model.number="preferences.panSpeed" type="range" min="50" max="200" step="5"
+          aria-label="WASD 移动灵敏度" :disabled="!preferences.enabled" />
+        <span class="w-12 text-right tabular-nums">{{ preferences.panSpeed }}%</span>
+        <SettingsButton size="sm" variant="ghost" @click="preferences.panSpeed = 100">默认</SettingsButton>
+      </div>
+    </SettingRow>
+
     <SettingRow
       title="粘贴仅填空槽"
       desc="批量粘贴时跳过已有建筑，只填充空位。"
@@ -101,6 +110,8 @@
     ALL_FACTORY_SHORTCUTS,
     FACTORY_SHORTCUTS,
     PANEL_SHORTCUTS,
+    RECIPE_SHORTCUTS,
+    shortcutsConflict,
     factoryShortcutKey,
     type FactoryShortcut,
     type FactoryShortcutPreferences
@@ -111,7 +122,8 @@
 
   const groups = [
     { label: '生产操作', items: FACTORY_SHORTCUTS },
-    { label: '右下角面板', items: PANEL_SHORTCUTS }
+    { label: '右下角面板', items: PANEL_SHORTCUTS },
+    { label: '图鉴材料操作', items: RECIPE_SHORTCUTS }
   ]
 
   const preferences = defineModel<FactoryShortcutPreferences>({ required: true })
@@ -130,7 +142,7 @@
   function assign(id: FactoryShortcut, key: string): void {
     recording.value = undefined
     message.value = ''
-    const other = ALL_FACTORY_SHORTCUTS.find(item => item.id !== id && key && preferences.value.keys[item.id] === key)
+    const other = ALL_FACTORY_SHORTCUTS.find(item => item.id !== id && shortcutsConflict(id, item.id) && key && preferences.value.keys[item.id] === key)
     conflict.value = other ? { id, other: other.id, key } : undefined
     if (!other) preferences.value.keys[id] = key
   }

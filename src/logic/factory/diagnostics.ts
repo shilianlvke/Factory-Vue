@@ -1,5 +1,5 @@
-import type { FactoryAccount, MaterialId, PlanetFactory, SlotStatus } from '@/types/factory'
-import { MATERIALS } from '@/content/gameContent'
+import type { BuildingInstance, FactoryAccount, MaterialId, PlanetFactory, Slot, SlotStatus } from '@/types/factory'
+import { BUILDINGS, MATERIALS, BOILER_GAS_PER_SECOND, BOILER_SOLID_FUEL_PER_SECOND, BOILER_COAL_PER_SECOND, REACTOR_FUEL_PER_SECOND, STEAM_ENGINE_WATER_PER_SECOND, STEAM_TURBINE_WATER_PER_SECOND } from '@/content/gameContent'
 import { RECIPES, RECIPE_MAP } from '@/content/gameContent'
 import { fluidCap, storageCap, type TickReport } from './engine'
 
@@ -19,6 +19,34 @@ export const MAIN_OUTPUT: Record<string, MaterialId> = (() => {
   }
   return out
 })()
+
+/** 解释当前槽位的断料或堵塞状态。 */
+export function slotProductionIssue(state: PlanetFactory, building: BuildingInstance, slot: Slot): string {
+  if ((slot.status !== 'starved' && slot.status !== 'blocked')) return ''
+  const names = slot.recipeId ? recipeMissing(state, slot.recipeId, slot.status) : []
+  if (slot.status === 'blocked') {
+    const material = slot.recipeId ? MATERIALS[slot.recipeId as MaterialId] : undefined
+    const products = names.length ? names : material ? [material.name] : []
+    return products.length ? products.join('、') + '的储存空间不足' : '产物储存空间不足'
+  }
+  const config = BUILDINGS[building.type]
+  if (building.coalMode && config.coalPerSlot && (state.stock.coal ?? 0) < config.coalPerSlot) names.push('煤')
+  if (building.type === 'boiler' || building.type === 'nuclearReactor') {
+    const nuclear = building.type === 'nuclearReactor'
+    if ((state.fluids.water ?? 0) < (nuclear ? STEAM_TURBINE_WATER_PER_SECOND : STEAM_ENGINE_WATER_PER_SECOND)) names.push('水')
+    const fuel = nuclear ? 'nuclearFuelCell' : building.fuelType ?? 'coal'
+    const fuelAmount = fuel === 'petroleumGas' ? state.fluids[fuel] : state.stock[fuel]
+    const fuelNeed = nuclear ? REACTOR_FUEL_PER_SECOND
+      : fuel === 'petroleumGas' ? BOILER_GAS_PER_SECOND
+      : fuel === 'solidFuel' ? BOILER_SOLID_FUEL_PER_SECOND : BOILER_COAL_PER_SECOND
+    if ((fuelAmount ?? 0) < fuelNeed) names.push(MATERIALS[fuel].name)
+  }
+  if (names.length) return '缺料：' + [...new Set(names)].join('、')
+  const ore = slot.recipeId as MaterialId | null
+  if (ore && BUILDINGS[building.type].yieldPerSlot && (state.oreReserve[ore] ?? 0) < 1) return '矿藏不足：' + (MATERIALS[ore]?.name ?? ore)
+  return '缺料：等待下一次生产结算'
+}
+
 
 /** 某配方当前分配的启用槽位数 */
 export function activeSlotsOfRecipe(state: PlanetFactory, recipeId: string): number {

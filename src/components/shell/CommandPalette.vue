@@ -95,7 +95,7 @@
       { id: 'background', label: '背景设置', hint: '图片、纯色、幻灯片', icon: ImageIcon, run: () => ui.openSettings('background') },
       { id: 'statistics', label: '生产统计', icon: BookOpen, kbd: 'T', run: () => ui.openTool('statistics') },
       { id: 'equipment', label: '工程服装备', icon: Backpack, run: () => ui.openTool('equipment') },
-      { id: 'progress', label: '进度', hint: '任务、成就、排行', icon: ListChecks, kbd: 'J', run: () => ui.openTool('progress') },
+      { id: 'progress', label: '进度', hint: '任务、成就、排行', icon: ListChecks, kbd: 'L', run: () => ui.openTool('progress') },
       { id: 'recipes', label: '配方图鉴', icon: Store, kbd: 'R', run: () => ui.openTool('recipes') },
       { id: 'theme', label: '切换主题', hint: `当前：${({ light: '浅色', dark: '深色', auto: '自动' })[prefs.saved.theme]}`, icon: Sun, run: () => prefs.cycleTheme() },
       {

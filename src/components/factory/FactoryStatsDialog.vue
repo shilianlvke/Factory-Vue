@@ -46,6 +46,7 @@
             <button
               v-for="row in productionRows"
               :key="row.id"
+              :data-recipe-material="row.id"
               type="button"
               class="flex min-w-0 flex-col items-center gap-1 rounded-lg border bg-card px-1 py-2 transition-colors hover:border-primary/40 hover:bg-accent/40"
               :title="materialTitle(row)"

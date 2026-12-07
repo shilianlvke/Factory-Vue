@@ -27,17 +27,24 @@
             <label class="grid gap-1 text-xs text-muted-foreground">
               名称<input v-model="name" maxlength="24" class="h-9 rounded-md border bg-background px-2 text-sm text-foreground" />
             </label>
-            <label class="grid gap-1 text-xs text-muted-foreground">
-              颜色<input v-model="color" type="color" class="h-9 w-12 rounded-md border bg-background p-1" />
-            </label>
           </div>
-          <label class="grid gap-1 text-xs text-muted-foreground">
-            图标
-            <select v-model="icon" class="h-9 rounded-md border bg-background px-2 text-sm text-foreground">
-              <option value="">无</option>
-              <option v-for="(item, id) in icons" :key="id" :value="id">{{ item.name }}</option>
-            </select>
-          </label>
+          <div class="space-y-1 text-xs text-muted-foreground">
+            <span>区域颜色</span>
+            <ZoneColorPicker v-model="color" />
+          </div>
+          <div class="space-y-1 text-xs text-muted-foreground">
+            <span>游戏图标</span>
+            <input v-model="iconSearch" placeholder="搜索材料或建筑图标…" class="h-8 w-full rounded-md border bg-background px-2" />
+            <div class="grid max-h-36 grid-cols-8 gap-1 overflow-y-auto rounded-md border p-1">
+              <button type="button" title="无图标" aria-label="无图标" class="aspect-square rounded border hover:bg-accent" :aria-pressed="!icon" @click="icon = ''">无</button>
+              <button v-for="item in filteredIcons" :key="item.id" type="button"
+                class="grid aspect-square place-items-center rounded border hover:bg-accent"
+                :class="icon === item.id ? 'border-primary bg-primary/10' : 'border-transparent'"
+                :title="item.name" :aria-label="item.name" :aria-pressed="icon === item.id" @click="selectIcon(item.id, item.name)">
+                <FactoryIcon :id="item.id" size="md" />
+              </button>
+            </div>
+          </div>
           <Button size="sm" :disabled="!name.trim()" @click="save">保存信息</Button>
         </div>
         <div v-if="!pending" class="flex flex-wrap items-center gap-2 border-t pt-3">
@@ -62,6 +69,9 @@
 <script setup lang="ts">
   import { computed, ref, watch } from 'vue'
   import { toast } from 'vue-sonner'
+  import FactoryIcon from './FactoryIcon.vue'
+  import ZoneColorPicker from './ZoneColorPicker.vue'
+  import { zoneColorForIcon } from '@/config/factory/zoneColors'
   import { Button } from '@/components/ui/button'
   import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
   import { BUILDINGS, MATERIALS } from '@/content/gameContent'
@@ -77,7 +87,17 @@
   const color = ref('#3b82f6')
   const icon = ref('')
   const pending = ref<'add' | 'remove' | 'delete' | null>(null)
-  const icons = { ...MATERIALS, ...BUILDINGS }
+  const iconSearch = ref('')
+  const icons = computed(() => ({ ...MATERIALS, ...BUILDINGS }))
+  const filteredIcons = computed(() => {
+    const query = iconSearch.value.trim().toLowerCase()
+    return Object.values(icons.value).filter(item => item.name.includes(query) || item.id.toLowerCase().includes(query))
+  })
+  function selectIcon(id: string, label: string): void {
+    if (!name.value.trim()) name.value = label
+    icon.value = id
+    color.value = zoneColorForIcon(id)
+  }
   const selected = computed(() => props.zones.find(zone => zone.id === zoneId.value))
   const selectedCells = computed(() => new Set(selected.value?.cells))
   const picked = computed(() => new Set(props.cells))
@@ -98,6 +118,7 @@
       color.value = zone.color
       icon.value = zone.icon ?? ''
     }
+    iconSearch.value = ''
     pending.value = null
   })
 

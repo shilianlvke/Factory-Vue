@@ -39,7 +39,7 @@ export const BASE_TABS: BaseTabItem[] = [
 export const TOOL_ITEMS: Array<{ id: 'statistics' | 'equipment' | 'progress' | 'recipes' | 'chat'; label: string; icon: Component; shortcut?: string }> = [
   { id: 'statistics', label: '生产统计', icon: Boxes, shortcut: 'T' },
   { id: 'equipment', label: '工程服装备', icon: BookOpen },
-  { id: 'progress', label: '进度', icon: ListChecks, shortcut: 'J' },
+  { id: 'progress', label: '进度', icon: ListChecks, shortcut: 'L' },
   { id: 'recipes', label: '配方图鉴', icon: Trophy, shortcut: 'R' },
   { id: 'chat', label: '星际通讯', icon: MessageCircle }
 ]

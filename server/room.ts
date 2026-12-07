@@ -919,7 +919,7 @@ export class Room {
       item.session.connection.send({ t: 'reject', seq: item.seq, reason: result.reason })
       return false
     }
-    item.session.connection.send({ t: 'ack', seq: item.seq })
+    item.session.connection.send({ t: 'ack', seq: item.seq, batchAction: item.command.type === 'factory.batchUpgrade' ? result.batchAction : undefined })
     if (result.ok) this.dirtyPlayers.add(player.id)
 
     return true

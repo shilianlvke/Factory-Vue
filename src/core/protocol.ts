@@ -295,6 +295,7 @@ export interface SnapshotMessage {
 export interface AckMessage {
   t: 'ack'
   seq: number
+  batchAction?: { buildings: number; slots: number; skipped: number }
 }
 
 /** 命令被拒绝 */

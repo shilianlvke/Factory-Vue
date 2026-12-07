@@ -18,7 +18,7 @@ import { contentMetaOf } from '@/content/active'
 import { legacyGameContext, type GameContext } from '@/core/context'
 import { Room } from './room'
 import type { ClientConnection } from './room'
-import { createStaticHandler, sendJson } from './http'
+import { applySecurityHeaders, createStaticHandler, sendJson } from './http'
 import { logEvent, metrics, renderMetrics } from './observability'
 import { loadWorld, saveWorld } from './persist'
 import { acquireServerLock } from './lock'
@@ -128,6 +128,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
   }
 
   const handleRequest = (req: http.IncomingMessage, res: http.ServerResponse): void => {
+    applySecurityHeaders(res)
     const pathname = pathnameOf(req.url)
     if (pathname === null) {
       sendJson(res, 400, { error: 'bad_request' })

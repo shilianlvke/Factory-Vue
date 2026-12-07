@@ -36,11 +36,45 @@ const MIME_TYPES: Record<string, string> = {
 /** 路径长度上限：超过后直接 414，避免为异常请求做无意义的文件系统操作 */
 const MAX_PATH_LENGTH = 4096
 
+/**
+ * 游戏页面 CSP。
+ *
+ * 插件 iframe 使用 srcdoc + 内联脚本（iframe 自身还有更严格的 CSP），
+ * 因此 script-src 需要允许内联；WASM 插件需要 wasm-unsafe-eval。
+ * 仍禁止 object/base/form 注入，并限制外连与 worker 来源。
+ */
+export const GAME_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "media-src 'self' data: blob:",
+  "connect-src 'self' ws: wss: https:",
+  "worker-src 'self' blob:",
+  "frame-src 'self' blob: data:",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'"
+].join('; ')
+
+/** 基础安全响应头；HTML 额外加 CSP。 */
+export const applySecurityHeaders = (res: ServerResponse, options: { html?: boolean } = {}): void => {
+  if (res.headersSent) return
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  res.setHeader('X-Frame-Options', 'DENY')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  if (options.html) res.setHeader('Content-Security-Policy', GAME_CSP)
+}
+
 const sendText = (res: ServerResponse, status: number, body: string): void => {
   if (res.headersSent) {
     res.destroy()
     return
   }
+  applySecurityHeaders(res)
   res.statusCode = status
   res.setHeader('Content-Type', 'text/plain; charset=utf-8')
   res.end(body)
@@ -51,6 +85,7 @@ export const createStaticHandler = (rootDir: string) => {
   const root = resolve(rootDir)
 
   return (req: IncomingMessage, res: ServerResponse): void => {
+    applySecurityHeaders(res)
     let pathname: string
     try {
       const url = new URL(req.url ?? '/', 'http://localhost')
@@ -119,7 +154,9 @@ export const createStaticHandler = (rootDir: string) => {
         return
       }
       res.statusCode = status
-      res.setHeader('Content-Type', MIME_TYPES[extname(target).toLowerCase()] ?? 'application/octet-stream')
+      const mime = MIME_TYPES[extname(target).toLowerCase()] ?? 'application/octet-stream'
+      res.setHeader('Content-Type', mime)
+      if (mime.startsWith('text/html')) applySecurityHeaders(res, { html: true })
       res.setHeader('Content-Length', String(stat.size))
       // 带 hash 的静态资源可以长缓存，HTML 不缓存
       if (extname(target) === '.html') {
@@ -160,6 +197,7 @@ export const createStaticHandler = (rootDir: string) => {
 /** 输出 JSON 响应 */
 export const sendJson = (res: ServerResponse, status: number, payload: unknown): void => {
   const body = JSON.stringify(payload)
+  applySecurityHeaders(res)
   res.statusCode = status
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
   res.setHeader('Content-Length', Buffer.byteLength(body))

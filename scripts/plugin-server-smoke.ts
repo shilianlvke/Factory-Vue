@@ -79,7 +79,7 @@ good.send(JSON.stringify({
   name: 'PluginGood',
   deviceId: 'plugin-smoke-good',
   deviceLabel: 'Plugin Smoke',
-  password: 'test123',
+  password: 'test1234',
   contentHash: meta.hash,
   contentPacks: meta.packs,
   simHash: supervisor.simHash,

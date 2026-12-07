@@ -195,7 +195,7 @@ interface PlayerSaveMeta {
 | --- | --- |
 | 同一设备注册第二个账号 | 拒绝：`auth:device_bound` |
 | 同一昵称在新设备用密码登录 | 登录同一账号；达到设备上限时解绑最早设备，旧连接以 `device_replaced` 断开 |
-| 同一昵称在新设备不用密码 | 拒绝：`auth:password_required`（旧无密码账号为 `auth:name_taken`） |
+| 同一昵称在新设备不用密码 | 拒绝：`auth:password_required`（旧无密码账号为 `auth:invalid_credentials`） |
 | 同一浏览器多窗口 | 共享 `deviceId` / `deviceSecret` / 令牌，表现为同一登录态 |
 | 设备密钥丢失但密码正确 | 允许恢复，轮换该设备 secret，写审计 `device.secret_recovered` |
 | 密码连续错误 5 次 | 锁定 5 分钟：`auth:account_locked` |
@@ -213,6 +213,16 @@ interface PlayerSaveMeta {
 - 账号管理支持“其他设备全部下线”（`account.logout_all`）：保留当前设备令牌，吊销其它设备；
 - 管理员禁用 / 重置密码：清空全部令牌；
 - 旧版 `Account.token` / `tokens[*].token` 在加载或首次登录时迁移为哈希，`world.json` 不出现明文令牌。
+
+### 5.4 密码与登录限流
+
+- 新账号与改密的最短密码长度为 **8 位**，最长 64 位；
+- 旧账号短密码允许登录，`AccountSummary.passwordWeak` 标记为 true，客户端在账号页提示改密；改密后清除标记；
+- 凭据失败统一返回 `auth:invalid_credentials`，不区分账号不存在 / 密码错误 / 旧账号无密码；
+- 账号级：连续失败 5 次锁定 5 分钟（`auth:account_locked`）；
+- 地址级：同一 TCP 连接地址 10 分钟内失败 20 次后拒绝（`auth:too_many_attempts`）；
+- 失败响应固定延迟 300ms；
+- TOTP / 恢复码 / 邮箱找回仍为待确认项（P-12），本轮未实现玩家侧 2FA。
 
 ## 6. 个人资料关联
 
@@ -288,11 +298,11 @@ ProfilePage 编辑
 
 认证错误（服务端以 `auth:<code>` 下发）：
 
-`device_required`、`device_bound`、`device_verification_failed`、`name_taken`、`wrong_password`、`password_required`、`registration_closed`、`server_full`、`account_disabled`、`account_locked`。
+`device_required`、`device_bound`、`device_verification_failed`、`password_required`、`invalid_credentials`（账号不存在 / 密码错误 / 旧账号无密码统一文案）、`too_many_attempts`（地址失败过多）、`registration_closed`、`server_full`、`account_disabled`、`account_locked`、`token_expired`。
 
 账号操作错误：
 
-`not_found`、`wrong_password`、`password_required`、`password_too_short`、`password_too_long`、`name_taken`、`name_invalid`、`bio_too_long`、`avatar_invalid`、`avatar_too_large`、`device_not_found`、`self_unbind_disabled`、`account_disabled`。
+`not_found`、`wrong_password`、`password_required`、`password_too_short`（少于 8 位）、`password_too_long`、`name_taken`、`name_invalid`、`bio_too_long`、`avatar_invalid`、`avatar_too_large`、`device_not_found`、`self_unbind_disabled`、`account_disabled`。
 
 会话关闭原因：
 

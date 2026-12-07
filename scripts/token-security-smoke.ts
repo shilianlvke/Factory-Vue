@@ -180,7 +180,7 @@ const main = async (): Promise<void> => {
       deviceId: 'token-device-2'
     })
     assert.equal(wrongPassword.ok, false, '令牌 + 错误密码未被拒绝')
-    if (!wrongPassword.ok) assert.equal(wrongPassword.error, 'auth:wrong_password')
+    if (!wrongPassword.ok) assert.equal(wrongPassword.error, 'auth:invalid_credentials')
     wrongPassword.client.close()
 
     // 2.3 旧令牌 + 新设备 + 正确密码：允许（设备上限默认 1，旧设备被替换）
@@ -261,7 +261,7 @@ const main = async (): Promise<void> => {
     assert.equal(revoked.ok, false, '全部下线后旧设备令牌仍可登录')
     if (!revoked.ok) {
       assert.ok(
-        revoked.error === 'auth:password_required' || revoked.error === 'auth:wrong_password',
+        revoked.error === 'auth:password_required' || revoked.error === 'auth:invalid_credentials',
         `吊销后的错误码不正确：${revoked.error}`
       )
     }

@@ -227,7 +227,7 @@ const main = async () => {
       contentPacks: content.packs
     })
     const wrongError = (await wrong.next(m => m.t === 'error', 3000, '密码错误')) as Extract<ServerMessage, { t: 'error' }>
-    assert(wrongError.message === 'auth:wrong_password', `密码错误提示不正确：${wrongError.message}`)
+    assert(wrongError.message === 'auth:invalid_credentials', `密码错误提示不正确：${wrongError.message}`)
     wrong.close()
 
     // 无密码登录已有账号

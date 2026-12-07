@@ -74,6 +74,8 @@ export interface AccountSummary {
   lastSeenAt: number
   /** 是否已设置密码；旧令牌账号可能为 false */
   hasPassword: boolean
+  /** 旧账号短密码：允许登录，但客户端应提示改密 */
+  passwordWeak?: boolean
   profile: AccountProfile
   devices: AccountDeviceSummary[]
 }

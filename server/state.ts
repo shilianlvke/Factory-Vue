@@ -54,6 +54,8 @@ export interface Account {
   /** 连续登录失败次数 / 锁定截止时间 */
   failedAttempts?: number
   lockedUntil?: number
+  /** 旧账号密码短于当前策略：允许登录，但提示改密 */
+  passwordWeak?: boolean
   /** 最近一次登录使用的设备（诊断） */
   lastDeviceId?: string
 }

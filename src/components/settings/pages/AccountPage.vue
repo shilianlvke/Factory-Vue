@@ -16,6 +16,7 @@
           <span v-if="online" class="sw-badge ok">已绑定</span>
           <span v-if="account?.role === 'admin'" class="sw-badge warn">admin</span>
           <span v-if="account?.status === 'disabled'" class="sw-badge err">已禁用</span>
+          <span v-if="account?.passwordWeak" class="sw-badge err">{{ t('online.account.weakPasswordBadge') }}</span>
           <span v-if="online" class="sw-badge">{{ account?.devices.length ?? 0 }} 台设备</span>
         </div>
       </div>
@@ -113,6 +114,7 @@
       </SettingsCard>
 
       <SettingsCard :title="t('online.account.security')" hint="修改密码后，其它已绑定设备的登录令牌会立即失效。">
+        <p v-if="account?.passwordWeak" class="sw-note danger">{{ t('online.account.weakPasswordHint') }}</p>
         <form class="sw-account-form" @submit.prevent="submitPassword">
           <label class="sw-field-label" for="account-current-password">
             {{ t('online.account.currentPassword') }}
@@ -323,7 +325,7 @@
       passwordError.value = t('online.account.error.password_required')
       return
     }
-    if (passwordForm.next.length < 4) {
+    if (passwordForm.next.length < 8) {
       passwordError.value = t('online.account.error.password_too_short')
       return
     }

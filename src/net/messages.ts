@@ -11,6 +11,10 @@ export const describeNetError = (raw: string | undefined | null, t: Translator, 
   switch (raw) {
     case 'auth:wrong_password':
       return t('online.error.wrongPassword')
+    case 'auth:invalid_credentials':
+      return t('online.error.invalidCredentials')
+    case 'auth:too_many_attempts':
+      return t('online.error.tooManyAttempts')
     case 'auth:name_taken':
       return t('online.error.nameTaken')
     case 'auth:password_required':

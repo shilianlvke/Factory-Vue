@@ -88,6 +88,8 @@ export interface JoinInput {
 export type JoinFailure =
   | 'name_taken'
   | 'wrong_password'
+  | 'invalid_credentials'
+  | 'too_many_attempts'
   | 'password_required'
   | 'device_required'
   | 'device_bound'
@@ -429,7 +431,7 @@ export class Room {
     const locale = input.locale ?? this.options.defaultLocale
     await this.ensureTranslator(locale)
 
-    const auth = this.accounts.authenticate({
+    const auth = await this.accounts.authenticate({
       name: input.name,
       password: input.password,
       token: input.token,

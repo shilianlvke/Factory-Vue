@@ -15,13 +15,19 @@ import type { AccountProfile, AccountSummary } from '@/core/protocol'
 import type { Locale } from '@/locales'
 
 export const MAX_NAME_LENGTH = 24
-export const MIN_PASSWORD_LENGTH = 4
+/** 新账号与改密的最短密码长度；旧账号短密码允许登录但会在账号页提示改密 */
+export const MIN_PASSWORD_LENGTH = 8
 export const MAX_PASSWORD_LENGTH = 64
 export const MAX_BIO_LENGTH = 80
 /** 头像 data URL 上限（约 120KB base64，512px JPEG 足够） */
 export const MAX_AVATAR_CHARS = 160_000
 const MAX_FAILED_ATTEMPTS = 5
 const LOCK_MS = 5 * 60_000
+/** 同一连接地址在窗口内的失败上限（IP + 账号双限流） */
+const MAX_ADDRESS_FAILURES = 20
+const ADDRESS_FAILURE_WINDOW_MS = 10 * 60_000
+/** 登录失败固定延迟，提高暴力破解成本 */
+const FAILURE_DELAY_MS = 300
 const MAX_DEVICE_LABEL = 48
 /** 令牌默认有效期：30 天；每次成功使用会滑动续期 */
 const DEFAULT_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000
@@ -32,6 +38,10 @@ export type AccountAuthError =
   | 'device_verification_failed'
   | 'name_taken'
   | 'wrong_password'
+  /** 登录失败统一文案：不区分账号不存在 / 密码错误 / 旧账号无密码 */
+  | 'invalid_credentials'
+  /** 同一连接地址失败次数过多 */
+  | 'too_many_attempts'
   | 'password_required'
   | 'registration_closed'
   | 'server_full'
@@ -114,6 +124,8 @@ export interface AccountServiceOptions {
   audit?: (event: AccountAuditEvent) => void
   /** 令牌有效期（毫秒）；未配置或非法时使用 30 天默认值 */
   tokenTtlMs?: () => number
+  /** 登录失败延迟（毫秒）；测试可设为 0，生产默认 300 */
+  failureDelayMs?: number
 }
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g
@@ -152,6 +164,8 @@ const isValidAvatar = (value: string): boolean => {
 export class AccountService {
   private readonly state: ServerState
   private readonly options: AccountServiceOptions
+  /** 连接地址 → 窗口内失败次数（内存态，进程重启后清空） */
+  private readonly addressFailures = new Map<string, { count: number; resetAt: number }>()
 
   constructor(state: ServerState, options: AccountServiceOptions) {
     this.state = state
@@ -170,6 +184,34 @@ export class AccountService {
       maxDevicesPerAccount: Math.max(1, Math.floor(policy.maxDevicesPerAccount) || 1),
       allowDeviceSelfUnbind: policy.allowDeviceSelfUnbind !== false
     }
+  }
+
+  private addressKey(address?: string): string {
+    const value = (address ?? '').trim()
+    return value || 'unknown'
+  }
+
+  private tooManyAddressFailures(address: string, now: number): boolean {
+    const entry = this.addressFailures.get(address)
+    if (!entry) return false
+    if (now >= entry.resetAt) {
+      this.addressFailures.delete(address)
+      return false
+    }
+    return entry.count >= MAX_ADDRESS_FAILURES
+  }
+
+  private recordAddressFailure(address: string, now = Date.now()): void {
+    const entry = this.addressFailures.get(address)
+    if (!entry || now >= entry.resetAt) {
+      this.addressFailures.set(address, { count: 1, resetAt: now + ADDRESS_FAILURE_WINDOW_MS })
+      return
+    }
+    entry.count += 1
+  }
+
+  private clearAddressFailures(address: string): void {
+    this.addressFailures.delete(address)
   }
 
   findById(accountId: string): Account | undefined {
@@ -249,6 +291,7 @@ export class AccountService {
       createdAt: account.createdAt,
       lastSeenAt: account.lastSeenAt,
       hasPassword: Boolean(account.passwordHash && account.passwordSalt),
+      passwordWeak: Boolean(account.passwordWeak),
       profile: { bio: profile.bio, avatarUrl: profile.avatarUrl },
       devices
     }
@@ -256,8 +299,31 @@ export class AccountService {
 
   /* ------------------------------- 登录 / 注册 ------------------------------- */
 
-  authenticate(input: AccountAuthInput): AccountAuthResult {
+  /**
+   * 登录 / 注册入口。
+   *
+   * - 失败响应统一延迟，降低暴力破解与枚举速度；
+   * - IP（连接地址）+ 账号双限流：地址失败过多直接拒绝；
+   * - 凭据类失败统一返回 `invalid_credentials`，不暴露账号是否存在。
+   */
+  async authenticate(input: AccountAuthInput): Promise<AccountAuthResult> {
+    const result = this.authenticateInternal(input)
+    const addressKey = this.addressKey(input.address)
+    if (result.ok) {
+      this.clearAddressFailures(addressKey)
+    } else if (result.error === 'invalid_credentials' || result.error === 'account_locked') {
+      this.recordAddressFailure(addressKey)
+    }
+    const delay = this.options.failureDelayMs ?? FAILURE_DELAY_MS
+    if (!result.ok && delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
+    return result
+  }
+
+  private authenticateInternal(input: AccountAuthInput): AccountAuthResult {
     const now = Date.now()
+    if (this.tooManyAddressFailures(this.addressKey(input.address), now)) {
+      return { ok: false, error: 'too_many_attempts' }
+    }
     const policy = this.policy()
     const deviceId = sanitizeDeviceId(input.deviceId)
     if (!deviceId) return { ok: false, error: 'device_required' }
@@ -307,7 +373,7 @@ export class AccountService {
         if (input.password && account.passwordHash) {
           if (!verifyPassword(input.password, account.passwordHash, account.passwordSalt)) {
             this.recordFailedPassword(account, now)
-            return { ok: false, error: 'wrong_password' }
+            return { ok: false, error: 'invalid_credentials' }
           }
           proven = true
         }
@@ -346,8 +412,8 @@ export class AccountService {
       const blocked = this.assertAccountUsable(existing)
       if (blocked) return { ok: false, error: blocked }
       if (!existing.passwordHash) {
-        // 老账号没有密码：只能靠原设备令牌登录，避免被同名抢占
-        return { ok: false, error: 'name_taken' }
+        // 老账号没有密码：只能靠原设备令牌登录；对外与密码错误使用同一文案
+        return { ok: false, error: 'invalid_credentials' }
       }
       if (binding && binding.accountId !== existing.id) {
         return { ok: false, error: 'device_bound' }
@@ -365,10 +431,13 @@ export class AccountService {
           deviceId,
           deviceLabel
         })
-        return { ok: false, error: 'wrong_password' }
+        return { ok: false, error: 'invalid_credentials' }
       }
       existing.failedAttempts = 0
       delete existing.lockedUntil
+      // 旧账号短密码允许登录，但标记为弱密码，由客户端提示改密
+      if (input.password.length < MIN_PASSWORD_LENGTH) existing.passwordWeak = true
+      else delete existing.passwordWeak
       // 设备凭证丢失但密码正确：允许恢复，轮换 secret
       if (binding && input.deviceSecret && binding.secret && binding.secret !== input.deviceSecret) {
         this.audit({
@@ -643,6 +712,7 @@ export class AccountService {
     account.passwordSalt = salt
     account.failedAttempts = 0
     delete account.lockedUntil
+    delete account.passwordWeak
     // 其它设备的令牌全部失效；当前会话使用的设备保留
     const keep = currentDeviceId ? account.tokens?.[currentDeviceId] : undefined
     account.tokens = keep ? { [currentDeviceId!]: keep } : {}
@@ -776,6 +846,7 @@ export class AccountService {
     account.passwordSalt = salt
     account.failedAttempts = 0
     delete account.lockedUntil
+    delete account.passwordWeak
     account.tokens = {}
     delete account.token
     this.audit({

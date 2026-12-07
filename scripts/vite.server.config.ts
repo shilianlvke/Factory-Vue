@@ -14,9 +14,10 @@ export default defineConfig({
   resolve: {
     alias: { '@': path.resolve(root, 'src') }
   },
-  // ws 是纯 JS 依赖；打进入口后运行阶段不再需要 node_modules / pnpm。
+  // ws / fflate 都是纯 JS 依赖；全部打进入口后运行阶段不再需要 node_modules / pnpm。
+  // 任何运行期 dependencies 都必须在此登记，否则容器内会 ERR_MODULE_NOT_FOUND。
   ssr: {
-    noExternal: ['ws']
+    noExternal: ['ws', 'fflate']
   },
   build: {
     ssr: path.resolve(root, 'server/main.ts'),

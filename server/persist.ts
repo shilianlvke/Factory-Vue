@@ -9,14 +9,18 @@
  * 保存时只重写脏玩家；读取时合并全局与玩家分片。
  */
 import {
+  closeSync,
   existsSync,
+  fsyncSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   unlinkSync,
-  writeFileSync
+  writeSync
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { parseState, serializeState, STATE_VERSION } from './state'
@@ -31,12 +35,31 @@ const safeId = (playerId: string): string => playerId.replace(/[^a-zA-Z0-9._-]/g
 
 const playerFile = (playersDir: string, playerId: string): string => join(playersDir, `${safeId(playerId)}.json`)
 
-/** 原子写入（先写临时文件再重命名，避免写一半断电损坏） */
+/** 原子写入：写临时文件 → fsync → rename，避免写一半断电损坏。 */
 const writeAtomic = (file: string, content: string): void => {
   mkdirSync(dirname(file), { recursive: true })
   const tmp = `${file}.tmp`
-  writeFileSync(tmp, content, 'utf8')
+  const fd = openSync(tmp, 'w')
+  try {
+    writeSync(fd, content, null, 'utf8')
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
   renameSync(tmp, file)
+  // POSIX 下同步目录项；Windows 不支持对目录 fsync，跳过。
+  if (process.platform !== 'win32') {
+    try {
+      const dirFd = openSync(dirname(file), 'r')
+      try {
+        fsyncSync(dirFd)
+      } finally {
+        closeSync(dirFd)
+      }
+    } catch {
+      // 某些文件系统不支持目录 fsync；rename 已是原子操作。
+    }
+  }
 }
 
 /** 读取玩家分片；不存在或损坏时跳过 */
@@ -60,6 +83,8 @@ const loadPlayerShards = (playersDir: string): Record<string, Player> => {
 /** 读取存档；不存在或损坏时返回 null */
 export const loadWorld = (file: string, context?: GameContextRef): ServerState | null => {
   if (!existsSync(file)) return null
+  const journal = join(dirname(file), 'save.txn')
+  const pendingTransaction = existsSync(journal)
   try {
     const parsed = parseState(readFileSync(file, 'utf8'), context)
     if (!parsed) return null
@@ -76,6 +101,14 @@ export const loadWorld = (file: string, context?: GameContextRef): ServerState |
         if (player.factory.factory && shardIds.has(player.id)) {
           resolvePlugins(context?.plugins)?.restoreState(player.factory.factory)
         }
+      }
+    }
+    if (pendingTransaction) {
+      console.warn('[persist] 检测到未完成的存档事务；已按玩家分片恢复，下次存档会重写全局文件')
+      try {
+        unlinkSync(journal)
+      } catch {
+        // 下次启动继续提示即可
       }
     }
     return parsed
@@ -126,12 +159,19 @@ export const saveWorld = (
       }
     }
 
+    // 事务标记：先分片、后全局；崩溃后 loadWorld 以分片为准并清理标记。
+    const journal = join(dataDir, 'save.txn')
+    writeAtomic(journal, JSON.stringify({ startedAt: Date.now(), players: ids }))
     const { players, ...global } = state
-    writeAtomic(file, serializeState({ ...global, players: {} } as ServerState, context))
-
     for (const id of ids) {
       const player = players[id]
       if (player) writeAtomic(playerFile(playersDir, id), JSON.stringify(player))
+    }
+    writeAtomic(file, serializeState({ ...global, players: {} } as ServerState, context))
+    try {
+      unlinkSync(journal)
+    } catch {
+      // 标记清理失败不影响已完成的存档
     }
     return true
   } catch (error) {
@@ -226,6 +266,7 @@ export const backupPlayerShard = (
       sizeBytes: Buffer.byteLength(raw)
     }
     writeAtomic(join(dir, 'meta.json'), JSON.stringify(meta, null, 2))
+    prunePlayerBackups(dataDir, playerId, 20)
     return meta
   } catch (error) {
     console.error('[persist] 备份玩家分片失败', error)
@@ -249,6 +290,22 @@ export const listPlayerBackups = (dataDir: string, playerId: string): PlayerBack
     }
   }
   return out.sort((a, b) => b.createdAt - a.createdAt)
+}
+
+/** 备份保留策略：每个玩家只保留最近 keep 份，返回删除数量。 */
+export const prunePlayerBackups = (dataDir: string, playerId: string, keep = 20): number => {
+  const backups = listPlayerBackups(dataDir, playerId)
+  const stale = backups.slice(Math.max(0, keep))
+  let removed = 0
+  for (const meta of stale) {
+    try {
+      rmSync(join(backupsDir(dataDir), meta.id), { recursive: true, force: true })
+      removed += 1
+    } catch (error) {
+      console.error('[persist] 清理旧备份失败', meta.id, error)
+    }
+  }
+  return removed
 }
 
 /** 读取备份中的玩家分片 */

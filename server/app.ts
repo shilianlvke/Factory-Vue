@@ -21,6 +21,7 @@ import type { ClientConnection } from './room'
 import { createStaticHandler, sendJson } from './http'
 import { logEvent, metrics, renderMetrics } from './observability'
 import { loadWorld, saveWorld } from './persist'
+import { acquireServerLock } from './lock'
 import { createState } from './state'
 import type { ServerState } from './state'
 import { ServerConfigStore } from './config'
@@ -98,6 +99,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     state.gameSpeed = initialConfig.gameSpeed
   }
 
+  // 同一数据目录只允许一个进程；陈旧锁会在 acquireServerLock 内自动接管。
+  const lock = options.dataDir ? acquireServerLock(options.dataDir) : null
   const room = new Room(state, {
     config,
     dataDir: options.dataDir,
@@ -449,6 +452,9 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       server.off('error', reject)
       resolve()
     })
+  }).catch(error => {
+    lock?.release()
+    throw error
   })
 
   const address = server.address()
@@ -473,6 +479,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     }
     await new Promise<void>(resolve => wss.close(() => resolve()))
     await new Promise<void>(resolve => server.close(() => resolve()))
+    lock?.release()
   }
 
   return { port, room, config, close }

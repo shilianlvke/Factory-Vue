@@ -69,6 +69,11 @@ chmod +x deploy-fnos.sh
 
 存档位于 `./data/world.json`（全局）与 `./data/players/*.json`（玩家分片），重建容器不会删除。
 
+- `server.lock`：数据目录启动锁，同一 `DATA_DIR` 只允许一个服务端进程；异常退出留下的陈旧锁会按 pid 自动接管。
+- `save.txn`：存档事务标记，正常写入完成后删除。若启动时检测到该文件，会提示并以 `players/*.json` 为准恢复；写入顺序固定为“先分片、后全局”。
+- `backups/<id>/`：后台重置/删除/迁移前的自动备份，每个玩家保留最近 20 份。
+- 存档临时文件会先 `fsync` 再原子 `rename`（POSIX 下同时同步目录项），避免断电产生半写入。
+
 ## 方式二：电脑构建镜像，复制到飞牛
 
 Windows：

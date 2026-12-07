@@ -9,6 +9,7 @@ import { sanitizeFactoryAccount } from '@/content/saveCompat'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
 import type { GlobalMarketState } from '@/logic/factory/globalMarket'
 import { resolveContent, resolvePlugins, type GameContext, type GameContextRef } from '@/core/context'
+import { applyStateMigrations } from './migrations'
 import { hashToken } from './auth'
 
 /** 存档格式版本（v3：设备绑定账号 + 账号资料 + 每设备令牌） */
@@ -166,29 +167,15 @@ export const normalizeAccount = (account: Account): Account => {
  * 旧账号没有设备绑定，第一次登录时由 AccountService 按密码/令牌补绑。
  */
 export const migrateState = (state: ServerState): void => {
-  state.devices ??= {}
-  state.accounts ??= {}
-  for (const account of Object.values(state.accounts)) normalizeAccount(account)
-  // 清理指向不存在账号的孤儿设备绑定
-  for (const [deviceId, binding] of Object.entries(state.devices)) {
-    if (!binding || typeof binding !== 'object' || !state.accounts[binding.accountId]) {
-      delete state.devices[deviceId]
-      continue
-    }
-    binding.label = typeof binding.label === 'string' && binding.label ? binding.label : '未知设备'
-    binding.secret = typeof binding.secret === 'string' ? binding.secret : ''
-    binding.boundAt = typeof binding.boundAt === 'number' ? binding.boundAt : Date.now()
-    binding.lastSeenAt = typeof binding.lastSeenAt === 'number' ? binding.lastSeenAt : binding.boundAt
+  if (state.version >= STATE_VERSION) return
+  const from = state.version
+  const result = applyStateMigrations(state, { normalizeAccount, defaultProfile: defaultAccountProfile })
+  if (!result.ok) {
+    console.warn('[state] 迁移失败，已回滚到迁移前快照', result.error)
+    return
   }
-  for (const player of Object.values(state.players)) {
-    const account = state.accounts[player.id]
-    if (account) {
-      player.name = account.name
-      account.profile ??= defaultAccountProfile()
-      player.profile = { ...account.profile }
-    } else {
-      player.profile ??= { bio: '', avatarUrl: '' }
-    }
+  if (result.applied.length > 0) {
+    console.log(`[state] 迁移 v${from} 存档 → v${state.version}：${result.applied.join(', ')}`)
   }
 }
 
@@ -211,10 +198,6 @@ export const parseState = (raw: string, context?: GameContextRef): ServerState |
     if (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== STATE_VERSION) {
       console.warn(`[state] 存档版本不匹配：${parsed.version} != ${STATE_VERSION}`)
       return null
-    }
-    if (parsed.version < STATE_VERSION) {
-      console.log(`[state] 迁移 v${parsed.version} 存档：补写设备绑定与账号资料`)
-      parsed.version = STATE_VERSION
     }
     parsed.content ??= contentMetaOf(context?.content)
     parsed.accounts ??= {}

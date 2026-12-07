@@ -214,6 +214,9 @@ export const parseState = (raw: string, context?: GameContextRef): ServerState |
       }
     }
     migrateState(parsed)
+    // 版本号相同也可能残留旧明文令牌（如手工编辑/旧写盘路径）；
+    // 加载时统一归一化，保证服务端内存与下次落盘都不再出现明文。
+    for (const account of Object.values(parsed.accounts)) normalizeAccount(account)
     return parsed
   } catch (error) {
     console.error('[state] 存档解析失败', error)

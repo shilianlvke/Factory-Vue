@@ -255,6 +255,44 @@ for (let i = 0; i < 30; i += 1) tickFactory(disabledState.state, ctx, 1)
 assert.equal(disabledState.state.stock.ironPlate ?? 0, 0, '禁用插件后建筑不应继续生产')
 setActivePlugins(restored)
 
+// C2：插件数量上限、全局 tick 预算与慢调用熔断
+const overPluginLimit = await PluginSupervisor.create(packages, {
+  content: content.index,
+  gameVersion: '2.0.0',
+  source: 'node-smoke',
+  limits: { maxPlugins: 0 }
+})
+assert.ok(
+  overPluginLimit.errorsList().some(error => error.includes('插件数量超过上限')),
+  '超过插件数量上限应被拒绝'
+)
+
+const budgetSkipped = await PluginSupervisor.create(packages, {
+  content: content.index,
+  gameVersion: '2.0.0',
+  source: 'node-smoke',
+  limits: { globalTickBudgetMs: -1 }
+})
+const budgetState = makeProductionState()
+setActivePlugins(budgetSkipped)
+tickFactory(budgetState.state, ctx, 1)
+setActivePlugins(restored)
+assert.ok((budgetSkipped.diagnostics()[0]?.skippedTicks ?? 0) > 0, '全局 tick 预算不足时应跳过插件并记录 skippedTicks')
+
+const circuit = await PluginSupervisor.create(packages, {
+  content: content.index,
+  gameVersion: '2.0.0',
+  source: 'node-smoke',
+  limits: { slowTickMs: -1, slowTickLimit: 1, globalTickBudgetMs: 1000 }
+})
+const circuitState = makeProductionState()
+setActivePlugins(circuit)
+tickFactory(circuitState.state, ctx, 1)
+setActivePlugins(restored)
+const circuitDiag = circuit.diagnostics()[0]
+assert.equal(circuitDiag?.circuitBroken, true, '连续慢 tick 应触发熔断')
+assert.equal(circuitDiag?.status, 'error', '熔断后插件应标记失败')
+
 // 库存写入边界：超过单 tick 上限时必须回滚，而不是把部分资源留在世界里。
 const limitedInventory = await PluginSupervisor.create(packages, {
   content: content.index,

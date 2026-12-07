@@ -115,6 +115,10 @@ export interface MetricsGauges {
   uptimeSeconds: number
   pluginErrors: number
   pluginTimeouts: number
+  /** 因全局 tick 预算被跳过的插件 tick 次数 */
+  pluginBudgetSkips?: number
+  /** 因连续慢调用被熔断的插件数 */
+  pluginCircuitBreaks?: number
 }
 
 const line = (name: string, value: number, help?: string): string =>
@@ -143,6 +147,16 @@ export const renderMetrics = (gauges: MetricsGauges): string => {
     line('factory_market_match_duration_ms_avg', snapshot.market.avg, 'Average market match duration (ms)'),
     line('factory_plugin_errors', gauges.pluginErrors, 'Plugins currently in error state'),
     line('factory_plugin_timeouts', gauges.pluginTimeouts, 'Plugins terminated by hard timeout'),
+    line(
+      'factory_plugin_budget_skips',
+      gauges.pluginBudgetSkips ?? 0,
+      'Plugin ticks skipped by the global tick budget'
+    ),
+    line(
+      'factory_plugin_circuit_breaks',
+      gauges.pluginCircuitBreaks ?? 0,
+      'Plugins disabled by slow-tick circuit breaker'
+    ),
     line('factory_plugin_runtime_errors_total', counters.pluginRuntimeErrors ?? 0, 'Runtime plugin failures'),
     line('factory_plugin_startup_errors_total', counters.pluginStartupErrors ?? 0, 'Plugin load errors at startup')
   ]

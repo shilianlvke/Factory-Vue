@@ -187,7 +187,9 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         tick: room.tickCount,
         uptimeSeconds: Math.floor(process.uptime()),
         pluginErrors: plugins.filter(plugin => plugin.status === 'error').length,
-        pluginTimeouts: plugins.filter(plugin => plugin.terminated).length
+        pluginTimeouts: plugins.filter(plugin => plugin.terminated).length,
+        pluginBudgetSkips: plugins.reduce((sum, plugin) => sum + (plugin.skippedTicks ?? 0), 0),
+        pluginCircuitBreaks: plugins.filter(plugin => plugin.circuitBroken).length
       })
       res.statusCode = 200
       res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')

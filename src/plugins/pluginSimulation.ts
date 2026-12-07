@@ -53,10 +53,16 @@ export const beforeTick = (
     return
   }
   host.sim.tick += 1
+  const globalStarted = nowMs()
   for (const id of host.order) {
     const runtime = host.plugins.get(id)
     if (!runtime?.wasm || runtime.diagnostic.status !== 'loaded') continue
     if (runtime.manifest.side === 'client') continue
+    // 全局预算：同步宿主无法抢占已开始的 WASM 调用，只能在插件之间停止调度。
+    if (nowMs() - globalStarted > host.limits.globalTickBudgetMs) {
+      runtime.diagnostic.skippedTicks = (runtime.diagnostic.skippedTicks ?? 0) + 1
+      continue
+    }
     host.beginOperation(runtime, true)
     runtime.logs.length = 0
     runtime.commandCalls = 0
@@ -79,11 +85,20 @@ export const beforeTick = (
         ]).value
         runtime.buildingSpeeds.set(building.id, Number.isFinite(speed) ? Math.max(0, Math.min(4, speed)) : 1)
       }
-      runtime.diagnostic.lastTickMs = nowMs() - started
+      const elapsed = nowMs() - started
+      runtime.diagnostic.lastTickMs = elapsed
       runtime.diagnostic.calls += runtime.wasm.callCount
       const disabled = runtime.wasm.lastDisabledReason
+      const slow = elapsed > host.limits.slowTickMs
+      runtime.slowTickStreak = slow ? runtime.slowTickStreak + 1 : 0
+      runtime.diagnostic.slowTicks = runtime.slowTickStreak
+      const circuitBroken = runtime.slowTickStreak >= host.limits.slowTickLimit
+      if (circuitBroken) runtime.diagnostic.circuitBroken = true
       if (disabled) {
         host.fail(runtime, disabled)
+      } else if (circuitBroken) {
+        // 熔断前库存 journal 尚未提交，fail 会一并回滚。
+        host.fail(runtime, `插件连续慢 tick 已熔断（${elapsed.toFixed(1)}ms）`)
       } else {
         host.commitOperation(runtime)
       }
@@ -109,9 +124,11 @@ export const prepareTick = async (
   host.sim.produced = null
   host.sim.tick += 1
   void ctx
-  for (const id of host.order) {
+  const tick = host.sim.tick
+  // 每个插件有独立 Worker：并行执行，结果只写各自 pendingFrame，合并顺序仍按 host.order。
+  const jobs = host.order.map(async id => {
     const runtime = host.plugins.get(id)
-    if (!runtime?.sandbox || runtime.diagnostic.status !== 'loaded' || runtime.manifest.side === 'client') continue
+    if (!runtime?.sandbox || runtime.diagnostic.status !== 'loaded' || runtime.manifest.side === 'client') return
     runtime.pendingFrame = undefined
     runtime.pendingRecipeEvents.length = 0
     runtime.commandCalls = 0
@@ -123,6 +140,7 @@ export const prepareTick = async (
       if (!behavior || host.registry.behaviorOwner(behavior) !== id) continue
       buildings.push(building.id)
     }
+    const started = nowMs()
     try {
       if (runtime.pendingRestore) {
         const restored = await runtime.sandbox.restore({ wasmState: runtime.pendingRestore })
@@ -132,13 +150,21 @@ export const prepareTick = async (
       const result: SandboxPrepareResult = await runtime.sandbox.prepare({
         stock: stockSnapshot(state),
         state: Object.fromEntries(runtime.state),
-        tick: host.sim.tick,
+        tick,
         dtMs: Math.max(0, Math.round(dt * 1000)),
         ratioPermille: Math.max(0, Math.round(ratio * 1000)),
         buildings
       })
       if (!result.ok) throw new Error(result.error ?? '插件 tick 失败')
       assertJournal(result.journal)
+      const elapsed = nowMs() - started
+      runtime.diagnostic.lastTickMs = elapsed
+      runtime.slowTickStreak = elapsed > host.limits.slowTickMs ? runtime.slowTickStreak + 1 : 0
+      runtime.diagnostic.slowTicks = runtime.slowTickStreak
+      if (runtime.slowTickStreak >= host.limits.slowTickLimit) {
+        runtime.diagnostic.circuitBroken = true
+        throw new Error(`插件连续慢 tick 已熔断（${elapsed.toFixed(1)}ms）`)
+      }
       rememberPluginSandboxState(runtime, result.state, result.wasmState)
       runtime.pendingFrame = {
         speeds: new Map(Object.entries(result.speeds)),
@@ -153,7 +179,8 @@ export const prepareTick = async (
       runtime.diagnostic.terminated = error instanceof Error && /超时|terminated|已终止/.test(error.message)
       host.fail(runtime, error instanceof Error ? error.message : String(error))
     }
-  }
+  })
+  await Promise.allSettled(jobs)
 }
 
 /** Worker 模式：把 tick 内积攒的 recipe 事件批量提交，成功后原子写库存。 */

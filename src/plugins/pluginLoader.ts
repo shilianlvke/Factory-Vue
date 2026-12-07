@@ -99,11 +99,15 @@ export const loadPluginPackage = async (host: PluginLoadHost, pkg: LoadedPluginP
     recentLogs: [],
     events: [],
     commandCalls: 0,
+    slowTickStreak: 0,
     inventoryJournal: new Map(),
     inventorySpent: 0
   }
   host.plugins.set(manifest.id, runtime)
   host.order.push(manifest.id)
+  if (host.order.length > host.limits.maxPlugins) {
+    return host.fail(runtime, `插件数量超过上限 ${host.limits.maxPlugins}`)
+  }
 
   if (host.disabledPlugins.has(manifest.id)) {
     diagnostic.status = 'disabled'
@@ -220,6 +224,10 @@ export const loadPluginPackage = async (host: PluginLoadHost, pkg: LoadedPluginP
         const seed = hashText(`${manifest.id}:${host.content?.hash ?? 'no-content'}`)
         wasm.callOptional('plugin_init', [Number.parseInt(seed.slice(0, 8), 16) >>> 0])
       }
+    }
+    const totalMemory = host.order.reduce((sum, id) => sum + (host.plugins.get(id)?.diagnostic.memoryBytes ?? 0), 0)
+    if (totalMemory > host.limits.maxTotalMemoryBytes) {
+      throw new Error(`插件内存合计超过上限 ${host.limits.maxTotalMemoryBytes}`)
     }
     diagnostic.codeHash = runtime.codeHash
     if (

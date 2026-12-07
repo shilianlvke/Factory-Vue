@@ -126,6 +126,11 @@ const loopLoaded = await loopClient.load({
   contentHash: 'loop-content',
   limits: {
     maxMemoryBytes: 16 * 1024 * 1024,
+    maxPlugins: 64,
+    maxTotalMemoryBytes: 64 * 1024 * 1024,
+    globalTickBudgetMs: 32,
+    slowTickMs: 50,
+    slowTickLimit: 3,
     tickBudgetMs: 4,
     maxOperationMs: 16,
     loadTimeoutMs: 5000,

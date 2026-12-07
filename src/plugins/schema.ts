@@ -182,6 +182,12 @@ export interface PluginDiagnostic {
   terminated?: boolean
   /** 因超预算/异常被自动禁用 */
   disabledReason?: string
+  /** 因全局 tick 预算不足被跳过的 tick 数 */
+  skippedTicks?: number
+  /** 连续慢 tick 次数（达到阈值后熔断） */
+  slowTicks?: number
+  /** 是否因连续慢调用被熔断 */
+  circuitBroken?: boolean
   /** 最近一个 tick 的插件日志（已限流） */
   logs?: string[]
 }
@@ -196,7 +202,18 @@ export interface PluginRuntimeSnapshot {
 }
 
 export interface PluginHostLimits {
+  /** 单插件 WASM 内存上限 */
   maxMemoryBytes: number
+  /** 进程内插件数量上限 */
+  maxPlugins: number
+  /** 所有插件内存合计上限 */
+  maxTotalMemoryBytes: number
+  /** 同步 tick 内所有插件的总预算；超出后跳过剩余插件 */
+  globalTickBudgetMs: number
+  /** 单插件 tick 超过该耗时记为慢 tick */
+  slowTickMs: number
+  /** 连续慢 tick 达到该值后熔断插件 */
+  slowTickLimit: number
   /** 单次导出调用预算；超时后禁用插件（同步宿主只能在返回后判定） */
   tickBudgetMs: number
   /** 单个 tick / 命令 / UI / 存档阶段的总耗时预算 */
@@ -214,6 +231,11 @@ export interface PluginHostLimits {
 
 export const DEFAULT_PLUGIN_LIMITS: PluginHostLimits = {
   maxMemoryBytes: 16 * 1024 * 1024,
+  maxPlugins: 64,
+  maxTotalMemoryBytes: 64 * 1024 * 1024,
+  globalTickBudgetMs: 32,
+  slowTickMs: 50,
+  slowTickLimit: 3,
   tickBudgetMs: 4,
   maxOperationMs: 16,
   loadTimeoutMs: 5000,

@@ -52,6 +52,8 @@ export interface RuntimePlugin {
   recentLogs: string[]
   events: string[]
   commandCalls: number
+  /** 连续慢 tick 次数；正常 tick 会清零 */
+  slowTickStreak: number
   /** 当前操作内插件对库存的写入，失败时用于回滚 */
   inventoryJournal: Map<string, { stock: number; produced?: number }>
   inventorySpent: number

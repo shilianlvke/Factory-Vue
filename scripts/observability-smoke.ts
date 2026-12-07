@@ -78,6 +78,8 @@ const main = async (): Promise<void> => {
       pluginErrors: 2,
       pluginTimeouts: 1
     })
+    assert.match(text, /factory_worlds 1/)
+    assert.match(text, /factory_rooms 1/)
     assert.match(text, /factory_online_players 3/)
     assert.match(text, /factory_players 5/)
     assert.match(text, /factory_tick 42/)

@@ -126,6 +126,8 @@ export const renderMetrics = (gauges: MetricsGauges): string => {
   const counters = snapshot.counters
   const rows = [
     line('factory_uptime_seconds', gauges.uptimeSeconds, 'Server uptime in seconds'),
+    line('factory_worlds', 1, 'Worlds hosted by this process (single-world build)'),
+    line('factory_rooms', 1, 'Rooms hosted by this process (single-room build)'),
     line('factory_online_players', gauges.online, 'Currently connected players'),
     line('factory_players', gauges.players, 'Total player saves'),
     line('factory_tick', gauges.tick, 'Monotonic tick counter'),

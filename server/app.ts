@@ -460,6 +460,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
 
   const address = server.address()
   const port = typeof address === 'object' && address ? address.port : (options.port ?? 25122)
+  logEvent('info', 'server.single_world', { worlds: 1, rooms: 1, dataDir: options.dataDir ?? null })
 
   const close = async (): Promise<void> => {
     unsubscribeConfig()

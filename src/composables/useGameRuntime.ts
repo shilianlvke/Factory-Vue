@@ -11,6 +11,7 @@ import { usePrefsStore } from '@/stores/prefsStore'
 import { useFeedStore } from '@/stores/feedStore'
 import { useLogStore } from '@/stores/logStore'
 import { useI18n } from '@/composables/useI18n'
+import { detectBrowserLocale, isLocale } from '@/locales'
 import { useAppUpdate } from '@/composables/useAppUpdate'
 import { createWorld } from '@/core/world'
 import { createGameContext } from '@/core/context'
@@ -424,7 +425,14 @@ export function useGameRuntime(): void {
   if (gameSessionActive.value) startRuntime()
 
   onMounted(() => {
-    gameStore.locale = 'zh-CN'
+    // 已有用户选择优先；否则按浏览器语言初始化，可随时在显示设置中切换。
+    let saved: string | null = null
+    try {
+      saved = localStorage.getItem('factory.locale')
+    } catch {
+      saved = null
+    }
+    gameStore.locale = isLocale(saved) ? saved : detectBrowserLocale()
     // 更新检查不属于游戏内容，登录页也可以进行
     appUpdate.start()
   })

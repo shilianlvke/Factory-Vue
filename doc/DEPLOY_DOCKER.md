@@ -151,6 +151,7 @@ docker compose logs noskyman | grep '后台初始密码'
 | `HOST` | 0.0.0.0 | 监听地址 |
 | `STATIC_DIR` | docs | 前端构建产物目录 |
 | `DATA_DIR` | data | 存档目录（`world.json` + `players/*.json`） |
+| `FACTORY_LOCALE` | zh-CN | 服务端语言（`zh-CN` / `en-US`）；玩家仍可在客户端切换 |
 | `CONTENT_DIR` | mods | 内容包目录 |
 | `GAME_SPEED` | 1（Compose 中为 10） | 游戏倍速 |
 | `VISIBILITY` | public | `public` 公开信息 / `full` 全部可见 |

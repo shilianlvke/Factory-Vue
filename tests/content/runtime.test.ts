@@ -78,6 +78,13 @@ describe('content runtime', () => {
     )
   })
 
+  it('内容 locale 缺失时逐 key 回退中文', () => {
+    const bundle = makeBundle({}, { locales: { 'zh-CN': { hello: '你好' }, 'en-US': { bye: 'Bye' } } })
+    const index = createContentIndex([bundle])
+    expect(index.text('hello', 'en-US')).toBe('你好')
+    expect(index.text('bye', 'en-US')).toBe('Bye')
+  })
+
   it('外部资源默认告警，显式前缀放行', () => {
     const bundle = makeBundle(
       {},

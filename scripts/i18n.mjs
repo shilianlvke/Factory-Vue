@@ -8,7 +8,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 
-const LOCALES = ['zh-CN']
+const LOCALES = ['zh-CN', 'en-US']
 const REFERENCE = 'zh-CN'
 
 /** 各组词的顺序必须与 key 一致 */
@@ -127,6 +127,7 @@ const EN = {
 /** 尚未翻译的语言先用英文占位，并在区块顶部留标记 */
 const SOURCE = {
   'zh-CN': { data: ZH_CN, translated: true },
+  'en-US': { data: EN, translated: true },
   'zh-TW': { data: ZH_TW, translated: true },
   en: { data: EN, translated: true },
   de: { data: EN, translated: false },

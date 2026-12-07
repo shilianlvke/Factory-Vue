@@ -993,7 +993,8 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
       return coreAssetCandidates(ref)
     },
     iconFiles: () => index.assets.files,
-    text: (key, locale = 'zh-CN') => locales[locale]?.[key]
+    // 内容 locale fallback：目标语言缺失时回退 zh-CN，模组只需提供自身翻译。
+    text: (key, locale = 'zh-CN') => locales[locale]?.[key] ?? locales['zh-CN']?.[key]
   }
   return Object.freeze(index)
 }

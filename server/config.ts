@@ -6,7 +6,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { Locale } from '@/locales'
+import { isLocale, type Locale } from '@/locales'
 
 export interface OnlineConfig {
   /** 新账号注册开关 */
@@ -124,7 +124,7 @@ export const configFromEnv = (env: NodeJS.ProcessEnv): OnlineConfig => ({
   maxAccounts: Math.max(0, Math.floor(num(env.MAX_ACCOUNT, ONLINE_CONFIG_DEFAULTS.maxAccounts))),
   gameSpeed: clamp(num(env.GAME_SPEED, ONLINE_CONFIG_DEFAULTS.gameSpeed), 0.1, 100),
   visibility: env.VISIBILITY === 'full' ? 'full' : 'public',
-  locale: 'zh-CN',
+  locale: isLocale(env.FACTORY_LOCALE) ? env.FACTORY_LOCALE : 'zh-CN',
   commandRateLimit: Math.max(1, Math.floor(num(env.COMMAND_RATE_LIMIT, ONLINE_CONFIG_DEFAULTS.commandRateLimit))),
   tickMs: Math.max(50, Math.floor(num(env.TICK_MS, ONLINE_CONFIG_DEFAULTS.tickMs))),
   autosaveMs: Math.max(1000, Math.floor(num(env.AUTOSAVE_MS, ONLINE_CONFIG_DEFAULTS.autosaveMs))),
@@ -146,7 +146,7 @@ const sanitizeConfig = (raw: Partial<OnlineConfig>, base: OnlineConfig): OnlineC
   if (typeof raw.gameSpeed === 'number' && Number.isFinite(raw.gameSpeed))
     config.gameSpeed = clamp(raw.gameSpeed, 0.1, 100)
   if (raw.visibility === 'public' || raw.visibility === 'full') config.visibility = raw.visibility
-  if (raw.locale === 'zh-CN') config.locale = raw.locale
+  if (isLocale(raw.locale)) config.locale = raw.locale
   if (typeof raw.motd === 'string')
     config.motd = Array.from(raw.motd.replace(/[\u0000-\u001f\u007f]/g, '').trim())
       .slice(0, 200)

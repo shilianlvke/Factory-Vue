@@ -47,8 +47,13 @@ export const useI18n = () => {
   const setLocale = async (locale: Locale) => {
     // 预加载语言文件
     await ensureLocaleLoaded(locale)
-    // 然后切换
+    // 然后切换，并记录用户选择（刷新后沿用）
     gameStore.locale = locale
+    try {
+      localStorage.setItem('factory.locale', locale)
+    } catch {
+      // 隐私模式/存储禁用时只保留本次会话
+    }
   }
 
   return {

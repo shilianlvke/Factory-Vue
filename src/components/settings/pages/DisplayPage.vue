@@ -12,6 +12,20 @@
       </SettingRow>
     </SettingsCard>
 
+    <SettingsCard title="语言 / Language" hint="切换界面语言；未翻译的文案会回退中文。">
+      <SettingRow
+        title="界面语言"
+        desc="Interface language. English is a work in progress; missing strings fall back to Chinese."
+      >
+        <SettingSelect
+          :model-value="locale"
+          :options="localeOptions"
+          label="Language"
+          @update:model-value="changeLocale"
+        />
+      </SettingRow>
+    </SettingsCard>
+
     <SettingsCard title="当前外观" hint="这些值来自正在编辑的外观草稿。">
       <div class="sw-info-row">
         <span>主题</span>
@@ -45,9 +59,19 @@
   import SettingsCard from '../ui/SettingsCard.vue'
   import SettingRow from '../ui/SettingRow.vue'
   import SettingsButton from '../ui/SettingsButton.vue'
+  import SettingSelect from '../ui/SettingSelect.vue'
+  import { useI18n } from '@/composables/useI18n'
+  import { LOCALES, isLocale, localeNames } from '@/locales'
 
   const prefs = usePrefsStore()
   const ui = useUiStore()
+  const { locale, setLocale } = useI18n()
+
+  const localeOptions = LOCALES.map(value => ({ value, label: localeNames[value] }))
+
+  function changeLocale(value: string): void {
+    if (isLocale(value)) void setLocale(value)
+  }
 
   const themeLabel = computed(() => {
     const theme = { light: '浅色', dark: '深色', auto: '自动' }[prefs.draft.theme]

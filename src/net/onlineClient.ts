@@ -94,6 +94,7 @@ export class OnlineClient {
         deviceLabel: this.options.deviceLabel,
         deviceSecret: this.options.deviceSecret,
         contentHash: meta.hash,
+        hashAlgorithm: meta.hashAlgorithm,
         contentPacks: meta.packs,
         simHash: plugins?.simHash,
         uiHash: plugins?.uiHash,

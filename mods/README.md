@@ -36,8 +36,8 @@ mods/example-arc-furnace/
   "entry": "plugin.wasm",
   "publisher": { "id": "my-publisher", "keyId": "release-2026" },
   "signature": { "algorithm": "ed25519", "keyId": "release-2026", "value": "<base64url>" },
-  "codeHash": "0123456789abcdef",
-  "contentHash": "fedcba9876543210",
+  "codeHash": "<64 位十六进制 SHA-256>",
+  "contentHash": "<64 位十六进制 SHA-256>",
   "ui": [
     { "id": "example-arc-furnace:arcPanel", "slot": "building.inspector", "entry": "ui/panel.json", "behavior": "example-arc-furnace:arcSmelter" },
     { "id": "example-arc-furnace:arcIframe", "slot": "building.inspector", "entry": "ui/iframe.html", "kind": "iframe", "title": "沙箱仪表", "behavior": "example-arc-furnace:arcSmelter" }

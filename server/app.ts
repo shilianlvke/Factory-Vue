@@ -270,6 +270,12 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         }
 
         const serverContent = contentMetaOf(getActiveContent())
+        // 哈希算法不一致时给出明确提示，避免被误报成“内容包不一致”
+        if (message.hashAlgorithm && message.hashAlgorithm !== serverContent.hashAlgorithm) {
+          sendError(`hash algorithm mismatch: server=${serverContent.hashAlgorithm}`)
+          connection.close('hash algorithm mismatch')
+          return
+        }
         if (message.contentHash !== serverContent.hash) {
           const clientIds = new Set((message.contentPacks ?? []).map(pack => pack.id))
           const serverIds = new Set(serverContent.packs.map(pack => pack.id))

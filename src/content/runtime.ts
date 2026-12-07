@@ -11,6 +11,7 @@ import type {
   TechDef,
   TechId
 } from '@/types/factory'
+import { sha256Hex } from '@/core/sha256'
 import type {
   ContentAssetManifest,
   ContentBuildingDef,
@@ -209,18 +210,9 @@ function stableStringify(value: unknown): string {
   return JSON.stringify(stableValue(value))
 }
 
-/** 不依赖 Web Crypto 的稳定哈希；客户端和服务端必须得到同一结果。 */
+/** 内容信任锚：同步 SHA-256；客户端和服务端必须得到同一结果。 */
 function hashString(input: string): string {
-  let h1 = 0x811c9dc5
-  let h2 = 0x9e3779b9
-  for (let i = 0; i < input.length; i += 1) {
-    const code = input.charCodeAt(i)
-    h1 ^= code
-    h1 = Math.imul(h1, 0x01000193) >>> 0
-    h2 ^= code + i
-    h2 = Math.imul(h2, 0x85ebca6b) >>> 0
-  }
-  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`
+  return sha256Hex(input)
 }
 
 function uniquePush<T>(map: Record<string, T>, id: string, value: T, issues: ContentValidationIssue[]): void {

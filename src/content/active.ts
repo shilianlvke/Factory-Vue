@@ -27,12 +27,14 @@ export function onActiveContentChange(listener: (next: ContentIndex, previous: C
 }
 
 export interface ContentMeta {
+  hashAlgorithm: 'sha256'
   hash: string
   packs: Array<{ id: string; version: string }>
 }
 
 export function contentMetaOf(index: ContentIndex = active): ContentMeta {
   return {
+    hashAlgorithm: 'sha256',
     hash: index.hash,
     packs: index.packs.map(pack => ({ id: pack.id, version: pack.version }))
   }

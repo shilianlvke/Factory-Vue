@@ -83,7 +83,7 @@ server/
 
 ## 5. 协议
 
-协议版本：`PROTOCOL_VERSION = 7`。客户端与服务端版本不一致时直接断开。
+协议版本：`PROTOCOL_VERSION = 8`（内容/插件哈希升级为 SHA-256，握手携带 `hashAlgorithm`）。客户端与服务端版本不一致时直接断开。
 
 ### 5.1 客户端 → 服务端
 

@@ -69,8 +69,8 @@ Worker SandboxRuntime
 {
   "publisher": { "id": "my-publisher", "keyId": "release-2026", "publicKey": "<可选，base64url>" },
   "signature": { "algorithm": "ed25519", "keyId": "release-2026", "value": "<base64url>" },
-  "codeHash": "0123456789abcdef",
-  "contentHash": "fedcba9876543210"
+  "codeHash": "<64 位十六进制 SHA-256>",
+  "contentHash": "<64 位十六进制 SHA-256>"
 }
 ```
 

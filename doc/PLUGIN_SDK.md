@@ -65,7 +65,7 @@ my-plugin/
   "entry": "plugin.wasm",
   "publisher": { "id": "my-publisher", "keyId": "release-2026" },
   "signature": { "algorithm": "ed25519", "keyId": "release-2026", "value": "<base64url>" },
-  "codeHash": "0123456789abcdef",
+  "codeHash": "<64 位十六进制 SHA-256>",
   "contentHash": "fedcba9876543210",
   "content": ["categories.json", "items.json", "recipes.json", "buildings.json"],
   "ui": [
@@ -95,8 +95,8 @@ my-plugin/
 | `content` | 否 | 内容文件清单；实际以同目录 `pack.json` 为准 |
 | `publisher` | 否 | `{ id, keyId, publicKey? }`；`publicKey` 只用于交叉核对信任库，不参与签名 |
 | `signature` | 否 | `{ algorithm: "ed25519", keyId, value }`，`value` 为 base64url |
-| `codeHash` | 否 | 声明 WASM 哈希；必须与包内实际字节一致 |
-| `contentHash` | 否 | 声明内容哈希；必须与 `pack.json` 装配后的稳定 JSON 一致 |
+| `codeHash` | 否 | 声明 WASM 哈希；SHA-256（64 位十六进制），必须与包内实际字节一致；迁移期仍接受旧 16 位哈希 |
+| `contentHash` | 否 | 声明内容哈希；SHA-256，必须与 `pack.json` 装配后的稳定 JSON 一致；迁移期仍接受旧 16 位哈希 |
 | `ui` | 否 | 声明式 JSON 或 sandbox iframe HTML；`entry` 必须是包内文件 |
 
 ## 4. 能力
@@ -284,7 +284,7 @@ void host_emit(const uint8_t* event, size_t event_len);
 签名流程（Node 22+，`crypto.subtle` 支持 Ed25519）：
 
 1. 用发布密钥对生成 `keyId` 和 base64url 公钥，写入服务端 `FACTORY_PLUGIN_TRUST_KEYS`；
-2. 计算 `codeHash = hashBytes(wasm)`、`contentHash = hashText(stableJson(pkg.content))`；
+2. 计算 `codeHash = hashBytes(wasm)`、`contentHash = hashText(stableJson(pkg.content))`；两者均为 SHA-256（`src/core/sha256.ts`，浏览器/Node 结果一致）；
 3. 对 `pluginSignaturePayload()` 返回的稳定 JSON 签名；
 4. 把 `publisher`、`signature`、`codeHash`、`contentHash` 写回 manifest；
 5. 把同一组哈希写进 `FACTORY_PLUGIN_ALLOWLIST=id@version#codeHash#contentHash~keyId`。

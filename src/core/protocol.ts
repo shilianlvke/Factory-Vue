@@ -16,8 +16,13 @@ import { allPlayers, inCurrentCycle, positionKey } from './world'
 import { factoryScoreOf, type FactoryScore } from '@/logic/factory/leaderboard'
 import { diffFactory, applyFactoryDelta, type FactoryDelta } from './factoryDelta'
 
+/** 内容哈希算法；旧版本只有 64 位非密码学哈希，没有该字段 */
+export type HashAlgorithm = 'sha256'
+
 /** 内容包元数据：联机握手与存档外层共用 */
 export interface ContentHandshake {
+  /** 哈希算法版本；缺省视为旧版 16 位哈希 */
+  hashAlgorithm?: HashAlgorithm
   hash: string
   packs: Array<{ id: string; version: string }>
 }
@@ -29,8 +34,11 @@ export interface PluginHandshake {
   plugins: Array<{ id: string; version: string; codeHash: string; side: string }>
 }
 
-/** 协议版本：客户端与服务端不一致时拒绝连接（v7：设备绑定账号 + 账号资料） */
-export const PROTOCOL_VERSION = 7
+/**
+ * 协议版本：客户端与服务端不一致时拒绝连接。
+ * v8：内容/插件哈希升级为 SHA-256，握手携带 hashAlgorithm（v7 客户端必须升级）。
+ */
+export const PROTOCOL_VERSION = 8
 
 /**
  * 可见性模式
@@ -125,6 +133,8 @@ export interface HelloMessage {
   deviceSecret?: string
   /** 当前客户端活动内容包的稳定哈希 */
   contentHash?: string
+  /** 内容哈希算法；v8 起为 sha256 */
+  hashAlgorithm?: HashAlgorithm
   /** 当前客户端已装配的内容包清单（用于不一致时给出可读提示） */
   contentPacks?: Array<{ id: string; version: string }>
   /** 内容 + 模拟插件的联合哈希 */

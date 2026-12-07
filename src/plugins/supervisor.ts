@@ -27,7 +27,15 @@ import {
   type PluginUiPanel,
   type PluginUiSlot
 } from './schema'
-import { base64ToBytes, bytesToBase64, combineHashes, hashBytes, hashText } from './hash'
+import {
+  base64ToBytes,
+  bytesToBase64,
+  combineHashes,
+  hashBytes,
+  hashText,
+  legacyHashBytes,
+  legacyHashText
+} from './hash'
 import { WasmPluginInstance, instantiateWasmPlugin, type PluginHostBindings } from './wasmHost'
 import { normalizeTrustPolicy, verifyPluginTrust, type PluginTrustPolicy, type PluginUiTrustState } from './trust'
 import { migratePluginContent, type PluginContentMigrationReport, type PluginContentPolicy } from './contentPolicy'
@@ -115,6 +123,9 @@ interface RuntimePlugin {
   sandbox?: PluginSandbox
   codeHash?: string
   contentHash?: string
+  /** 旧版 64 位哈希：仅用于迁移期双验（allowlist / 存档 envelope） */
+  legacyCodeHash?: string
+  legacyContentHash?: string
   trust: PluginUiTrustState
   capabilities: Set<PluginCapability>
   panels: Map<string, PluginUiPanel>
@@ -228,8 +239,9 @@ function manifestError(manifest: PluginManifest): string | undefined {
     if (typeof manifest.signature.keyId !== 'string' || manifest.signature.keyId.length === 0) return '签名 keyId 非法'
     if (typeof manifest.signature.value !== 'string' || manifest.signature.value.length === 0) return '签名值非法'
   }
-  if (manifest.codeHash !== undefined && !/^[0-9a-f]{16}$/.test(manifest.codeHash)) return 'manifest codeHash 格式非法'
-  if (manifest.contentHash !== undefined && !/^[0-9a-f]{16}$/.test(manifest.contentHash)) return 'manifest contentHash 格式非法'
+  // 接受新 SHA-256（64 位）与迁移期旧 64 位哈希（16 位）
+  if (manifest.codeHash !== undefined && !/^(?:[0-9a-f]{16}|[0-9a-f]{64})$/.test(manifest.codeHash)) return 'manifest codeHash 格式非法'
+  if (manifest.contentHash !== undefined && !/^(?:[0-9a-f]{16}|[0-9a-f]{64})$/.test(manifest.contentHash)) return 'manifest contentHash 格式非法'
   return undefined
 }
 
@@ -462,15 +474,31 @@ export class PluginSupervisor {
     if (wasmBytes && wasmBytes.byteLength > MAX_PLUGIN_WASM_BYTES) return this.fail(runtime, `WASM 超过上限：${wasmBytes.byteLength}`)
 
     try {
-      runtime.contentHash = pkg.content ? hashText(stableJson(pkg.content)) : 'no-content'
+      const contentJson = pkg.content ? stableJson(pkg.content) : ''
+      runtime.contentHash = pkg.content ? hashText(contentJson) : 'no-content'
       runtime.codeHash = wasmBytes ? hashBytes(new Uint8Array(wasmBytes)) : 'no-code'
-      if (manifest.codeHash && manifest.codeHash !== runtime.codeHash) {
+      // 迁移期双验：旧 manifest 可能仍写 16 位哈希
+      runtime.legacyContentHash = pkg.content ? legacyHashText(contentJson) : 'no-content'
+      runtime.legacyCodeHash = wasmBytes ? legacyHashBytes(new Uint8Array(wasmBytes)) : 'no-code'
+      const manifestCodeOk =
+        !manifest.codeHash || manifest.codeHash === runtime.codeHash || manifest.codeHash === runtime.legacyCodeHash
+      const manifestContentOk =
+        !manifest.contentHash ||
+        manifest.contentHash === runtime.contentHash ||
+        manifest.contentHash === runtime.legacyContentHash
+      if (!manifestCodeOk) {
         throw new Error('manifest codeHash 与包内代码不一致')
       }
-      if (manifest.contentHash && manifest.contentHash !== runtime.contentHash) {
+      if (!manifestContentOk) {
         throw new Error('manifest contentHash 与包内容不一致')
       }
-      const trust = await verifyPluginTrust(manifest, runtime.codeHash, runtime.contentHash, this.trustPolicy)
+      const trust = await verifyPluginTrust(
+        manifest,
+        runtime.codeHash,
+        runtime.contentHash,
+        this.trustPolicy,
+        { codeHash: runtime.legacyCodeHash, contentHash: runtime.legacyContentHash }
+      )
       runtime.trust = trust.trust
       diagnostic.trust = trust.trust
       diagnostic.publisher = manifest.publisher?.id
@@ -1101,7 +1129,12 @@ export class PluginSupervisor {
         this.orphanedSince.add(id)
         continue
       }
-      if (runtime.codeHash && envelope.codeHash && runtime.codeHash !== envelope.codeHash) {
+      if (
+        runtime.codeHash &&
+        envelope.codeHash &&
+        runtime.codeHash !== envelope.codeHash &&
+        runtime.legacyCodeHash !== envelope.codeHash
+      ) {
         orphaned.push(id)
         this.orphanedSince.add(id)
         continue

@@ -468,7 +468,7 @@ data/backups/<backupId>/
 
 ## 11. 兼容性影响
 
-1. **协议 v7 不兼容 v6 客户端**：旧客户端 `hello` 缺少设备字段会收到 `auth:device_required`；部署后需同时刷新前端与 `server-dist`。
+1. **协议 v8 不兼容 v7 及更旧客户端**：内容/插件哈希升级为 SHA-256，旧客户端会收到 `protocol mismatch` 或 `hash algorithm mismatch`；部署后需同时刷新前端与 `server-dist`。
 2. **v1/v2 存档自动迁移**：`parseState()` 接受版本 1/2/3；迁移时补 `devices`、`tokens`、`profile`、玩家资料镜像。旧账号第一次令牌登录会把单 `token` 迁移到 `tokens[deviceId]`。
 3. **旧账号没有密码**：只能靠原设备令牌登录；建议管理员在后台重置密码后让玩家换设备。
 4. **本机资料缓存**：`factory-vue.profile.v1` 新增 `accountId/accountName`；旧数据缺少字段时按可选处理，不会丢失昵称/头像。

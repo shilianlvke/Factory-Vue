@@ -1,6 +1,26 @@
 /** 插件哈希与不透明状态编码；浏览器/Node 必须得到完全一致的结果。 */
+import { sha256Hex } from '@/core/sha256'
 
+/** 内容/代码信任锚：SHA-256（64 位小写十六进制） */
 export function hashText(input: string): string {
+  return sha256Hex(input)
+}
+
+export function hashBytes(bytes: Uint8Array): string {
+  return sha256Hex(bytes)
+}
+
+export function combineHashes(parts: string[]): string {
+  return sha256Hex(parts.join('|'))
+}
+
+/* ------------------------------ 旧版 64 位哈希 ------------------------------ */
+/*
+ * 迁移期兼容：旧 allowlist、旧 manifest 与旧签名可能仍使用 16 位十六进制哈希。
+ * 这些值只能作为兼容键使用，不能作为新的信任锚。
+ */
+
+export function legacyHashText(input: string): string {
   let h1 = 0x811c9dc5
   let h2 = 0x9e3779b9
   for (let i = 0; i < input.length; i += 1) {
@@ -13,7 +33,7 @@ export function hashText(input: string): string {
   return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`
 }
 
-export function hashBytes(bytes: Uint8Array): string {
+export function legacyHashBytes(bytes: Uint8Array): string {
   let h1 = 0x811c9dc5
   let h2 = 0x9e3779b9
   for (let i = 0; i < bytes.length; i += 1) {
@@ -29,8 +49,8 @@ export function hashBytes(bytes: Uint8Array): string {
   return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`
 }
 
-export function combineHashes(parts: string[]): string {
-  return hashText(parts.join('|'))
+export function legacyCombineHashes(parts: string[]): string {
+  return legacyHashText(parts.join('|'))
 }
 
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'

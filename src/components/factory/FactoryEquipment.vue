@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Card :class="bare ? 'border-0 bg-transparent shadow-none' : 'mb-5'">
     <CardHeader v-if="!bare" class="pb-2">
       <CardTitle class="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -95,7 +95,7 @@
   import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { EQUIPMENT_ICON, EQUIPMENT_IDS, EQUIPMENT_META, SUIT_GRID, SUIT_ICON } from '@/content/gameContent'
+  import { EQUIPMENT_ICON, EQUIPMENT_IDS, EQUIPMENT_META, SUIT_GRID, SUIT_ICON } from '@/config/legacyGameConfig'
   import { equipmentEffects, findFreePosition } from '@/logic/factory/equipment'
   import type { EquipmentId } from '@/types/factory'
 

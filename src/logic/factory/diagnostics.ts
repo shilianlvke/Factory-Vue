@@ -1,6 +1,6 @@
-import type { BuildingInstance, FactoryAccount, MaterialId, PlanetFactory, Slot, SlotStatus } from '@/types/factory'
-import { BUILDINGS, MATERIALS, BOILER_GAS_PER_SECOND, BOILER_SOLID_FUEL_PER_SECOND, BOILER_COAL_PER_SECOND, REACTOR_FUEL_PER_SECOND, STEAM_ENGINE_WATER_PER_SECOND, STEAM_TURBINE_WATER_PER_SECOND } from '@/content/gameContent'
-import { RECIPES, RECIPE_MAP } from '@/content/gameContent'
+﻿import type { BuildingInstance, FactoryAccount, MaterialId, PlanetFactory, Slot, SlotStatus } from '@/types/factory'
+import { BUILDINGS, MATERIALS, BOILER_GAS_PER_SECOND, BOILER_SOLID_FUEL_PER_SECOND, BOILER_COAL_PER_SECOND, REACTOR_FUEL_PER_SECOND, STEAM_ENGINE_WATER_PER_SECOND, STEAM_TURBINE_WATER_PER_SECOND } from '@/config/legacyGameConfig'
+import { RECIPES, RECIPE_MAP } from '@/config/legacyGameConfig'
 import { fluidCap, storageCap, type TickReport } from './engine'
 
 /**

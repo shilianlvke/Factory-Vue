@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Dialog v-model:open="open">
     <DialogContent data-factory-statistics class="flex max-h-[92vh] w-[min(1180px,96vw)] max-w-none flex-col gap-0 overflow-hidden p-0">
       <DialogHeader class="border-b px-4 py-3">
@@ -228,8 +228,8 @@
   import { useGameStore } from '@/stores/gameStore'
   import { liveMaterialRatesOfAccount } from '@/logic/factory/account'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { MATERIALS } from '@/content/gameContent'
-  import { BUILDINGS } from '@/content/gameContent'
+  import { MATERIALS } from '@/config/legacyGameConfig'
+  import { BUILDINGS } from '@/config/legacyGameConfig'
   import { onlinePowerHistoryOf, statsHistoryOf } from '@/logic/factory/statsHistory'
   import type { BuildingId, MaterialId, PowerSourceKey, SlotStatus } from '@/types/factory'
 

@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Card :class="bare ? 'border-0 bg-transparent shadow-none' : 'mb-5'">
     <CardHeader v-if="!bare" class="pb-2">
       <div class="flex items-center justify-between gap-2">
@@ -97,12 +97,12 @@
   import { Progress } from '@/components/ui/progress'
   import { useNetStore } from '@/stores/netStore'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { CAMPAIGN_CHAPTERS, CAMPAIGN_QUESTS } from '@/content/gameContent'
+  import { CAMPAIGN_CHAPTERS, CAMPAIGN_QUESTS } from '@/config/legacyGameConfig'
   import { goalProgress, questStatus, isGoalMet, questGuidance, type QuestStatus } from '@/logic/factory/campaign'
-  import { MATERIALS } from '@/content/gameContent'
-  import { BUILDINGS } from '@/content/gameContent'
-  import { TECH_MAP } from '@/content/gameContent'
-  import { RECIPE_MAP } from '@/content/gameContent'
+  import { MATERIALS } from '@/config/legacyGameConfig'
+  import { BUILDINGS } from '@/config/legacyGameConfig'
+  import { TECH_MAP } from '@/config/legacyGameConfig'
+  import { RECIPE_MAP } from '@/config/legacyGameConfig'
   import type { CampaignGoal, CampaignQuest, CampaignReward, EquipmentId, PayloadId, SuitTier } from '@/types/factory'
 
   const store = useFactoryStore()

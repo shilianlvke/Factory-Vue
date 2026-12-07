@@ -578,7 +578,7 @@ Node：
 | 内容契约 | `src/content/schema.ts` | `ContentPackBundle`、`ContentPatch`、`assets.urls` |
 | 运行时 | `src/content/runtime.ts` | `loadContent`、`ContentIndex`、拓扑排序、补丁、引用校验、稳定哈希 |
 | 活动快照 | `src/content/active.ts` | `setActiveContent` / `getActiveContent` / `contentMetaOf` |
-| 旧 import 门面 | `src/content/gameContent.ts` | `src/logic`、`src/components` 统一从这里读取内容 |
+| 旧 TS 配置兼容层 | `src/config/legacyGameConfig.ts` | 显式命名为 legacy：balance/campaign/ships 等尚未迁入内容包的代码常量 |
 | 兼容代理 | `src/content/compat.ts`、`src/config/factory/*` | 旧导出名保留，但动态读取活动快照 |
 | Vue 注入 | `src/content/vue.ts`、`src/main.ts` | 启动时装配并通过 `provideContent` 注入 |
 | 浏览器加载器 | `src/content/loaderBrowser.ts` | `.json` / `.zip`、IndexedDB、启停、删除、Blob 图标、导入前联合校验 |

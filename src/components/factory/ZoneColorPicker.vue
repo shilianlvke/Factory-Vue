@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="flex flex-wrap items-center gap-1.5">
     <button
       v-for="item in ZONE_COLORS"
@@ -21,7 +21,7 @@
 
 <script setup lang="ts">
   import { Palette } from 'lucide-vue-next'
-  import { ZONE_COLORS } from '@/content/gameContent'
+  import { ZONE_COLORS } from '@/config/legacyGameConfig'
 
   const color = defineModel<string>({ required: true })
 </script>

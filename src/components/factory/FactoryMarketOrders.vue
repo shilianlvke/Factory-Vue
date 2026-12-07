@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Card class="flex min-h-0 flex-1 flex-col gap-0 p-0">
     <CardHeader class="shrink-0 p-3 pb-2">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -100,7 +100,7 @@
   import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { MATERIALS } from '@/content/gameContent'
+  import { MATERIALS } from '@/config/legacyGameConfig'
   import type { MarketOrder } from '@/logic/factory/market'
 
   const store = useFactoryStore()

@@ -1,11 +1,11 @@
-import {
+﻿import {
   DARK_MATTER_PER_HARVESTER_PER_HOUR,
   SHIP_COSTS,
   SOLAR_SATELLITE_MAX_COUNT,
   SOLAR_SATELLITE_POWER,
   SPY_SATELLITE_SCAN_BONUS,
   SPY_SATELLITE_SCAN_FLOOR
-} from '@/content/gameContent'
+} from '@/config/legacyGameConfig'
 
 /** 所有货舱可用的舰船总运力 */
 export function shipCargoCapacity(ships: Record<string, number>): number {

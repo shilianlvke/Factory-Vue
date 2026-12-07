@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Card :class="bare ? 'border-0 bg-transparent shadow-none' : 'mb-5'">
     <CardHeader v-if="!bare" class="cursor-pointer pb-2" @click="open = !open">
       <CardTitle class="flex items-center justify-between text-sm">
@@ -60,8 +60,8 @@
   import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
   import MaterialToken from '@/components/factory/MaterialToken.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { MATERIALS } from '@/content/gameContent'
-  import { RECIPES } from '@/content/gameContent'
+  import { MATERIALS } from '@/config/legacyGameConfig'
+  import { RECIPES } from '@/config/legacyGameConfig'
   import type { MaterialId } from '@/types/factory'
 
   const store = useFactoryStore()

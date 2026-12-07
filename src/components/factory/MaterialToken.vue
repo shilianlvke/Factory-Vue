@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <span class="inline-flex items-center gap-1 whitespace-nowrap" :class="sizeClass">
     <FactoryIcon :id="props.id" :size="props.size === 'md' ? 'md' : 'sm'" />
     <span class="text-muted-foreground">{{ name }}</span>
@@ -9,7 +9,7 @@
 <script setup lang="ts">
   import { computed } from 'vue'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
-  import { MATERIALS } from '@/content/gameContent'
+  import { MATERIALS } from '@/config/legacyGameConfig'
   import type { MaterialId } from '@/types/factory'
 
   const props = withDefaults(

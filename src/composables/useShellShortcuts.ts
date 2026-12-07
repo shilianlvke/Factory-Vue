@@ -1,10 +1,10 @@
-/* 全局壳层快捷键：命令面板、工具坞、Esc 关闭。 */
+﻿/* 全局壳层快捷键：命令面板、工具坞、Esc 关闭。 */
 
 import { onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUiStore } from '@/stores/uiStore'
 import { PANEL_SHORTCUTS, factoryShortcutKey, useFactoryShortcuts } from '@/composables/useFactoryShortcuts'
-import { MATERIALS } from '@/content/gameContent'
+import { MATERIALS } from '@/config/legacyGameConfig'
 import type { MaterialId } from '@/types/factory'
 import { allowShortcut } from '@/composables/useShortcutPace'
 

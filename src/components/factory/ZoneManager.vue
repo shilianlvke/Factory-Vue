@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Dialog v-model:open="open">
     <DialogContent class="max-h-[85svh] max-w-2xl gap-4 overflow-auto">
       <DialogHeader>
@@ -74,7 +74,7 @@
   import { zoneColorForIcon } from '@/config/factory/zoneColors'
   import { Button } from '@/components/ui/button'
   import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-  import { BUILDINGS, MATERIALS } from '@/content/gameContent'
+  import { BUILDINGS, MATERIALS } from '@/config/legacyGameConfig'
   import { useFactoryStore } from '@/stores/factoryStore'
   import type { FactoryZone } from '@/types/factory'
 

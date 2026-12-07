@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div ref="rootRef" class="tech-page relative h-full w-full overflow-hidden bg-[var(--tech-page-bg)]">
     <!-- 画布：整页就是科技树，不再有卡片、泳道或侧栏 -->
     <div class="absolute inset-0">
@@ -260,8 +260,8 @@
     type TechNodePlacement
   } from '@/components/factory/tech-tree/techTreeLayout'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { INFINITE_RESEARCH, LAYER_PACKS, TECH_MAP, TECHS } from '@/content/gameContent'
-  import { MATERIALS } from '@/content/gameContent'
+  import { INFINITE_RESEARCH, LAYER_PACKS, TECH_MAP, TECHS } from '@/config/legacyGameConfig'
+  import { MATERIALS } from '@/config/legacyGameConfig'
   import { materialToastIcon } from '@/utils/toastIcons'
   import type { InfiniteResearchId, MaterialId, SlotStatus, TechDef, TechId } from '@/types/factory'
 

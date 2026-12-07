@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
     <ScrollableDialogContent v-if="instance" container-class="sm:max-w-3xl max-h-[88vh]">
       <template #header>
@@ -377,12 +377,12 @@
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import PluginInspectorPanel from '@/components/factory/PluginInspectorPanel.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { BUILDINGS } from '@/content/gameContent'
-  import { MATERIALS, MINEABLE, FLUIDS } from '@/content/gameContent'
-  import { RECIPES, RECIPE_MAP } from '@/content/gameContent'
-  import { EQUIPMENT_ICON, EQUIPMENT_META, SUIT_ICON } from '@/content/gameContent'
-  import { PAYLOAD_ICON, PAYLOAD_NAME } from '@/content/gameContent'
-  import { MAX_LEVEL, TURRET_LEVEL_DAMAGE_BONUS, BOILER_COAL_PER_SECOND, BOILER_SOLID_FUEL_PER_SECOND, BOILER_GAS_PER_SECOND, STEAM_ENGINE_POWER, STEAM_ENGINE_WATER_PER_SECOND, STEAM_TURBINE_POWER, STEAM_TURBINE_WATER_PER_SECOND, REACTOR_FUEL_PER_SECOND } from '@/content/gameContent'
+  import { BUILDINGS } from '@/config/legacyGameConfig'
+  import { MATERIALS, MINEABLE, FLUIDS } from '@/config/legacyGameConfig'
+  import { RECIPES, RECIPE_MAP } from '@/config/legacyGameConfig'
+  import { EQUIPMENT_ICON, EQUIPMENT_META, SUIT_ICON } from '@/config/legacyGameConfig'
+  import { PAYLOAD_ICON, PAYLOAD_NAME } from '@/config/legacyGameConfig'
+  import { MAX_LEVEL, TURRET_LEVEL_DAMAGE_BONUS, BOILER_COAL_PER_SECOND, BOILER_SOLID_FUEL_PER_SECOND, BOILER_GAS_PER_SECOND, STEAM_ENGINE_POWER, STEAM_ENGINE_WATER_PER_SECOND, STEAM_TURBINE_POWER, STEAM_TURBINE_WATER_PER_SECOND, REACTOR_FUEL_PER_SECOND } from '@/config/legacyGameConfig'
   import { slotProductionIssue } from '@/logic/factory/diagnostics'
   import { isRecipeUnlocked, buildingLevelSpeed, buildingPowerDemand, labResearchSpeed, upgradeDeltaCost } from '@/logic/factory/engine'
   import { useUiStore } from '@/stores/uiStore'

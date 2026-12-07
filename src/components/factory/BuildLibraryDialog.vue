@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Dialog v-model:open="open">
     <DialogContent class="flex max-h-[86vh] w-[min(760px,96vw)] max-w-none flex-col gap-0 overflow-hidden p-0">
       <DialogHeader class="border-b px-4 py-3">
@@ -83,8 +83,8 @@
   import { useFactoryStore } from '@/stores/factoryStore'
   import { useContent } from '@/content/vue'
   import { getActivePlugins } from '@/plugins/active'
-  import { BUILDINGS, BUILDING_GROUP, MAX_INSTANCES, TECH_MAP } from '@/content/gameContent'
-  import { MATERIALS } from '@/content/gameContent'
+  import { BUILDINGS, BUILDING_GROUP, MAX_INSTANCES, TECH_MAP } from '@/config/legacyGameConfig'
+  import { MATERIALS } from '@/config/legacyGameConfig'
   import type { BuildingId, MaterialId } from '@/types/factory'
 
   const store = useFactoryStore()

@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div :class="props.embedded ? 'flex h-full min-h-0 flex-col gap-2 overflow-hidden' : 'container mx-auto flex h-[calc(100svh-3.75rem)] flex-col gap-3 overflow-hidden p-4 sm:p-6'">
     <!-- 紧凑标题栏：与科技/前线等页面共用 -->
     <FactoryPageHeader
@@ -455,10 +455,10 @@
   import { useFactoryStore } from '@/stores/factoryStore'
   import { useNetStore } from '@/stores/netStore'
   import { useTheme } from '@/composables/useTheme'
-  import { BUILDINGS, BUILDING_GROUP, FACTORY_GRID_SIZE, MAX_INSTANCES } from '@/content/gameContent'
-  import { MAX_LEVEL } from '@/content/gameContent'
-  import { RECIPE_MAP } from '@/content/gameContent'
-  import { MATERIALS } from '@/content/gameContent'
+  import { BUILDINGS, BUILDING_GROUP, FACTORY_GRID_SIZE, MAX_INSTANCES } from '@/config/legacyGameConfig'
+  import { MAX_LEVEL } from '@/config/legacyGameConfig'
+  import { RECIPE_MAP } from '@/config/legacyGameConfig'
+  import { MATERIALS } from '@/config/legacyGameConfig'
   import { isInsideGrid, upgradeDeltaCost } from '@/logic/factory/engine'
   import type { BuildingId, BuildingInstance, BuildingPasteOptions, FactoryZone, MaterialId, ModuleType, PowerMachine, Slot } from '@/types/factory'
 

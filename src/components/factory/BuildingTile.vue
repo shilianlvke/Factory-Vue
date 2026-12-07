@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <button
     type="button"
     tabindex="-1"
@@ -16,7 +16,7 @@
 <script setup lang="ts">
   import { computed } from 'vue'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
-  import { BUILDINGS } from '@/content/gameContent'
+  import { BUILDINGS } from '@/config/legacyGameConfig'
   import type { BuildingInstance } from '@/types/factory'
 
   const props = withDefaults(

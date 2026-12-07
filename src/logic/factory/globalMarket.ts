@@ -1,4 +1,4 @@
-import type { MaterialId } from '@/types/factory'
+﻿import type { MaterialId } from '@/types/factory'
 import type { Player } from '@/types/game'
 import type { World } from '@/core/types'
 import {
@@ -9,8 +9,8 @@ import {
   marketFeeRate,
   tradableMaterials,
   withinPriceBand
-} from '@/content/gameContent'
-import { MATERIALS } from '@/content/gameContent'
+} from '@/config/legacyGameConfig'
+import { MATERIALS } from '@/config/legacyGameConfig'
 import type { MarketLogEntry, MarketNotice, MarketOrder, OrderSide } from './market'
 
 /**

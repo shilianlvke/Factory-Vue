@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div :class="props.embedded ? 'space-y-3' : 'container mx-auto space-y-3 p-4 sm:p-6'">
     <FactoryPageHeader
       compact
@@ -161,9 +161,9 @@
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
   import FactoryMetric from '@/components/factory/FactoryMetric.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { BUILDINGS } from '@/content/gameContent'
-  import { TECH_MAP } from '@/content/gameContent'
-  import { ROCKET_ASSEMBLY_SECONDS, ROCKET_PARTS } from '@/content/gameContent'
+  import { BUILDINGS } from '@/config/legacyGameConfig'
+  import { TECH_MAP } from '@/config/legacyGameConfig'
+  import { ROCKET_ASSEMBLY_SECONDS, ROCKET_PARTS } from '@/config/legacyGameConfig'
   import { nextCycle } from '@/logic/factory/cycle'
   import type { MaterialId, PayloadId, TechId } from '@/types/factory'
 

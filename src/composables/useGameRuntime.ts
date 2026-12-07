@@ -1,4 +1,4 @@
-/* 游戏运行时：登录页只读取存档做展示，真正进入游戏后才创建世界、启动引擎与循环。 */
+﻿/* 游戏运行时：登录页只读取存档做展示，真正进入游戏后才创建世界、启动引擎与循环。 */
 
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -21,7 +21,7 @@ import { markFactoryRaw } from '@/services/factoryState'
 import { gameSessionActive, gameSessionMode } from '@/core/gameSession'
 import { describeNetError } from '@/net/messages'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
-import { ACHIEVEMENT_MAP } from '@/content/gameContent'
+import { ACHIEVEMENT_MAP } from '@/config/legacyGameConfig'
 import * as gameLogic from '@/logic/gameLogic'
 import * as planetLogic from '@/logic/planetLogic'
 

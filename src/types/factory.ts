@@ -1,8 +1,8 @@
-/**
+﻿/**
  * 工厂系统的数据结构定义。
  * 对应规划书 doc/DESIGN_FACTORY.md 的 §3 材料、§4 建筑、§5 配方、§7 研究。
  */
-import type { OrePreset } from '@/content/gameContent'
+import type { OrePreset } from '@/config/legacyGameConfig'
 import type { ActiveBattle, WaveDrops } from '@/logic/factory/waves'
 import type { MarketState } from '@/logic/factory/market'
 import type { CycleState } from '@/logic/factory/cycle'

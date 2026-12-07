@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <footer class="app-statusbar" :inert="ui.rightOpen && ui.mqState.right">
     <span class="app-sb-item" title="游戏引擎状态">
       <span class="app-sb-dot" :class="{ off: gameStore.isPaused }" />
@@ -43,7 +43,7 @@
   import { useUiStore } from '@/stores/uiStore'
   import { useLogStore } from '@/stores/logStore'
   import { storageCap } from '@/logic/factory/engine'
-  import { DAY_SECONDS, NIGHT_SECONDS, TECH_MAP } from '@/content/gameContent'
+  import { DAY_SECONDS, NIGHT_SECONDS, TECH_MAP } from '@/config/legacyGameConfig'
   import { formatNumber } from '@/utils/format'
   import ToolDock from './ToolDock.vue'
   import StatusIcon from './StatusIcon.vue'

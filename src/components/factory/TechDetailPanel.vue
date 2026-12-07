@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="space-y-3">
     <!-- 科技详情 -->
     <template v-if="tech && status">
@@ -194,7 +194,7 @@
   import { Button } from '@/components/ui/button'
   import { Progress } from '@/components/ui/progress'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
-  import { MATERIALS } from '@/content/gameContent'
+  import { MATERIALS } from '@/config/legacyGameConfig'
   import type { InfiniteResearchId, MaterialId, TechDef, TechId } from '@/types/factory'
 
   interface TechStatusView {

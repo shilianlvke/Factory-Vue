@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div :class="props.embedded ? 'flex h-full min-h-0 flex-col gap-3 overflow-y-auto xl:overflow-hidden' : 'container mx-auto p-4 sm:p-6'">
     <FactoryPageHeader
       class="shrink-0"
@@ -249,8 +249,8 @@
   import FactoryToolDialog from '@/components/factory/FactoryToolDialog.vue'
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { MATERIALS } from '@/content/gameContent'
-  import { basePrice, factionBuyPrice, factionSellPrice, tradableMaterials } from '@/content/gameContent'
+  import { MATERIALS } from '@/config/legacyGameConfig'
+  import { basePrice, factionBuyPrice, factionSellPrice, tradableMaterials } from '@/config/legacyGameConfig'
   import type { MaterialId } from '@/types/factory'
   import type { OrderSide } from '@/logic/factory/market'
 

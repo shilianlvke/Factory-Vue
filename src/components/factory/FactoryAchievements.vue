@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Card :class="bare ? 'border-0 bg-transparent shadow-none' : 'mb-5'">
     <CardHeader v-if="!bare" class="pb-2">
       <div class="flex cursor-pointer items-center justify-between gap-2" @click="open = !open">
@@ -36,8 +36,8 @@
   import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
   import { Progress } from '@/components/ui/progress'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { ACHIEVEMENTS } from '@/content/gameContent'
-  import { MATERIALS } from '@/content/gameContent'
+  import { ACHIEVEMENTS } from '@/config/legacyGameConfig'
+  import { MATERIALS } from '@/config/legacyGameConfig'
   import type { MaterialId } from '@/types/factory'
 
   const store = useFactoryStore()

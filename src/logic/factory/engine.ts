@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   BuildingId,
   BuildingInstance,
   BuildingPasteOptions,
@@ -53,10 +53,10 @@ import {
   DEMOLISH_REFUND,
   ROCKET_PARTS,
   ROCKET_ASSEMBLY_SECONDS
-} from '@/content/gameContent'
-import { MATERIALS, MINEABLE } from '@/content/gameContent'
-import { RECIPE_MAP, RECIPES } from '@/content/gameContent'
-import { TECH_MAP } from '@/content/gameContent'
+} from '@/config/legacyGameConfig'
+import { MATERIALS, MINEABLE } from '@/config/legacyGameConfig'
+import { RECIPE_MAP, RECIPES } from '@/config/legacyGameConfig'
+import { TECH_MAP } from '@/config/legacyGameConfig'
 import { equipmentEffects } from './equipment'
 import { getActivePlugins } from '@/plugins/active'
 

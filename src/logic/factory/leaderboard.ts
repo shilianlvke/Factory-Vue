@@ -1,6 +1,6 @@
-import type { FactoryAccount } from '@/types/factory'
-import { MATERIAL_IDS } from '@/content/gameContent'
-import { basePrice } from '@/content/gameContent'
+﻿import type { FactoryAccount } from '@/types/factory'
+import { MATERIAL_IDS } from '@/config/legacyGameConfig'
+import { basePrice } from '@/config/legacyGameConfig'
 import { productionWindowOf } from './diagnostics'
 
 /**

@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Dialog v-model:open="open">
     <DialogContent class="max-h-[88vh] overflow-y-auto sm:max-w-md">
       <DialogHeader>
@@ -85,9 +85,9 @@
   import ZoneColorPicker from './ZoneColorPicker.vue'
   import { zoneColorForIcon } from '@/config/factory/zoneColors'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
-  import { DEFAULT_ZONE_COLOR, ZONE_COLORS } from '@/content/gameContent'
-  import { BUILDINGS } from '@/content/gameContent'
-  import { MATERIALS } from '@/content/gameContent'
+  import { DEFAULT_ZONE_COLOR, ZONE_COLORS } from '@/config/legacyGameConfig'
+  import { BUILDINGS } from '@/config/legacyGameConfig'
+  import { MATERIALS } from '@/config/legacyGameConfig'
   import type { FactoryZone } from '@/types/factory'
 
   const open = defineModel<boolean>('open', { default: false })

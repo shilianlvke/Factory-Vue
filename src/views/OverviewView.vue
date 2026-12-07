@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <section
     v-if="planet"
     ref="deckRef"
@@ -313,7 +313,7 @@
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import PlanetOrb from '@/components/galaxy/PlanetOrb.vue'
   import { getVisualById, visualForPlanet } from '@/config/planetVisuals'
-  import { ACHIEVEMENTS, BUILDINGS, CAMPAIGN_QUESTS, MATERIALS, TECH_MAP } from '@/content/gameContent'
+  import { ACHIEVEMENTS, BUILDINGS, CAMPAIGN_QUESTS, MATERIALS, TECH_MAP } from '@/config/legacyGameConfig'
   import { goalProgress, isGoalMet, questStatus, type QuestStatus } from '@/logic/factory/campaign'
   import { storageCap } from '@/logic/factory/engine'
   import { useFactoryStore } from '@/stores/factoryStore'

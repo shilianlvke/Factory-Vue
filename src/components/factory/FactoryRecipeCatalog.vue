@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div ref="rootEl" class="codex" tabindex="-1" :class="{ 'has-selection': Boolean(selectedRecipe) }" @keydown="onKeydown">
     <div class="codex-toolbar">
       <!-- 搜索与结果计数 -->
@@ -476,9 +476,9 @@
   } from 'lucide-vue-next'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-  import { MATERIALS, MINEABLE } from '@/content/gameContent'
-  import { RECIPES, RECIPE_MAP } from '@/content/gameContent'
-  import { TECH_MAP } from '@/content/gameContent'
+  import { MATERIALS, MINEABLE } from '@/config/legacyGameConfig'
+  import { RECIPES, RECIPE_MAP } from '@/config/legacyGameConfig'
+  import { TECH_MAP } from '@/config/legacyGameConfig'
   import { useUiStore } from '@/stores/uiStore'
   import { isRecipeUnlocked } from '@/logic/factory/engine'
   import {

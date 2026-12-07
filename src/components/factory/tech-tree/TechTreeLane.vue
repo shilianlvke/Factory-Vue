@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="flex h-full w-full flex-col rounded-2xl bg-muted/15">
     <div class="flex h-[58px] shrink-0 flex-col justify-center gap-1 px-2.5">
       <div class="flex items-center justify-between gap-1">
@@ -18,7 +18,7 @@
 <script setup lang="ts">
   import { Infinity as InfinityIcon } from 'lucide-vue-next'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
-  import { MATERIALS } from '@/content/gameContent'
+  import { MATERIALS } from '@/config/legacyGameConfig'
   import type { MaterialId } from '@/types/factory'
 
   withDefaults(

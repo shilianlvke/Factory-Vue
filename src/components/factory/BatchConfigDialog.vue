@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Dialog v-model:open="open">
     <DialogContent class="sm:max-w-lg">
       <DialogHeader>
@@ -101,9 +101,9 @@
   import { Input } from '@/components/ui/input'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { BUILDINGS } from '@/content/gameContent'
-  import { MATERIALS, MINEABLE } from '@/content/gameContent'
-  import { RECIPES } from '@/content/gameContent'
+  import { BUILDINGS } from '@/config/legacyGameConfig'
+  import { MATERIALS, MINEABLE } from '@/config/legacyGameConfig'
+  import { RECIPES } from '@/config/legacyGameConfig'
   import { isOreAllowedForBuilding, isRecipeUnlocked } from '@/logic/factory/engine'
   import type { BuildingInstance, MaterialId, ModuleType } from '@/types/factory'
 

@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <Card :class="bare ? 'border-0 bg-transparent shadow-none' : 'mb-5'">
     <CardHeader v-if="!bare" class="pb-2">
       <div class="flex cursor-pointer items-center justify-between gap-2" @click="open = !open">
@@ -94,7 +94,7 @@
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
   import MaterialToken from '@/components/factory/MaterialToken.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { TECHS } from '@/content/gameContent'
+  import { TECHS } from '@/config/legacyGameConfig'
   import { blueprintPrice, BLUEPRINT_TOTAL, EVENT_MAX_ACTIVE, eventMeta, hasCombatShip, type FactionId, type FreeFleetEventType } from '@/logic/factory/factions'
   import type { MaterialId, TechId } from '@/types/factory'
 

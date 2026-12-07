@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div :class="props.embedded ? 'space-y-4' : 'container mx-auto space-y-4 p-4 sm:p-6'">
     <FactoryPageHeader
       title="前哨站"
@@ -218,9 +218,9 @@
   import MaterialToken from '@/components/factory/MaterialToken.vue'
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { MATERIALS } from '@/content/gameContent'
-  import { MAX_OUTPOSTS, SHIP_COSTS, SOLAR_SATELLITE_MAX_COUNT, type ShipCostDef } from '@/content/gameContent'
-  import { SHIP_NAMES, shipMeta, type ShipRole } from '@/content/gameContent'
+  import { MATERIALS } from '@/config/legacyGameConfig'
+  import { MAX_OUTPOSTS, SHIP_COSTS, SOLAR_SATELLITE_MAX_COUNT, type ShipCostDef } from '@/config/legacyGameConfig'
+  import { SHIP_NAMES, shipMeta, type ShipRole } from '@/config/legacyGameConfig'
   import { OUTPOST_ORES, outpostPower, outpostPowerDemand, outpostPowerRatio, outpostStockCap, outpostYieldRate, transportRatePerMinute, type Outpost } from '@/logic/factory/outposts'
   import { darkMatterRatePerHour, fleetCombatPower, solarSatelliteMultiplier, solarSatellitePower, spyScanCooldownMultiplier } from '@/logic/factory/ships'
   import type { MaterialId } from '@/types/factory'

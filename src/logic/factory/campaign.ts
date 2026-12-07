@@ -1,12 +1,12 @@
-import type { BuildingId, CampaignGoal, CampaignQuest, CampaignReward, EquipmentId, MaterialId, PayloadId, PlanetFactory, SuitTier, TechId } from '@/types/factory'
+﻿import type { BuildingId, CampaignGoal, CampaignQuest, CampaignReward, EquipmentId, MaterialId, PayloadId, PlanetFactory, SuitTier, TechId } from '@/types/factory'
 import { instanceCount, totalLevel, grantBuilding, upgradeBuildingFree } from './engine'
 import type { ProductionWindow } from './diagnostics'
-import { CAMPAIGN_QUESTS } from '@/content/gameContent'
-import { BUILDINGS } from '@/content/gameContent'
-import { RECIPES } from '@/content/gameContent'
-import { MATERIALS } from '@/content/gameContent'
-import { TECH_MAP } from '@/content/gameContent'
-import { SHIP_COSTS } from '@/content/gameContent'
+import { CAMPAIGN_QUESTS } from '@/config/legacyGameConfig'
+import { BUILDINGS } from '@/config/legacyGameConfig'
+import { RECIPES } from '@/config/legacyGameConfig'
+import { MATERIALS } from '@/config/legacyGameConfig'
+import { TECH_MAP } from '@/config/legacyGameConfig'
+import { SHIP_COSTS } from '@/config/legacyGameConfig'
 
 /** 工程服等级序 */
 const SUIT_ORDER: SuitTier[] = ['basic', 'reinforced', 'modular']

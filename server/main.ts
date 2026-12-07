@@ -47,6 +47,34 @@ import { startAdminServer } from './admin/adminServer'
 import type { RunningAdminServer } from './admin/adminServer'
 
 const env = process.env
+
+/* --------------------------- 进程级异常兜底 --------------------------- */
+
+/** 启动完成后的优雅退出句柄；启动期发生致命错误时直接以非零码退出。 */
+let fatalHandler: ((kind: string, error: unknown) => void) | null = null
+
+const logFatal = (kind: string, error: unknown): void => {
+  const payload = {
+    level: 'fatal',
+    kind,
+    at: new Date().toISOString(),
+    message: error instanceof Error ? error.message : String(error),
+    stack: error instanceof Error ? error.stack : undefined
+  }
+  console.error(JSON.stringify(payload))
+}
+
+process.on('uncaughtException', error => {
+  logFatal('uncaughtException', error)
+  if (fatalHandler) fatalHandler('uncaughtException', error)
+  else process.exit(1)
+})
+process.on('unhandledRejection', reason => {
+  logFatal('unhandledRejection', reason)
+  if (fatalHandler) fatalHandler('unhandledRejection', reason)
+  else process.exit(1)
+})
+
 // 航线距离口径：legacy（默认）/ v2（方案 C）
 setRouteMode(env.ROUTE_DISTANCE_MODE)
 
@@ -228,16 +256,24 @@ if (admin) {
 console.log('=======================================')
 
 let shuttingDown = false
-const shutdown = async (signal: string): Promise<void> => {
+const shutdown = async (signal: string, exitCode = 0): Promise<void> => {
   if (shuttingDown) return
   shuttingDown = true
   console.log(`\n[server] 收到 ${signal}，正在保存并退出…`)
   try {
     if (admin) await admin.close()
     await running.close()
+  } catch (error) {
+    console.error('[server] 退出前保存失败', error)
+    exitCode = exitCode === 0 ? 1 : exitCode
   } finally {
-    process.exit(0)
+    process.exit(exitCode)
   }
+}
+
+// 启动完成后接管进程级异常：记录结构化错误并尽力保存后退出
+fatalHandler = (kind, _error) => {
+  void shutdown(kind, 1)
 }
 
 process.on('SIGINT', () => void shutdown('SIGINT'))

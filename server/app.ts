@@ -105,8 +105,21 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
 
   const staticHandler = options.serveStatic === false ? null : createStaticHandler(options.staticDir)
 
-  const server = http.createServer((req, res) => {
-    const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+  /** 解析请求路径；畸形 URL 返回 null，由调用方回 400，不向事件循环抛出异常 */
+  const pathnameOf = (rawUrl: string | undefined): string | null => {
+    try {
+      return new URL(rawUrl ?? '/', 'http://localhost').pathname
+    } catch {
+      return null
+    }
+  }
+
+  const handleRequest = (req: http.IncomingMessage, res: http.ServerResponse): void => {
+    const pathname = pathnameOf(req.url)
+    if (pathname === null) {
+      sendJson(res, 400, { error: 'bad_request' })
+      return
+    }
 
     // 非 Upgrade 请求访问 /ws 时给出明确状态，避免被 SPA 回退成 200 index.html
     if (pathname === '/ws') {
@@ -178,6 +191,17 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     }
 
     sendJson(res, 404, { error: 'not found' })
+  }
+
+  const server = http.createServer((req, res) => {
+    try {
+      handleRequest(req, res)
+    } catch (error) {
+      // 兜底：任何未被 http.ts 消化的异常都不能冒泡到进程顶层
+      console.error('[http] 请求处理失败', error)
+      if (!res.headersSent) sendJson(res, 500, { error: 'internal_error' })
+      else res.destroy()
+    }
   })
 
   if (process.env.DEBUG_WS === '1') {

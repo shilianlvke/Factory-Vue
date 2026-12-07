@@ -36,6 +36,7 @@
     "smoke:persistence": "cross-env SMOKE_ENTRY=scripts/persistence-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:reactivity": "cross-env SMOKE_ENTRY=scripts/factory-reactivity-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:server": "cross-env SMOKE_ENTRY=scripts/server-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:http": "cross-env SMOKE_ENTRY=scripts/http-robustness-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:account-admin": "cross-env SMOKE_ENTRY=scripts/account-admin-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:cycle": "cross-env SMOKE_ENTRY=scripts/cycle-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:galaxy": "cross-env SMOKE_ENTRY=scripts/galaxy-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",

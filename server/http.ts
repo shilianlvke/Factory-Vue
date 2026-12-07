@@ -1,5 +1,10 @@
 /**
  * 静态资源服务：托管构建产物（docs/），并支持 SPA 回退
+ *
+ * 安全约束：
+ * - 任何畸形 URL（非法百分号编码、超长路径、NUL 字节）都只返回 4xx，不向调用方抛异常；
+ * - 文件读取失败（不存在 / 权限 / 竞态删除）不会让 Node 进程退出；
+ * - 目录穿越仍然由 resolve 后的前缀校验拦截。
  */
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { extname, join, resolve, sep } from 'node:path'
@@ -28,18 +33,50 @@ const MIME_TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8'
 }
 
-/** 构建一个静态文件处理函数 */
+/** 路径长度上限：超过后直接 414，避免为异常请求做无意义的文件系统操作 */
+const MAX_PATH_LENGTH = 4096
+
+const sendText = (res: ServerResponse, status: number, body: string): void => {
+  if (res.headersSent) {
+    res.destroy()
+    return
+  }
+  res.statusCode = status
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+  res.end(body)
+}
+
+/** 构建一个静态文件处理函数（内部所有异常均在本地消化） */
 export const createStaticHandler = (rootDir: string) => {
   const root = resolve(rootDir)
 
   return (req: IncomingMessage, res: ServerResponse): void => {
-    const url = new URL(req.url ?? '/', 'http://localhost')
-    let pathname = decodeURIComponent(url.pathname)
+    let pathname: string
+    try {
+      const url = new URL(req.url ?? '/', 'http://localhost')
+      pathname = decodeURIComponent(url.pathname)
+    } catch {
+      // 非法百分号编码（/%、/%ZZ、/%E0%A4%A 等）与非法 URL 一律按坏请求处理
+      sendText(res, 400, 'Bad Request')
+      return
+    }
+
+    if (pathname.length > MAX_PATH_LENGTH) {
+      sendText(res, 414, 'URI Too Long')
+      return
+    }
+
+    // NUL 字节与其它控制字符不是合法文件路径；直接拒绝，避免落入 SPA 回退
+    if (/[\u0000-\u001f]/.test(pathname)) {
+      sendText(res, 400, 'Bad Request')
+      return
+    }
+
     // 逃生页：清掉 Service Worker 缓存并回到首页
-  if (pathname === '/reset-sw') {
-    res.setHeader('Content-Type', 'text/html; charset=utf-8')
-    res.setHeader('Cache-Control', 'no-store')
-    res.end(`<!doctype html><meta charset="utf-8"><title>reset</title>
+    if (pathname === '/reset-sw') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(`<!doctype html><meta charset="utf-8"><title>reset</title>
 <script>
 (async () => {
   try { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))) } catch {}
@@ -47,14 +84,21 @@ export const createStaticHandler = (rootDir: string) => {
   location.replace('/')
 })()
 </script>重置中…`)
-    return
-  }
+      return
+    }
 
-  if (pathname.endsWith('/')) pathname += 'index.html'
+    if (pathname.endsWith('/')) pathname += 'index.html'
 
     // 去掉开头的斜杠，拼接后校验是否仍在 root 内（防目录穿越）
-    const relative = pathname.replace(/^[/\\]+/, '')
-    const filePath = resolve(join(root, relative))
+    let filePath: string
+    try {
+      const relative = pathname.replace(/^[/\\]+/, '')
+      filePath = resolve(join(root, relative))
+    } catch {
+      // NUL 字节等非法路径在 resolve 阶段抛错；按坏请求处理
+      sendText(res, 400, 'Bad Request')
+      return
+    }
     if (filePath !== root && !filePath.startsWith(root + sep)) {
       res.statusCode = 403
       res.end('Forbidden')
@@ -62,7 +106,18 @@ export const createStaticHandler = (rootDir: string) => {
     }
 
     const serveFile = (target: string, status = 200): void => {
-      const stat = statSync(target)
+      let stat: ReturnType<typeof statSync>
+      try {
+        stat = statSync(target)
+        if (!stat.isFile()) {
+          sendText(res, 404, 'Not Found')
+          return
+        }
+      } catch {
+        // 文件不存在 / 权限不足 / 与 existsSync 之间被删除：按 404 处理
+        sendText(res, 404, 'Not Found')
+        return
+      }
       res.statusCode = status
       res.setHeader('Content-Type', MIME_TYPES[extname(target).toLowerCase()] ?? 'application/octet-stream')
       res.setHeader('Content-Length', String(stat.size))
@@ -72,10 +127,19 @@ export const createStaticHandler = (rootDir: string) => {
       } else if (target.includes(`${sep}assets${sep}`)) {
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
       }
-      createReadStream(target).pipe(res)
+      const stream = createReadStream(target)
+      stream.on('error', error => {
+        console.error(`[http] 静态文件读取失败：${target}`, error)
+        if (res.headersSent) res.destroy()
+        else sendText(res, 500, 'Internal Server Error')
+      })
+      res.on('close', () => {
+        if (!stream.destroyed) stream.destroy()
+      })
+      stream.pipe(res)
     }
 
-    if (existsSync(filePath) && statSync(filePath).isFile()) {
+    if (existsSync(filePath)) {
       serveFile(filePath)
       return
     }

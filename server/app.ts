@@ -91,18 +91,15 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
   }
 
   const room = new Room(state, {
-    visibility: initialConfig.visibility,
-    defaultLocale: initialConfig.locale,
-    commandRateLimit: initialConfig.commandRateLimit,
-    config: initialConfig,
+    config,
     dataDir: options.dataDir,
     audit: options.audit,
     accountTokenTtlMs: options.accountTokenTtlMs
   })
   await room.settleServerRestart()
 
-  // 配置热更新：注册开关、人数/设备上限、倍速、可见性、限流、公告
-  const unsubscribeConfig = config.onChange(change => room.applyOnlineConfig(change.config))
+  // 配置热更新：配置本身由 ServerConfigStore 保存，Room 只同步世界状态与账号策略
+  const unsubscribeConfig = config.onChange(() => room.applyOnlineConfig())
 
   // 预加载默认语言（报告文案需要）
   await room.ensureTranslator(state.locale)

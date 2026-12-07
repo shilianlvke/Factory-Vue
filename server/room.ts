@@ -34,8 +34,7 @@ import { DISCONNECT_FREEZE_SECONDS, OFFLINE_SETTLE_MAX_SECONDS } from '@/config/
 import { getActivePlugins } from '@/plugins/active'
 import { AccountService } from './accounts'
 import type { AccountAuditEvent } from './accounts'
-import { ONLINE_CONFIG_DEFAULTS } from './config'
-import type { OnlineConfig } from './config'
+import type { ServerConfigStore } from './config'
 import type { Account, ServerState } from './state'
 import type { AccountRequestMessage, AccountResultMessage, AccountSummary } from '@/core/protocol'
 import { removePlayerShard, saveWorld } from './persist'
@@ -115,14 +114,10 @@ export type JoinResult =
   | { ok: false; error: JoinFailure }
 
 export interface RoomOptions {
-  visibility?: VisibilityMode
-  defaultLocale?: Locale
+  /** 联机运行时配置的唯一权威来源（热更新由 ServerConfigStore 通知） */
+  config: ServerConfigStore
   /** 每个连接最多缓存多少条待发事件 */
   maxEventsPerSession?: number
-  /** 每秒最多接受多少条命令 */
-  commandRateLimit?: number
-  /** 联机运行时配置（可被后台热更新） */
-  config?: OnlineConfig
   /** 存档目录；账号注销时用于删除玩家分片，避免重启后“复活” */
   dataDir?: string
   /** 账号审计回调 */
@@ -141,8 +136,9 @@ export class Room {
   readonly state: ServerState
   readonly world: World
   readonly accounts: AccountService
-  private readonly options: Required<Omit<RoomOptions, 'config' | 'audit'>>
-  private onlineConfig: OnlineConfig
+  /** 非配置类的房间运行参数；所有联机配置统一从 configStore 读取 */
+  private readonly options: { maxEventsPerSession: number; dataDir: string; accountTokenTtlMs: number }
+  private readonly configStore: ServerConfigStore
   private readonly sessions = new Map<string, Session>()
   private readonly translators = new Map<Locale, TranslateFn>()
   private readonly pendingCommands: PendingCommand[] = []
@@ -174,30 +170,27 @@ export class Room {
     return cycles.size > 0 ? [...cycles] : [1]
   }
 
-  constructor(state: ServerState, options: RoomOptions = {}) {
+  constructor(state: ServerState, options: RoomOptions) {
     this.state = state
-    this.onlineConfig = {
-      ...ONLINE_CONFIG_DEFAULTS,
-      ...options.config,
-      visibility: options.visibility ?? options.config?.visibility ?? 'public',
-      locale: options.defaultLocale ?? options.config?.locale ?? state.locale,
-      commandRateLimit: options.commandRateLimit ?? options.config?.commandRateLimit ?? 30
-    }
+    this.configStore = options.config
     this.options = {
-      visibility: this.onlineConfig.visibility,
-      defaultLocale: this.onlineConfig.locale,
       maxEventsPerSession: options.maxEventsPerSession ?? 200,
-      commandRateLimit: this.onlineConfig.commandRateLimit,
       dataDir: options.dataDir ?? '',
       accountTokenTtlMs: options.accountTokenTtlMs ?? 0
     }
+    // 存档状态跟随唯一配置源；热更新只通过 ServerConfigStore 触发
+    state.gameSpeed = this.configStore.get().gameSpeed
+    state.locale = this.configStore.get().locale
     this.accounts = new AccountService(state, {
-      policy: () => ({
-        registrationMode: this.onlineConfig.registrationMode,
-        maxAccounts: this.onlineConfig.maxAccounts,
-        maxDevicesPerAccount: this.onlineConfig.maxDevicesPerAccount,
-        allowDeviceSelfUnbind: this.onlineConfig.allowDeviceSelfUnbind
-      }),
+      policy: () => {
+        const config = this.configStore.get()
+        return {
+          registrationMode: config.registrationMode,
+          maxAccounts: config.maxAccounts,
+          maxDevicesPerAccount: config.maxDevicesPerAccount,
+          allowDeviceSelfUnbind: config.allowDeviceSelfUnbind
+        }
+      },
       audit: options.audit,
       tokenTtlMs: () => this.options.accountTokenTtlMs
     })
@@ -256,7 +249,7 @@ export class Room {
   }
 
   get visibility(): VisibilityMode {
-    return this.options.visibility
+    return this.configStore.get().visibility
   }
 
   isDirty(): boolean {
@@ -305,7 +298,7 @@ export class Room {
 
   private localeOf(playerId: string): Locale {
     const account = this.state.accounts[playerId]
-    return account?.locale ?? this.options.defaultLocale
+    return account?.locale ?? this.configStore.get().locale
   }
 
   /* -------------------------------- 事件 --------------------------------- */
@@ -429,7 +422,7 @@ export class Room {
    * @returns 是否为新账号
    */
   async join(input: JoinInput, connection: ClientConnection): Promise<JoinResult> {
-    const locale = input.locale ?? this.options.defaultLocale
+    const locale = input.locale ?? this.configStore.get().locale
     await this.ensureTranslator(locale)
 
     const auth = await this.accounts.authenticate({
@@ -484,7 +477,7 @@ export class Room {
       deviceId: auth.device.id,
       patchState: createPatchState(),
       events: [],
-      commandBudget: this.options.commandRateLimit,
+      commandBudget: this.configStore.get().commandRateLimit,
       budgetResetAt: Date.now() + 1000,
       paused: false
     }
@@ -493,7 +486,7 @@ export class Room {
     const snapshot = buildSnapshot(this.world, player, {
       tick: this.tick,
       now: Date.now(),
-      visibility: this.options.visibility,
+      visibility: this.visibility,
       // 尚未写入 sessions，所以要把自己显式算进去
       onlinePlayerIds: [...this.sessions.keys(), player.id]
     })
@@ -641,12 +634,12 @@ export class Room {
 
   /* ----------------------------- 运行时配置 ----------------------------- */
 
-  /** 后台热更新联机配置（tick / autosave 等需重启的字段由调用方过滤） */
-  applyOnlineConfig(config: OnlineConfig): void {
-    this.onlineConfig = { ...config }
-    this.options.visibility = config.visibility
-    this.options.defaultLocale = config.locale
-    this.options.commandRateLimit = config.commandRateLimit
+  /**
+   * 应用热更新。配置本身已由 ServerConfigStore 更新并持久化；
+   * 这里只把新值同步到世界状态与账号策略（tick/autosave 等需重启字段不在此生效）。
+   */
+  applyOnlineConfig(): void {
+    const config = this.configStore.get()
     this.state.gameSpeed = config.gameSpeed
     this.state.locale = config.locale
     this.dirty = true
@@ -856,7 +849,7 @@ export class Room {
 
   private consumeBudget(session: Session, now: number): boolean {
     if (now >= session.budgetResetAt) {
-      session.commandBudget = this.options.commandRateLimit
+      session.commandBudget = this.configStore.get().commandRateLimit
       session.budgetResetAt = now + 1000
     }
     if (session.commandBudget <= 0) return false
@@ -871,7 +864,7 @@ export class Room {
       metrics.inc('commandRejects')
       logEvent('warn', 'room.command_rate_limited', {
         playerId: session.playerId,
-        limit: this.options.commandRateLimit
+        limit: this.configStore.get().commandRateLimit
       })
       session.connection.send({ t: 'reject', seq })
       return
@@ -1129,7 +1122,7 @@ export class Room {
     const snapshot = buildSnapshot(this.world, player, {
       tick: this.tick,
       now: Date.now(),
-      visibility: this.options.visibility,
+      visibility: this.visibility,
       onlinePlayerIds: [...this.sessions.keys()]
     })
     seedPatchState(session.patchState, snapshot)
@@ -1162,7 +1155,7 @@ export class Room {
       const patch = buildPatch(this.world, player, session.patchState, {
         tick: this.tick,
         now,
-        visibility: this.options.visibility,
+        visibility: this.visibility,
         onlinePlayerIds,
         events,
         focusBuildingId: session.focusBuildingId,
@@ -1191,7 +1184,7 @@ export class Room {
     return buildSnapshot(this.world, player, {
       tick: this.tick,
       now: Date.now(),
-      visibility: this.options.visibility,
+      visibility: this.visibility,
       onlinePlayerIds: [...this.sessions.keys()]
     })
   }

@@ -5,6 +5,7 @@
  */
 import type { Locale } from '@/locales'
 import type { EngineContext, TranslateFn, World } from '@/core/types'
+import type { GameContext } from '@/core/context'
 import type { Player } from '@/types/game'
 import type { VisibilityMode } from '@/core/protocol'
 import type { Account } from './state'
@@ -22,6 +23,7 @@ export interface RoomRuntime {
   readonly state: ServerState
   readonly world: World
   readonly accounts: AccountService
+  readonly context: GameContext
   readonly maxEventsPerSession: number
   readonly dataDir: string
   visibility(): VisibilityMode
@@ -72,6 +74,7 @@ export const createRoomServices = (runtime: RoomRuntime): RoomServices => {
     world: runtime.world,
     state: runtime.state,
     sessions,
+    plugins: () => runtime.context.plugins,
     defaultLocale: () => runtime.defaultLocale(),
     ctxFor: (player, locale) => runtime.ctxFor(player, locale),
     markPlayerDirty: playerId => runtime.markPlayerDirty(playerId),
@@ -85,6 +88,7 @@ export const createRoomServices = (runtime: RoomRuntime): RoomServices => {
     state: runtime.state,
     sessions,
     world: runtime.world,
+    plugins: () => runtime.context.plugins,
     dataDir: () => runtime.dataDir,
     kick: (playerId, reason) => runtime.kick(playerId, reason),
     syncPlayers: () => runtime.syncPlayers(),
@@ -98,6 +102,7 @@ export const createRoomServices = (runtime: RoomRuntime): RoomServices => {
     world: runtime.world,
     accounts: runtime.accounts,
     sessions,
+    plugins: () => runtime.context.plugins,
     defaultLocale: () => runtime.defaultLocale(),
     visibility: () => runtime.visibility(),
     tick: () => ticker.tick,

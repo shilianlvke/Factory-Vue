@@ -13,9 +13,9 @@ import { WebSocketServer } from 'ws'
 import type { WebSocket } from 'ws'
 import type { Locale } from '@/locales'
 import { PROTOCOL_VERSION } from '@/core/protocol'
-import { getActivePlugins } from '@/plugins/active'
 import type { ClientMessage, ServerMessage, VisibilityMode } from '@/core/protocol'
-import { contentMetaOf, getActiveContent } from '@/content/active'
+import { contentMetaOf } from '@/content/active'
+import { legacyGameContext, type GameContext } from '@/core/context'
 import { Room } from './room'
 import type { ClientConnection } from './room'
 import { createStaticHandler, sendJson } from './http'
@@ -51,6 +51,8 @@ export interface StartOptions {
   audit?: (event: AccountAuditEvent) => void
   /** 登录令牌有效期（毫秒）；不传使用默认 30 天 */
   accountTokenTtlMs?: number
+  /** 显式内容/插件上下文；未提供时回退进程级单例（迁移期兼容） */
+  context?: GameContext
 }
 
 export interface RunningServer {
@@ -62,6 +64,7 @@ export interface RunningServer {
 
 export const startServer = async (options: StartOptions): Promise<RunningServer> => {
   const stateFile = options.dataDir ? join(options.dataDir, 'world.json') : null
+  const context = options.context ?? legacyGameContext()
 
   const config =
     options.config ??
@@ -75,16 +78,17 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     })
   const initialConfig: OnlineConfig = { ...config.get() }
 
-  let state: ServerState | null = stateFile ? loadWorld(stateFile) : null
+  let state: ServerState | null = stateFile ? loadWorld(stateFile, context) : null
   if (!state) {
     state = createState({
       gameSpeed: initialConfig.gameSpeed,
-      locale: initialConfig.locale
+      locale: initialConfig.locale,
+      context
     })
     console.log('[server] 创建新世界：NPC 已按工厂版 §14.2 下线，星图地点由信号系统生成')
   } else {
     console.log(`[server] 读取存档：${Object.keys(state.players).length} 名玩家`)
-    const activeContent = contentMetaOf(getActiveContent())
+    const activeContent = contentMetaOf(context.content)
     if (state.content && state.content.hash !== activeContent.hash) {
       console.warn(
         `[content] 存档内容 hash=${state.content.hash} 与当前 hash=${activeContent.hash} 不一致，按当前内容包继续`
@@ -98,7 +102,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     config,
     dataDir: options.dataDir,
     audit: options.audit,
-    accountTokenTtlMs: options.accountTokenTtlMs
+    accountTokenTtlMs: options.accountTokenTtlMs,
+    context
   })
   await room.settleServerRestart()
 
@@ -156,7 +161,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         maxAccounts: cfg.maxAccounts,
         maxDevicesPerAccount: cfg.maxDevicesPerAccount,
         allowDeviceSelfUnbind: cfg.allowDeviceSelfUnbind,
-        content: contentMetaOf(getActiveContent()),
+        content: contentMetaOf(context.content),
         online: room.onlineCount,
         players: room.playerCount
       })
@@ -171,7 +176,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     }
 
     if (pathname === '/metrics') {
-      const plugins = getActivePlugins()?.diagnostics() ?? []
+      const plugins = context.plugins?.diagnostics() ?? []
       const body = renderMetrics({
         online: room.onlineCount,
         players: room.playerCount,
@@ -191,9 +196,9 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       const cfg = config.get()
       sendJson(res, 200, {
         protocolVersion: PROTOCOL_VERSION,
-        content: contentMetaOf(getActiveContent()),
-        plugins: getActivePlugins()?.simulationPlugins() ?? [],
-        simHash: getActivePlugins()?.simHash,
+        content: contentMetaOf(context.content),
+        plugins: context.plugins?.simulationPlugins() ?? [],
+        simHash: context.plugins?.simHash,
         gameSpeed: state.gameSpeed,
         visibility: room.visibility,
         locale: cfg.locale,
@@ -288,7 +293,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           return
         }
 
-        const serverContent = contentMetaOf(getActiveContent())
+        const serverContent = contentMetaOf(context.content)
         // 哈希算法不一致时给出明确提示，避免被误报成“内容包不一致”
         if (message.hashAlgorithm && message.hashAlgorithm !== serverContent.hashAlgorithm) {
           sendError(`hash algorithm mismatch: server=${serverContent.hashAlgorithm}`)
@@ -311,7 +316,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           return
         }
 
-        const serverPlugins = getActivePlugins()
+        const serverPlugins = context.plugins
         if (serverPlugins && message.simHash !== serverPlugins.simHash) {
           const clientIds = new Set((message.plugins ?? []).map(plugin => plugin.id))
           const serverList = serverPlugins.simulationPlugins()
@@ -428,7 +433,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         if (!room.isDirty()) return
         const dirty = room.consumeDirtyPlayers()
         const startedAt = Date.now()
-        const ok = saveWorld(stateFile, state, dirty)
+        const ok = saveWorld(stateFile, state, dirty, context)
         metrics.observeSave(ok, Date.now() - startedAt)
         if (ok) room.markClean()
         else {
@@ -455,7 +460,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     if (saveTimer) clearInterval(saveTimer)
     if (stateFile) {
       const startedAt = Date.now()
-      const ok = saveWorld(stateFile, state)
+      const ok = saveWorld(stateFile, state, undefined, context)
       metrics.observeSave(ok, Date.now() - startedAt)
       if (!ok) logEvent('error', 'persist.shutdown_save_failed')
     }

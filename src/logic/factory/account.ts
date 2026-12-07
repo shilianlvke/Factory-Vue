@@ -22,7 +22,8 @@ import { addRep, REP_BONUS_DIVISOR, type FactionId, type FreeFleetEvent } from '
 import { darkMatterRatePerHour, solarSatellitePower } from './ships'
 import { statsHistoryOf } from './statsHistory'
 import type { MaterialId } from '@/types/factory'
-import { getActivePlugins } from '@/plugins/active'
+import { resolvePlugins } from '@/core/context'
+import type { PluginSupervisor } from '@/plugins/supervisor'
 
 /**
  * 工厂账户的创建、补全与每秒推进。
@@ -102,12 +103,13 @@ export const normalizeFactoryAccount = (account: FactoryAccount): FactoryAccount
 }
 
 /** 工厂世界时间的只读上下文 */
-const contextOf = (account: FactoryAccount) => ({
+const contextOf = (account: FactoryAccount, plugins?: PluginSupervisor | null) => ({
   now: account.lastTickAt,
   preset: account.preset,
   techs: account.factory.techs,
   infinite: account.factory.infiniteResearch,
-  satellitePower: solarSatellitePower(account.ships)
+  satellitePower: solarSatellitePower(account.ships),
+  plugins: resolvePlugins(plugins)
 })
 
 /** 当前工厂配置对应的单位游戏秒产耗。 */
@@ -270,8 +272,12 @@ export const syncCampaignReadyAccount = (account: FactoryAccount, force = false)
   }
 }
 
-export const tickFactoryAccount = (account: FactoryAccount, seconds: number): void => {
-  for (const _step of tickFactoryAccountSteps(account, seconds)) void _step
+export const tickFactoryAccount = (
+  account: FactoryAccount,
+  seconds: number,
+  plugins?: PluginSupervisor | null
+): void => {
+  for (const _step of tickFactoryAccountSteps(account, seconds, plugins)) void _step
 }
 
 export type FactoryAccountTickStep =
@@ -284,12 +290,16 @@ export type FactoryAccountTickStep =
  * `prepare` 在 `tickFactory` 之前、`commit` 在之后；异步壳可以在两个阶段
  * 分别等待插件 Worker。同步壳忽略这些边界，保持原有离线补算/测试行为。
  */
-export function* tickFactoryAccountSteps(account: FactoryAccount, seconds: number): Generator<FactoryAccountTickStep> {
+export function* tickFactoryAccountSteps(
+  account: FactoryAccount,
+  seconds: number,
+  plugins?: PluginSupervisor | null
+): Generator<FactoryAccountTickStep> {
   if (seconds <= 0 || !account.running) return
   let left = seconds
   while (left > 0) {
     const step = Math.min(60, left)
-    const ctx = contextOf(account)
+    const ctx = contextOf(account, plugins)
     yield { phase: 'prepare', account, dt: step, ctx }
     const report = tickFactory(account.factory, ctx, step)
     yield { phase: 'commit', account, dt: step, report }
@@ -335,9 +345,13 @@ export function* tickFactoryAccountSteps(account: FactoryAccount, seconds: numbe
  * 异步账户推进：每个 60 秒步长前等待插件 Worker 准备 tick，tick 后提交换算结果。
  * 浏览器实时循环/服务端房间使用此入口；同步入口保留给离线补算与测试。
  */
-export async function tickFactoryAccountAsync(account: FactoryAccount, seconds: number): Promise<void> {
-  const plugins = getActivePlugins()
-  for (const step of tickFactoryAccountSteps(account, seconds)) {
+export async function tickFactoryAccountAsync(
+  account: FactoryAccount,
+  seconds: number,
+  injected?: PluginSupervisor | null
+): Promise<void> {
+  const plugins = resolvePlugins(injected)
+  for (const step of tickFactoryAccountSteps(account, seconds, injected)) {
     if (step.phase === 'prepare') {
       await plugins?.prepareTick(step.account.factory, step.ctx, step.dt, step.account.factory.powerRatio || 1)
     } else {

@@ -38,7 +38,7 @@ import type { FreeFleetEventType } from '@/logic/factory/factions'
 import * as factoryActions from '@/logic/factory/actions'
 import { spyScanCooldownMultiplier } from '@/logic/factory/ships'
 import * as globalMarket from '@/logic/factory/globalMarket'
-import { getActivePlugins } from '@/plugins/active'
+import { pluginsOf } from './context'
 
 /** 星图扫描：同一恒星系的冷却时间 */
 export const GALAXY_SCAN_COOLDOWN_MS = 10 * 60 * 1000
@@ -454,7 +454,7 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
     }
     /* ---------------------------------- 工厂 ---------------------------------- */
     case 'factory.plugin.command': {
-      const plugins = getActivePlugins()
+      const plugins = pluginsOf(world)
       if (!plugins) return fail('errors.pluginUnavailable')
       const result = plugins.runCommand(player.factory.factory, command.pluginId, command.commandId, command.args)
       return result.ok ? succeed() : fail(result.reason ?? 'errors.requirementsNotMet')

@@ -37,6 +37,8 @@ export interface World {
   locale: Locale
   /** 游戏速度倍率 */
   gameSpeed: number
+  /** 显式内容/插件上下文；未设置时回退进程级单例（迁移期兼容） */
+  context?: import('./context').GameContext
   /** 商队（P5，星图上画移动光点用） */
   caravans?: Array<import('@/logic/caravanLogic').Caravan>
   /** 上次生成商队的时间 */

@@ -44,8 +44,9 @@ import { readPluginDirectoryPackages } from './pluginNode'
 import { readModDirectoryEntries } from './modCatalog'
 import { parseServerPluginPolicy } from './pluginPolicy'
 import { createNodeSandbox } from './pluginSandboxNode'
-import { contentMetaOf, getActiveContent, setActiveContent } from '@/content/active'
+import { contentMetaOf, setActiveContent } from '@/content/active'
 import { setActivePlugins } from '@/plugins/active'
+import { createGameContext } from '@/core/context'
 import { PluginSupervisor } from '@/plugins/supervisor'
 import { ADMIN_DEFAULT_HOST, canStartRemoteAdmin, loadServerConfig } from './config'
 import { appendAudit } from './audit'
@@ -210,6 +211,8 @@ const pluginSupervisor = await PluginSupervisor.create(pluginPackages, {
   sandboxFactory: () => createNodeSandbox()
 })
 setActivePlugins(pluginSupervisor)
+// 服务端显式上下文：Room/tick/存档/后台都从这里读取内容与插件，不再依赖进程级单例。
+const gameContext = createGameContext({ content: loadedContent.index, plugins: pluginSupervisor })
 const pluginErrors = pluginSupervisor.errorsList()
 metrics.inc('pluginStartupErrors', pluginErrors.length)
 console.log(
@@ -248,6 +251,7 @@ const running = await startServer({
   tickMs: config.get().tickMs,
   autosaveMs: config.get().autosaveMs,
   config,
+  context: gameContext,
   accountTokenTtlMs: Math.max(1, num(env.ACCOUNT_TOKEN_TTL_DAYS, 30)) * 24 * 60 * 60_000,
   audit: event => {
     appendAudit(dataDir, 'system', event)
@@ -291,9 +295,9 @@ if (env.ADMIN_ENABLED !== '0') {
           contentDir: modsDir,
           domain: new AdminDomainService(running.room, running.room.accounts, running.room.state),
           config: running.config,
-          content: () => contentMetaOf(getActiveContent()),
-          plugins: () => pluginSupervisor.diagnostics(),
-          pluginSimHash: () => pluginSupervisor.simHash
+          content: () => contentMetaOf(gameContext.content),
+          plugins: () => gameContext.plugins?.diagnostics() ?? [],
+          pluginSimHash: () => gameContext.plugins?.simHash ?? ''
         }
       })
     } catch (error) {

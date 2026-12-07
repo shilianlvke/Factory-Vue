@@ -13,6 +13,7 @@ import { useLogStore } from '@/stores/logStore'
 import { useI18n } from '@/composables/useI18n'
 import { useAppUpdate } from '@/composables/useAppUpdate'
 import { createWorld } from '@/core/world'
+import { createGameContext } from '@/core/context'
 import { tick } from '@/core/engine'
 import { createEngineContext } from '@/core/types'
 import type { EngineContext, EngineEvent, World } from '@/core/types'
@@ -287,7 +288,8 @@ export function useGameRuntime(): void {
         planets: universeStore.planets,
         debrisFields: universeStore.debrisFields,
         locale: gameStore.locale,
-        gameSpeed: gameStore.gameSpeed
+        gameSpeed: gameStore.gameSpeed,
+        context: createGameContext()
       })
       engineContext = createEngineContext({ t, emit: handleEngineEvent })
       setGameRuntime({ world, ctx: engineContext, sync: syncWorldFromStores, changed: bumpFactoryRevision })

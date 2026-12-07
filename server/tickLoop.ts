@@ -9,7 +9,7 @@ import { tickPlayerPhase, tickPlayerPostPhase } from '@/core/engine'
 import { tickGatePhase } from '@/core/gatePhase'
 import { tickGlobalMarket } from '@/logic/factory/globalMarket'
 import { DISCONNECT_FREEZE_SECONDS } from '@/config/factory/balance'
-import { getActivePlugins } from '@/plugins/active'
+import type { PluginSupervisor } from '@/plugins/supervisor'
 import type { Player } from '@/types/game'
 import type { ServerState } from './state'
 import type { SessionRegistry } from './sessionRegistry'
@@ -19,6 +19,7 @@ export interface TickHost {
   readonly world: World
   readonly state: ServerState
   readonly sessions: SessionRegistry
+  plugins(): PluginSupervisor | null
   defaultLocale(): Locale
   ctxFor(player: Player, locale: Locale): EngineContext
   markPlayerDirty(playerId: string): void
@@ -92,7 +93,7 @@ export class TickLoop {
    * 接收权威快照，否则 UI/预测和实际模拟会分叉；这里直接断开让它们重新握手。
    */
   private checkPluginHash(): void {
-    const next = getActivePlugins()?.simHash ?? ''
+    const next = this.host.plugins()?.simHash ?? ''
     if (!this.pluginSimHash) {
       this.pluginSimHash = next
       return

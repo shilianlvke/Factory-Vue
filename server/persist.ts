@@ -21,8 +21,9 @@ import {
 import { dirname, join } from 'node:path'
 import { parseState, serializeState, STATE_VERSION } from './state'
 import type { ServerState } from './state'
-import { contentMetaOf, getActiveContent } from '@/content/active'
-import { getActivePlugins } from '@/plugins/active'
+import { contentMetaOf } from '@/content/active'
+import { resolvePlugins, type GameContextRef } from '@/core/context'
+import type { PluginSupervisor } from '@/plugins/supervisor'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
 import type { Player } from '@/types/game'
 
@@ -57,10 +58,10 @@ const loadPlayerShards = (playersDir: string): Record<string, Player> => {
 }
 
 /** 读取存档；不存在或损坏时返回 null */
-export const loadWorld = (file: string): ServerState | null => {
+export const loadWorld = (file: string, context?: GameContextRef): ServerState | null => {
   if (!existsSync(file)) return null
   try {
-    const parsed = parseState(readFileSync(file, 'utf8'))
+    const parsed = parseState(readFileSync(file, 'utf8'), context)
     if (!parsed) return null
     const playersDir = join(dirname(file), 'players')
     const shards = loadPlayerShards(playersDir)
@@ -72,7 +73,9 @@ export const loadWorld = (file: string): ServerState | null => {
       else {
         normalizeFactoryAccount(player.factory)
         // parseState 已恢复旧全局玩家；分片在 parseState 之后合并，只补充分片的插件状态
-        if (player.factory.factory && shardIds.has(player.id)) getActivePlugins()?.restoreState(player.factory.factory)
+        if (player.factory.factory && shardIds.has(player.id)) {
+          resolvePlugins(context?.plugins)?.restoreState(player.factory.factory)
+        }
       }
     }
     return parsed
@@ -83,9 +86,9 @@ export const loadWorld = (file: string): ServerState | null => {
 }
 
 /** 给玩家分片打上内容/插件快照，后台可据此判断存档所需模组 */
-export const stampPlayerSaveMeta = (player: Player): void => {
-  const content = contentMetaOf(getActiveContent())
-  const plugins = getActivePlugins()
+export const stampPlayerSaveMeta = (player: Player, context?: GameContextRef): void => {
+  const content = contentMetaOf(context?.content)
+  const plugins = resolvePlugins(context?.plugins)
   player.saveMeta = {
     savedAt: Date.now(),
     stateVersion: STATE_VERSION,
@@ -101,25 +104,30 @@ export const stampPlayerSaveMeta = (player: Player): void => {
  *
  * @param dirtyPlayerIds 需要重写的玩家；省略时重写全部玩家
  */
-export const saveWorld = (file: string, state: ServerState, dirtyPlayerIds?: readonly string[]): boolean => {
+export const saveWorld = (
+  file: string,
+  state: ServerState,
+  dirtyPlayerIds?: readonly string[],
+  context?: GameContextRef
+): boolean => {
   try {
     const dataDir = dirname(file)
     const playersDir = join(dataDir, 'players')
     mkdirSync(playersDir, { recursive: true })
 
     const ids = dirtyPlayerIds ?? Object.keys(state.players)
-    const plugins = getActivePlugins()
+    const plugins = resolvePlugins(context?.plugins)
     for (const id of ids) {
       const player = state.players[id]
       if (player) {
         // 玩家分片单独序列化，不能依赖 serializeState 的全局插件捕获
         if (player.factory?.factory) plugins?.captureState(player.factory.factory)
-        stampPlayerSaveMeta(player)
+        stampPlayerSaveMeta(player, context)
       }
     }
 
     const { players, ...global } = state
-    writeAtomic(file, serializeState({ ...global, players: {} } as ServerState))
+    writeAtomic(file, serializeState({ ...global, players: {} } as ServerState, context))
 
     for (const id of ids) {
       const player = players[id]
@@ -196,12 +204,13 @@ export const backupPlayerShard = (
   dataDir: string,
   playerId: string,
   reason: string,
-  livePlayer?: Player
+  livePlayer?: Player,
+  plugins?: PluginSupervisor | null
 ): PlayerBackupMeta | null => {
   const player = livePlayer ?? readPlayerShard(dataDir, playerId)
   if (!player) return null
   // 在线玩家备份前同步插件状态，避免备份丢失 WASM/行为插件数据
-  if (player.factory?.factory) getActivePlugins()?.captureState(player.factory.factory)
+  if (player.factory?.factory) resolvePlugins(plugins)?.captureState(player.factory.factory)
   const id = backupIdOf(playerId)
   const dir = join(backupsDir(dataDir), id)
   try {

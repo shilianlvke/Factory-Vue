@@ -58,7 +58,8 @@ import { MATERIALS, MINEABLE } from '@/config/legacyGameConfig'
 import { RECIPE_MAP, RECIPES } from '@/config/legacyGameConfig'
 import { TECH_MAP } from '@/config/legacyGameConfig'
 import { equipmentEffects } from './equipment'
-import { getActivePlugins } from '@/plugins/active'
+import { resolvePlugins } from '@/core/context'
+import type { PluginSupervisor } from '@/plugins/supervisor'
 
 /** 引擎外部上下文 */
 export interface FactoryContext {
@@ -72,6 +73,8 @@ export interface FactoryContext {
   infinite: Record<InfiniteResearchId, number>
   /** 太阳能卫星提供的光电装机（kW），由账户层传入 */
   satellitePower?: number
+  /** 插件监督器；undefined 时回退进程级单例（迁移期兼容） */
+  plugins?: PluginSupervisor | null
 }
 
 export interface TickReport {
@@ -1250,10 +1253,15 @@ export function slotPowerDemand(state: PlanetFactory, inst: BuildingInstance, sl
 }
 
 /** 整座建筑的有效电力需求（只统计当前真正需要电的槽位） */
-export function buildingPowerDemand(state: PlanetFactory, inst: BuildingInstance): number {
+export function buildingPowerDemand(
+  state: PlanetFactory,
+  inst: BuildingInstance,
+  plugins?: PluginSupervisor | null
+): number {
   if (!inst.enabled) return 0
   const behavior = BUILDINGS[inst.type]?.behavior
-  if (behavior && !behavior.startsWith('core:') && getActivePlugins()?.behaviorAvailable(behavior) === false) return 0
+  if (behavior && !behavior.startsWith('core:') && resolvePlugins(plugins)?.behaviorAvailable(behavior) === false)
+    return 0
   let demand = 0
   for (const slot of inst.slots) demand += slotPowerDemand(state, inst, slot)
   return demand
@@ -1609,7 +1617,7 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
   for (const inst of state.buildings) {
     if (!inst.enabled) continue
     // 只有真正需要运行的槽位才计入需求；断料/堵塞槽位不耗电
-    demand += buildingPowerDemand(state, inst)
+    demand += buildingPowerDemand(state, inst, ctx.plugins)
   }
   const powerResult = powerSources(state, ctx, dt)
   const power = powerResult.stats
@@ -1651,7 +1659,7 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
   state.powerRatio = ratio
 
   // 插件全局系统与自定义建筑行为；必须在电力结算后、配方推进前执行。
-  const pluginRuntime = getActivePlugins()
+  const pluginRuntime = resolvePlugins(ctx.plugins)
   pluginRuntime?.beforeTick(state, ctx, dt, ratio)
 
   // 只有光伏盈余进入蓄电阵列；火电/核电未调度不产生“免费盈余”

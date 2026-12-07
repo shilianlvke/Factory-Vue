@@ -8,6 +8,7 @@
 import type { Locale } from '@/locales'
 import type { TranslateFn, World } from '@/core/types'
 import { createWorld } from '@/core/world'
+import { legacyGameContext, type GameContext } from '@/core/context'
 import type { Player } from '@/types/game'
 import type { VisibilityMode, WorldSnapshot } from '@/core/protocol'
 import type { AccountRequestMessage, AccountResultMessage } from '@/core/protocol'
@@ -42,12 +43,16 @@ export interface RoomOptions {
   audit?: (event: AccountAuditEvent) => void
   /** 登录令牌有效期（毫秒）；<=0 使用默认 30 天 */
   accountTokenTtlMs?: number
+  /** 显式内容/插件上下文；未提供时回退进程级单例（迁移期兼容） */
+  context?: GameContext
 }
 
 export class Room {
   readonly state: ServerState
   readonly world: World
   readonly accounts: AccountService
+  /** 房间持有的内容/插件上下文；tick、存档与后台操作统一从这里读取 */
+  readonly context: GameContext
   /** 非配置类的房间运行参数；所有联机配置统一从 configStore 读取 */
   private readonly options: { maxEventsPerSession: number; dataDir: string; accountTokenTtlMs: number }
   private readonly configStore: ServerConfigStore
@@ -64,6 +69,7 @@ export class Room {
   constructor(state: ServerState, options: RoomOptions) {
     this.state = state
     this.configStore = options.config
+    this.context = options.context ?? legacyGameContext()
     this.options = {
       maxEventsPerSession: options.maxEventsPerSession ?? 200,
       dataDir: options.dataDir ?? '',
@@ -93,7 +99,8 @@ export class Room {
       planets: state.planets,
       debrisFields: state.debrisFields,
       locale: state.locale,
-      gameSpeed: state.gameSpeed
+      gameSpeed: state.gameSpeed,
+      context: this.context
     })
     // 联机市场为全局共享订单簿；单机仍使用账户本地市场
     this.world.globalMarket = state.globalMarket ?? createGlobalMarketState(Math.floor(Date.now() / 1000))
@@ -105,6 +112,7 @@ export class Room {
       state: this.state,
       world: this.world,
       accounts: this.accounts,
+      context: this.context,
       maxEventsPerSession: this.options.maxEventsPerSession,
       dataDir: this.options.dataDir,
       visibility: () => this.visibility,

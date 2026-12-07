@@ -63,6 +63,7 @@ export interface JoinHost {
   readonly world: World
   readonly accounts: AccountService
   readonly sessions: SessionRegistry
+  plugins(): import('@/plugins/supervisor').PluginSupervisor | null
   defaultLocale(): Locale
   visibility(): VisibilityMode
   tick(): number
@@ -95,7 +96,7 @@ export class JoinService {
     const simulated = Math.max(0, ((player.lastSimulatedAt ?? lastSeen) - lastSeen) / 1000)
     const owed = Math.max(0, Math.floor(total - simulated))
     if (owed > 0) {
-      await tickFactoryAccountAsync(player.factory, owed)
+      await tickFactoryAccountAsync(player.factory, owed, this.host.plugins())
       this.host.markPlayerDirty(player.id)
     }
     player.lastSimulatedAt = now
@@ -104,7 +105,7 @@ export class JoinService {
   /** 启动期离线补算：首个 tick/首个玩家加入前把世界追平 */
   async settleServerRestart(seconds: number, restartAt: number): Promise<void> {
     for (const player of Object.values(this.host.state.players)) {
-      await tickFactoryAccountAsync(player.factory, seconds)
+      await tickFactoryAccountAsync(player.factory, seconds, this.host.plugins())
       player.lastSimulatedAt = restartAt
       this.host.markPlayerDirty(player.id)
     }

@@ -19,7 +19,7 @@ export const tickPlayerPhase = async (
   _now: number,
   deltaSeconds: number = 1
 ): Promise<void> => {
-  await tickFactoryAccountAsync(world.player.factory, deltaSeconds)
+  await tickFactoryAccountAsync(world.player.factory, deltaSeconds, world.context?.plugins)
 }
 
 /**

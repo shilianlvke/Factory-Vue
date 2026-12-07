@@ -8,7 +8,7 @@ import type { Player } from '@/types/game'
 import type { World } from '@/core/types'
 import { positionKey } from '@/core/world'
 import { createFactoryAccount } from '@/logic/factory/account'
-import { getActivePlugins } from '@/plugins/active'
+import type { PluginSupervisor } from '@/plugins/supervisor'
 import { removePlayerShard, saveWorld } from './persist'
 import { logEvent, metrics } from './observability'
 import type { Account, ServerState } from './state'
@@ -27,6 +27,7 @@ export interface SaveAdminHost {
   readonly state: ServerState
   readonly sessions: SessionRegistry
   readonly world: World
+  plugins(): PluginSupervisor | null
   dataDir(): string
   kick(playerId: string, reason?: string): boolean
   syncPlayers(): void
@@ -120,7 +121,7 @@ export class SaveAdminFacade {
       player.name = account.name
       player.profile = { ...(account.profile ?? { bio: '', avatarUrl: '' }) }
     }
-    if (player.factory?.factory) getActivePlugins()?.restoreState(player.factory.factory)
+    if (player.factory?.factory) this.host.plugins()?.restoreState(player.factory.factory)
     this.host.state.players[player.id] = player
     this.host.markPlayerDirty(player.id)
     this.host.markDirty()
@@ -160,7 +161,7 @@ export class SaveAdminFacade {
     if (mode === 'move') this.host.kick(sourceId, 'save_migrated')
 
     // 在线玩家的插件状态可能还在内存里，克隆前先捕获
-    if (source.factory?.factory) getActivePlugins()?.captureState(source.factory.factory)
+    if (source.factory?.factory) this.host.plugins()?.captureState(source.factory.factory)
     const migrated = structuredClone(source)
 
     // 身份与本地偏好以目标为准；进度字段沿用源存档
@@ -192,7 +193,7 @@ export class SaveAdminFacade {
         if (record.namedBy === sourceId) record.namedBy = targetId
       }
     }
-    if (migrated.factory?.factory) getActivePlugins()?.restoreState(migrated.factory.factory)
+    if (migrated.factory?.factory) this.host.plugins()?.restoreState(migrated.factory.factory)
 
     this.host.state.players[targetId] = migrated
     if (mode === 'move') this.removePlayerData(sourceId)
@@ -224,7 +225,7 @@ export class SaveAdminFacade {
     const dataDir = this.host.dataDir()
     if (!dataDir) return false
     const startedAt = Date.now()
-    const ok = saveWorld(join(dataDir, 'world.json'), this.host.state)
+    const ok = saveWorld(join(dataDir, 'world.json'), this.host.state, undefined, { plugins: this.host.plugins() })
     metrics.observeSave(ok, Date.now() - startedAt)
     if (!ok) logEvent('error', 'persist.persist_now_failed', { players: Object.keys(this.host.state.players).length })
     return ok

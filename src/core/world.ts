@@ -18,6 +18,7 @@ export const createWorld = (init: {
   players?: Player[]
   cycle?: number
   layoutSeed?: number
+  context?: World['context']
 }): World => ({
   player: init.player,
   cycle: init.cycle ?? 1,
@@ -26,7 +27,8 @@ export const createWorld = (init: {
   planets: init.planets,
   debrisFields: init.debrisFields,
   locale: init.locale,
-  gameSpeed: init.gameSpeed ?? 1
+  gameSpeed: init.gameSpeed ?? 1,
+  context: init.context
 })
 
 /** 星球所属周目（由全局星区号推导） */

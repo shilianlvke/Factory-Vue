@@ -4,11 +4,11 @@
 import type { DebrisField, Planet, Player } from '@/types/game'
 import type { Locale } from '@/locales'
 import type { AccountProfile, ContentHandshake } from '@/core/protocol'
-import { contentMetaOf, getActiveContent } from '@/content/active'
+import { contentMetaOf } from '@/content/active'
 import { sanitizeFactoryAccount } from '@/content/saveCompat'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
 import type { GlobalMarketState } from '@/logic/factory/globalMarket'
-import { getActivePlugins } from '@/plugins/active'
+import { resolveContent, resolvePlugins, type GameContext, type GameContextRef } from '@/core/context'
 import { hashToken } from './auth'
 
 /** 存档格式版本（v3：设备绑定账号 + 账号资料 + 每设备令牌） */
@@ -101,6 +101,8 @@ export interface CreateStateOptions {
   gameSpeed?: number
   locale?: Locale
   content?: ContentHandshake
+  /** 显式内容/插件上下文；未提供时回退进程级单例（迁移期兼容） */
+  context?: GameContext
 }
 
 /** 创建一份全新的世界状态（NPC 已下线，星球由玩家前哨/信号系统承载） */
@@ -116,7 +118,7 @@ export const createState = (options: CreateStateOptions = {}): ServerState => {
     players: {},
     planets: {},
     debrisFields: {},
-    content: options.content ?? contentMetaOf(getActiveContent()),
+    content: options.content ?? contentMetaOf(options.context?.content),
     lastTickAt: Date.now()
   }
 }
@@ -191,8 +193,8 @@ export const migrateState = (state: ServerState): void => {
 }
 
 /** 序列化（落盘用） */
-export const serializeState = (state: ServerState): string => {
-  const plugins = getActivePlugins()
+export const serializeState = (state: ServerState, context?: GameContextRef): string => {
+  const plugins = resolvePlugins(context?.plugins)
   if (plugins) {
     for (const player of Object.values(state.players)) {
       if (player.factory?.factory) plugins.captureState(player.factory.factory)
@@ -202,7 +204,7 @@ export const serializeState = (state: ServerState): string => {
 }
 
 /** 反序列化（带版本校验，失败返回 null） */
-export const parseState = (raw: string): ServerState | null => {
+export const parseState = (raw: string, context?: GameContextRef): ServerState | null => {
   try {
     const parsed = JSON.parse(raw) as ServerState
     if (!parsed || typeof parsed !== 'object') return null
@@ -214,7 +216,7 @@ export const parseState = (raw: string): ServerState | null => {
       console.log(`[state] 迁移 v${parsed.version} 存档：补写设备绑定与账号资料`)
       parsed.version = STATE_VERSION
     }
-    parsed.content ??= contentMetaOf(getActiveContent())
+    parsed.content ??= contentMetaOf(context?.content)
     parsed.accounts ??= {}
     parsed.devices ??= {}
     parsed.players ??= {}
@@ -223,9 +225,9 @@ export const parseState = (raw: string): ServerState | null => {
     for (const player of Object.values(parsed.players)) {
       if (!player.factory) player.factory = createFactoryAccount()
       else {
-        sanitizeFactoryAccount(player.factory, getActiveContent())
+        sanitizeFactoryAccount(player.factory, resolveContent(context?.content))
         normalizeFactoryAccount(player.factory)
-        if (player.factory.factory) getActivePlugins()?.restoreState(player.factory.factory)
+        if (player.factory.factory) resolvePlugins(context?.plugins)?.restoreState(player.factory.factory)
       }
     }
     migrateState(parsed)

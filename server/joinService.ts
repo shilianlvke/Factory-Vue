@@ -80,9 +80,20 @@ export interface JoinHost {
 
 export class JoinService {
   private readonly host: JoinHost
+  /** 合并短时间内的上下线广播；避免大批连接同时加入/断开时逐条广播造成 O(N²) 快照风暴。 */
+  private broadcastTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(host: JoinHost) {
     this.host = host
+  }
+
+  private scheduleBroadcast(): void {
+    if (this.host.isTicking()) return
+    if (this.broadcastTimer) return
+    this.broadcastTimer = setTimeout(() => {
+      this.broadcastTimer = null
+      if (!this.host.isTicking()) this.host.broadcast(Date.now())
+    }, 25)
   }
 
   /**
@@ -182,8 +193,8 @@ export class JoinService {
 
     sessions.set(session)
     this.host.markDirty()
-    // 让其他在线玩家立即看到“某人上线”；若正在 tick，交给本轮末尾的 broadcast
-    if (!this.host.isTicking()) this.host.broadcast(Date.now())
+    // 让其他在线玩家尽快看到“某人上线”；若正在 tick，交给本轮末尾的 broadcast
+    this.scheduleBroadcast()
     // 新账号 / 新设备绑定立即落盘，避免刚注册就宕机导致账号丢失
     if (auth.isNew || auth.device.replaced) this.host.persistNow()
 
@@ -211,7 +222,7 @@ export class JoinService {
 
     const player = this.host.state.players[playerId]
     if (player) player.lastSeenAt = Date.now()
-    // 让其他在线玩家立即看到“某人离线”；若正在 tick，交给本轮末尾的 broadcast
-    if (!this.host.isTicking()) this.host.broadcast(Date.now())
+    // 让其他在线玩家尽快看到“某人离线”；若正在 tick，交给本轮末尾的 broadcast
+    this.scheduleBroadcast()
   }
 }

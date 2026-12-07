@@ -135,7 +135,7 @@ export const useProfileStore = defineStore('profile', {
     },
     avatarUrl(state): string {
       const net = useNetStore()
-      if (net.enabled) return net.account?.profile.avatarUrl || state.saved.avatarUrl
+      if (net.enabled) return net.account?.profile.avatarUrl ?? state.saved.avatarUrl
       return state.saved.avatarUrl
     },
     dirty(state): boolean {

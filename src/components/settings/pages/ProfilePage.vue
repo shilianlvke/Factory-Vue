@@ -113,6 +113,7 @@
   import { computed, onBeforeUnmount, ref, watch } from 'vue'
   import { Check, Copy, ImagePlus, Loader2, ShieldCheck, Trash2 } from 'lucide-vue-next'
   import { toast } from 'vue-sonner'
+  import { PUBLIC_AVATAR_MAX_CHARS } from '@/core/protocol'
   import { useNetStore } from '@/stores/netStore'
   import { useUiStore } from '@/stores/uiStore'
   import {
@@ -203,7 +204,7 @@
     avatarBusy.value = true
     profile.error = ''
     try {
-      profile.setAvatar(await fileToAvatarDataUrl(file))
+      profile.setAvatar(await fileToAvatarDataUrl(file, netStore.enabled ? PUBLIC_AVATAR_MAX_CHARS : undefined))
     } catch (error) {
       if (error instanceof AvatarImageError && error.code === 'type') {
         profile.error = '仅支持 PNG、JPEG 或 WebP 图片'

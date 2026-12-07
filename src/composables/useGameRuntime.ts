@@ -11,7 +11,6 @@ import { usePrefsStore } from '@/stores/prefsStore'
 import { useFeedStore } from '@/stores/feedStore'
 import { useLogStore } from '@/stores/logStore'
 import { useI18n } from '@/composables/useI18n'
-import { useGameConfig } from '@/composables/useGameConfig'
 import { useAppUpdate } from '@/composables/useAppUpdate'
 import { createWorld } from '@/core/world'
 import { tick } from '@/core/engine'
@@ -25,7 +24,6 @@ import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/a
 import { ACHIEVEMENT_MAP } from '@/content/gameContent'
 import * as gameLogic from '@/logic/gameLogic'
 import * as planetLogic from '@/logic/planetLogic'
-import type { BuildingType, TechnologyType } from '@/types/game'
 
 export function useGameRuntime(): void {
   const gameStore = useGameStore()
@@ -36,7 +34,6 @@ export function useGameRuntime(): void {
   const feed = useFeedStore()
   const log = useLogStore()
   const { t } = useI18n()
-  const { BUILDINGS, TECHNOLOGIES } = useGameConfig()
   const appUpdate = useAppUpdate()
   const route = useRoute()
 
@@ -57,34 +54,6 @@ export function useGameRuntime(): void {
     return prefsStore.saved[`notification.types.${key}`] !== false
   }
 
-  const handleNotification = (type: string, itemType: string, level?: number): void => {
-    if (!notificationEnabled('browser') && !notificationEnabled('inApp')) return
-    let typeKey: 'construction' | 'research'
-    let title = ''
-    let body = ''
-    if (type === 'building') {
-      typeKey = 'construction'
-      const buildingType = itemType as BuildingType
-      const name = BUILDINGS.value[buildingType]?.name || itemType
-      title = t('notifications.constructionComplete')
-      body = `${name} Lv ${level}`
-    } else if (type === 'technology') {
-      typeKey = 'research'
-      const technologyType = itemType as TechnologyType
-      const name = TECHNOLOGIES.value[technologyType]?.name || itemType
-      title = t('notifications.researchComplete')
-      body = `${name} Lv ${level}`
-    } else {
-      return
-    }
-    if (!notificationType(typeKey)) return
-    if (notificationEnabled('browser') && 'Notification' in window && Notification.permission === 'granted') {
-      const suppress = notificationEnabled('suppressInFocus') && document.hasFocus()
-      if (!suppress) new Notification(title, { body })
-    }
-    if (notificationEnabled('inApp')) toast.success(title, { description: body })
-  }
-
   const handleUnlockNotification = (items: Array<{ type: 'building' | 'technology'; id: string; name: string }>): void => {
     if (!notificationEnabled('browser') && !notificationEnabled('inApp')) return
     if (!notificationType('unlock')) return
@@ -102,19 +71,6 @@ export function useGameRuntime(): void {
 
   const handleEngineEvent = (event: EngineEvent): void => {
     switch (event.kind) {
-      case 'queueComplete': {
-        handleNotification(event.category, event.itemType, event.level)
-        const isBuilding = event.category === 'building'
-        feed.addEvent({
-          kind: 'ok',
-          title: t(isBuilding ? 'notifications.constructionComplete' : 'notifications.researchComplete'),
-          desc: `${event.itemType} Lv ${event.level ?? 1}`,
-          category: isBuilding ? 'production' : 'tech',
-          target: { path: '/base', query: { tab: isBuilding ? 'factory' : 'tech' } }
-        })
-        log.log('ok', `${isBuilding ? '建造' : '研究'}完成：${event.itemType} Lv ${event.level ?? 1}`)
-        break
-      }
       case 'unlocks': {
         handleUnlockNotification(event.items)
         event.items.forEach(item => {

@@ -67,7 +67,6 @@ export type ToastVariant = 'success' | 'info' | 'warning' | 'error'
  */
 export type EngineEvent =
   /** 建造/研究队列完成（原 handleNotification 的入参） */
-  | { kind: 'queueComplete'; category: 'building' | 'technology' | 'ship' | 'defense'; itemType: string; level?: number }
   /** 新解锁内容（原 handleUnlockNotification 的入参） */
   | { kind: 'unlocks'; items: Array<{ type: 'building' | 'technology'; id: string; name: string }> }
   /** 通用提示条 */

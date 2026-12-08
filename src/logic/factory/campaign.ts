@@ -12,19 +12,20 @@
 } from '@/types/factory'
 import { instanceCount, totalLevel, grantBuilding, upgradeBuildingFree } from './engine'
 import type { ProductionWindow } from './diagnostics'
-import { CAMPAIGN_QUESTS } from '@/config/legacyGameConfig'
 import { BUILDINGS } from '@/config/legacyGameConfig'
 import { RECIPES } from '@/config/legacyGameConfig'
 import { MATERIALS } from '@/config/legacyGameConfig'
 import { TECH_MAP } from '@/config/legacyGameConfig'
 import { SHIP_COSTS } from '@/config/legacyGameConfig'
+import { currentCampaignQuest, campaignPositionOf } from './campaignProgress'
 
 /** 工程服等级序 */
 const SUIT_ORDER: SuitTier[] = ['basic', 'reinforced', 'modular']
 
 /**
  * 战役任务判定与奖励，对应规划书 §10。
- * 目标实时判定（达到阈值即完成），奖励手动领取，章节内顺序解锁、章节需前一章全部完成。
+ * 目标实时判定（达到阈值即完成），奖励手动领取；全局单线，只有当前锚点可 active/ready，
+ * 当前任务之后一律 locked，当前任务之前未领取的显示 skipped。
  */
 
 /** 目标判定所需的全部状态 */
@@ -48,8 +49,14 @@ export interface CampaignContext {
   productionRates?: Record<string, number>
   /** 服务端同步的材料实际产能快照 */
   productionMaterialRates?: Record<string, number>
-  /** 已锁存为完成、尚未领取的任务 id */
+  /** 已锁存为完成、尚未领取的任务 id；同一时刻只应包含当前锚点 */
   readyQuests?: Set<string>
+  /** 当前任务锚点；缺省时按 claimed 推导第一个未领取任务 */
+  anchorQuestId?: string
+  anchorChapter?: number
+  anchorOrder?: number
+  /** 已越过但未领取的任务 */
+  skippedQuests?: Set<string>
 }
 
 /** 任务奖励发放目标（跨工厂状态的部分） */
@@ -58,7 +65,7 @@ export interface CampaignAccount {
   darkMatter: number
 }
 
-export type QuestStatus = 'locked' | 'active' | 'ready' | 'claimed'
+export type QuestStatus = 'locked' | 'active' | 'ready' | 'claimed' | 'skipped'
 
 function materialAmount(factory: PlanetFactory, id: MaterialId): number {
   return MATERIALS[id]?.fluid ? (factory.fluids[id] ?? 0) : (factory.stock[id] ?? 0)
@@ -212,24 +219,43 @@ export function goalProgress(goal: CampaignGoal, ctx: CampaignContext): { curren
   return { current, target: goal.amount }
 }
 
-/** 章节是否解锁：前一章任务已完成（含已锁存的完成态） */
-export function isChapterUnlocked(chapter: number, ctx: CampaignContext, claimed: Set<string> = new Set()): boolean {
-  if (chapter <= 1) return true
-  const prev = CAMPAIGN_QUESTS.filter(q => q.chapter === chapter - 1)
-  return prev.length > 0 && prev.every(q => claimed.has(q.id) || ctx.readyQuests?.has(q.id) || isQuestComplete(q, ctx))
+/** 当前锚点；缺省锚点时按 claimed 推导第一个未领取任务 */
+function currentAnchorOf(ctx: CampaignContext, claimed: Set<string>): CampaignQuest | null {
+  return currentCampaignQuest({
+    claimed: [...claimed],
+    anchorId: ctx.anchorQuestId,
+    anchorChapter: ctx.anchorChapter,
+    anchorOrder: ctx.anchorOrder,
+    skipped: [...(ctx.skippedQuests ?? [])]
+  })
 }
 
-/** 任务状态 */
+/** 章节是否解锁：只作展示，不再放开后续任务；真正的顺序由 questStatus 的锚点判断 */
+export function isChapterUnlocked(chapter: number, ctx: CampaignContext, claimed: Set<string> = new Set()): boolean {
+  if (chapter <= 1) return true
+  const anchor = currentAnchorOf(ctx, claimed)
+  return anchor ? chapter <= anchor.chapter : true
+}
+
+/** 任务状态：先判锚点/顺序，再判目标；后续任务永不提前 ready */
 export function questStatus(quest: CampaignQuest, ctx: CampaignContext, claimed: Set<string>): QuestStatus {
   if (claimed.has(quest.id)) return 'claimed'
-  if (!isChapterUnlocked(quest.chapter, ctx, claimed)) return 'locked'
-  const chapterQuests = CAMPAIGN_QUESTS.filter(q => q.chapter === quest.chapter)
-  const idx = chapterQuests.findIndex(q => q.id === quest.id)
-  const previous = idx > 0 ? chapterQuests[idx - 1]! : null
-  if (previous && !claimed.has(previous.id) && !ctx.readyQuests?.has(previous.id) && !isQuestComplete(previous, ctx)) {
-    return 'locked'
+
+  const anchor = currentAnchorOf(ctx, claimed)
+  if (!anchor) return ctx.skippedQuests?.has(quest.id) ? 'skipped' : 'locked'
+  if (quest.id === anchor.id) {
+    return ctx.readyQuests?.has(quest.id) || isQuestComplete(quest, ctx) ? 'ready' : 'active'
   }
-  return ctx.readyQuests?.has(quest.id) || isQuestComplete(quest, ctx) ? 'ready' : 'active'
+
+  const position = campaignPositionOf(quest)
+  const anchorPosition = campaignPositionOf(anchor)
+  if (
+    position.chapter < anchorPosition.chapter ||
+    (position.chapter === anchorPosition.chapter && position.order < anchorPosition.order)
+  ) {
+    return 'skipped'
+  }
+  return 'locked'
 }
 
 /** 发放任务奖励：材料/载荷/装备/舰船/暗物质/建筑/等级/配方解锁/加成/工程服 */

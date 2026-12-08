@@ -10,7 +10,7 @@ import type {
 } from '@/types/factory'
 
 /**
- * 战役任务表，对应规划书 §10.5（7 章 130 条）。
+ * 战役任务表，对应规划书 §10.5（7 章 132 条）。
  * 目标记法：`矿井 ×1` 建成建筑、`电炉 ≥8` 建筑等级、`铁板 ≥0.3/s` 配方产能、
  * `煤 ≥300` 持有材料、`电力系统` 完成科技、`第 5 波` 通过波次、`发射` 发射火箭。
  */
@@ -48,7 +48,9 @@ function q(
   sub: CampaignGoal[],
   reward: CampaignReward
 ): CampaignQuest {
-  return { id, chapter, name, main, sub, reward }
+  const suffix = id.match(/-(\d+)$/)?.[1]
+  const order = suffix ? Number(suffix) : undefined
+  return { id, chapter, order: Number.isFinite(order) ? order : undefined, name, main, sub, reward }
 }
 
 // ---------- 任务表 ----------

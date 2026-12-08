@@ -15,7 +15,7 @@
     </CardHeader>
 
     <div v-if="bare" class="mb-2 flex flex-wrap items-center justify-between gap-2 text-2xs text-muted-foreground">
-      <span>第 {{ currentChapter }} 章 · {{ chapterName }} · {{ completedCount }} / {{ campaignTotal }} 已完成</span>
+      <span>第 {{ currentChapter }} 章 · {{ chapterName }} · {{ completedCount }} / {{ campaignTotal }} 已处理</span>
       <Button variant="ghost" size="sm" class="h-6 gap-1 px-2 text-2xs" @click="open = !open">
         {{ open ? '收起全图' : '查看全图' }}
         <ChevronDown class="h-3 w-3 transition-transform" :class="open ? 'rotate-180' : ''" />
@@ -61,7 +61,7 @@
       </div>
     </CardContent>
     <CardContent v-else class="text-xs text-muted-foreground" :class="bare ? 'p-0' : ''">
-      全部任务已完成
+      暂无可进行任务
     </CardContent>
 
     <!-- 战役全图 -->
@@ -75,7 +75,7 @@
         <div v-if="chapterOpen(ch.number)" class="space-y-1">
           <div v-for="quest in ch.quests" :key="quest.id" class="flex flex-wrap items-center gap-2 rounded-md border px-2 py-1.5 text-xs transition-colors hover:bg-accent/60">
             <span class="w-8 shrink-0 tabular-nums text-primary">{{ quest.id }}</span>
-            <span class="min-w-0 flex-1 truncate font-medium" :class="statusOf(quest) === 'locked' ? 'text-muted-foreground' : ''">{{ quest.name }}</span>
+            <span class="min-w-0 flex-1 truncate font-medium" :class="statusOf(quest) === 'locked' || statusOf(quest) === 'skipped' ? 'text-muted-foreground' : ''">{{ quest.name }}</span>
             <span class="hidden truncate text-muted-foreground sm:inline">{{ goalLabel(quest.main) }}</span>
             <Badge :variant="statusVariant(statusOf(quest))" class="shrink-0 text-3xs">{{ statusLabel(statusOf(quest)) }}</Badge>
             <Button v-if="statusOf(quest) === 'ready'" size="sm" class="h-6 px-2 text-2xs" @click="claim(quest.id)">领取</Button>
@@ -155,7 +155,7 @@
     return null
   })
 
-  const currentChapter = computed(() => current.value?.chapter ?? 1)
+  const currentChapter = computed(() => current.value?.chapter ?? chapters[chapters.length - 1]?.number ?? 1)
   const chapterName = computed(() => chapters.find(c => c.number === currentChapter.value)?.name ?? '')
   const guidance = computed(() => {
     void refresh.value
@@ -163,9 +163,12 @@
   })
 
   const readyQuests = computed(() => CAMPAIGN_QUESTS.filter(quest => statusOf(quest) === 'ready'))
-  const completedCount = computed(() => claimed.value.size + readyQuests.value.length)
+  const skippedCount = computed(() => CAMPAIGN_QUESTS.filter(quest => statusOf(quest) === 'skipped').length)
+  const completedCount = computed(() => claimed.value.size + readyQuests.value.length + skippedCount.value)
   function completedIn(chapter: number): number {
-    return CAMPAIGN_QUESTS.filter(q => q.chapter === chapter && (claimed.value.has(q.id) || statusOf(q) === 'ready')).length
+    return CAMPAIGN_QUESTS.filter(
+      q => q.chapter === chapter && (claimed.value.has(q.id) || statusOf(q) === 'ready' || statusOf(q) === 'skipped')
+    ).length
   }
 
   function claimAll(): void {
@@ -281,7 +284,7 @@
   }
 
   function statusLabel(s: QuestStatus): string {
-    return { locked: '未解锁', active: '进行中', ready: '可领取', claimed: '已领取' }[s]
+    return { locked: '未解锁', active: '进行中', ready: '可领取', claimed: '已领取', skipped: '已跳过' }[s]
   }
   function statusVariant(s: QuestStatus): 'secondary' | 'destructive' | 'outline' | 'default' {
     if (s === 'ready') return 'default'

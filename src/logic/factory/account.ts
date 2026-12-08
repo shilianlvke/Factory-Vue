@@ -15,6 +15,7 @@ import { MARKET_MATCH_INTERVAL } from '@/config/legacyGameConfig'
 import { createCycleState } from './cycle'
 import { createAchievementStats, evaluateAchievements, totalMaterials, type AchievementStats } from './achievements'
 import { applyReward, isQuestComplete, type CampaignContext } from './campaign'
+import { campaignQuestHash, normalizeCampaignAnchorAccount } from './campaignProgress'
 import { CAMPAIGN_QUESTS } from '@/config/legacyGameConfig'
 import { ACHIEVEMENT_MAP } from '@/config/legacyGameConfig'
 import { SOLAR_SATELLITE_MAX_COUNT, WAVE_COOLDOWN_MINUTES } from '@/config/legacyGameConfig'
@@ -44,6 +45,11 @@ export const createFactoryAccount = (preset: FactoryAccount['preset'] = 'standar
   cycle: createCycleState(),
   campaignClaimed: [],
   campaignReady: [],
+  campaignAnchorId: CAMPAIGN_QUESTS[0]?.id,
+  campaignAnchorChapter: CAMPAIGN_QUESTS[0]?.chapter,
+  campaignAnchorOrder: CAMPAIGN_QUESTS[0]?.order,
+  campaignSkipped: [],
+  campaignReadyHash: {},
   productionRates: {},
   productionMaterialRates: {},
   darkMatter: 0,
@@ -78,13 +84,24 @@ export const normalizeFactoryAccount = (account: FactoryAccount): FactoryAccount
   if (!account.cycle || typeof account.cycle.cycle !== 'number') account.cycle = createCycleState()
   if (!Array.isArray(account.campaignClaimed)) account.campaignClaimed = []
   if (!Array.isArray(account.campaignReady)) account.campaignReady = []
+  if (!Array.isArray(account.campaignSkipped)) account.campaignSkipped = []
+  if (!account.campaignReadyHash || typeof account.campaignReadyHash !== 'object') account.campaignReadyHash = {}
   if (!account.productionRates || typeof account.productionRates !== 'object') account.productionRates = {}
   if (!account.productionMaterialRates || typeof account.productionMaterialRates !== 'object')
     account.productionMaterialRates = {}
   if (typeof account.darkMatter !== 'number') account.darkMatter = 0
   if (!Array.isArray(account.achievements)) account.achievements = []
-  if (!account.achStats || typeof account.achStats.salvagedWreck !== 'number')
+  if (!account.achStats || typeof account.achStats !== 'object') {
     account.achStats = createAchievementStats()
+  } else {
+    // 逐字段补默认值：只缺一个统计字段时不能整体重置，否则会丢累计进度
+    const defaults = createAchievementStats()
+    for (const key of Object.keys(defaults) as (keyof AchievementStats)[]) {
+      if (typeof account.achStats[key] !== typeof defaults[key]) {
+        ;(account.achStats as unknown as Record<string, unknown>)[key] = defaults[key]
+      }
+    }
+  }
   if (!account.factionRep || typeof account.factionRep !== 'object') account.factionRep = {}
   if (typeof account.blueprintsPurchased !== 'number') account.blueprintsPurchased = 0
   if (!Array.isArray(account.freeFleetEvents)) account.freeFleetEvents = []
@@ -99,6 +116,7 @@ export const normalizeFactoryAccount = (account: FactoryAccount): FactoryAccount
   if (!account.ships || typeof account.ships !== 'object') account.ships = {}
   if ((account.ships['太阳能卫星'] ?? 0) > SOLAR_SATELLITE_MAX_COUNT)
     account.ships['太阳能卫星'] = SOLAR_SATELLITE_MAX_COUNT
+  normalizeCampaignAnchorAccount(account)
   return account
 }
 
@@ -245,12 +263,26 @@ export const settleWaveAccount = (account: FactoryAccount, autoFactor = 1): void
 /**
  * 推进工厂账户。固定步长（最多 60 秒），与离线快进共用。
  */
-/** 把当前已达成的任务锁存为 ready，避免产能回落导致完成态退回 */
+/** 把当前锚点任务锁存为 ready；绝不扫描后续任务，避免未来任务被提前完成 */
 export const syncCampaignReadyAccount = (account: FactoryAccount, force = false): void => {
   const now = account.lastTickAt
   const last = campaignCheckAt.get(account)
   if (!force && last !== undefined && now - last < CAMPAIGN_CHECK_INTERVAL_SECONDS) return
   campaignCheckAt.set(account, now)
+
+  normalizeCampaignAnchorAccount(account)
+  const anchor = account.campaignAnchorId
+    ? CAMPAIGN_QUESTS.find(quest => quest.id === account.campaignAnchorId)
+    : undefined
+  if (!anchor || account.campaignClaimed.includes(anchor.id)) return
+
+  const hash = campaignQuestHash(anchor)
+  const previousHash = account.campaignReadyHash?.[anchor.id]
+  if (account.campaignReady.includes(anchor.id) && previousHash && previousHash !== hash) {
+    account.campaignReady = account.campaignReady.filter(id => id !== anchor.id)
+    delete account.campaignReadyHash?.[anchor.id]
+  }
+
   const ctx: CampaignContext = {
     factory: account.factory,
     clearCounts: account.wave.clearCounts,
@@ -262,13 +294,18 @@ export const syncCampaignReadyAccount = (account: FactoryAccount, force = false)
     productionWindow: productionWindowOf(account),
     productionRates: account.productionRates,
     productionMaterialRates: account.productionMaterialRates,
-    readyQuests: new Set(account.campaignReady)
+    readyQuests: new Set(account.campaignReady),
+    anchorQuestId: account.campaignAnchorId,
+    anchorChapter: account.campaignAnchorChapter,
+    anchorOrder: account.campaignAnchorOrder,
+    skippedQuests: new Set(account.campaignSkipped ?? [])
   }
-  for (const quest of CAMPAIGN_QUESTS) {
-    if (account.campaignClaimed.includes(quest.id)) continue
-    if (!account.campaignReady.includes(quest.id) && isQuestComplete(quest, ctx)) {
-      account.campaignReady.push(quest.id)
-    }
+
+  if (!account.campaignReady.includes(anchor.id) && isQuestComplete(anchor, ctx)) {
+    account.campaignReady.push(anchor.id)
+    account.campaignReadyHash = { ...(account.campaignReadyHash ?? {}), [anchor.id]: hash }
+  } else if (account.campaignReady.includes(anchor.id) && !previousHash) {
+    account.campaignReadyHash = { ...(account.campaignReadyHash ?? {}), [anchor.id]: hash }
   }
 }
 

@@ -6,9 +6,15 @@
 
     <SettingRow title="WASD 移动灵敏度" desc="拖动滑块调整生产画布的移动速度。">
       <div class="flex items-center gap-2">
-        <input v-model.number="preferences.panSpeed" type="range" min="50" max="200" step="5"
-          aria-label="WASD 移动灵敏度" :disabled="!preferences.enabled" />
-        <span class="w-12 text-right tabular-nums">{{ preferences.panSpeed }}%</span>
+        <SettingRange
+          v-model="preferences.panSpeed"
+          :min="50"
+          :max="200"
+          :step="5"
+          suffix="%"
+          label="WASD 移动灵敏度"
+          :disabled="!preferences.enabled"
+        />
         <SettingsButton size="sm" variant="ghost" @click="preferences.panSpeed = 100">默认</SettingsButton>
       </div>
     </SettingRow>
@@ -117,6 +123,7 @@
     type FactoryShortcutPreferences
   } from '@/composables/useFactoryShortcuts'
   import SettingRow from '@/components/settings/ui/SettingRow.vue'
+  import SettingRange from '@/components/settings/ui/SettingRange.vue'
   import SettingSwitch from '@/components/settings/ui/SettingSwitch.vue'
   import SettingsButton from '@/components/settings/ui/SettingsButton.vue'
 

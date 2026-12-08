@@ -34,158 +34,173 @@
         <button type="button" class="rounded border px-2 py-1" @click="clearLookup">全部配方</button>
       </div>
 
-      <!-- 解锁 / 库存 / 排序 -->
-      <div class="codex-controls">
-        <div class="codex-seg" role="group" aria-label="按解锁状态筛选">
+      <div class="codex-browse-bar">
+        <!-- 类别页签 -->
+        <div v-if="!lookup" class="codex-cats" role="group" aria-label="配方类别">
           <button
-            v-for="filter in unlockFilters"
-            :key="filter.value"
+            v-for="tab in categoryTabs"
+            :key="tab.value"
             type="button"
-            :class="{ active: unlockFilter === filter.value }"
-            :aria-pressed="unlockFilter === filter.value"
-            @click="unlockFilter = filter.value"
+            class="codex-cat"
+            :class="{ active: activeCategory === tab.value }"
+            :aria-pressed="activeCategory === tab.value"
+            :aria-label="tab.label"
+            :title="tab.label"
+            @click="setCategory(tab.value)"
           >
-            {{ filter.label }}
+            <FactoryIcon v-if="groupIcons[tab.value]" :id="groupIcons[tab.value]!" :size-px="30" />
+            <Layers v-else class="size-5" aria-hidden="true" />
           </button>
         </div>
-        <button
-          type="button"
-          class="codex-toggle"
-          :class="{ active: onlyCraftable }"
-          :aria-pressed="onlyCraftable"
-          title="只显示当前库存足够开工一轮的配方"
-          @click="onlyCraftable = !onlyCraftable"
-        >
-          <PackageCheck class="h-3 w-3" />
-          库存可做
-        </button>
-        <div class="codex-seg codex-sort" role="group" aria-label="排序方式">
-          <button type="button" :class="{ active: sortMode === 'codex' }" :aria-pressed="sortMode === 'codex'" @click="setSort('codex')">
-            默认
-          </button>
-          <button type="button" :class="{ active: sortMode === 'name' }" :aria-pressed="sortMode === 'name'" @click="setSort('name')">
-            名称
-          </button>
+        <!-- 解锁 / 库存 / 排序 -->
+        <div class="codex-controls">
+          <div class="codex-seg" role="group" aria-label="按解锁状态筛选">
+            <button
+              v-for="filter in unlockFilters"
+              :key="filter.value"
+              type="button"
+              :class="{ active: unlockFilter === filter.value }"
+              :aria-pressed="unlockFilter === filter.value"
+              @click="unlockFilter = filter.value"
+            >
+              {{ filter.label }}
+            </button>
+          </div>
           <button
             type="button"
-            :class="{ active: sortMode === 'time' }"
-            :aria-pressed="sortMode === 'time'"
-            title="按制作时间排序，再次点击切换方向"
-            @click="setSort('time')"
+            class="codex-toggle"
+            :class="{ active: onlyCraftable }"
+            :aria-pressed="onlyCraftable"
+            title="只显示当前库存足够开工一轮的配方"
+            @click="onlyCraftable = !onlyCraftable"
           >
-            <ArrowUpDown class="h-3 w-3" />
-            时间{{ timeDesc ? '↓' : '↑' }}
+            <PackageCheck class="h-3 w-3" />
+            库存可做
           </button>
+          <div class="codex-seg codex-sort" role="group" aria-label="排序方式">
+            <button type="button" :class="{ active: sortMode === 'codex' }" :aria-pressed="sortMode === 'codex'" @click="setSort('codex')">
+              默认
+            </button>
+            <button type="button" :class="{ active: sortMode === 'name' }" :aria-pressed="sortMode === 'name'" @click="setSort('name')">
+              名称
+            </button>
+            <button
+              type="button"
+              :class="{ active: sortMode === 'time' }"
+              :aria-pressed="sortMode === 'time'"
+              title="按制作时间排序，再次点击切换方向"
+              @click="setSort('time')"
+            >
+              <ArrowUpDown class="h-3 w-3" />
+              时间{{ timeDesc ? '↓' : '↑' }}
+            </button>
+          </div>
         </div>
-      </div>
-
-      <!-- 类别页签 -->
-      <div class="codex-cats" role="tablist" aria-label="配方类别">
-        <button
-          v-for="tab in categoryTabs"
-          :key="tab.value"
-          type="button"
-          role="tab"
-          class="codex-cat"
-          :class="{ active: activeCategory === tab.value }"
-          :aria-selected="activeCategory === tab.value"
-          @click="setCategory(tab.value)"
-        >
-          {{ tab.label }}
-          <span>{{ tab.count }}</span>
-        </button>
       </div>
     </div>
 
     <div class="codex-body">
       <!-- 图标墙 -->
       <div v-show="!selectedRecipe" class="codex-browser">
-        <div v-if="visibleTips.length" class="codex-grid">
-          <Tooltip
-            v-for="tip in visibleTips"
-            :key="tip.recipe.id"
-            :delay-duration="120"
-            :ignore-non-keyboard-focus="true"
-          >
-            <TooltipTrigger as-child>
-              <button
-                type="button"
-                class="codex-tile"
-                :class="{
-                  'is-selected': selectedId === tip.recipe.id,
-                  'is-locked': !tip.unlocked,
-                  'is-craftable': tip.rounds > 0
-                }"
-                :data-recipe-id="tip.recipe.id"
-                :aria-pressed="selectedId === tip.recipe.id"
-                :aria-label="tileLabel(tip.recipe)"
-                @click="selectRecipe(tip.recipe.id)"
+        <div v-if="visibleRows.length" class="codex-rows">
+          <div v-for="row in visibleRows" :key="row.key" class="codex-row" :role="row.label ? 'group' : undefined" :aria-label="row.label || undefined">
+            <div class="codex-grid">
+              <Tooltip
+                v-for="tip in row.tips"
+                :key="tip.recipe.id"
+                :delay-duration="120"
+                :ignore-non-keyboard-focus="true"
               >
-                <span class="codex-tile-icon">
-                  <FactoryIcon
-                    :id="RECIPE_ICON[tip.recipe.id] ?? 'placeholder'"
-                    :size-px="0"
-                    class="codex-tile-img"
-                  />
-                  <Lock v-if="!tip.unlocked" class="codex-tile-lock" aria-hidden="true" />
-                  <span v-else-if="tip.rounds > 0" class="codex-tile-ready" aria-hidden="true" />
-                </span>
-              </button>
-            </TooltipTrigger>
+                <TooltipTrigger as-child>
+                  <button
+                    type="button"
+                    class="codex-tile"
+                    :class="{
+                      'is-selected': selectedId === tip.recipe.id,
+                      'is-locked': !tip.unlocked,
+                      'is-craftable': tip.rounds > 0,
+                      'is-reorderable': Boolean(row.label),
+                      'is-dragging': dragSource?.id === tip.recipe.id,
+                      'is-drop-target': dropTarget === tip.recipe.id
+                    }"
+                    :data-recipe-id="tip.recipe.id"
+                    :aria-pressed="selectedId === tip.recipe.id"
+                    :aria-label="tileLabel(tip.recipe)"
+                    :draggable="Boolean(row.label)"
+                    @dragstart="handleDragStart($event, row.key, tip.recipe.id)"
+                    @dragover="handleDragOver($event, row.key, tip.recipe.id)"
+                    @dragleave="handleDragLeave($event, tip.recipe.id)"
+                    @drop="handleDrop($event, row.key, tip.recipe.id)"
+                    @dragend="clearDrag"
+                    @click="selectRecipe(tip.recipe.id)"
+                  >
+                    <span class="codex-tile-icon">
+                      <FactoryIcon
+                        :id="RECIPE_ICON[tip.recipe.id] ?? 'placeholder'"
+                        :size-px="0"
+                        class="codex-tile-img"
+                      />
+                      <Lock v-if="!tip.unlocked" class="codex-tile-lock" aria-hidden="true" />
+                      <span v-else-if="tip.rounds > 0" class="codex-tile-ready" aria-hidden="true" />
+                    </span>
+                  </button>
+                </TooltipTrigger>
 
-            <TooltipContent
-              side="top"
-              align="start"
-              :side-offset="8"
-              :collision-padding="8"
-              class="codex-tip !w-[310px] !rounded-lg !border !border-border !bg-card !p-0 !text-foreground"
-              arrow-class="!bg-card !fill-card"
-            >
-              <div class="codex-tip-head">
-                <span class="codex-tip-icon">
-                  <FactoryIcon :id="RECIPE_ICON[tip.recipe.id] ?? 'placeholder'" :size-px="30" />
-                </span>
-                <div class="codex-tip-title">
-                  <strong>{{ tip.recipe.name }}</strong>
-                  <span>{{ tip.category }} · {{ tip.process }}</span>
-                </div>
-                <span class="codex-tip-state" :class="tip.unlocked ? 'ok' : 'locked'">
-                  {{ tip.unlocked ? '已解锁' : '未解锁' }}
-                </span>
-              </div>
-
-              <div class="codex-tip-cols">
-                <div class="codex-tip-col">
-                  <div class="codex-tip-label">原料</div>
-                  <div v-for="ingredient in tip.ingredients.slice(0, 4)" :key="ingredient.materialId" class="codex-tip-row">
-                    <FactoryIcon :id="ingredient.icon" :size-px="14" />
-                    <span>{{ ingredient.name }}</span>
-                    <b :class="{ 'is-short': ingredient.stock < ingredient.amount }">×{{ formatAmount(ingredient.amount) }}</b>
+                <TooltipContent
+                  side="top"
+                  align="start"
+                  :side-offset="8"
+                  :collision-padding="8"
+                  class="codex-tip !w-[310px] !rounded-lg !border !border-border !bg-card !p-0 !text-foreground"
+                  arrow-class="!bg-card !fill-card"
+                >
+                  <div class="codex-tip-head">
+                    <span class="codex-tip-icon">
+                      <FactoryIcon :id="RECIPE_ICON[tip.recipe.id] ?? 'placeholder'" :size-px="30" />
+                    </span>
+                    <div class="codex-tip-title">
+                      <strong>{{ tip.recipe.name }}</strong>
+                      <span>{{ tip.category }} · {{ tip.process }}</span>
+                    </div>
+                    <span class="codex-tip-state" :class="tip.unlocked ? 'ok' : 'locked'">
+                      {{ tip.unlocked ? '已解锁' : '未解锁' }}
+                    </span>
                   </div>
-                  <div v-if="tip.ingredients.length > 4" class="codex-tip-more">+{{ tip.ingredients.length - 4 }} 种</div>
-                  <div v-if="!tip.ingredients.length" class="codex-tip-more">无输入</div>
-                </div>
 
-                <div class="codex-tip-col">
-                  <div class="codex-tip-label">产出</div>
-                  <div v-for="product in tip.products.slice(0, 3)" :key="product.key" class="codex-tip-row">
-                    <FactoryIcon :id="product.icon" :size-px="14" />
-                    <span>{{ product.name }}</span>
-                    <b>×{{ formatAmount(product.amount) }}</b>
+                  <div class="codex-tip-cols">
+                    <div class="codex-tip-col">
+                      <div class="codex-tip-label">原料</div>
+                      <div v-for="ingredient in tip.ingredients.slice(0, 4)" :key="ingredient.materialId" class="codex-tip-row">
+                        <FactoryIcon :id="ingredient.icon" :size-px="14" />
+                        <span>{{ ingredient.name }}</span>
+                        <b :class="{ 'is-short': ingredient.stock < ingredient.amount }">×{{ formatAmount(ingredient.amount) }}</b>
+                      </div>
+                      <div v-if="tip.ingredients.length > 4" class="codex-tip-more">+{{ tip.ingredients.length - 4 }} 种</div>
+                      <div v-if="!tip.ingredients.length" class="codex-tip-more">无输入</div>
+                    </div>
+
+                    <div class="codex-tip-col">
+                      <div class="codex-tip-label">产出</div>
+                      <div v-for="product in tip.products.slice(0, 3)" :key="product.key" class="codex-tip-row">
+                        <FactoryIcon :id="product.icon" :size-px="14" />
+                        <span>{{ product.name }}</span>
+                        <b>×{{ formatAmount(product.amount) }}</b>
+                      </div>
+                      <div v-if="!tip.products.length" class="codex-tip-more">{{ tip.random ? '随机产出' : '无产出' }}</div>
+                      <div v-if="tip.products.length > 3" class="codex-tip-more">+{{ tip.products.length - 3 }} 种</div>
+                    </div>
                   </div>
-                  <div v-if="!tip.products.length" class="codex-tip-more">{{ tip.random ? '随机产出' : '无产出' }}</div>
-                  <div v-if="tip.products.length > 3" class="codex-tip-more">+{{ tip.products.length - 3 }} 种</div>
-                </div>
-              </div>
 
-              <div class="codex-tip-foot">
-                <span><Clock class="h-3 w-3" />{{ formatTime(tip.recipe.time) }}s</span>
-                <span><Hammer class="h-3 w-3" />{{ tip.station }}</span>
-                <span v-if="tip.rounds > 0" class="ok">可做 {{ formatRounds(tip.rounds) }} 轮</span>
-                <span class="codex-tip-call">点击查看</span>
-              </div>
-            </TooltipContent>
-          </Tooltip>
+                  <div class="codex-tip-foot">
+                    <span><Clock class="h-3 w-3" />{{ formatTime(tip.recipe.time) }}s</span>
+                    <span><Hammer class="h-3 w-3" />{{ tip.station }}</span>
+                    <span v-if="tip.rounds > 0" class="ok">可做 {{ formatRounds(tip.rounds) }} 轮</span>
+                    <span class="codex-tip-call">点击查看</span>
+                  </div>
+                </TooltipContent>
+              </Tooltip>
+            </div>
+          </div>
         </div>
 
         <div v-else class="codex-empty">
@@ -457,6 +472,7 @@
 
 
 <script setup lang="ts">
+import { ref } from 'vue'
 import { ArrowRight, ArrowUpDown, CheckCircle2, ChevronLeft, ChevronRight, Clock, Hammer, Layers, Lock, PackageCheck, Search, SearchX, Sparkles, Unlock, X } from 'lucide-vue-next'
 import FactoryIcon from '@/components/factory/FactoryIcon.vue'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -464,7 +480,60 @@ import { MATERIALS, MINEABLE } from '@/config/legacyGameConfig'
 import { RECIPES } from '@/config/legacyGameConfig'
 import { useFactoryRecipeCatalog } from '../../composables/useFactoryRecipeCatalog'
 
-const { RAW_LIMIT, CONSUMER_LIMIT, RECIPE_ICON, search, activeCategory, unlockFilter, sortMode, timeDesc, onlyCraftable, selectedId, lookup, history, forwardHistory, switchLookupMode, clearLookup, activeProductKey, rootEl, searchInput, isWide, unlockFilters, categoryTabs, visibleRecipes, visibleTips, selectedRecipe, selectedRounds, detail, activeProduct, productConsumers, productAlternates, randomOutputs, displayedRaw, displayedConsumers, tileLabel, selectRecipe, openLinkedRecipe, goBack, goForward, closeDetail, setSort, setCategory, clearSearch, resetFilters, onKeydown, formatAmount, formatRounds, formatTime, formatRate } = useFactoryRecipeCatalog()
+const { RAW_LIMIT, CONSUMER_LIMIT, RECIPE_ICON, search, activeCategory, unlockFilter, sortMode, timeDesc, onlyCraftable, selectedId, lookup, history, forwardHistory, switchLookupMode, clearLookup, activeProductKey, rootEl, searchInput, isWide, unlockFilters, categoryTabs, visibleRecipes, visibleRows, reorderRow, selectedRecipe, selectedRounds, detail, activeProduct, productConsumers, productAlternates, randomOutputs, displayedRaw, displayedConsumers, tileLabel, selectRecipe, openLinkedRecipe, goBack, goForward, closeDetail, setSort, setCategory, clearSearch, resetFilters, onKeydown, formatAmount, formatRounds, formatTime, formatRate } = useFactoryRecipeCatalog()
+const groupIcons: Record<(typeof categoryTabs.value)[number]['value'], string | null> = {
+  all: null,
+  materials: 'ironGear',
+  energy: 'battery',
+  science: 'automationPack',
+  combat: 'magazine',
+  space: 'thrusterAssembly',
+  rust: 'rustWreck',
+  extra: null
+}
+const dragSource = ref<{ row: string; id: string; element: HTMLElement } | null>(null)
+const dropTarget = ref<string | null>(null)
+
+function handleDragStart(event: DragEvent, row: string, id: string): void {
+  if (!event.dataTransfer || !(event.currentTarget instanceof HTMLElement)) return
+  dragSource.value = { row, id, element: event.currentTarget }
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('text/plain', id)
+}
+
+function canDrop(event: DragEvent, row: string, id: string): boolean {
+  const source = dragSource.value
+  const target = event.currentTarget
+  return Boolean(source && source.row === row && source.id !== id &&
+    target instanceof HTMLElement && source.element.offsetTop === target.offsetTop)
+}
+
+function handleDragOver(event: DragEvent, row: string, id: string): void {
+  if (!canDrop(event, row, id)) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  dropTarget.value = id
+}
+
+function handleDragLeave(event: DragEvent, id: string): void {
+  if (event.currentTarget instanceof HTMLElement && event.relatedTarget instanceof Node &&
+    event.currentTarget.contains(event.relatedTarget)) return
+  if (dropTarget.value === id) dropTarget.value = null
+}
+
+function handleDrop(event: DragEvent, row: string, id: string): void {
+  const source = dragSource.value
+  if (!source || !canDrop(event, row, id)) return
+  event.preventDefault()
+  reorderRow(source.id, id)
+  clearDrag()
+}
+
+function clearDrag(): void {
+  dragSource.value = null
+  dropTarget.value = null
+}
+
 // 模板 ref 由 Vue 在挂载时写入；显式引用避免 noUnusedLocals 误报。
 void rootEl
 void searchInput

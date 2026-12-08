@@ -185,6 +185,26 @@
 - `node scripts/check-doc-counts.mjs` 通过（校验根 `README.md` 的数量口径）
 - 源码注释引用无残留旧路径
 
+断链自检（仓库根执行，已跳过代码块，示例不会被误判）：
+
+```bash
+node -e "
+const fs=require('fs'),path=require('path');const R=process.cwd();
+const FENCE=String.fromCharCode(96,96,96);
+const skip=['node_modules','.git','docs','server-dist','coverage','.local'];
+const walk=(d,o=[])=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){if(skip.includes(e.name))continue;
+const p=path.join(d,e.name);e.isDirectory()?walk(p,o):(e.name.endsWith('.md')&&o.push(p));}return o};
+let bad=0;
+for(const f of walk(R)){
+const t=fs.readFileSync(f,'utf8').split(FENCE).filter((_,i)=>i%2===0).join('');
+const dir=path.dirname(f),ts=[];
+for(const m of t.matchAll(/\]\(([^)\s]+)/g))ts.push(m[1]);
+for(const m of t.matchAll(/<img[^>]*src=\"([^\"]+)\"/g))ts.push(m[1]);
+for(const x of ts){if(/^(https?:|mailto:|#)/i.test(x))continue;const p=x.split('#')[0];if(!p)continue;
+if(!fs.existsSync(path.resolve(dir,decodeURI(p)))){bad++;console.log(path.relative(R,f)+' -> '+x)}}}
+console.log('断链 '+bad+' 条');"
+```
+
 原则：**只改路径，不改被引用文档的内容**。
 
 ---

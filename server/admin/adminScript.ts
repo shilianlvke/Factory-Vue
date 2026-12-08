@@ -168,7 +168,11 @@ export const ADMIN_SCRIPT = String.raw`
     state.view = view;
     var items = document.querySelectorAll('.nav-item');
     for (var i = 0; i < items.length; i++) {
-      items[i].classList.toggle('active', items[i].getAttribute('data-view') === view);
+      var current = items[i].getAttribute('data-view') === view;
+      items[i].classList.toggle('active', current);
+      /* 13.4：选中态用 aria-current 表达，样式挂在属性选择器上也能成立 */
+      if (current) items[i].setAttribute('aria-current', 'page');
+      else items[i].removeAttribute('aria-current');
     }
     var titles = { overview: '总览', config: '联机设置', saves: '在线存档', accounts: '账号', mods: '模组', audit: '审计日志' };
     setTitle(titles[view] || view);
@@ -263,11 +267,9 @@ export const ADMIN_SCRIPT = String.raw`
   }
   function infoRows(rows) {
     var html = '';
-    var first = true;
     rows.forEach(function (row) {
-      html += '<div style="display:flex;gap:12px;justify-content:space-between;padding:7px 0;' + (first ? '' : 'border-top:1px solid var(--line);') + '">';
-      html += '<span class="muted">' + esc(row[0]) + '</span><b class="mono" style="text-align:right;font-weight:500">' + esc(row[1]) + '</b></div>';
-      first = false;
+      html += '<div class="kv">';
+      html += '<span class="k">' + esc(row[0]) + '</span><span class="v mono">' + esc(row[1]) + '</span></div>';
     });
     return html;
   }
@@ -338,7 +340,7 @@ export const ADMIN_SCRIPT = String.raw`
 
   function renderSaves(saves) {
     var html = '<div class="card"><div class="card-head"><h3>在线存档</h3><div class="right"><span class="badge">' + saves.length + ' 个玩家</span><button class="btn sm" id="saves-refresh">刷新</button></div></div>';
-    html += '<div style="overflow:auto"><table><thead><tr><th>玩家</th><th>状态</th><th>进度</th><th>存档</th><th>模组</th><th>最近在线</th><th></th></tr></thead><tbody>';
+    html += '<div class="table-wrap"><table><thead><tr><th>玩家</th><th>状态</th><th>进度</th><th>存档</th><th>模组</th><th>最近在线</th><th></th></tr></thead><tbody>';
     if (!saves.length) html += '<tr><td colspan="7"><div class="empty">还没有玩家存档</div></td></tr>';
     saves.forEach(function (save) {
       var status = save.online ? '<span class="badge ok">在线</span>' : '<span class="badge">离线</span>';
@@ -359,7 +361,7 @@ export const ADMIN_SCRIPT = String.raw`
       html += '<td>' + status + '</td>';
       html += '<td class="mono">第 ' + esc(save.cycle) + ' 周目 · ' + esc(save.points) + ' 分<br><span class="dim">' + esc(save.planets) + ' 星球</span></td>';
       html += '<td><div class="mono">' + fmtSize(save.sizeBytes) + '</div><div>' + contentBadge + '</div>' + (save.legacySave ? '<div class="dim">尚未写入存档元信息</div>' : '') + '</td>';
-      html += '<td style="max-width:240px">' + mods + '</td>';
+      html += '<td class="col-mods">' + mods + '</td>';
       html += '<td class="nowrap">' + fmtDate(save.lastSeenAt) + '</td>';
       html += '<td><div class="actions">';
       html += '<a class="btn sm" href="/api/saves/' + encodeURIComponent(save.id) + '/download">下载</a>';
@@ -512,13 +514,13 @@ export const ADMIN_SCRIPT = String.raw`
 
   function renderAccounts(accounts) {
     var html = '<div class="card"><div class="card-head"><h3>账号</h3><div class="right"><span class="badge">' + accounts.length + ' 个账号</span><button class="btn sm" id="accounts-refresh">刷新</button></div></div>';
-    html += '<div style="overflow:auto"><table><thead><tr><th>账号</th><th>状态</th><th>设备</th><th>存档</th><th>创建 / 最近</th><th></th></tr></thead><tbody>';
+    html += '<div class="table-wrap"><table><thead><tr><th>账号</th><th>状态</th><th>设备</th><th>存档</th><th>创建 / 最近</th><th></th></tr></thead><tbody>';
     if (!accounts.length) html += '<tr><td colspan="6"><div class="empty">还没有账号</div></td></tr>';
     accounts.forEach(function (account) {
       var status = account.status === 'disabled' ? '<span class="badge err">已禁用</span>' : '<span class="badge ok">正常</span>';
       var devices = '';
       account.devices.forEach(function (device) {
-        devices += '<div class="item" style="padding:6px 8px;margin-bottom:4px"><div class="grow"><div class="title" style="font-size:11px">' + esc(device.label) + '</div><div class="sub mono">' + esc(device.id) + '<br>' + fmtDate(device.boundAt) + '</div></div>' +
+        devices += '<div class="item item--tight"><div class="grow"><div class="title title--sm">' + esc(device.label) + '</div><div class="sub mono">' + esc(device.id) + '<br>' + fmtDate(device.boundAt) + '</div></div>' +
           '<button class="btn sm ghost" data-unbind="' + esc(device.id) + '">解绑</button></div>';
       });
       if (!devices) devices = '<span class="dim">未绑定</span>';
@@ -527,7 +529,7 @@ export const ADMIN_SCRIPT = String.raw`
       html += '<tr data-account="' + esc(account.id) + '">';
       html += '<td><div><b>' + esc(account.name) + '</b> ' + (account.role === 'admin' ? '<span class="badge accent">admin</span>' : '') + accountFlags + '</div><div class="mono dim">' + esc(account.id) + '</div></td>';
       html += '<td>' + status + '</td>';
-      html += '<td style="min-width:220px">' + devices + '</td>';
+      html += '<td class="col-devices">' + devices + '</td>';
       html += '<td class="mono">' + (account.player ? (account.player.online ? '<span class="badge ok">在线</span> ' : '') + fmtSize(account.player.saveSize) : '<span class="dim">无</span>') + '</td>';
       html += '<td class="nowrap mono dim">' + fmtDate(account.createdAt) + '<br>' + fmtDate(account.lastSeenAt) + '</td>';
       html += '<td><div class="actions">';
@@ -672,10 +674,10 @@ export const ADMIN_SCRIPT = String.raw`
 
     html += '<div class="card"><div class="card-head"><h3>上传模组包</h3></div><div class="card-body">';
     html += '<p class="form-note">支持包含 pack.json 和/或 manifest.json 的 .zip；上传后先进入待审核区，确认信息无误再启用。</p>';
-    html += '<div class="save-bar" style="margin-top:12px"><input id="mods-upload" type="file" accept=".zip,application/zip" /><span class="spacer"></span><button class="btn primary" id="mods-upload-btn">上传</button></div>';
+    html += '<div class="save-bar save-bar--inline"><input id="mods-upload" type="file" accept=".zip,application/zip" /><span class="spacer"></span><button class="btn primary" id="mods-upload-btn">上传</button></div>';
     html += '</div></div>';
 
-    html += '<div class="card"><div class="card-head"><h3>待审核</h3><div class="right"><span class="badge">' + (mods.staged || []).length + ' 个</span></div></div><div style="overflow:auto"><table><thead><tr><th>模组</th><th>类型</th><th>哈希</th><th>文件</th><th>上传时间</th><th></th></tr></thead><tbody>';
+    html += '<div class="card"><div class="card-head"><h3>待审核</h3><div class="right"><span class="badge">' + (mods.staged || []).length + ' 个</span></div></div><div class="table-wrap"><table><thead><tr><th>模组</th><th>类型</th><th>哈希</th><th>文件</th><th>上传时间</th><th></th></tr></thead><tbody>';
     if (!(mods.staged || []).length) html += '<tr><td colspan="6"><div class="empty">没有待审核的上传</div></td></tr>';
     (mods.staged || []).forEach(function (item) {
       html += '<tr>';
@@ -689,7 +691,7 @@ export const ADMIN_SCRIPT = String.raw`
     });
     html += '</tbody></table></div></div>';
 
-    html += '<div class="card"><div class="card-head"><h3>内容包与插件</h3><div class="right"><span class="badge">' + mods.packs.length + ' 个内容包</span></div></div><div style="overflow:auto"><table><thead><tr><th>模组</th><th>类型</th><th>运行时状态</th><th>哈希 / 行为</th><th>内容包</th><th>插件</th><th>版本管理</th></tr></thead><tbody>';
+    html += '<div class="card"><div class="card-head"><h3>内容包与插件</h3><div class="right"><span class="badge">' + mods.packs.length + ' 个内容包</span></div></div><div class="table-wrap"><table><thead><tr><th>模组</th><th>类型</th><th>运行时状态</th><th>哈希 / 行为</th><th>内容包</th><th>插件</th><th>版本管理</th></tr></thead><tbody>';
     if (!mods.packs.length) html += '<tr><td colspan="7"><div class="empty">mods/ 目录为空</div></td></tr>';
     var knownPacks = {};
     mods.packs.forEach(function (pack) {
@@ -852,7 +854,7 @@ export const ADMIN_SCRIPT = String.raw`
   }
 
   function openModal(title, body, footer) {
-    $('modal-root').innerHTML = '<div class="modal-layer"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h3>' + esc(title) + '</h3><button class="x" data-close aria-label="关闭">×</button></div><div class="modal-body">' + body + '</div><div class="modal-foot">' + (footer || '<button class="btn" data-close>关闭</button>') + '</div></div></div>';
+    $('modal-root').innerHTML = '<div class="modal-layer"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h3>' + esc(title) + '</h3><button class="x" data-close aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="modal-body">' + body + '</div><div class="modal-foot">' + (footer || '<button class="btn" data-close>关闭</button>') + '</div></div></div>';
     $('modal-root').addEventListener('click', function (event) {
       if (event.target.closest('[data-close]') || (event.target.classList && event.target.classList.contains('modal-layer'))) closeModal();
     });
@@ -863,7 +865,7 @@ export const ADMIN_SCRIPT = String.raw`
 
   function confirmDialog(title, description, confirmText, action, danger) {
     openModal(title,
-      '<div style="color:var(--muted);line-height:1.65">' + esc(description) + '</div>' + (danger ? '<div class="warn-box danger-box">此操作会修改在线数据，请确认玩家已离线或接受被断开。</div>' : ''),
+      '<div class="dialog-text">' + esc(description) + '</div>' + (danger ? '<div class="warn-box danger-box">此操作会修改在线数据，请确认玩家已离线或接受被断开。</div>' : ''),
       '<button class="btn" data-close>取消</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" id="confirm-ok">' + esc(confirmText) + '</button>');
     $('confirm-ok').addEventListener('click', async function () {
       var button = $('confirm-ok');

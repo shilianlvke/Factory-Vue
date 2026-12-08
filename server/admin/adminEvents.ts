@@ -89,6 +89,12 @@ const HIGH_RISK_AUDIT_TYPES = [
   'admin.mod_rollback',
   'admin.mod_enable',
   'admin.mod_upload',
+  'admin.progression.catalog.publish',
+  'admin.progression.catalog.rollback',
+  'admin.progression.quest.purge',
+  'admin.progression.achievement.purge',
+  'admin.progression.baseline.restore',
+  'admin.progression.backup.restore',
   'admin.password_change'
 ] as const
 
@@ -109,5 +115,11 @@ export const HIGH_RISK_LABELS: Record<string, string> = {
   'admin.mod_rollback': '模组回滚',
   'admin.mod_enable': '启用模组',
   'admin.mod_upload': '上传模组',
+  'admin.progression.catalog.publish': '发布进度 Catalog',
+  'admin.progression.catalog.rollback': '回滚进度 Catalog',
+  'admin.progression.quest.purge': '物理清除任务',
+  'admin.progression.achievement.purge': '物理清除成就',
+  'admin.progression.baseline.restore': '恢复原版进度基线',
+  'admin.progression.backup.restore': '恢复进度备份',
   'admin.password_change': '修改后台密码'
 }

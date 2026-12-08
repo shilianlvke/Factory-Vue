@@ -1,4 +1,5 @@
 ﻿import type { PlanetFactory } from '@/types/factory'
+import type { AchievementStats } from '@/logic/progression/contracts'
 import { MATERIALS, MATERIAL_IDS } from '@/config/legacyGameConfig'
 import { recipeDiagnostics, type ProductionWindow } from './diagnostics'
 import type { Outpost } from './outposts'
@@ -8,27 +9,8 @@ import type { Outpost } from './outposts'
  * 累计统计存于 store 持久化，判定为纯函数，即时发放、周目不重置。
  */
 
-/** 累计统计 */
-export interface AchievementStats {
-  /** 建成过矿井 */
-  builtMine: boolean
-  /** 全部生产槽位连续无空转秒数 */
-  fullLoadSeconds: number
-  /** 经历过满足率 ≤ 20% 的欠压 */
-  undervoltSeen: boolean
-  /** 欠压后已恢复 */
-  powerOut: boolean
-  /** 通过精英波且防线未受损 */
-  zeroLoss: boolean
-  /** 建筑 ≤ 20 时发射火箭 */
-  minimalLaunch: boolean
-  /** 累计消耗锈群残骸（rustWreck） */
-  salvagedWreck: number
-  /** 累计击杀锈群 HP */
-  rustHpKilled: number
-  /** 破产起始世界时间（秒），0 = 未破产 */
-  bankruptAt: number
-}
+/** 累计成就统计定义在进度契约；这里保留 re-export 兼容旧调用方 */
+export type { AchievementStats }
 
 export function createAchievementStats(): AchievementStats {
   return {

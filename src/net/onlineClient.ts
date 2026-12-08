@@ -24,6 +24,7 @@ export interface OnlineClientOptions {
   deviceLabel?: string
   deviceSecret?: string
   onWelcome: (message: Extract<ServerMessage, { t: 'welcome' }>) => void
+  onProgressionCatalog?: (message: Extract<ServerMessage, { t: 'progression.catalog' }>) => void
   onPatch: (message: Extract<ServerMessage, { t: 'patch' }>) => void
   onSnapshot?: (message: Extract<ServerMessage, { t: 'snapshot' }>) => void
   onReject: (message: Extract<ServerMessage, { t: 'reject' }>) => void
@@ -127,6 +128,9 @@ export class OnlineClient {
           break
         case 'snapshot':
           this.options.onSnapshot?.(message)
+          break
+        case 'progression.catalog':
+          this.options.onProgressionCatalog?.(message)
           break
         case 'patch':
           this.options.onPatch(message)

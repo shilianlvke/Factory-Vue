@@ -1,5 +1,6 @@
 ﻿/** 后台管理页面脚本；由 adminUi.ts 组合。新模块见 adminScriptPlus.ts，在同一个 IIFE 内拼接。 */
 import { ADMIN_SCRIPT_PLUS } from './adminScriptPlus'
+import { ADMIN_PROGRESSION_SCRIPT } from './adminProgressionUi'
 
 export const ADMIN_SCRIPT = String.raw`
 (function () {
@@ -25,6 +26,15 @@ export const ADMIN_SCRIPT = String.raw`
     alertsActive: [],
     audit: [],
     auditFilter: { type: '', range: '24h', actor: '', q: '', risk: false },
+    progression: null,
+    progressionTab: 'quests',
+    progressionDraft: null,
+    progressionQuest: null,
+    progressionAchievement: null,
+    progressionQuery: '',
+    progressionSource: '',
+    progressionBackups: [],
+    progressionLbQuery: null,
     events: [],
     unread: 0,
     sseOk: false,
@@ -220,6 +230,8 @@ export const ADMIN_SCRIPT = String.raw`
         var saves = await api('/api/saves');
         state.saves = saves.saves || [];
         renderSaves(state.saves);
+      } else if (view === 'progression') {
+        await loadProgression();
       } else if (view === 'accounts') {
         var accounts = await api('/api/accounts');
         state.accounts = accounts.accounts || [];
@@ -866,6 +878,7 @@ export const ADMIN_SCRIPT = String.raw`
   }, 20000);
 
   ${ADMIN_SCRIPT_PLUS}
+  ${ADMIN_PROGRESSION_SCRIPT}
 
   initExtensions();
   boot();

@@ -864,6 +864,69 @@ ${tokensCss}
   html[data-density='cozy'] .meter { padding: 10px 12px 9px; }
   html[data-density='cozy'] .section-title { margin: 18px 0 10px; }
 
+  /* 进度与排行榜：沿用控制台卡片/表格令牌，只补双栏、抽屉文本域与分页 */
+  .prog-shell .card-head { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .prog-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+  .prog-meta { font-size: var(--fs-11); margin-top: 4px; }
+  .prog-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .prog-toolbar input, .prog-toolbar select { width: auto; min-width: 120px; }
+  .prog-toolbar input[type='search'] { flex: 1 1 220px; }
+  .prog-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+  .prog-section-title { margin: 18px 0 8px; color: var(--text-2); font-size: var(--fs-11); letter-spacing: .04em; }
+  .prog-textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    background: var(--surface-2);
+    color: var(--text-1);
+    font: inherit;
+    line-height: 1.5;
+    resize: vertical;
+    outline: none;
+  }
+  .prog-textarea:focus { border-color: var(--focus); }
+  .prog-pre {
+    max-height: 260px;
+    overflow: auto;
+    margin: 0;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-size: var(--fs-11);
+    white-space: pre-wrap;
+  }
+  .prog-detail-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .prog-detail-grid h4 { margin: 0 0 6px; font-size: var(--fs-12); color: var(--text-2); }
+  .prog-baseline { margin-bottom: 12px; }
+  .prog-baseline-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .prog-pager { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 12px; }
+  .prog-list { margin: 0; padding-left: 18px; line-height: 1.8; }
+  .prog-rule { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-size: var(--fs-10);
+    white-space: nowrap;
+  }
+  .pill.ok { border-color: color-mix(in srgb, var(--success) 50%, transparent); color: var(--success); }
+  .pill.warn { border-color: color-mix(in srgb, var(--warn) 50%, transparent); color: var(--warn); }
+  .pill.danger { border-color: color-mix(in srgb, var(--danger) 50%, transparent); color: var(--danger); }
+  .pill.accent { border-color: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--accent); }
+
+  @media (max-width: 640px) {
+    .prog-detail-grid { grid-template-columns: minmax(0, 1fr); }
+    .prog-tabs { margin-left: 0; }
+  }
+
   /* ============================================================
    * 八、响应式（11.1 三档：1100 / 640 / 380）
    * ============================================================ */

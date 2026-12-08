@@ -23,7 +23,7 @@ import { markFactoryRaw } from '@/services/factoryState'
 import { gameSessionActive, gameSessionMode } from '@/core/gameSession'
 import { describeNetError } from '@/net/messages'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
-import { ACHIEVEMENT_MAP } from '@/config/legacyGameConfig'
+import { activeAchievementMap } from '@/logic/progression/runtime'
 import * as gameLogic from '@/logic/gameLogic'
 import * as planetLogic from '@/logic/planetLogic'
 
@@ -391,7 +391,7 @@ export function useGameRuntime(): void {
       if (!gameSessionActive.value) return
       if (next <= previous) return
       for (const id of factoryStore.achievements.slice(previous)) {
-        const achievement = ACHIEVEMENT_MAP[id]
+        const achievement = activeAchievementMap().get(id)
         if (!achievement) continue
         toast.success(`成就达成：${achievement.name}`, { description: '奖励已发放' })
         feed.addEvent({

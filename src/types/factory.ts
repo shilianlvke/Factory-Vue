@@ -480,12 +480,24 @@ export interface FactoryAccount {
   cycle: CycleState
   /** 已领取任务奖励的任务 id */
   campaignClaimed: string[]
-  /** 已达成但尚未领取的任务 id（防止产能回落导致任务退回未完成） */
+  /** 已达成但尚未领取的任务 id；同一时刻最多保留当前锚点一条 */
   campaignReady: string[]
+  /** 当前任务锚点；由 normalizeCampaignAnchorAccount 维护，不能靠数组顺序隐式推导 */
+  campaignAnchorId?: string
+  /** 锚点保存时的章节；任务被删除/重排时用于找后继 */
+  campaignAnchorChapter?: number
+  /** 锚点保存时的章节内顺序；与 campaignAnchorChapter 一起使用 */
+  campaignAnchorOrder?: number
+  /** 已越过但未领取的任务；当前任务被删除或前置插入时写入 */
+  campaignSkipped?: string[]
+  /** 当前 ready 任务的名称/目标/奖励定义哈希；定义被重写时用于清 ready */
+  campaignReadyHash?: Record<string, string>
   /** 最近一次 tick 的配方实际产能（服务端同步给 UI 用于诊断） */
   productionRates?: Record<string, number>
   /** 最近一次 tick 的材料实际产能（流体任务按材料判断产能） */
   productionMaterialRates?: Record<string, number>
+  /** 新进度状态（嵌套权威；迁移期与下方扁平字段双写） */
+  progression?: import('@/logic/progression/contracts').ProgressionState
   /** 暗物质（账户字段，跨周目保留） */
   darkMatter: number
   /** 已解锁成就 id */
@@ -568,6 +580,8 @@ export interface CampaignQuest {
   /** 如 '1-1' */
   id: string
   chapter: number
+  /** 章节内稳定顺序；旧配置由 id 的数字后缀推导，后台新增任务必须显式给出 */
+  order?: number
   name: string
   main: CampaignGoal
   sub: CampaignGoal[]

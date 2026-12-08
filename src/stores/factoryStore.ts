@@ -235,7 +235,11 @@ export const useFactoryStore = defineStore('factory', {
         productionWindow: productionWindowOf(rawAccount),
         productionRates: account.productionRates,
         productionMaterialRates: account.productionMaterialRates,
-        readyQuests: new Set(account.campaignReady ?? [])
+        readyQuests: new Set(account.campaignReady ?? []),
+        anchorQuestId: rawAccount.campaignAnchorId,
+        anchorChapter: rawAccount.campaignAnchorChapter,
+        anchorOrder: rawAccount.campaignAnchorOrder,
+        skippedQuests: new Set(rawAccount.campaignSkipped ?? [])
       }
     }
   },

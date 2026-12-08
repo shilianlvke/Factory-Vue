@@ -10,6 +10,8 @@ import type { VisibilityMode, WorldSnapshot } from '@/core/protocol'
 import type { Player } from '@/types/game'
 import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
 import { tickFactoryAccountAsync } from '@/logic/factory/account'
+import { factoryScoreOf } from '@/logic/factory/leaderboard'
+import { allPlayers } from '@/core/world'
 import type { Account, ServerState } from './state'
 import type { AccountService } from './accounts'
 import type { AccountSummary } from '@/core/protocol'
@@ -182,12 +184,14 @@ export class JoinService {
     }
 
     player.lastSeenAt = Date.now()
+    const factoryScores = Object.fromEntries(allPlayers(world).map(item => [item.id, factoryScoreOf(item.factory)]))
     const snapshot = buildSnapshot(world, player, {
       tick: this.host.tick(),
       now: Date.now(),
       visibility: this.host.visibility(),
       // 尚未写入 sessions，所以要把自己显式算进去
-      onlinePlayerIds: [...sessions.keys(), player.id]
+      onlinePlayerIds: [...sessions.keys(), player.id],
+      factoryScores
     })
     seedPatchState(session.patchState, snapshot)
 

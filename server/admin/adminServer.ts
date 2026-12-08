@@ -56,6 +56,7 @@ import {
 } from './adminDiagnostics'
 import type { AdminDomainService } from './adminDomain'
 import { AdminEventBus, HIGH_RISK_LABELS, isHighRiskAuditType, MAX_EVENT_SUBSCRIBERS } from './adminEvents'
+import { handleProgressionRoute } from './adminProgressionRoutes'
 import { ADMIN_HTML } from './adminUi'
 
 export interface AdminContext {
@@ -69,6 +70,9 @@ export interface AdminContext {
   content: () => ContentHandshake
   plugins: () => PluginDiagnostic[] | null
   pluginSimHash: () => string | null
+  /** 进度后台服务；未装配时进度路由返回 503 */
+  progression?: import('../progression/adminService').ProgressionAdminService
+  leaderboard?: import('../progression/leaderboardService').LeaderboardService
 }
 
 export interface AdminServerOptions {
@@ -464,6 +468,19 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     if (mutating && !auth.csrfMatches(session, String(req.headers['x-admin-csrf'] ?? ''))) {
       json(res, 403, { ok: false, error: 'invalid_csrf' })
       return
+    }
+
+    if (pathname.startsWith('/api/progression') || pathname === '/api/leaderboard' || pathname.startsWith('/api/leaderboard/')) {
+      if (!context.progression || !context.leaderboard) {
+        json(res, 503, { ok: false, error: 'progression_service_unavailable' })
+        return
+      }
+      const handled = await handleProgressionRoute(req, res, url, method, {
+        progression: context.progression,
+        leaderboard: context.leaderboard,
+        audit: (type, detail) => auditWithEvent({ type, detail })
+      })
+      if (handled) return
     }
 
     // ------------------------------ 态势感知 ------------------------------

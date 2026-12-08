@@ -11,6 +11,9 @@
 | 快捷键设置 | src/components/factory/FactoryShortcutSettings.vue | useFactoryShortcuts.ts 定义默认按键，useShortcutPace.ts 控制重复操作 |
 | 核心配方与模组内容 | src/config/factory/recipes.ts | src/content/packs/core/recipes.json 与 mods/ 下的内容包 |
 | 科技与引导 | src/views/FactoryTechView.vue | src/components/guide/GuideOverlay.vue 处理引导交互 |
+| 任务 / 成就 | src/components/factory/FactoryCampaign.vue、FactoryAchievements.vue | src/logic/progression/runtime.ts 提供运行时 Catalog；src/logic/factory/campaignProgress.ts 维护锚点与顺序锁 |
+| 排行榜 | src/components/factory/FactoryLeaderboard.vue | src/logic/factory/leaderboard.ts 算分；联机服由 server/progression/leaderboardService.ts 缓存、分页与 CSV 导出 |
+| 后台进度运维 | server/admin/adminProgressionUi.ts | server/admin/adminProgressionRoutes.ts、server/progression/adminService.ts、catalogStore.ts |
 | 联机与账号 | server/app.ts、server/room.ts | doc/ACCOUNT_ADMIN.md 与 doc/MULTIPLAYER.md |
 
 ## 快捷键和图鉴

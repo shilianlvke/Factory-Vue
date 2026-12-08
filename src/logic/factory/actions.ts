@@ -60,8 +60,11 @@ import {
 } from './market'
 import { createBattle, maxWave, stepBattle, waveHp } from './waves'
 import { nextCycle, resetFactory, resetMarket } from './cycle'
-import { QUEST_MAP } from '@/config/legacyGameConfig'
-import { applyReward, isQuestComplete } from './campaign'
+import { activeCampaignQuestMap } from '@/logic/progression/runtime'
+import { progressionBus } from '@/logic/progression/bus'
+import { normalizeProgression } from '@/logic/progression/state'
+import { applyReward, questStatus } from './campaign'
+import { normalizeCampaignAnchorAccount } from './campaignProgress'
 import {
   blueprintPrice,
   BLUEPRINT_TOTAL,
@@ -535,19 +538,30 @@ export const campaignContextOf = (account: FactoryAccount): CampaignContext => (
   productionWindow: productionWindowOf(account),
   productionRates: account.productionRates,
   productionMaterialRates: account.productionMaterialRates,
-  readyQuests: new Set(account.campaignReady)
+  readyQuests: new Set(account.campaignReady),
+  anchorQuestId: account.campaignAnchorId,
+  anchorChapter: account.campaignAnchorChapter,
+  anchorOrder: account.campaignAnchorOrder,
+  skippedQuests: new Set(account.campaignSkipped ?? [])
 })
 
 export const claimQuestRewardAccount = (account: FactoryAccount, questId: string): boolean => {
-  const quest = QUEST_MAP[questId]
+  normalizeCampaignAnchorAccount(account)
+  const quest = activeCampaignQuestMap().get(questId)
   if (!quest || account.campaignClaimed.includes(questId)) return false
+  // 只允许领取当前锚点，且必须已达成；未来任务即使 complete 也不能领
+  if (account.campaignAnchorId !== questId) return false
   const ctx = campaignContextOf(account)
-  if (!account.campaignReady.includes(questId) && !isQuestComplete(quest, ctx)) return false
+  if (questStatus(quest, ctx, new Set(account.campaignClaimed)) !== 'ready') return false
   const rewardAccount = { ships: account.ships, darkMatter: account.darkMatter }
   applyReward(quest.reward, account.factory, rewardAccount)
   account.ships = rewardAccount.ships
   account.darkMatter = rewardAccount.darkMatter
   account.campaignClaimed.push(questId)
+  account.campaignReady = account.campaignReady.filter(id => id !== questId)
+  if (account.campaignReadyHash) delete account.campaignReadyHash[questId]
+  normalizeCampaignAnchorAccount(account)
+  normalizeProgression(account)
   return true
 }
 
@@ -625,6 +639,12 @@ export const launchRocketAccount = (
     factory.buildings.some(b => b.id === selection.buildingInstanceId) &&
     (factory.payloads.industrialSeed ?? 0) >= 1
   const carryCargoPod = (factory.payloads.cargoPod ?? 0) >= 1
+  progressionBus.emit({
+    type: 'factory.launch',
+    account,
+    launches: account.cycle.launchCount + 1,
+    buildings: factory.buildings.length
+  })
   resetMarket(account.market, factory)
   const next = nextCycle(account.cycle.cycle)
   account.factory = resetFactory(factory, account.preset, next, carryCargoPod, {
@@ -634,6 +654,14 @@ export const launchRocketAccount = (
   account.outposts = []
   account.wave = { clearCounts: {}, cooldownUntil: {}, dailyKey: '', battle: null, lastResult: null }
   account.campaignClaimed = []
+  account.campaignReady = []
+  account.campaignReadyHash = {}
+  account.campaignSkipped = []
+  account.campaignAnchorId = undefined
+  account.campaignAnchorChapter = undefined
+  account.campaignAnchorOrder = undefined
+  normalizeCampaignAnchorAccount(account)
+  normalizeProgression(account)
   account.freeFleetEvents = []
   account.eventCooldownUntil = 0
   for (const id of FACTION_OTHERS) account.factionRep[id] = halfRep(account.factionRep[id] ?? 0)

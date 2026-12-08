@@ -54,6 +54,10 @@ import { startAdminServer } from './admin/adminServer'
 import type { RunningAdminServer } from './admin/adminServer'
 import { AdminDomainService } from './admin/adminDomain'
 import { ADMIN_PASSWORD_MIN_LENGTH, hasStoredAdminCredential } from './admin/adminAuth'
+import { CatalogStore } from './progression/catalogStore'
+import { ProgressionAdminService } from './progression/adminService'
+import { LeaderboardService } from './progression/leaderboardService'
+import { setActiveProgressionCatalog } from '@/logic/progression/runtime'
 import { logEvent, metrics } from './observability'
 
 const env = process.env
@@ -239,6 +243,11 @@ const lanAddress = (): string => {
 const port = num(env.PORT, 25122)
 const visibility = config.get().visibility
 
+// 进度 Catalog 必须在接受连接前装配：服务端判定与下发的定义保持一致
+const progressionStore = new CatalogStore({ dataDir, logger: message => console.warn(message) })
+await progressionStore.init()
+setActiveProgressionCatalog(progressionStore.publishedCatalog)
+
 const running = await startServer({
   port,
   host: env.HOST ?? '0.0.0.0',
@@ -282,6 +291,20 @@ if (env.ADMIN_ENABLED !== '0') {
     console.error('[admin] 请显式设置强密码，或改用 ADMIN_HOST=127.0.0.1 并通过 SSH 隧道 / 受信任反向代理访问。')
   } else {
     try {
+      const adminDomain = new AdminDomainService(running.room, running.room.accounts, running.room.state)
+      const leaderboard = new LeaderboardService({ domain: adminDomain })
+      const progression = new ProgressionAdminService({
+        store: progressionStore,
+        domain: adminDomain,
+        onPublish: catalog => {
+          setActiveProgressionCatalog(catalog)
+          running.broadcastProgression()
+        },
+        onRollback: catalog => {
+          setActiveProgressionCatalog(catalog)
+          running.broadcastProgression()
+        }
+      })
       admin = await startAdminServer({
         port: adminPort,
         host: adminHost,
@@ -294,7 +317,9 @@ if (env.ADMIN_ENABLED !== '0') {
           serverPort: running.port,
           startedAt: Date.now(),
           contentDir: modsDir,
-          domain: new AdminDomainService(running.room, running.room.accounts, running.room.state),
+          domain: adminDomain,
+          progression,
+          leaderboard,
           config: running.config,
           content: () => contentMetaOf(gameContext.content),
           plugins: () => gameContext.plugins?.diagnostics() ?? [],

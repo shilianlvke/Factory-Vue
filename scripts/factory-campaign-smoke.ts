@@ -4,6 +4,8 @@
  */
 import assert from 'node:assert/strict'
 import { CAMPAIGN_CHAPTERS, CAMPAIGN_QUESTS, QUEST_MAP } from '@/config/factory/campaign'
+import { createFactoryAccount } from '@/logic/factory/account'
+import { claimQuestRewardAccount, launchRocketAccount } from '@/logic/factory/actions'
 import { createFactoryState, grantBuilding, isRecipeUnlocked } from '@/logic/factory/engine'
 import { ProductionWindow } from '@/logic/factory/diagnostics'
 import {
@@ -17,6 +19,8 @@ import {
   type CampaignAccount,
   type CampaignContext
 } from '@/logic/factory/campaign'
+import { normalizeCampaignAnchorAccount, resolveCampaignAnchor } from '@/logic/factory/campaignProgress'
+import type { CampaignQuest } from '@/types/factory'
 
 const emptyCtx = (factory = createFactoryState('standard')): CampaignContext => ({
   factory,
@@ -37,6 +41,7 @@ assert.deepEqual(
 )
 const ids = new Set(CAMPAIGN_QUESTS.map(q => q.id))
 assert.equal(ids.size, 132, '任务 id 应唯一')
+assert.equal(QUEST_MAP['1-2']!.reward.materials?.ironPlate, 200, '奖励放大应只发生一次，且不修改原始定义')
 
 // ---------- 目标判定 ----------
 {
@@ -128,8 +133,9 @@ assert.equal(ids.size, 132, '任务 id 应唯一')
     ...emptyCtx(factory),
     readyQuests: new Set(CAMPAIGN_QUESTS.filter(quest => quest.chapter === 1).map(quest => quest.id))
   }
-  assert.equal(questStatus(QUEST_MAP['1-2']!, ctx, new Set()), 'ready', '已锁存的完成态不应被实时产能回退')
-  assert.ok(isChapterUnlocked(2, ctx), '锁存的完成态应继续解锁下一章')
+  assert.equal(questStatus(QUEST_MAP['1-1']!, ctx, new Set()), 'ready', '已锁存的完成态不应被实时产能回退')
+  assert.equal(questStatus(QUEST_MAP['1-2']!, ctx, new Set()), 'locked', '当前任务未领取时，后续任务不能提前解锁')
+  assert.ok(!isChapterUnlocked(2, ctx), '当前任务仍 ready 时第 2 章不应解锁')
 }
 
 // ---------- 状态机与章节解锁 ----------
@@ -144,8 +150,11 @@ assert.equal(ids.size, 132, '任务 id 应唯一')
   factory.stock.ironOre = 60
   assert.ok(isQuestComplete(QUEST_MAP['1-1']!, ctx), '1-1 目标达成')
   assert.equal(questStatus(QUEST_MAP['1-1']!, ctx, new Set()), 'ready', '1-1 达成可领取')
-  assert.equal(questStatus(QUEST_MAP['1-2']!, ctx, new Set()), 'active', '1-2 解锁为进行中')
-  assert.ok(!isChapterUnlocked(2, ctx), '第 1 章未完第 2 章锁')
+  assert.equal(questStatus(QUEST_MAP['1-2']!, ctx, new Set()), 'locked', '1-1 未领取时 1-2 仍锁定')
+  assert.ok(!isChapterUnlocked(2, ctx), '第 1 章未领取完第 2 章锁')
+  // 领取 1-1 后，1-2 才成为当前任务
+  assert.equal(questStatus(QUEST_MAP['1-2']!, ctx, new Set(['1-1'])), 'active', '领取 1-1 后 1-2 才进行中')
+  assert.equal(questStatus(QUEST_MAP['1-3']!, ctx, new Set(['1-1'])), 'locked', '1-3 仍应锁定')
 }
 
 // ---------- 奖励发放 ----------
@@ -185,4 +194,91 @@ assert.equal(ids.size, 132, '任务 id 应唯一')
   assert.equal(account.ships['大型货船'], 2, '舰船奖励')
 }
 
-console.log('战役冒烟通过：132 条任务表、目标判定、状态机、奖励发放')
+// ---------- 锚点与顺序锁：当前任务删除/前置插入/重写/后续提前达标 ----------
+{
+  const quest = (id: string, chapter: number, order: number): CampaignQuest => ({
+    id,
+    chapter,
+    order,
+    name: id,
+    main: { type: 'material', target: 'ironOre', amount: 1 },
+    sub: [],
+    reward: {}
+  })
+
+  const base = [quest('1-1', 1, 1), quest('1-2', 1, 2), quest('1-3', 1, 3), quest('1-4', 1, 4)]
+
+  // 老存档没有锚点：按 claimed 推导第一个未领取，不回第一个
+  const legacy = resolveCampaignAnchor({ claimed: ['1-1'] }, base)
+  assert.equal(legacy.anchor?.id, '1-2', '老存档应按 claimed 推导到 1-2')
+
+  // 当前任务之前插入新任务：新任务 skipped，锚点不变
+  const insertedBefore = [quest('1-1', 1, 1), quest('1-2', 1, 2), quest('1-2b', 1, 2.5), quest('1-3', 1, 3)]
+  const before = resolveCampaignAnchor(
+    { claimed: ['1-1', '1-2'], anchorId: '1-3', anchorChapter: 1, anchorOrder: 3 },
+    insertedBefore
+  )
+  assert.equal(before.anchor?.id, '1-3', '前置插入不能把锚点顶回新任务')
+  assert.ok(before.skipped.includes('1-2b'), '前置插入的新任务应标记 skipped')
+
+  // 当前任务被删除：按保存的 chapter/order 找后继，不回第一个
+  const deleted = resolveCampaignAnchor(
+    { claimed: ['1-1', '1-2'], anchorId: '1-3', anchorChapter: 1, anchorOrder: 3 },
+    [quest('1-1', 1, 1), quest('1-2', 1, 2), quest('1-4', 1, 4)]
+  )
+  assert.equal(deleted.anchor?.id, '1-4', '当前任务删除后应找到 1-4，而不是回到 1-1')
+  assert.ok(deleted.skipped.includes('1-3'), '被删除的当前任务应进入 skipped')
+
+  // 当前任务之后新增任务：领取当前任务后才成为后继
+  const insertedAfter = [...base, quest('1-3b', 1, 3.5)]
+  assert.equal(
+    resolveCampaignAnchor({ claimed: ['1-1', '1-2'], anchorId: '1-3', anchorChapter: 1, anchorOrder: 3 }, insertedAfter)
+      .anchor?.id,
+    '1-3',
+    '当前任务之后的新任务不能立即成为当前任务'
+  )
+  assert.equal(
+    resolveCampaignAnchor(
+      { claimed: ['1-1', '1-2', '1-3'], anchorId: '1-3', anchorChapter: 1, anchorOrder: 3 },
+      insertedAfter
+    ).anchor?.id,
+    '1-3b',
+    '领取当前任务后应推进到其后继 1-3b'
+  )
+
+  // 当前任务被重写：同 id 保留锚点，readyHash 变化时只清 ready
+  const account = createFactoryAccount()
+  account.campaignAnchorId = '1-1'
+  account.campaignAnchorChapter = 1
+  account.campaignAnchorOrder = 1
+  account.campaignReady = ['1-1']
+  account.campaignReadyHash = { '1-1': 'old-definition' }
+  normalizeCampaignAnchorAccount(account)
+  assert.equal(account.campaignAnchorId, '1-1', '重写后锚点 id 不变')
+  assert.deepEqual(account.campaignReady, [], 'readyHash 变化应清掉旧 ready')
+
+  // 领取只能作用于当前锚点，未来任务即使残留在 ready 也不能领
+  const claimAccount = createFactoryAccount()
+  claimAccount.campaignAnchorId = '1-1'
+  claimAccount.campaignAnchorChapter = 1
+  claimAccount.campaignAnchorOrder = 1
+  claimAccount.campaignReady = ['1-2']
+  assert.equal(claimQuestRewardAccount(claimAccount, '1-2'), false, '未来任务不能提前领取')
+  normalizeCampaignAnchorAccount(claimAccount)
+  assert.deepEqual(claimAccount.campaignReady, [], '非锚点的 ready 应在归一化时清掉')
+
+  // 发射周目切换：ready/anchor/skipped 必须一起清掉
+  const launchAccount = createFactoryAccount()
+  launchAccount.factory.rockets = 1
+  launchAccount.factory.payloads.seedPod = 1
+  launchAccount.campaignReady = ['1-1']
+  launchAccount.campaignSkipped = ['1-2']
+  launchAccount.campaignAnchorId = '1-3'
+  const launch = launchRocketAccount(launchAccount, {})
+  assert.ok(launch.ok, '有火箭和种子舱时应能发射')
+  assert.deepEqual(launchAccount.campaignReady, [], '发射后不能保留上一周目 ready')
+  assert.deepEqual(launchAccount.campaignSkipped, [], '发射后不能保留上一周目 skipped')
+  assert.equal(launchAccount.campaignAnchorId, '1-1', '新周目应重新锚定到第一个任务')
+}
+
+console.log('战役冒烟通过：132 条任务表、目标判定、状态机、锚点顺序锁、奖励发放')

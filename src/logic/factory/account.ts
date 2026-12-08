@@ -13,10 +13,14 @@ import { tickOutpostCapped } from './outposts'
 import { createMarketState, expireOrders, matchMarket, type MarketState } from './market'
 import { MARKET_MATCH_INTERVAL } from '@/config/legacyGameConfig'
 import { createCycleState } from './cycle'
-import { createAchievementStats, evaluateAchievements, totalMaterials, type AchievementStats } from './achievements'
+import { createAchievementStats, evaluateAchievements, hasAllMaterials, totalMaterials, type AchievementStats } from './achievements'
 import { applyReward, isQuestComplete, type CampaignContext } from './campaign'
-import { CAMPAIGN_QUESTS } from '@/config/legacyGameConfig'
-import { ACHIEVEMENT_MAP } from '@/config/legacyGameConfig'
+import { campaignQuestHash, normalizeCampaignAnchorAccount } from './campaignProgress'
+import { activeAchievements, activeCampaignQuests } from '@/logic/progression/runtime'
+import { normalizeProgression, progressionOf } from '@/logic/progression/state'
+import { evaluateCatalogAchievements } from '@/logic/progression/rules/achievements'
+import { progressionBus } from '@/logic/progression/bus'
+import { progressionService } from '@/logic/progression/service'
 import { SOLAR_SATELLITE_MAX_COUNT, WAVE_COOLDOWN_MINUTES } from '@/config/legacyGameConfig'
 import { addRep, REP_BONUS_DIVISOR, type FactionId, type FreeFleetEvent } from './factions'
 import { darkMatterRatePerHour, solarSatellitePower } from './ships'
@@ -25,6 +29,8 @@ import type { MaterialId } from '@/types/factory'
 import { resolvePlugins } from '@/core/context'
 import type { PluginSupervisor } from '@/plugins/supervisor'
 
+progressionService.start()
+
 /**
  * 工厂账户的创建、补全与每秒推进。
  *
@@ -32,29 +38,37 @@ import type { PluginSupervisor } from '@/plugins/supervisor'
  * 与服务端房间复用。`Player.factory` 是唯一权威状态。
  */
 
-export const createFactoryAccount = (preset: FactoryAccount['preset'] = 'standard'): FactoryAccount => ({
-  factory: createFactoryState(preset),
-  preset,
-  lastTickAt: 0,
-  running: true,
-  wave: { clearCounts: {}, cooldownUntil: {}, dailyKey: '', battle: null, lastResult: null },
-  ships: {},
-  outposts: [],
-  market: createMarketState(0),
-  cycle: createCycleState(),
-  campaignClaimed: [],
-  campaignReady: [],
-  productionRates: {},
-  productionMaterialRates: {},
-  darkMatter: 0,
-  achievements: [],
-  achStats: createAchievementStats(),
-  factionRep: {},
-  blueprintsPurchased: 0,
-  freeFleetEvents: [],
-  eventCooldownUntil: 0,
-  lastActiveAt: 0
-})
+export const createFactoryAccount = (preset: FactoryAccount['preset'] = 'standard'): FactoryAccount => {
+  const first = activeCampaignQuests()[0]
+  return {
+    factory: createFactoryState(preset),
+    preset,
+    lastTickAt: 0,
+    running: true,
+    wave: { clearCounts: {}, cooldownUntil: {}, dailyKey: '', battle: null, lastResult: null },
+    ships: {},
+    outposts: [],
+    market: createMarketState(0),
+    cycle: createCycleState(),
+    campaignClaimed: [],
+    campaignReady: [],
+    campaignAnchorId: first?.id,
+    campaignAnchorChapter: first?.chapter,
+    campaignAnchorOrder: first?.order,
+    campaignSkipped: [],
+    campaignReadyHash: {},
+    productionRates: {},
+    productionMaterialRates: {},
+    darkMatter: 0,
+    achievements: [],
+    achStats: createAchievementStats(),
+    factionRep: {},
+    blueprintsPurchased: 0,
+    freeFleetEvents: [],
+    eventCooldownUntil: 0,
+    lastActiveAt: 0
+  }
+}
 
 /** 补全旧对象缺失字段（对新存档是幂等的） */
 export const normalizeFactoryAccount = (account: FactoryAccount): FactoryAccount => {
@@ -78,13 +92,24 @@ export const normalizeFactoryAccount = (account: FactoryAccount): FactoryAccount
   if (!account.cycle || typeof account.cycle.cycle !== 'number') account.cycle = createCycleState()
   if (!Array.isArray(account.campaignClaimed)) account.campaignClaimed = []
   if (!Array.isArray(account.campaignReady)) account.campaignReady = []
+  if (!Array.isArray(account.campaignSkipped)) account.campaignSkipped = []
+  if (!account.campaignReadyHash || typeof account.campaignReadyHash !== 'object') account.campaignReadyHash = {}
   if (!account.productionRates || typeof account.productionRates !== 'object') account.productionRates = {}
   if (!account.productionMaterialRates || typeof account.productionMaterialRates !== 'object')
     account.productionMaterialRates = {}
   if (typeof account.darkMatter !== 'number') account.darkMatter = 0
   if (!Array.isArray(account.achievements)) account.achievements = []
-  if (!account.achStats || typeof account.achStats.salvagedWreck !== 'number')
+  if (!account.achStats || typeof account.achStats !== 'object') {
     account.achStats = createAchievementStats()
+  } else {
+    // 逐字段补默认值：只缺一个统计字段时不能整体重置，否则会丢累计进度
+    const defaults = createAchievementStats()
+    for (const key of Object.keys(defaults) as (keyof AchievementStats)[]) {
+      if (typeof account.achStats[key] !== typeof defaults[key]) {
+        ;(account.achStats as unknown as Record<string, unknown>)[key] = defaults[key]
+      }
+    }
+  }
   if (!account.factionRep || typeof account.factionRep !== 'object') account.factionRep = {}
   if (typeof account.blueprintsPurchased !== 'number') account.blueprintsPurchased = 0
   if (!Array.isArray(account.freeFleetEvents)) account.freeFleetEvents = []
@@ -99,6 +124,9 @@ export const normalizeFactoryAccount = (account: FactoryAccount): FactoryAccount
   if (!account.ships || typeof account.ships !== 'object') account.ships = {}
   if ((account.ships['太阳能卫星'] ?? 0) > SOLAR_SATELLITE_MAX_COUNT)
     account.ships['太阳能卫星'] = SOLAR_SATELLITE_MAX_COUNT
+  normalizeCampaignAnchorAccount(account)
+  // 迁移期双写：扁平字段仍是 tick/命令的读写面，嵌套结构作为新 UI/后台的权威镜像
+  normalizeProgression(account)
   return account
 }
 
@@ -177,7 +205,7 @@ const trackAchievementsAccount = (account: FactoryAccount, report: TickReport, d
   }
 }
 
-/** 检查并即时发放成就奖励 */
+/** 检查并即时发放成就奖励；规则来自运行时 Catalog，内置旧判定只负责 calculator/bankrupt */
 const checkAchievementsAccount = (account: FactoryAccount): void => {
   const now = account.lastTickAt
   const nowMs = Date.now()
@@ -187,7 +215,7 @@ const checkAchievementsAccount = (account: FactoryAccount): void => {
     (lastCalculator === undefined || nowMs - lastCalculator >= CALCULATOR_INTERVAL_SECONDS * 1000)
   if (calculatorDue) calculatorCheckAt.set(account, nowMs)
 
-  const met = evaluateAchievements(
+  const legacyMet = evaluateAchievements(
     {
       factory: account.factory,
       outposts: account.outposts,
@@ -200,16 +228,46 @@ const checkAchievementsAccount = (account: FactoryAccount): void => {
     account.achStats,
     account.achievements
   )
+  const builtinMet = new Set<string>()
+  if (legacyMet.has('calculator')) builtinMet.add('calculator')
+  if (legacyMet.has('bankrupt')) builtinMet.add('bankrupt')
+
+  const state = progressionOf(account)
+  // 同步事实总线负责把 tick 快照收敛成计数器；此处只消费归一化后的事实。
+  progressionBus.emit({ type: 'factory.snapshot', account })
+  const counters = state.achievements.counters
+
+  const active = activeAchievements()
+  const met = evaluateCatalogAchievements(
+    active,
+    {
+      stats: account.achStats,
+      counters,
+      flags: state.achievements.flags,
+      launchCount: account.cycle.launchCount,
+      cycle: account.cycle.cycle,
+      outpostsActive: account.outposts.filter(outpost => outpost.mineSlots > 0).length,
+      materialKinds: hasAllMaterials(account.factory) ? 62 : 0,
+      builtinMet
+    },
+    account.achievements
+  )
+  const byId = new Map(active.map(achievement => [achievement.id, achievement]))
   for (const id of met) {
     if (account.achievements.includes(id)) continue
-    const def = ACHIEVEMENT_MAP[id]
+    const def = byId.get(id)
     if (!def) continue
     const rewardAccount = { ships: account.ships, darkMatter: account.darkMatter }
     applyReward(def.reward, account.factory, rewardAccount)
     account.ships = rewardAccount.ships
     account.darkMatter = rewardAccount.darkMatter
     account.achievements.push(id)
+    state.achievements.unlocked.push(id)
+    state.achievements.unlockedAt[id] = now
   }
+  state.achievements.unlocked = [...account.achievements]
+  state.revision += 1
+  account.progression = state
 }
 
 /**
@@ -239,18 +297,33 @@ export const settleWaveAccount = (account: FactoryAccount, autoFactor = 1): void
     account.wave.lastResult = { wave: n, won: false, drops: null }
     account.wave.cooldownUntil[n] = Date.now() + WAVE_COOLDOWN_MINUTES * 60 * 1000
   }
+  progressionBus.emit({ type: 'wave.settled', account, wave: n, won })
   account.wave.battle = null
 }
 
 /**
  * 推进工厂账户。固定步长（最多 60 秒），与离线快进共用。
  */
-/** 把当前已达成的任务锁存为 ready，避免产能回落导致完成态退回 */
+/** 把当前锚点任务锁存为 ready；绝不扫描后续任务，避免未来任务被提前完成 */
 export const syncCampaignReadyAccount = (account: FactoryAccount, force = false): void => {
   const now = account.lastTickAt
   const last = campaignCheckAt.get(account)
   if (!force && last !== undefined && now - last < CAMPAIGN_CHECK_INTERVAL_SECONDS) return
   campaignCheckAt.set(account, now)
+
+  normalizeCampaignAnchorAccount(account)
+  const anchor = account.campaignAnchorId
+    ? activeCampaignQuests().find(quest => quest.id === account.campaignAnchorId)
+    : undefined
+  if (!anchor || account.campaignClaimed.includes(anchor.id)) return
+
+  const hash = campaignQuestHash(anchor)
+  const previousHash = account.campaignReadyHash?.[anchor.id]
+  if (account.campaignReady.includes(anchor.id) && previousHash && previousHash !== hash) {
+    account.campaignReady = account.campaignReady.filter(id => id !== anchor.id)
+    delete account.campaignReadyHash?.[anchor.id]
+  }
+
   const ctx: CampaignContext = {
     factory: account.factory,
     clearCounts: account.wave.clearCounts,
@@ -262,13 +335,18 @@ export const syncCampaignReadyAccount = (account: FactoryAccount, force = false)
     productionWindow: productionWindowOf(account),
     productionRates: account.productionRates,
     productionMaterialRates: account.productionMaterialRates,
-    readyQuests: new Set(account.campaignReady)
+    readyQuests: new Set(account.campaignReady),
+    anchorQuestId: account.campaignAnchorId,
+    anchorChapter: account.campaignAnchorChapter,
+    anchorOrder: account.campaignAnchorOrder,
+    skippedQuests: new Set(account.campaignSkipped ?? [])
   }
-  for (const quest of CAMPAIGN_QUESTS) {
-    if (account.campaignClaimed.includes(quest.id)) continue
-    if (!account.campaignReady.includes(quest.id) && isQuestComplete(quest, ctx)) {
-      account.campaignReady.push(quest.id)
-    }
+
+  if (!account.campaignReady.includes(anchor.id) && isQuestComplete(anchor, ctx)) {
+    account.campaignReady.push(anchor.id)
+    account.campaignReadyHash = { ...(account.campaignReadyHash ?? {}), [anchor.id]: hash }
+  } else if (account.campaignReady.includes(anchor.id) && !previousHash) {
+    account.campaignReadyHash = { ...(account.campaignReadyHash ?? {}), [anchor.id]: hash }
   }
 }
 
@@ -339,6 +417,7 @@ export function* tickFactoryAccountSteps(
     left -= step
   }
   syncCampaignReadyAccount(account)
+  normalizeProgression(account)
 }
 
 /**

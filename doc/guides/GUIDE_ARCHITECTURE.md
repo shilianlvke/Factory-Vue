@@ -43,7 +43,7 @@
 | 目录 | 职责 | 关键文件 |
 | --- | --- | --- |
 | `src/core/` | 无头引擎：世界、tick、命令、协议、工厂增量、星门相位 | `world.ts`、`engine.ts`、`commands.ts`、`protocol.ts`、`factoryDelta.ts`、`gatePhase.ts` |
-| `src/logic/` | 纯游戏规则与数值计算，不依赖 UI | `logic/factory/*`、`galaxyGen.ts`、`gateCaptureLogic.ts`、`signalLogic.ts` |
+| `src/logic/` | 纯游戏规则与数值计算，不依赖 UI | `logic/factory/*`、`logic/progression/*`、`galaxyGen.ts`、`gateCaptureLogic.ts`、`signalLogic.ts` |
 | `src/content/` | 内容包编译与运行时 | `runtime.ts`、`schema.ts`、`loaderBrowser.ts`、`saveCompat.ts`、`packs/core/*` |
 | `src/plugins/` | WASM 插件监督器、注册表、信任与 Worker 沙箱 | `supervisor.ts`、`registry.ts`、`trust.ts`、`sandbox/*` |
 | `src/net/` | 联机客户端：连接、消息映射、快照 / 补丁应用 | `onlineClient.ts`、`messages.ts`、`apply.ts` |
@@ -51,8 +51,8 @@
 | `src/views/` | 路由页面 | `HomeView.vue`、`OverviewView.vue`、`BaseView.vue`、`GalaxyView.vue`、`SettingsView.vue` |
 | `src/components/` | 通用与业务组件 | `factory/`、`galaxy/`、`settings/`、`shell/`、`ui/` |
 | `src/services/` | 单机存档、WebDAV 等浏览器服务 | `gamePersistence.ts`、`saveStorage.ts`、`webdavService.ts` |
-| `server/` | HTTP 静态资源 + WebSocket 服务端 | `main.ts`、`app.ts`、`room.ts`、`accounts.ts`、`config.ts`、`state.ts`、`persist.ts`、`modCatalog.ts`、`admin/` |
-| `scripts/` | 内容校验、无头 / 服务端冒烟测试、构建配置 | `content-cli.ts`、`*-smoke.ts`、`vite.*.config.ts` |
+| `server/` | HTTP 静态资源 + WebSocket 服务端 + 后台 | `main.ts`、`app.ts`、`room.ts`、`accounts.ts`、`config.ts`、`state.ts`、`persist.ts`、`modCatalog.ts`、`progression/*`、`admin/` |
+| `scripts/` | 内容校验、无头 / 服务端冒烟测试、构建配置 | `content-cli.ts`、`*-smoke.ts`、`progression-*-smoke.ts`、`vite.*.config.ts` |
 | `plugins-src/` | Rust 插件源码（示例电弧熔炉） | `example-arc-furnace/` |
 | `mods/` | 数据型内容包与插件包 | `core` 由 `src/content/packs/core` 内置；`example*` 为示例 |
 

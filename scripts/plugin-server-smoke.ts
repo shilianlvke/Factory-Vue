@@ -100,6 +100,11 @@ const welcome = await nextMessage(good)
 if (welcome.t !== 'welcome') console.error('welcome failed', welcome)
 assert.equal(welcome.t, 'welcome')
 assert.equal((welcome as { plugins?: { simHash: string } }).plugins?.simHash, supervisor.simHash)
+const progression = (welcome as { progression?: { revision: string; catalog: { quests: unknown[]; achievements: unknown[] } } }).progression
+assert.ok(progression, 'welcome 应带进度 Catalog')
+assert.equal(progression.catalog.quests.length, 132)
+assert.equal(progression.catalog.achievements.length, 12)
+assert.match(progression.revision, /^[a-f0-9]{64}$/)
 good.close()
 
 await running.close()

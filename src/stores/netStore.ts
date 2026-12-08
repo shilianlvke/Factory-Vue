@@ -10,6 +10,7 @@
  */
 import { defineStore } from 'pinia'
 import { recordOnlinePower, resetOnlinePowerHistory } from '@/logic/factory/statsHistory'
+import { resetActiveProgressionCatalog, setActiveProgressionCatalog } from '@/logic/progression/runtime'
 import { APP_ID } from '@/config/brand'
 import { saveStorage } from '@/services/saveStorage'
 import { useGameStore } from './gameStore'
@@ -444,6 +445,9 @@ export const useNetStore = defineStore('net', {
           if (status === 'error' && detail) this.error = detail
         },
         onWelcome: message => this.handleWelcome(message),
+        onProgressionCatalog: message => {
+          setActiveProgressionCatalog(message.progression.catalog)
+        },
         onSnapshot: message => this.handleSnapshot(message),
         onPatch: message => this.handlePatch(message),
         onScan: message => this.handleScan(message),
@@ -487,6 +491,7 @@ export const useNetStore = defineStore('net', {
               }
             }
             leaveGameSession()
+            resetActiveProgressionCatalog()
             this.persist()
           }
         }
@@ -564,6 +569,7 @@ export const useNetStore = defineStore('net', {
       this.persist()
 
       // 退出登录后回到门禁状态：停掉本次游戏运行时，下次进入重新走入口
+      resetActiveProgressionCatalog()
       leaveGameSession()
 
       if (restoreLocal) {
@@ -706,6 +712,7 @@ export const useNetStore = defineStore('net', {
       this.deviceReplaced = null
       clearDeviceSecret(this.serverUrl.trim())
       this.persist()
+      resetActiveProgressionCatalog()
       leaveGameSession()
     },
 
@@ -745,6 +752,8 @@ export const useNetStore = defineStore('net', {
       // 账号是昵称/资料的权威来源；旧服务端没有 account 时退回快照里的玩家名
       this.account = message.account ?? null
       this.accountId = message.account?.id ?? message.playerId
+      if (message.progression) setActiveProgressionCatalog(message.progression.catalog)
+      else resetActiveProgressionCatalog()
       this.deviceReplaced = message.device?.replaced ?? null
       if (message.device?.secret) setDeviceSecret(this.serverUrl.trim(), message.device.secret)
       this.accountError = ''

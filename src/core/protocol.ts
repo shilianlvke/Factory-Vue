@@ -13,8 +13,8 @@ import type { Locale } from '@/locales'
 import type { EngineEvent, World } from './types'
 import type { GameCommand } from './commands'
 import { allPlayers, inCurrentCycle, positionKey } from './world'
-import { factoryScoreOf, type FactoryScore } from '@/logic/factory/leaderboard'
 import { diffFactory, applyFactoryDelta, type FactoryDelta } from './factoryDelta'
+import type { FactoryScore } from '@/logic/progression/contracts'
 
 /** 内容哈希算法；旧版本只有 64 位非密码学哈希，没有该字段 */
 export type HashAlgorithm = 'sha256'
@@ -38,7 +38,7 @@ export interface PluginHandshake {
  * 协议版本：客户端与服务端不一致时拒绝连接。
  * v8：内容/插件哈希升级为 SHA-256，握手携带 hashAlgorithm（v7 客户端必须升级）。
  */
-export const PROTOCOL_VERSION = 8
+export const PROTOCOL_VERSION = 9
 
 /**
  * 可见性模式
@@ -284,6 +284,14 @@ export interface WelcomeMessage {
   content?: ContentHandshake
   /** 服务端当前模拟插件清单 */
   plugins?: PluginHandshake
+  /** 服务端已发布的进度 Catalog；单机模式缺省时客户端使用内置 Catalog */
+  progression?: import('@/logic/progression/contracts').ProgressionCatalogSnapshot
+}
+
+/** 进度 Catalog 热更新（维护窗口发布后广播） */
+export interface ProgressionCatalogMessage {
+  t: 'progression.catalog'
+  progression: import('@/logic/progression/contracts').ProgressionCatalogSnapshot
 }
 
 /** 账号管理结果 */
@@ -351,6 +359,7 @@ export type ServerMessage =
   | PongMessage
   | ScanMessage
   | AccountResultMessage
+  | ProgressionCatalogMessage
   | ErrorMessage
 
 /* -------------------------------------------------------------------------- */
@@ -394,7 +403,11 @@ export const collectVisiblePlanets = (world: World, viewer: Player): Record<stri
 /** 公开玩家档案的头像上限：超过则省略，避免多人大头像把补丁撑过 WebSocket 上限 */
 export const PUBLIC_AVATAR_MAX_CHARS = 16_000
 
-export const collectPlayerProfiles = (world: World, onlineIds?: readonly string[]): PlayerPublicProfile[] => {
+export const collectPlayerProfiles = (
+  world: World,
+  onlineIds?: readonly string[],
+  factoryScores?: Record<string, FactoryScore>
+): PlayerPublicProfile[] => {
   const onlineSet = new Set(onlineIds ?? [])
   return allPlayers(world).map(player => {
     const avatar = player.profile?.avatarUrl
@@ -407,7 +420,7 @@ export const collectPlayerProfiles = (world: World, onlineIds?: readonly string[
       lastSeenAt: player.lastSeenAt,
       bio: player.profile?.bio,
       avatarUrl: avatar && avatar.length <= PUBLIC_AVATAR_MAX_CHARS ? avatar : undefined,
-      factory: player.factory ? factoryScoreOf(player.factory) : undefined
+      factory: factoryScores?.[player.id]
     }
   })
 }
@@ -441,6 +454,8 @@ export interface SnapshotOptions {
   now?: number
   /** 服务端当前在线玩家 ID；用于实时在线状态 */
   onlinePlayerIds?: readonly string[]
+  /** 服务端排行榜共享分数；缺省时公开档案不带 factory 分数 */
+  factoryScores?: Record<string, FactoryScore>
 }
 
 /** 构建全量快照 */
@@ -469,7 +484,7 @@ export const buildSnapshot = (world: World, viewer: Player, options: SnapshotOpt
       departAt: caravan.departAt,
       arriveAt: caravan.arriveAt
     })),
-    players: collectPlayerProfiles(world, options.onlinePlayerIds)
+    players: collectPlayerProfiles(world, options.onlinePlayerIds, options.factoryScores)
   }
 }
 
@@ -558,7 +573,7 @@ export const buildPatch = (
   if (removed.length > 0) patch.removedPlanets = removed
 
   // —— 玩家档案 ——
-  const profiles = options.shared?.profiles ?? collectPlayerProfiles(world, options.onlinePlayerIds)
+  const profiles = options.shared?.profiles ?? collectPlayerProfiles(world, options.onlinePlayerIds, options.factoryScores)
   const profilesJson = options.shared?.profilesJson ?? JSON.stringify(profiles)
   if (profilesJson !== state.players) {
     patch.players = profiles

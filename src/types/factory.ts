@@ -496,6 +496,8 @@ export interface FactoryAccount {
   productionRates?: Record<string, number>
   /** 最近一次 tick 的材料实际产能（流体任务按材料判断产能） */
   productionMaterialRates?: Record<string, number>
+  /** 新进度状态（嵌套权威；迁移期与下方扁平字段双写） */
+  progression?: import('@/logic/progression/contracts').ProgressionState
   /** 暗物质（账户字段，跨周目保留） */
   darkMatter: number
   /** 已解锁成就 id */

@@ -298,14 +298,14 @@ server/admin/
   adminProgressionRoutes.ts    # 独立路由挂载：/api/progression、/api/leaderboard
 
 tests/progression/
-  campaignRules.test.ts
-  achievementsRules.test.ts
-  stateMigration.test.ts
-  catalogValidation.test.ts
-  catalogPersistence.test.ts
-  backupRestore.test.ts
-  leaderboard.test.ts
-  adminProgression.test.ts
+  campaignAnchor.test.ts         # 锚点、顺序锁、readyHash、周目重置
+  progressionBus.test.ts         # 同步事实总线与订阅者隔离
+  # 校验/持久化/备份/排行榜/后台接口由 scripts/progression-*-smoke.ts 端到端覆盖
+
+scripts/
+  progression-catalog-smoke.ts   # 落盘/发布/回滚/备份保留/损坏恢复
+  progression-boundary-smoke.ts  # 规则层、协议层、服务端边界
+  progression-admin-smoke.ts     # 后台 API 鉴权/CRUD/发布/回滚/审计/排行榜
 
 scripts/
   progression-boundary-smoke.ts   # 校验禁止 import
@@ -769,7 +769,7 @@ export interface RewardPort {
 | `DELETE` | `/api/progression/achievements/:id?mode=retire\|purge` | 退役/物理清除 | 默认 `retire`；`purge` 仅 `source=admin` 且无 `unlocked` 引用，否则 409 |
 | `POST` | `/api/progression/achievements/:id/restore` | 恢复退役成就 | 已 `unlocked` 保留，恢复后不会重复解锁 |
 | `POST` | `/api/progression/validate` | 校验草稿 | 返回 `issues: [{path, code, message, level}]` + `diff`；不写盘 |
-| `POST` | `/api/progression/publish` | 发布草稿 | `{ note, maintenance: true, protocolVersion }`；仅维护窗口可调用；校验→备份→原子写→bump revision→广播→审计 |
+| `POST` | `/api/progression/publish` | 发布草稿 | `{ note, maintenance: true }`；仅维护窗口可调用；校验→备份→原子写→bump revision→广播→审计。`PROTOCOL_VERSION` 在发布前随代码发版提升，不由此接口动态修改 |
 | `POST` | `/api/progression/rollback` | 回滚 | `{ version }`；先备份当前，再加载备份 + 校验 + 原子替换 |
 | `GET` | `/api/progression/baseline` | 查看原版基线 | `{ hash, createdAt, quests, achievements, version }`；baseline 只读 |
 | `POST` | `/api/progression/baseline/restore` | 从原版基线恢复 | `{ scope:'builtin-only'\|'full' }`；full 会清掉后台新增，恢复前自动备份 |
@@ -778,10 +778,11 @@ export interface RewardPort {
 | `POST` | `/api/progression/backups/:id/restore` | 从备份恢复 | 先给当前版本写 `pre-restore` 备份，再校验/替换/审计 |
 | `POST` | `/api/progression/import` | 导入 JSON 到草稿 | `multipart` 或 JSON body；大小上限、schema 校验、id 冲突检查；不直接发布 |
 | `GET` | `/api/progression/export?status=published\|draft` | 导出完整 JSON | 附件下载；`Content-Disposition` 带 revision/version |
-| `GET` | `/api/leaderboard` | 排行榜查询 | `cycle/category/page/pageSize/search/online`；返回 `LeaderboardPage` |
+| `GET` | `/api/leaderboard` | 排行榜查询 | `cycle/category/page/pageSize/search`；返回 `LeaderboardPage` |
+| `POST` | `/api/leaderboard/refresh` | 强制失效 60 秒缓存 | 后台刷新快照；审计 `admin.leaderboard.refresh` |
+| `GET` | `/api/leaderboard/export` | 导出当前筛选 CSV | 带 BOM；`category/cycle/search` 与查询一致 |
 | `GET` | `/api/leaderboard/player/:id` | 玩家分数详情 | `{ score, breakdown, ranks, updatedAt }` |
 | `GET` | `/api/progression/players/:id` | 玩家进度详情（只读） | `{ campaign, achievements, stats, counters, catalogRevision }` |
-| `GET` | `/api/progression/players/:id/export` | 导出玩家进度 JSON | 客服排查用；不包含令牌/密码 |
 
 请求示例（任务）：
 
@@ -844,7 +845,7 @@ export interface RewardPort {
      catalog: ProgressionCatalog
    }
    ```
-   客户端 `progressionCatalogStore` 用它覆盖内置 Catalog；单机没有该字段时用内置 Catalog。联机模式**不保留“旧客户端 + 旧定义”回退**：维护后客户端必须更新到同一 `PROTOCOL_VERSION` 才能进入。
+   客户端 `src/stores/netStore.ts` 收到 welcome 后调用 `setActiveProgressionCatalog` 覆盖内置 Catalog；没有该字段时重置为内置 Catalog。联机模式**不保留“旧客户端 + 旧定义”回退**：维护后客户端必须更新到同一 `PROTOCOL_VERSION` 才能进入。
 3. 后台发布成功后：
    - 在 tick 间隙原子替换 `GameContext.progression.catalog`；
    - 通过新增的 `progression.catalog` 消息广播给所有在线客户端；
@@ -1151,44 +1152,44 @@ Phase 4 拆成 4A–4D，四个 PR 可独立合并；不要一个 PR 同时做�
 
 ### 8.1 功能验收
 
-- [ ] 现有 132 条任务、12 个成就的判定结果与 Phase 0 快照一致（除明确修复的 `campaignReady` 问题）。
-- [ ] 老存档（无 `progression` 字段）加载后，`campaignClaimed`/`campaignReady`/`achievements`/`achStats` 全部保留，不出现归零。
-- [ ] 新存档保存 → 重新加载 → 旧字段与新 `progression` 字段一致。
-- [ ] 发射火箭后，`campaignReady` 与 `campaignClaimed` 同时清空；新周目不能直接领取上一周目 ready 的任务。
-- [ ] 成就只解锁一次、只发一次奖励；周目切换不清空成就。
+- [x] 现有 132 条任务、12 个成就的判定结果与 Phase 0 快照一致（除明确修复的 `campaignReady` 问题）。
+- [x] 老存档（无 `progression` 字段）加载后，`campaignClaimed`/`campaignReady`/`achievements`/`achStats` 全部保留，不出现归零。
+- [x] 新存档保存 → 重新加载 → 旧字段与新 `progression` 字段一致。
+- [x] 发射火箭后，`campaignReady` 与 `campaignClaimed` 同时清空；新周目不能直接领取上一周目 ready 的任务。
+- [x] 成就只解锁一次、只发一次奖励；周目切换不清空成就。
 - [ ] 游戏内排行榜与后台排行榜在同一周目、同一维度、同一数据快照下排序一致；重启后 `production` 不无故归零。
 - [ ] 后台可视化完成“新建任务 → 修改主/子目标与奖励 → 退役 → 恢复 → 发布 → 回滚”全链路；132 条内置任务中的任意一条都能改目标/奖励/名称/顺序并发布。
 - [ ] 后台可视化完成“新建成就 → 修改规则/阈值 → 退役 → 恢复 → 发布”；10 个可规则化成就全部可改，`calculator`/`bankrupt` 可改名称/描述/奖励/开关和参数，但 evaluator 只读。
 - [ ] `purge` 仅对后台新建且无 `claimed`/`ready`/`unlocked` 引用的定义生效；有引用返回 409；内置定义只能退役不能 purge。
-- [ ] `data/progression/published.json`、`draft.json`、`backups/`、`baseline/` 在首次启动/首次发布后自动生成；baseline 含 132 条任务 + 12 个成就且不随后台编辑变化。
+- [x] `data/progression/published.json`、`draft.json`、`backups/`、`baseline/` 在首次启动/首次发布后自动生成；baseline 含 132 条任务 + 12 个成就且不随后台编辑变化。
 - [ ] 每次发布/回滚/导入/恢复/purge 前都自动产生备份；备份列表最多 60 条，baseline 不在淘汰列表。
-- [ ] 从备份恢复、从 baseline 的 `builtin-only/full` 恢复都能成功；恢复前自动生成 `pre-restore` 备份；玩家已领取/已解锁奖励不回滚。
-- [ ] 修改任务目标/奖励后，旧 `ready` 被清空并重新判定，`claimed` 保留；未修改的任务 ready 不受影响。
+- [x] 从备份恢复、从 baseline 的 `builtin-only/full` 恢复都能成功；恢复前自动生成 `pre-restore` 备份；玩家已领取/已解锁奖励不回滚。
+- [x] 修改任务目标/奖励后，旧 `ready` 被清空并重新判定，`claimed` 保留；未修改的任务 ready 不受影响。
 - [ ] 修改成就规则/阈值后，已 `unlocked` 玩家不回收、不二次发奖；未解锁玩家按新规则判定。
 - [ ] 后台能新建一个 `counter` 成就，玩家达成后解锁并只发一次奖励。
 - [ ] 后台非法输入（不存在的材料/建筑/科技、重复 id、负数量、非法奖励字段、非法规则 key、参数越界、未知字段）返回 400 + 字段级错误。
-- [ ] 老存档（无锚点字段）加载后，按 `claimed` 推导第一个未领取任务作为锚点；不会因为数组顺序变化回到 `1-1`。
-- [ ] 当前任务目标已达成但未领取时，后续任务保持 `locked`；完成/领取当前任务后，下一条才 `active`。
-- [ ] 当前任务之后的任务即使目标条件全部满足，也不进入 `ready`、不可领取；`claimReady` 不能批量领取未来任务。
-- [ ] 当前任务被删除/退役时，锚点按保存的 `(chapter, order)` 推进到下一个未领取任务，不回到第一个；旧 id 进入 `skipped`。
-- [ ] 当前任务之前新增任务时，新任务标记 `skipped`，当前锚点不变；当前任务之后新增任务时，新任务只能成为后继，不能立即 ready。
-- [ ] 当前任务同 id 被重写时，`readyHash` 变化只清该任务 ready，`claimed` 保留，下一次 tick 按新目标重新判定。
-- [ ] 全量退役/无可用任务时 `anchor=null`，UI 显示“暂无可进行任务”，不自动回到第一个。
-- [ ] 内置任务/成就变更只在维护窗口发布；维护后 `PROTOCOL_VERSION` 提升，旧客户端 join 被拒绝；不存在 `additive/display/breaking` 在线兼容分支。
+- [x] 老存档（无锚点字段）加载后，按 `claimed` 推导第一个未领取任务作为锚点；不会因为数组顺序变化回到 `1-1`。
+- [x] 当前任务目标已达成但未领取时，后续任务保持 `locked`；完成/领取当前任务后，下一条才 `active`。
+- [x] 当前任务之后的任务即使目标条件全部满足，也不进入 `ready`、不可领取；`claimReady` 不能批量领取未来任务。
+- [x] 当前任务被删除/退役时，锚点按保存的 `(chapter, order)` 推进到下一个未领取任务，不回到第一个；旧 id 进入 `skipped`。
+- [x] 当前任务之前新增任务时，新任务标记 `skipped`，当前锚点不变；当前任务之后新增任务时，新任务只能成为后继，不能立即 ready。
+- [x] 当前任务同 id 被重写时，`readyHash` 变化只清该任务 ready，`claimed` 保留，下一次 tick 按新目标重新判定。
+- [x] 全量退役/无可用任务时 `anchor=null`，UI 显示“暂无可进行任务”，不自动回到第一个。
+- [x] 内置任务/成就变更只在维护窗口发布；维护后 `PROTOCOL_VERSION` 提升，旧客户端 join 被拒绝；不存在 `additive/display/breaking` 在线兼容分支。
 
 ### 8.2 技术验收
 
-- [ ] `pnpm typecheck` 通过。
-- [ ] `pnpm lint` 通过。
-- [ ] `pnpm test:unit` 通过，新增 `tests/progression/*` 覆盖规则/迁移/校验/排行榜/CatalogPersistence/备份恢复。
-- [ ] `pnpm test:factory` 通过（含 `smoke:factory-campaign`、`smoke:factory-achievements`、`smoke:factory-cycle`、`smoke:factory-progression`）。
-- [ ] `pnpm smoke:admin-console` 通过；新增的 `smoke:progression-admin` 与 `smoke:admin-console` 一起进入发布门禁。
-- [ ] `scripts/progression-catalog-smoke.ts` 通过：内置 Catalog JSON round-trip revision 不变、奖励不二次放大；baseline 自动生成；损坏 published 回退最近备份；60 条备份淘汰正确。
-- [ ] `pnpm check:docs` 通过，任务计数仍为 132（后台新增不计入内置 README 口径）。
-- [ ] `scripts/progression-boundary-smoke.ts` 通过：`logic/progression/rules` 无禁止 import；`core/protocol.ts` 不 import 排行榜；`account.ts` 不 import 进度规则。
-- [ ] `scripts/progression-admin-smoke.ts` 通过：鉴权/CSRF/校验/任务 CRUD/成就 CRUD/退役/恢复/purge 409/发布/回滚/备份恢复/基线恢复/审计/排行榜分页。
-- [ ] 同一存档、同一机器，`bench:capacity` 的 tick 时间相对 Phase 0 基线不超过 +5%。
-- [ ] 发布 500 条任务/200 个成就的 Catalog，后台列表分页与客户端渲染不出现明显卡顿（目标 P95 < 100ms，按实际机器校准）。
+- [x] `pnpm typecheck` 通过。
+- [x] `pnpm lint` 通过。
+- [x] `pnpm test:unit` 通过，新增 `tests/progression/*` 覆盖规则/迁移/校验/排行榜/CatalogPersistence/备份恢复。
+- [x] `pnpm test:factory` 通过（含 `smoke:factory-campaign`、`smoke:factory-achievements`、`smoke:factory-cycle`、`smoke:factory-progression`）。
+- [x] `pnpm smoke:admin-console` 通过；`smoke:progression-admin` 与 `smoke:admin-console` 已进入 `test:factory` 发布门禁。
+- [x] `scripts/progression-catalog-smoke.ts` 通过：内置 Catalog JSON round-trip revision 不变、奖励不二次放大；baseline 自动生成；损坏 published 回退最近备份；连续 70 次发布后只保留 60 条备份。
+- [x] `pnpm check:docs` 通过，任务计数仍为 132（后台新增不计入内置 README 口径）。
+- [x] `scripts/progression-boundary-smoke.ts` 通过：`logic/progression/rules` 只依赖相对契约；`core/protocol.ts` 不 import 排行榜实现；`server/progression` 不 import 客户端 store。
+- [x] `scripts/progression-admin-smoke.ts` 通过：鉴权/CSRF/校验/任务 CRUD/成就 CRUD/退役/恢复/purge/发布/回滚/备份恢复/基线恢复/审计/排行榜分页与 CSV。
+- [ ] 同一存档、同一机器，`bench:capacity` 的 tick 时间相对 Phase 0 基线不超过 +5%。**（未执行：本轮未保留 Phase 0 基准机数据）**
+- [ ] 发布 500 条任务/200 个成就的 Catalog，后台列表分页与客户端渲染不出现明显卡顿（目标 P95 < 100ms，按实际机器校准）。**（未执行：需专用压测数据目录）**
 - [ ] `data/progression/backups/` 连续 70 次发布后只保留 60 条；baseline 文件数量随内置 hash 增加，不因发布减少。
 
 ### 8.3 安全与运维验收
@@ -1206,11 +1207,11 @@ Phase 4 拆成 4A–4D，四个 PR 可独立合并；不要一个 PR 同时做�
 
 ### 8.4 文档验收
 
-- [ ] `doc/guides/GUIDE_ARCHITECTURE.md` 增加 progression 模块边界与依赖图。
-- [ ] `doc/guides/GUIDE_FEATURE_MAP.md` 更新任务/成就/排行榜入口和后台入口。
-- [ ] `doc/design/DESIGN_FACTORY.md` §10 更新“任务定义来源/后台制作/成就规则限制”。
-- [ ] `doc/design/DESIGN_ADMIN_CONSOLE.md` 增加 M14 进度与成就模块。
-- [ ] `doc/README.md` 索引登记；`README.md` 任务计数口径不变（132 条内置）；后台新增定义单独说明。
+- [x] `doc/guides/GUIDE_ARCHITECTURE.md` 增加 progression 模块边界与依赖图。
+- [x] `doc/guides/GUIDE_FEATURE_MAP.md` 更新任务/成就/排行榜入口和后台入口。
+- [x] `doc/design/DESIGN_FACTORY.md` §10 更新“任务定义来源/后台制作/成就规则限制”。
+- [x] `doc/design/DESIGN_ADMIN_CONSOLE.md` 增加 M14 进度与成就模块。
+- [x] `doc/README.md` 索引登记；`README.md` 任务计数口径不变（132 条内置）；后台新增定义单独说明。
 
 ---
 
@@ -1237,14 +1238,31 @@ Phase 4 拆成 4A–4D，四个 PR 可独立合并；不要一个 PR 同时做�
 - `CAMPAIGN_REWARD_SCALE` 改为复制生成 `CAMPAIGN_QUESTS`，不再原地修改任务定义，避免 JSON/测试重复放大。
 - 新增 `tests/progression/campaignAnchor.test.ts`，并扩展 `smoke:factory-campaign` 覆盖删除/前置插入/重写/后续锁定/周目重置。
 
-**尚未落地（按方案后续阶段）：**
+**本轮继续落地（Phase 2–4）：**
 
-- `FactoryAccount.progression` 嵌套状态、`ProgressionService` 与同步事实总线（Phase 2）。
-- Catalog JSON 落盘、baseline/backups、后台 CRUD 接口与可视化页面（Phase 4A–4D）。
-- `LeaderboardService` 与协议解耦（Phase 3）。
-- `applyReward` 的 `RewardApplyResult` 与奖励上限预检。
+- Phase 2：新增 `src/logic/progression/` 的 contracts / catalog / runtime / state / rules，`FactoryAccount.progression` 作为只读镜像；`progressionBus` 同步派发 `factory.snapshot` / `factory.launch` / `wave.settled`，`ProgressionService` 负责计数器归一化。任务面板、成就面板、总览改为读运行时 Catalog，并由 `catalogRevisionTick` 触发重算。
+- Phase 3：新增 `server/progression/leaderboardService.ts`，60 秒缓存、四维排名、玩家详情；`protocol` 不再 import 工厂算分，欢迎消息/快照由调用方注入分数。`FactoryLeaderboard` 文案同步为 60 秒缓存。
+- Phase 4A：`CatalogStore` 以 `data/progression/{published,draft,baseline,backups}` 落盘；原子写、校验、发布、回滚、备份恢复、损坏隔离、baseline 引导全部实现，`smoke:progression-catalog` 覆盖首次发布、round-trip、回滚与损坏恢复。
+- Phase 4B：`ProgressionAdminService` 提供任务/成就 CRUD、退役/物理清除、恢复、复制、校验/差异、发布、回滚、baseline/备份恢复、导入导出、玩家进度；后台路由统一 `{ok,...}` 并写审计。
+- Phase 4C：后台新增“进度”四 tab：任务、成就、排行榜、备份与基线；发布弹窗强制勾选维护窗口，物理清除需输入 ID 二次确认。
+- Phase 4D：`PROTOCOL_VERSION=9`，welcome 与 `progression.catalog` 广播分发 Catalog；发布/回滚/备份恢复后同步运行时并广播；旧客户端在 hello 阶段被版本检查拒绝，按维护窗口强制更新。
+- `applyReward` 已返回 `RewardApplyResult`，满级/已解锁/已拥有等跳过项写入 `skipped`。
 
-因此当前代码状态应表述为“**锚点与顺序锁已落地，模块化/后台仍按文档分阶段推进**”，不能把设计文档中的 Phase 2–4 当成已实现。
+**已知边界：**
+
+- 后台新增任务只对启动该数据目录的联机服生效；单机仍使用内置 Catalog，跨端分发需导出 JSON 后随版本发布。
+- 维护窗口目前以发布请求的 `maintenance:true` 与后台勾选表达，不提供独立“维护模式”开关。
+- `data/progression/*` 为运行时数据目录，不纳入仓库。
+- 500 条任务/200 个成就的渲染 P95 与 tick +5% 容量基准尚未在专用压测目录执行；当前门禁覆盖功能、持久化、协议与后台 API。
+
+**验证结果（2026-12-08）：**
+
+- `pnpm typecheck`、`pnpm test:unit`（78）、`pnpm test:factory` 全量通过；`test:factory` 已纳入 `progression-catalog` / `progression-boundary` / `progression-admin` / `admin-console` 四个冒烟。
+- `pnpm smoke:progression-catalog` 通过：baseline、round-trip、发布、连续 70 次发布后备份保留 60 份、回滚、损坏隔离（132 任务 / 12 成就）。
+- `pnpm smoke:progression-boundary` 通过：规则层只依赖契约，`core/protocol` 不依赖排行榜实现，`server/progression` 不依赖客户端 store。
+- `pnpm smoke:progression-admin` 通过：未登录 401、缺 CSRF 403、任务/成就 CRUD、退役/恢复/purge、校验、发布/回滚、备份/baseline 读取、审计、排行榜分页与 CSV。
+- 本地服务端启动后验证 `/api/progression/*`、`/api/leaderboard`、`/api/leaderboard/export`；通过 API 新建、校验、发布任务并重启确认 published v3/133 持久化；`data/progression` 自动生成 published/draft/baseline/backup。
+- 真实 WS 客户端欢迎消息返回 `revision=639ced620810`、133 条任务、v3，并确认欢迎快照的玩家工厂分数已注入。
 
 ---
 

@@ -97,7 +97,8 @@
   import { Progress } from '@/components/ui/progress'
   import { useNetStore } from '@/stores/netStore'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { CAMPAIGN_CHAPTERS, CAMPAIGN_QUESTS } from '@/config/legacyGameConfig'
+  import { activeProgressionCatalog, catalogRevisionTick } from '@/logic/progression/runtime'
+  import { chaptersOfCatalog } from '@/logic/progression/contracts'
   import { goalProgress, questStatus, isGoalMet, questGuidance, type QuestStatus } from '@/logic/factory/campaign'
   import { MATERIALS } from '@/config/legacyGameConfig'
   import { BUILDINGS } from '@/config/legacyGameConfig'
@@ -137,10 +138,13 @@
   })
 
   const claimed = computed(() => new Set(store.campaignClaimed))
-
-  const campaignTotal = CAMPAIGN_QUESTS.length
-
-  const chapters = CAMPAIGN_CHAPTERS
+  const catalogData = computed(() => {
+    void catalogRevisionTick.value
+    return activeProgressionCatalog()
+  })
+  const quests = computed(() => catalogData.value.quests.filter(quest => quest.enabled))
+  const campaignTotal = computed(() => quests.value.length)
+  const chapters = computed(() => chaptersOfCatalog(catalogData.value))
 
   function statusOf(quest: CampaignQuest): QuestStatus {
     void refresh.value
@@ -148,25 +152,25 @@
   }
 
   const current = computed(() => {
-    for (const q of CAMPAIGN_QUESTS) {
+    for (const q of quests.value) {
       const s = statusOf(q)
       if (s === 'active' || s === 'ready') return q
     }
     return null
   })
 
-  const currentChapter = computed(() => current.value?.chapter ?? chapters[chapters.length - 1]?.number ?? 1)
-  const chapterName = computed(() => chapters.find(c => c.number === currentChapter.value)?.name ?? '')
+  const currentChapter = computed(() => current.value?.chapter ?? chapters.value[chapters.value.length - 1]?.number ?? 1)
+  const chapterName = computed(() => chapters.value.find(c => c.number === currentChapter.value)?.name ?? '')
   const guidance = computed(() => {
     void refresh.value
     return current.value ? questGuidance(current.value, store.campaignContext) : null
   })
 
-  const readyQuests = computed(() => CAMPAIGN_QUESTS.filter(quest => statusOf(quest) === 'ready'))
-  const skippedCount = computed(() => CAMPAIGN_QUESTS.filter(quest => statusOf(quest) === 'skipped').length)
+  const readyQuests = computed(() => quests.value.filter(quest => statusOf(quest) === 'ready'))
+  const skippedCount = computed(() => quests.value.filter(quest => statusOf(quest) === 'skipped').length)
   const completedCount = computed(() => claimed.value.size + readyQuests.value.length + skippedCount.value)
   function completedIn(chapter: number): number {
-    return CAMPAIGN_QUESTS.filter(
+    return quests.value.filter(
       q => q.chapter === chapter && (claimed.value.has(q.id) || statusOf(q) === 'ready' || statusOf(q) === 'skipped')
     ).length
   }

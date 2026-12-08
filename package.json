@@ -73,9 +73,12 @@
     "smoke:factory-achievements": "cross-env SMOKE_ENTRY=scripts/factory-achievements-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:factory-factions": "cross-env SMOKE_ENTRY=scripts/factory-factions-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:factory-progression": "cross-env SMOKE_ENTRY=scripts/factory-progression-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:progression-catalog": "cross-env SMOKE_ENTRY=scripts/progression-catalog-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:progression-boundary": "cross-env SMOKE_ENTRY=scripts/progression-boundary-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:progression-admin": "cross-env SMOKE_ENTRY=scripts/progression-admin-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:factory-dependency": "cross-env SMOKE_ENTRY=scripts/factory-dependency-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:signal": "cross-env SMOKE_ENTRY=scripts/signal-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
-    "test:factory": "pnpm run typecheck && pnpm run check:i18n && pnpm run smoke:content && pnpm run smoke:plugin && pnpm run smoke:plugin-server && pnpm run smoke:plugin-parity && pnpm run smoke:plugin-stress && pnpm run smoke:factory && pnpm run smoke:factory-engine && pnpm run smoke:factory-market && pnpm run smoke:factory-cycle && pnpm run smoke:factory-campaign && pnpm run smoke:factory-achievements && pnpm run smoke:factory-factions && pnpm run smoke:factory-progression && pnpm run smoke:factory-dependency && pnpm run smoke:signal"
+    "test:factory": "pnpm run typecheck && pnpm run check:i18n && pnpm run smoke:content && pnpm run smoke:plugin && pnpm run smoke:plugin-server && pnpm run smoke:plugin-parity && pnpm run smoke:plugin-stress && pnpm run smoke:factory && pnpm run smoke:factory-engine && pnpm run smoke:factory-market && pnpm run smoke:factory-cycle && pnpm run smoke:factory-campaign && pnpm run smoke:factory-achievements && pnpm run smoke:factory-factions && pnpm run smoke:factory-progression && pnpm run smoke:factory-dependency && pnpm run smoke:signal && pnpm run smoke:progression-catalog && pnpm run smoke:progression-boundary && pnpm run smoke:progression-admin && pnpm run smoke:admin-console"
   },
   "dependencies": {
     "fflate": "^0.8.3",

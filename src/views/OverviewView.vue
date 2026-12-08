@@ -313,7 +313,8 @@
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import PlanetOrb from '@/components/galaxy/PlanetOrb.vue'
   import { getVisualById, visualForPlanet } from '@/config/planetVisuals'
-  import { ACHIEVEMENTS, BUILDINGS, CAMPAIGN_QUESTS, MATERIALS, TECH_MAP } from '@/config/legacyGameConfig'
+  import { BUILDINGS, MATERIALS, TECH_MAP } from '@/config/legacyGameConfig'
+  import { activeAchievements, activeCampaignQuests, catalogRevisionTick } from '@/logic/progression/runtime'
   import { goalProgress, isGoalMet, questStatus, type QuestStatus } from '@/logic/factory/campaign'
   import { powerSummary, researchSummary, storageSummary } from '@/logic/factory/dashboardMetrics'
   import { useFactoryStore } from '@/stores/factoryStore'
@@ -402,7 +403,10 @@
   const shipsTotal = computed(() => Object.values(store.ships).reduce((sum, count) => sum + (count ?? 0), 0))
   const waveClears = computed(() => Object.values(store.wave.clearCounts).reduce((sum, count) => sum + (count ?? 0), 0))
   const achievementCount = computed(() => store.achievements.length)
-  const achievementTotal = ACHIEVEMENTS.length
+  const achievementTotal = computed(() => {
+    void catalogRevisionTick.value
+    return activeAchievements().length
+  })
   const outpostCount = computed(() => store.outposts.length)
   const routeCapacityLabel = computed(() => {
     const capacity = store.outposts.reduce((sum, outpost) => sum + (outpost.cargo ?? 0), 0)
@@ -472,7 +476,8 @@
   const claimed = computed(() => new Set(store.campaignClaimed))
   const currentQuest = computed<CampaignQuest | null>(() => {
     void refresh.value
-    for (const quest of CAMPAIGN_QUESTS) {
+    void catalogRevisionTick.value
+    for (const quest of activeCampaignQuests()) {
       const status = questStatus(quest, store.campaignContext, claimed.value)
       if (status === 'active' || status === 'ready') return quest
     }

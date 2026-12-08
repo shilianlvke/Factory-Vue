@@ -18,6 +18,7 @@ import { MATERIALS } from '@/config/legacyGameConfig'
 import { TECH_MAP } from '@/config/legacyGameConfig'
 import { SHIP_COSTS } from '@/config/legacyGameConfig'
 import { currentCampaignQuest, campaignPositionOf } from './campaignProgress'
+import type { RewardApplyResult, RewardSkip } from '@/logic/progression/contracts'
 
 /** 工程服等级序 */
 const SUIT_ORDER: SuitTier[] = ['basic', 'reinforced', 'modular']
@@ -259,57 +260,97 @@ export function questStatus(quest: CampaignQuest, ctx: CampaignContext, claimed:
 }
 
 /** 发放任务奖励：材料/载荷/装备/舰船/暗物质/建筑/等级/配方解锁/加成/工程服 */
-export function applyReward(reward: CampaignReward, factory: PlanetFactory, account: CampaignAccount): void {
+export function applyReward(
+  reward: CampaignReward,
+  factory: PlanetFactory,
+  account: CampaignAccount
+): RewardApplyResult {
+  const skipped: RewardSkip[] = []
+  let applied = false
   if (reward.materials) {
     for (const [k, v] of Object.entries(reward.materials)) {
       const id = k as MaterialId
       factory.stock[id] = (factory.stock[id] ?? 0) + (v as number)
+      applied = true
     }
   }
   if (reward.payloads) {
     for (const [k, v] of Object.entries(reward.payloads)) {
       const id = k as PayloadId
       factory.payloads[id] = (factory.payloads[id] ?? 0) + (v as number)
+      applied = true
     }
   }
   if (reward.equipment) {
     for (const [k, v] of Object.entries(reward.equipment)) {
       const id = k as EquipmentId
       factory.equipment[id] = (factory.equipment[id] ?? 0) + (v as number)
+      applied = true
     }
   }
   if (reward.ships) {
-    for (const [k, v] of Object.entries(reward.ships)) account.ships[k] = (account.ships[k] ?? 0) + (v as number)
+    for (const [k, v] of Object.entries(reward.ships)) {
+      account.ships[k] = (account.ships[k] ?? 0) + (v as number)
+      applied = true
+    }
   }
-  if (reward.darkMatter) account.darkMatter += reward.darkMatter
+  if (reward.darkMatter) {
+    account.darkMatter += reward.darkMatter
+    applied = true
+  }
   if (reward.buildings) {
     for (const [k, v] of Object.entries(reward.buildings)) {
       const id = k as BuildingId
-      for (let i = 0; i < (v as number); i++) grantBuilding(factory, id)
+      for (let i = 0; i < (v as number); i++) {
+        if (!grantBuilding(factory, id)) {
+          skipped.push({ kind: 'building', id, amount: 1, reason: 'maxInstances' })
+        } else {
+          applied = true
+        }
+      }
     }
   }
   if (reward.buildingLevels) {
     for (const [k, v] of Object.entries(reward.buildingLevels)) {
-      upgradeBuildingFree(factory, k as BuildingId, v as number)
+      const id = k as BuildingId
+      const before = totalLevel(factory, id)
+      upgradeBuildingFree(factory, id, v as number)
+      const after = totalLevel(factory, id)
+      if (after > before) applied = true
+      else skipped.push({ kind: 'buildingLevel', id, amount: v as number, reason: 'maxLevel' })
     }
   }
   if (reward.unlockRecipes) {
     const set = new Set(factory.unlockedRecipes ?? [])
-    for (const r of reward.unlockRecipes) set.add(r)
+    let added = 0
+    for (const r of reward.unlockRecipes) {
+      if (!set.has(r)) added += 1
+      set.add(r)
+    }
     factory.unlockedRecipes = [...set]
+    if (added > 0) applied = true
+    else skipped.push({ kind: 'recipe', amount: reward.unlockRecipes.length, reason: 'alreadyUnlocked' })
   }
   if (reward.recipeBonus) {
     factory.recipeBonus = { ...(factory.recipeBonus ?? {}) }
     for (const [k, v] of Object.entries(reward.recipeBonus)) {
       factory.recipeBonus[k] = (factory.recipeBonus[k] ?? 0) + (v as number)
     }
+    applied = true
   }
   if (reward.moduleSlotBonus) {
     factory.moduleSlotBonus = (factory.moduleSlotBonus ?? 0) + reward.moduleSlotBonus
+    applied = true
   }
   if (reward.suit) {
     const cur = factory.suit ? (SUIT_ORDER.indexOf(factory.suit) ?? 0) : -1
     const next = SUIT_ORDER.indexOf(reward.suit) ?? 0
-    if (next > cur) factory.suit = reward.suit
+    if (next > cur) {
+      factory.suit = reward.suit
+      applied = true
+    } else {
+      skipped.push({ kind: 'suit', id: reward.suit, reason: 'alreadyUnlocked' })
+    }
   }
+  return { applied, skipped }
 }

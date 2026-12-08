@@ -3,13 +3,13 @@
     <CardHeader v-if="!bare" class="pb-2">
       <CardTitle class="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span class="flex items-center gap-1.5"><Trophy class="h-4 w-4 text-primary" />工厂排行榜</span>
-        <span class="text-2xs font-normal text-muted-foreground">第 {{ store.cycle.cycle }} 周目 · 每小时刷新</span>
+        <span class="text-2xs font-normal text-muted-foreground">第 {{ store.cycle.cycle }} 周目 · 60 秒缓存</span>
       </CardTitle>
       <CardDescription class="text-xs">产能按最近 60 秒平均秒产 × 基础价折算；联机模式并入其他玩家。</CardDescription>
     </CardHeader>
     <CardContent class="space-y-3" :class="bare ? 'p-0' : ''">
       <div v-if="bare" class="flex items-center justify-between gap-2 text-2xs text-muted-foreground">
-        <span>第 {{ store.cycle.cycle }} 周目 · 每小时刷新</span>
+        <span>第 {{ store.cycle.cycle }} 周目 · 60 秒缓存</span>
         <span>产能按最近 60 秒平均秒产折算</span>
       </div>
       <div class="flex flex-wrap gap-1">

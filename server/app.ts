@@ -14,6 +14,7 @@ import type { WebSocket } from 'ws'
 import type { Locale } from '@/locales'
 import { PROTOCOL_VERSION } from '@/core/protocol'
 import type { ClientMessage, ServerMessage, VisibilityMode } from '@/core/protocol'
+import { activeProgressionCatalog } from '@/logic/progression/runtime'
 import { contentMetaOf } from '@/content/active'
 import { legacyGameContext, type GameContext } from '@/core/context'
 import { Room } from './room'
@@ -64,6 +65,8 @@ export interface RunningServer {
   room: Room
   config: ServerConfigStore
   close: () => Promise<void>
+  /** 维护窗口发布后向所有在线连接广播新 Catalog */
+  broadcastProgression: () => void
 }
 
 export const startServer = async (options: StartOptions): Promise<RunningServer> => {
@@ -416,6 +419,12 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             device: result.device,
             motd: config.get().motd,
             content: serverContent,
+            progression: {
+              revision: activeProgressionCatalog().revision,
+              version: activeProgressionCatalog().version,
+              source: 'server',
+              catalog: activeProgressionCatalog()
+            },
             plugins: serverPlugins
               ? {
                   simHash: serverPlugins.simHash,
@@ -529,5 +538,16 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     lock?.release()
   }
 
-  return { port, room, config, close }
+  const broadcastProgression = (): void => {
+    const catalog = activeProgressionCatalog()
+    const payload = JSON.stringify({
+      t: 'progression.catalog',
+      progression: { revision: catalog.revision, version: catalog.version, source: 'server', catalog }
+    })
+    for (const client of wss.clients) {
+      if (client.readyState === 1) client.send(payload)
+    }
+  }
+
+  return { port, room, config, close, broadcastProgression }
 }

@@ -83,7 +83,7 @@ server/
 
 ## 5. 协议
 
-协议版本：`PROTOCOL_VERSION = 8`（内容/插件哈希升级为 SHA-256，握手携带 `hashAlgorithm`）。客户端与服务端版本不一致时直接断开。
+协议版本：`PROTOCOL_VERSION = 9`（内容/插件哈希使用 SHA-256；welcome 携带服务端进度 Catalog，并支持 `progression.catalog` 广播）。客户端与服务端版本不一致时直接断开。
 
 ### 5.1 客户端 → 服务端
 
@@ -101,7 +101,8 @@ server/
 
 | 消息 | 说明 |
 | --- | --- |
-| `welcome` | `playerId`、`token`、全量 `snapshot`、`account`、`device`、`motd`、内容与插件握手信息 |
+| `welcome` | `playerId`、`token`、全量 `snapshot`、`account`、`device`、`motd`、内容与插件握手信息、`progression` Catalog |
+| `progression.catalog` | 维护窗口发布/回滚后广播新 Catalog，客户端覆盖内置定义 |
 | `snapshot` | 从主菜单恢复时的全量快照（不重新认证、不换令牌） |
 | `patch` | 增量：自身字段、工厂路径增量、报告、可见星球、玩家档案、事件 |
 | `ack` / `reject` | 命令结果；`reject` 带可本地化的原因 |

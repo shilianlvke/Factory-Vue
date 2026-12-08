@@ -1198,7 +1198,7 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
   /* ------------------------------ 视图标题与初始化 ------------------------------ */
 
   function viewTitles() {
-    return { overview: '总览', alerts: '告警', config: '联机设置', saves: '在线存档', accounts: '账号', mods: '模组', audit: '审计日志' };
+    return { overview: '总览', alerts: '告警', config: '联机设置', saves: '在线存档', progression: '进度与排行榜', accounts: '账号', mods: '模组', audit: '审计日志' };
   }
 
   function initExtensions() {

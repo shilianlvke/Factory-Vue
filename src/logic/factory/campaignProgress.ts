@@ -1,5 +1,5 @@
 import type { CampaignQuest, FactoryAccount } from '@/types/factory'
-import { CAMPAIGN_QUESTS } from '@/config/factory/campaign'
+import { activeCampaignQuests } from '@/logic/progression/runtime'
 
 /**
  * 战役任务锚点与顺序锁。
@@ -49,7 +49,7 @@ const isAfter = (quest: CampaignQuest, chapter: number, order: number): boolean 
 export const firstUnclaimedQuest = (
   claimed: ReadonlySet<string>,
   skipped: ReadonlySet<string>,
-  quests: readonly CampaignQuest[] = CAMPAIGN_QUESTS
+  quests: readonly CampaignQuest[] = activeCampaignQuests()
 ): CampaignQuest | null => {
   for (const quest of orderedQuests(quests)) {
     if (!claimed.has(quest.id) && !skipped.has(quest.id)) return quest
@@ -63,7 +63,7 @@ export const nextUnclaimedAfter = (
   order: number,
   claimed: ReadonlySet<string>,
   skipped: ReadonlySet<string>,
-  quests: readonly CampaignQuest[] = CAMPAIGN_QUESTS
+  quests: readonly CampaignQuest[] = activeCampaignQuests()
 ): CampaignQuest | null => {
   for (const quest of orderedQuests(quests)) {
     if (isAfter(quest, chapter, order) && !claimed.has(quest.id) && !skipped.has(quest.id)) {
@@ -79,7 +79,7 @@ export const nextUnclaimedAfter = (
  */
 export const resolveCampaignAnchor = (
   input: CampaignAnchorInput,
-  quests: readonly CampaignQuest[] = CAMPAIGN_QUESTS
+  quests: readonly CampaignQuest[] = activeCampaignQuests()
 ): CampaignAnchorResolution => {
   const claimed = new Set(input.claimed)
   const skipped = new Set(input.skipped ?? [])
@@ -141,7 +141,7 @@ export const resolveCampaignAnchor = (
 /** 只取当前锚点，供 questStatus 等热路径使用；不计算 skipped 列表 */
 export const currentCampaignQuest = (
   input: CampaignAnchorInput,
-  quests: readonly CampaignQuest[] = CAMPAIGN_QUESTS
+  quests: readonly CampaignQuest[] = activeCampaignQuests()
 ): CampaignQuest | null => {
   const claimed = new Set(input.claimed)
   const skipped = new Set(input.skipped ?? [])
@@ -186,13 +186,22 @@ export const campaignQuestHash = (quest: CampaignQuest): string => {
  */
 export const normalizeCampaignAnchorAccount = (
   account: FactoryAccount,
-  quests: readonly CampaignQuest[] = CAMPAIGN_QUESTS
+  quests: readonly CampaignQuest[] = activeCampaignQuests()
 ): void => {
   const claimed = new Set(account.campaignClaimed)
   const skipped = new Set(account.campaignSkipped ?? [])
   const ready = new Set(account.campaignReady)
   const readyHash = { ...(account.campaignReadyHash ?? {}) }
   const list = orderedQuests(quests)
+
+  // 旧存档把 6-6a/6-6b 存成了 order=0。Catalog 已给它们 6.5/6.6，
+  // 这里先按 id 把锚点位置升级，避免当前任务删除后被误判回 6-1。
+  if (account.campaignAnchorOrder === 0 && account.campaignAnchorId) {
+    const legacyOrder: Record<string, number> = { '6-6a': 6.5, '6-6b': 6.6 }
+    const saved = list.find(quest => quest.id === account.campaignAnchorId)
+    const upgraded = saved ? questOrderOf(saved) : legacyOrder[account.campaignAnchorId]
+    if (Number.isFinite(upgraded) && upgraded! > 0) account.campaignAnchorOrder = upgraded
+  }
 
   const { anchor, skipped: nextSkipped } = resolveCampaignAnchor(
     {

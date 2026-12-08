@@ -4,15 +4,15 @@
       <div class="flex cursor-pointer items-center justify-between gap-2" @click="open = !open">
         <CardTitle class="flex flex-wrap items-center gap-2 text-sm">
           <Trophy class="h-4 w-4 text-primary" />成就
-          <span class="text-xs font-normal text-muted-foreground">{{ store.achievements.length }} / {{ ACHIEVEMENTS.length }}</span>
+          <span class="text-xs font-normal text-muted-foreground">{{ store.achievements.length }} / {{ achievements.length }}</span>
         </CardTitle>
         <ChevronDown class="h-4 w-4 text-muted-foreground transition-transform" :class="open ? 'rotate-180' : ''" />
       </div>
     </CardHeader>
     <CardContent v-if="open" class="space-y-2" :class="bare ? 'p-0' : ''">
-      <div v-if="bare" class="text-2xs text-muted-foreground">已解锁 {{ store.achievements.length }} / {{ ACHIEVEMENTS.length }}</div>
+      <div v-if="bare" class="text-2xs text-muted-foreground">已解锁 {{ store.achievements.length }} / {{ achievements.length }}</div>
       <div :class="bare ? 'grid grid-cols-1 gap-2 sm:grid-cols-2' : 'grid gap-2 sm:grid-cols-2 xl:grid-cols-3'">
-        <div v-for="a in ACHIEVEMENTS" :key="a.id" class="rounded-md border p-2" :class="unlocked.has(a.id) ? '' : 'border-dashed bg-muted/20'">
+        <div v-for="a in achievements" :key="a.id" class="rounded-md border p-2" :class="unlocked.has(a.id) ? '' : 'border-dashed bg-muted/20'">
           <div class="flex items-center justify-between gap-2">
             <span class="text-sm font-medium">{{ a.name }}</span>
             <Badge :variant="unlocked.has(a.id) ? 'secondary' : 'outline'" class="text-3xs">{{ unlocked.has(a.id) ? '已解锁' : '未解锁' }}</Badge>
@@ -36,7 +36,8 @@
   import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
   import { Progress } from '@/components/ui/progress'
   import { useFactoryStore } from '@/stores/factoryStore'
-  import { ACHIEVEMENTS } from '@/config/legacyGameConfig'
+  import { activeAchievements, catalogRevisionTick } from '@/logic/progression/runtime'
+  import type { AchievementDefV2 } from '@/logic/progression/contracts'
   import { MATERIALS } from '@/config/legacyGameConfig'
   import type { MaterialId } from '@/types/factory'
 
@@ -44,9 +45,13 @@
   const props = withDefaults(defineProps<{ bare?: boolean }>(), { bare: false })
   const open = ref(props.bare)
 
+  const achievements = computed<AchievementDefV2[]>(() => {
+    void catalogRevisionTick.value
+    return activeAchievements()
+  })
   const unlocked = computed(() => new Set(store.achievements))
 
-  function rewardText(reward: (typeof ACHIEVEMENTS)[number]['reward']): string {
+  function rewardText(reward: AchievementDefV2['reward']): string {
     const parts: string[] = []
     for (const [id, amount] of Object.entries(reward.materials ?? {})) parts.push(`${MATERIALS[id as MaterialId]?.name ?? id} ×${amount}`)
     for (const [id, amount] of Object.entries(reward.ships ?? {})) parts.push(`${id} ×${amount}`)

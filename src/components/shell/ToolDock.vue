@@ -10,7 +10,7 @@
       :aria-expanded="ui.activeTool === tool.id"
       @click="ui.toggleTool(tool.id)"
     >
-      <component :is="tool.icon" />
+      <component :is="tool.icon" :class="tool.color" />
       <span v-if="badgeOf(tool.id)" class="app-tool-badge">{{ badgeOf(tool.id) }}</span>
     </button>
 
@@ -22,7 +22,7 @@
       :aria-expanded="menuOpen"
       @click="menuOpen = !menuOpen"
     >
-      <Wrench />
+      <Wrench class="text-[var(--accent-ink)]" />
       <span v-if="totalBadge" class="app-tool-badge">{{ totalBadge }}</span>
     </button>
 
@@ -35,7 +35,7 @@
         role="menuitem"
         @click="select(tool.id)"
       >
-        <component :is="tool.icon" />
+        <component :is="tool.icon" :class="tool.color" />
         <span>{{ tool.label }}</span>
         <span v-if="badgeOf(tool.id)" class="app-tool-badge static">{{ badgeOf(tool.id) }}</span>
       </button>
@@ -58,13 +58,13 @@
   const menuOpen = ref(false)
 
   const tools = computed(() => {
-    const list: Array<{ id: ToolId; label: string; icon: Component; shortcut?: string }> = [
-      { id: 'statistics', label: '生产统计', icon: ChartSpline, shortcut: 'T' },
-      { id: 'equipment', label: '工程服装备', icon: Backpack },
-      { id: 'progress', label: '进度', icon: ListChecks, shortcut: 'L' },
-      { id: 'recipes', label: '配方图鉴', icon: BookOpen, shortcut: 'R' }
+    const list: Array<{ id: ToolId; label: string; icon: Component; color: string; shortcut?: string }> = [
+      { id: 'statistics', label: '生产统计', icon: ChartSpline, color: 'text-[var(--info)]', shortcut: 'T' },
+      { id: 'equipment', label: '工程服装备', icon: Backpack, color: 'text-[var(--warn)]' },
+      { id: 'progress', label: '进度', icon: ListChecks, color: 'text-[var(--success)]', shortcut: 'L' },
+      { id: 'recipes', label: '配方图鉴', icon: BookOpen, color: 'text-[var(--accent-ink)]', shortcut: 'R' }
     ]
-    if (netStore.enabled) list.push({ id: 'chat', label: '星际通讯', icon: MessageCircle })
+    if (netStore.enabled) list.push({ id: 'chat', label: '星际通讯', icon: MessageCircle, color: 'text-[var(--info)]' })
     return list
   })
 

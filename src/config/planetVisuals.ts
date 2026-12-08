@@ -250,8 +250,6 @@ export const STAR_VISUALS = {
   yellow: starGoldImage
 } as const
 
-export const HOME_VISUAL_ID = 'verdant-home'
-
 const visualById = new Map(PLANET_VISUALS.map(visual => [visual.id, visual]))
 
 export const getVisualById = (id: string): PlanetVisual => visualById.get(id) ?? PLANET_VISUALS[0]!
@@ -270,13 +268,17 @@ export const visualForKey = (key: string): PlanetVisual => PLANET_VISUALS[hashSt
 
 export const visualForPlanet = (
   planet:
-    | { id: string; name?: string; position?: { galaxy: number; system: number; position: number } }
+    | { id: string; name?: string; ownerId?: string; position?: { galaxy: number; system: number; position: number } }
     | null
     | undefined,
   homePlanetId?: string | null
 ): PlanetVisual | null => {
   if (!planet) return null
-  if (homePlanetId && planet.id === homePlanetId) return getVisualById(HOME_VISUAL_ID)
+  if (homePlanetId && planet.id === homePlanetId) {
+    // 母星不再固定为“苍翠母星”：用玩家 id 做稳定种子，同一玩家始终同类型，
+    // 不同新玩家会落到不同星球类型；保留 id 兜底以兼容没有 ownerId 的旧存档。
+    return visualForKey(`home:${planet.ownerId ?? planet.id}`)
+  }
   const positionKey = planet.position
     ? `${planet.position.galaxy}:${planet.position.system}:${planet.position.position}`
     : ''

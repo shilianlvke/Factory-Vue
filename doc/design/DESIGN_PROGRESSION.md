@@ -2,6 +2,7 @@
 
 > 分支：`FactoryDev`（基于最新 `origin/main` `0c1be4a`）
 > 核查日期：2026-12-08（后台控制台第一梯队合并后重新核对）
+> 修订：2026-12-08 第二轮，补齐“任务/成就全量 CRUD、JSON 落盘、原版自动备份、可视化后台”
 > 范围：战役任务、成就、排行榜（即 `ToolPanels` 的「进度」页），不含工厂仿真、科技树、波次战斗和市场规则本身
 > 方法：按当前代码走查调用链、状态字段、定义来源和后台实现，再给出可落地的分阶段方案
 
@@ -18,12 +19,26 @@
 | 是否拆模块 | **是**，拆为独立的 `progression` 领域模块 | `account.ts` 直接 import 成就/战役/波次/前哨/市场；`actions.ts` 直接查 `QUEST_MAP`；`protocol.ts` 直接 import 排行榜；新增一个进度能力要改 6 个以上层次 |
 | 总线形态 | **同步、强类型、进程内、每世界一个实例** | `tickFactoryAccountSteps` 已有 `prepare/commit` 生成器边界；服务端和单机共用普通对象；异步总线会破坏 tick 确定性和服务端权威 |
 | 状态归属 | `FactoryAccount.progression` 命名空间，保留旧字段做双写镜像 | 现有存档是扁平字段，直接改结构会破坏老存档；双读双写可平滑迁移 |
-| 定义管理 | 内置定义继续走代码/内容包；后台新增定义进“版本化 Catalog” | 当前 `campaign.ts`/`achievements.ts` 是 TS 常量，后台无法热改；内容包 schema v1 还没有任务/成就段 |
+| 定义管理 | 内置定义作为 baseline 全量导入 Catalog；后台可编辑/新增，发布后热更新 | 当前 `campaign.ts`/`achievements.ts` 是 TS 常量，后台无法热改；内容包 schema v1 还没有任务/成就段，所以先用独立 Catalog JSON |
 | 排行榜 | 服务端读模型 + 后台查询；协议层不再算分 | `core/protocol.ts` 的 `collectPlayerProfiles` 直接调用 `factoryScoreOf`，把序列化和业务规则绑在一起 |
 | 后台接入 | 复用 `AdminDomainService`、现有鉴权/CSRF/审计和字符串式后台 UI | 后台与游戏同进程，已有唯一的领域读写门面和审计链，不需要另起服务 |
+| 定义持久化 | 独立 JSON Catalog：published/draft/backups/baseline；原子写、版本化、可恢复 | 现有 `ConfigHistory` 已有 `tmp + rename` + 60 版本模式，直接复用；不引入数据库 |
+| 后台编辑范围 | 任务全字段 CRUD；成就内容全字段 CRUD，12 个中 10 个规则可编辑，2 个复杂算法只读 | 不引入任意表达式/脚本引擎；需要新算法时走代码扩展并注册 predicate key |
 | 明确不做 | 事件溯源、全局异步总线、任意表达式/脚本式成就、服务端私改规则而客户端继续用 TS 常量 | 与现有确定性 tick、内容包哈希、单机/联机共用存档的架构不匹配 |
 
-**适配度评估：7/10。** 收益主要来自“进度域变化不再穿透仿真层”，风险主要来自存档字段迁移、定义版本管理和后台发布时的客户端/服务端一致性。分阶段做可以拿到大部分收益，且每阶段都能独立回退。
+**适配度评估：7/10。** 收益主要来自“进度域变化不再穿透仿真层”，风险主要来自存档字段迁移、定义版本管理和后台发布时的客户端/服务端一致性。分阶段做可以拿到大部分收益，且每阶段都能独立回退。后台全量 CRUD、JSON 落盘和自动备份会增加 Phase 4 的工作量，但不改变模块边界。
+
+### 0.1 四个问题的直接回答
+
+| 问题 | 结论 | 边界与说明 |
+|---|---|---|
+| 能否完整增删改任务？ | **能。** 132 条内置任务与后台新建任务进入同一 Catalog，支持新增、复制、修改全部内容字段、退役、恢复；`id` 永久不可改。 | “删除”默认是**退役**：玩家不再看到、不再判定、不再可领，历史 `claimed` 保留；物理清除（purge）仅允许后台新建且无任何存档引用的任务。 |
+| 能否完整增删改成就？ | **内容层能。** 名称/描述/奖励/顺序/隐藏/启用/退役/恢复均可视化编辑；12 个成就中 10 个的判定可规则化编辑，`calculator`/`bankrupt` 的算法只读，但阈值参数可调。 | 不引入任意表达式或脚本引擎；需要全新判定算法时走代码扩展，后台只登记规则 key。这样既能“新增成就”，又不会把不可校验的逻辑塞进 JSON。 |
+| 能否用 JSON 文件落盘？ | **能。** `published.json`、`draft.json`、`backups/`、`baseline/` 全部是完整快照，不存增量 diff。 | 玩家进度仍保存在世界存档；Catalog JSON 只承载任务/成就定义、版本和备份元数据，不混入玩家状态。 |
+| 原版任务/成就能否自动备份？ | **能。** 首次启动即生成不可变的 `baseline/builtin-<hash>.json`；每次发布、回滚、导入、恢复、purge 前自动写 `backups/`；备份保留最近 60 个，baseline 不淘汰。 | 游戏版本更新导致内置定义变化时，按新 hash 追加 baseline，不覆盖旧 baseline；后台只能读取/恢复，不能改写 baseline。 |
+| 后台能否可视化增删改？ | **能。** 表格 + 编辑器抽屉/模态框 + 目标/奖励构建器 + 删除确认 + 备份恢复页；日常操作不需要手写 JSON。 | JSON 导入/导出只作为批量导入、排障和跨环境迁移的补充入口；沿用现有字符串式后台 UI，不引入 React/Vue 管理端。 |
+
+因此，本轮方案把“后台只读预览 + 少量新增”提升为“**内容层全量 CRUD + 文件落盘 + 自动备份 + 可视化编辑**”。代价是 Phase 4 需要拆成 4A–4D 四个可独立合并的小步，而不是一个 PR 全做完。
 
 ---
 
@@ -264,32 +279,37 @@ src/config/progression/
 
 src/stores/progressionStore.ts # Pinia 读模型（非权威）
 src/components/factory/progress/
-  ProgressionPanel.vue         # 可选：统一「进度」三 tab
+  ProgressionPanel.vue         # 可选：统一「进度」面板（游戏内三 tab，不含后台备份页）
   FactoryCampaign.vue          # 从 components/factory 迁入或 re-export
   FactoryAchievements.vue
   FactoryLeaderboard.vue
 
 server/progression/
-  catalogStore.ts              # draft/published JSON、原子写、备份、revision
-  catalogLoader.ts             # 启动加载、校验、注入 GameContext
+  catalogStore.ts              # 内存 Catalog、CRUD、单写队列、version 乐观锁
+  catalogPersistence.ts        # published/draft/backups/baseline 原子写、revision、保留策略
+  catalogValidation.ts         # schema/引用/规则/奖励校验与 diff
+  catalogLoader.ts             # 启动加载、损坏隔离、回退、注入 GameContext
   leaderboardService.ts        # 服务端读模型/缓存/分页
-  adminService.ts              # 后台用例：CRUD/validate/publish/rollback/query
+  adminService.ts              # 后台用例：CRUD/validate/publish/rollback/restore/query
 
 server/admin/
-  adminProgressionUi.ts        # 后台进度页 HTML/脚本片段（沿用字符串式 UI）
-  adminProgressionRoutes.ts    # 可选：路由注册辅助
+  adminProgressionUi.ts        # 后台进度页 HTML/脚本片段（四 tab 的列表/编辑器/备份页）
+  adminProgressionRoutes.ts    # 独立路由挂载：/api/progression、/api/leaderboard
 
 tests/progression/
   campaignRules.test.ts
   achievementsRules.test.ts
   stateMigration.test.ts
   catalogValidation.test.ts
+  catalogPersistence.test.ts
+  backupRestore.test.ts
   leaderboard.test.ts
   adminProgression.test.ts
 
 scripts/
   progression-boundary-smoke.ts   # 校验禁止 import
-  progression-admin-smoke.ts      # 后台 CRUD/发布/回滚/查询
+  progression-catalog-smoke.ts    # JSON round-trip/基线/损坏回退/备份保留
+  progression-admin-smoke.ts      # 后台 CRUD/发布/回滚/恢复/查询
 ```
 
 ### 3.4 兼容 shim
@@ -322,16 +342,31 @@ export * from '@/config/progression/builtinAchievements'
 
 ```ts
 export interface ProgressionCatalog {
-  /** stableStringify(catalog) 的 SHA-256；用于客户端/服务端一致性校验 */
+  schemaVersion: 1
+  /** stableStringify(catalog content) 的 SHA-256；用于客户端/服务端一致性校验 */
   revision: string
-  /** 发布版本，单调递增；用于后台展示和回滚 */
+  /** 发布版本，单调递增；用于后台展示、比较和回滚 */
   version: number
+  /** 内置奖励放大系数；仅作来源标记，quest.reward 存最终生效值 */
+  rewardScale: number
   chapters: CampaignChapterDef[]
   quests: CampaignQuestDef[]
   achievements: AchievementDefV2[]
-  /** 已退役 ID 的墓碑；禁止复用，避免与旧存档的 claimed/unlocked 冲突 */
-  retiredQuestIds: string[]
-  retiredAchievementIds: string[]
+  /** 退役/清除墓碑；禁止复用 id，避免与旧存档的 claimed/unlocked 冲突 */
+  retired: {
+    quests: Record<string, RetiredEntry>
+    achievements: Record<string, RetiredEntry>
+  }
+}
+
+export interface RetiredEntry {
+  retiredAt: string
+  retiredBy: string
+  reason?: string
+  /** retire：仍可从后台恢复；purge：物理清除，只能从备份恢复 */
+  mode: 'retire' | 'purge'
+  /** 退役时是否已有玩家领取/解锁；purge 必须为 false */
+  hadPlayerRefs: boolean
 }
 
 export interface CampaignChapterDef {
@@ -355,18 +390,47 @@ export interface CampaignQuestDef {
   enabled: boolean
   /** 'builtin' | 'admin'，仅用于后台展示和过滤，不参与判定 */
   source: 'builtin' | 'admin'
+  /** 每次内容变更 +1；后台用来做乐观锁和 diff */
   version: number
+  createdAt: string
+  updatedAt: string
+  /** 内置任务首次导入时的定义哈希；后台编辑后仍保留，用于基线对比 */
+  builtinHash?: string
   tags?: string[]
+}
+```
+
+落盘文件是“文件头 + 完整快照”，不是增量补丁：
+
+```ts
+export interface CatalogFile {
+  schemaVersion: 1
+  kind: 'published' | 'draft' | 'backup' | 'baseline'
+  /** 文件头 revision 必须与 catalog 内容重算结果一致；加载时校验 */
+  revision: string
+  version: number
+  createdAt: string
+  updatedAt: string
+  actor?: string
+  note?: string
+  /** 备份专属元数据 */
+  reason?: 'publish' | 'rollback' | 'import' | 'restore' | 'purge' | 'pre-restore' | 'bootstrap'
+  fromVersion?: number
+  backupId?: string
+  size?: number
+  /** 完整 Catalog 内容；revision/version 在文件头，加载时补回运行时对象 */
+  catalog: Omit<ProgressionCatalog, 'revision' | 'version'>
 }
 ```
 
 约定：
 
-- **`id` 是主键，不是展示名。** 后台改名可以，改 id 必须走“新建 + 旧 id 退役”，不能就地改。
-- **`order` 必填。** 当前 `questStatus` 依赖数组顺序；引入 Catalog 后统一按 `chapter` 再按 `order` 排序，避免后台插入导致顺序漂移。
+- **`id` 是主键，不是展示名。** 后台改名可以，改 id 必须走“新建 + 旧 id 退役”，不能就地改；后台新建 id 统一用 `admin-` 前缀，避免和内置的 `1-1` 这类数字 id 冲突。
+- **`order` 必填。** 当前 `questStatus` 依赖数组顺序；引入 Catalog 后统一按 `chapter` 再按 `order` 排序，避免后台插入导致顺序漂移。内置 132 条在首次导出时把数组索引固化成 `order`，之后不再依赖数组顺序。
 - **章节与任务分离。** `chapters` 只存章节元数据，任务通过 `chapter` 字段归属；UI 适配层再组装成现有 `CampaignChapter.quests` 结构。
-- **内置定义不做运行时原地修改。** 把 `CAMPAIGN_REWARD_SCALE` 的放大移到构建/生成阶段，Catalog 里存最终奖励值。
+- **内置定义不做运行时原地修改。** 移除 `config/factory/campaign.ts` 末尾的 `for (const quest of QUESTS)` 放大循环，改为 `buildBuiltinCatalog()` 深拷贝后生成新对象；Catalog 存最终生效奖励，`rewardScale` 只记录来源，避免 JSON 反复导入时二次放大。
 - **后台定义带 `source: 'admin'`**，便于审计和“只显示内置/只显示后台”的过滤；判定逻辑不区分来源。
+- **`retired` 是墓碑，不是数组。** 记录退役时间、操作者、原因、方式和是否有玩家引用；`retire` 可恢复，`purge` 只能从备份恢复。
 
 ### 4.2 State：玩家进度状态
 
@@ -380,6 +444,8 @@ export interface ProgressionState {
     claimed: string[]
     /** 已锁存的完成态；周目切换必须与 claimed 一起清空 */
     ready: string[]
+    /** quest id -> 锁存 ready 时的定义哈希；定义改了但未领取时要重新判定 */
+    readyHash: Record<string, string>
     /** ready 锁存时间，便于后台排查“为什么一直可领” */
     readyAt: Record<string, number>
     lastCheckAt: number
@@ -421,6 +487,8 @@ export interface FactoryAccount {
    - 若 `progression` 不存在：从 `campaignClaimed`、`campaignReady`、`achievements`、`achStats` 构造；
    - 若存在：逐字段补默认值，**不整体重置 `achStats`**；
    - `ready = ready.filter(id => !claimed.includes(id))`，清理历史重复；
+   - `readyHash` 缺失时按当前 Catalog 补齐；若某任务的当前定义哈希与 `readyHash[id]` 不一致，把该 id 从 `ready` 移除（**不碰 `claimed`**），让下一次 tick 按新目标重新判定；
+   - 已退役/已 purge 的任务从 `ready` 移除；`claimed` 中的 id 保留，仅用于历史展示和防重复发奖；
    - 未知 id 保留在数组中（可能是后台已退役/回滚的定义），不删除；
    - 写入 `schemaVersion`、`catalogRevision`。
 3. 双写镜像：`campaignClaimed = progression.campaign.claimed`、`campaignReady = progression.campaign.ready`、`achievements = progression.achievements.unlocked`、`achStats = progression.achievements.stats`。
@@ -455,7 +523,7 @@ export interface ProgressionQuery {
 
 ### 4.3 成就规则模型
 
-内置 12 个成就里，`calculator`、`bankrupt` 依赖配方诊断/时间窗口，不适合后台可视化编辑。建议把成就规则分成两类：
+内置 12 个成就中，10 个可以映射到通用规则，2 个保留代码算法但阈值参数可调。成就定义仍统一进入 Catalog；后台可以改内容字段，规则编辑器按 `rule.kind` 渲染，不要求管理员写 JSON。
 
 ```ts
 export interface AchievementDefV2 {
@@ -465,28 +533,54 @@ export interface AchievementDefV2 {
   reward: CampaignReward
   rule: AchievementRule
   enabled: boolean
-  source: 'builtin' | 'admin'
-  version: number
+  /** 列表顺序；后台可拖拽 */
+  order: number
   /** 隐藏成就：不在列表展示，但仍可判定 */
   hidden?: boolean
+  source: 'builtin' | 'admin'
+  version: number
+  createdAt: string
+  updatedAt: string
+  /** 内置成就首次导入时的定义哈希，用于基线对比 */
+  builtinHash?: string
 }
 
 export type AchievementRule =
-  // 后台可创建：累计统计阈值
+  // 累计统计阈值：覆盖 AchievementStats 里已有的布尔/数字字段
   | { kind: 'stat'; key: keyof AchievementStats; op: 'gte' | 'eq'; value: number | boolean }
-  // 后台可创建：通用计数器（由 FactBus 维护）
-  | { kind: 'counter'; key: string; gte: number }
-  // 后台可创建：布尔开关
+  // 通用计数器：由 FactBus 维护，后台只能选注册过的 key
+  | { kind: 'counter'; key: CounterKey; gte: number }
+  // 通用布尔开关
   | { kind: 'flag'; key: string; value: true }
-  // 后台可创建：集合/持有类
-  | { kind: 'collection'; what: 'allMaterials' | 'allBuildings' | 'allTechs'; min?: number }
-  // 内置复杂规则：只读，不允许后台编辑
-  | { kind: 'builtin'; evaluator: 'calculator' | 'bankrupt' | 'zeroLoss' | 'miner' }
+  // 集合/持有类
+  | { kind: 'collection'; what: 'allMaterials'; min?: number }
+  // 注册过的特殊谓词：后台只能选 key 和阈值
+  | { kind: 'predicate'; key: 'outpostsActive'; gte: number }
+  // 代码实现、参数可调的复杂判定；算法只读
+  | { kind: 'builtin'; evaluator: 'calculator'; params: { ratio: number } }
+  | { kind: 'builtin'; evaluator: 'bankrupt'; params: { minTotal: number; windowSeconds: number } }
 ```
 
-后台只开放 `stat`、`counter`、`flag`、`collection` 四种；`builtin` 在后台显示为“代码实现，只读”。这样既能让“成就新增”真正可用，又不会把任意判定逻辑塞进 JSON。
+现有 12 个成就的映射（也是后台“规则只读/可编辑”的判定依据）：
 
-通用计数器由 `ProgressionService` 在事实回调里维护，建议首批只注册这些稳定 key：
+| 成就 id | 建议规则 | 后台能力 |
+|---|---|---|
+| `firstMine` | `stat { key:'builtMine', op:'eq', value:true }` | 规则/阈值/奖励/开关可编辑 |
+| `fullLoad` | `stat { key:'fullLoadSeconds', op:'gte', value:600 }` | 规则/阈值/奖励/开关可编辑 |
+| `zeroLoss` | `stat { key:'zeroLoss', op:'eq', value:true }` | 规则/阈值/奖励/开关可编辑 |
+| `minimal` | `stat { key:'minimalLaunch', op:'eq', value:true }` | 规则/阈值/奖励/开关可编辑 |
+| `collector` | `collection { what:'allMaterials', min:1 }` | 规则/阈值/奖励/开关可编辑 |
+| `powerOut` | `stat { key:'powerOut', op:'eq', value:true }` | 规则/阈值/奖励/开关可编辑 |
+| `salvager` | `stat { key:'salvagedWreck', op:'gte', value:1000 }` | 规则/阈值/奖励/开关可编辑 |
+| `miner` | `predicate { key:'outpostsActive', gte:5 }` | 阈值/奖励/开关可编辑；谓词 key 只读 |
+| `cycler` | `counter { key:'launch.count', gte:12 }` | 阈值/奖励/开关可编辑；计数器 key 可选注册项 |
+| `rustSlayer` | `stat { key:'rustHpKilled', op:'gte', value:1_000_000 }` | 规则/阈值/奖励/开关可编辑 |
+| `calculator` | `builtin { evaluator:'calculator', params:{ ratio:0.99 } }` | 名称/描述/奖励/开关可编辑；`ratio` 可在 0.9–1.0 内调整；算法只读 |
+| `bankrupt` | `builtin { evaluator:'bankrupt', params:{ minTotal:100000, windowSeconds:3600 } }` | 名称/描述/奖励/开关可编辑；金额/时间窗可调；算法只读 |
+
+后台开放 `stat`、`counter`、`flag`、`collection`、`predicate` 五种；`builtin` 只允许编辑已有 `calculator`/`bankrupt` 的参数，**不允许后台新增一个新的 builtin evaluator**。需要全新判定算法时，走代码扩展并在 `predicate` 注册表登记 key，后台只负责选 key 和阈值。`outpostsActive` 必须复用现有 `miner` 的语义（前哨 ≥5 且每个 `mineSlots > 0`），不能另写一套近似判定。这样既能让成就新增/修改真正可用，又不会把任意判定逻辑塞进 JSON。
+
+通用计数器由 `ProgressionService` 在事实回调里维护，首批只注册这些稳定 key：
 
 ```ts
 type CounterKey =
@@ -499,7 +593,12 @@ type CounterKey =
   | `cycle.max`
 ```
 
-不要在后台开放“任意表达式”或“任意公式”，否则校验、性能和作弊面都会失控。
+不要在后台开放“任意表达式”或“任意公式”，否则校验、性能和作弊面都会失控。修改成就的生效规则也要固定：
+
+- 已 `unlocked` 的成就永久保留，改规则/奖励不回收、不二次发奖；
+- 未解锁的玩家按新规则判定；
+- 退役成就只移出判定和列表，已解锁记录保留；恢复后沿用原 id，已解锁玩家不会重复解锁；
+- `purge` 仅用于后台新建且无任何存档引用的成就，执行前必须备份。
 
 ### 4.4 排行榜读模型
 
@@ -589,12 +688,15 @@ export interface RewardPort {
 
 | 能力 | v1 范围 | 说明 |
 |---|---|---|
-| 任务制作 | 章节元数据、任务 CRUD、目标/奖励编辑、排序、启用/停用、复制、JSON 导入导出 | 只允许现有 14 种目标类型和 11 类奖励字段；不做任意脚本 |
-| 成就新增 | 数据驱动成就 CRUD（stat/counter/flag/collection） | `calculator`/`bankrupt` 等复杂成就只读展示 |
+| 任务制作 | 全量内容 CRUD：新增、复制、修改全部字段（章节、顺序、名称、描述、主目标、子目标、奖励、标签、启用）、退役/恢复、JSON 导入导出 | 只允许现有 14 种目标类型和 11 类奖励字段；`id` 不可改；132 条内置任务也可编辑；删除默认退役，purge 仅限后台新建且无引用 |
+| 成就制作 | 全量内容 CRUD：新增、修改、退役/恢复；规则编辑器覆盖 `stat/counter/flag/collection/predicate`；`calculator`/`bankrupt` 参数可调 | 12 个成就中 10 个的判定可规则化编辑；2 个复杂算法只读；不开放任意表达式/脚本 |
+| JSON 落盘 | `published.json`、`draft.json`、`backups/`、`baseline/`；原子写、revision/version、启动加载/恢复 | 完整快照，不做增量 diff；玩家进度仍保存在世界存档，不混入 Catalog |
+| 原版自动备份 | 首次启动写不可变 `baseline/builtin-<hash>.json`；每次发布/回滚/导入/恢复/purge 前写 `backups/`；保留最近 60 个 | baseline 不淘汰；内置定义更新按新 hash 追加，不覆盖旧 baseline；后台只读/可恢复 |
+| 可视化编辑 | 列表、搜索、状态/来源过滤、抽屉编辑器、目标/奖励构建器、删除确认、发布 diff 预览、备份恢复页 | 日常操作不需要手写 JSON；JSON 导入/导出只作为批量、排障和跨环境迁移入口 |
 | 排行榜查询 | 按周目/维度/分页/在线状态/昵称搜索；玩家详情；CSV 导出 | 复用服务端 `LeaderboardService`，与游戏内同一算分函数 |
-| 玩家进度查看 | 只读：claimed/ready/unlocked/stats/counters/score | 用于客服排查；不做直接改存档 |
-| 发布/回滚 | 草稿校验、发布、历史版本、回滚、审计 | 原子写；发布时在线客户端收到新 Catalog |
-| 高风险操作 | 重置玩家进度、删除定义 | 默认不提供；如确需，必须二次确认 + 备份 + 审计 |
+| 玩家进度查看 | 只读：claimed/ready/readyHash/unlocked/stats/counters/score | 用于客服排查；不做直接改存档 |
+| 发布/回滚 | 草稿校验、发布、历史版本、回滚、审计、兼容性检查 | 原子写；发布时在线客户端收到新 Catalog；会破坏旧客户端展示的发布要提示/拒绝 |
+| 高风险操作 | purge、baseline 恢复、回滚、批量退役 | 必须二次确认 + 自动备份 + 引用扫描 + 审计；内置定义禁止 purge |
 
 ### 5.3 接口设计
 
@@ -603,18 +705,30 @@ export interface RewardPort {
 | 方法 | 路径 | 用途 | 关键参数/返回 |
 |---|---|---|---|
 | `GET` | `/api/progression/catalog` | 查看已发布/草稿摘要 | `{ published: {revision,version,quests,achievements,publishedAt}, draft: {...}, issues: [] }` |
-| `GET` | `/api/progression/quests?status=published\|draft` | 任务列表 | `{ quests, chapters, total }` |
-| `POST` | `/api/progression/quests` | 新建草稿任务 | body: `CampaignQuestDef`；校验 id 唯一、章节/顺序、目标/奖励引用 |
-| `PUT` | `/api/progression/quests/:id` | 修改草稿任务 | 不允许改 `id`；可改 `name/desc/order/main/sub/reward/enabled/tags` |
-| `DELETE` | `/api/progression/quests/:id` | 退役任务 | 软删除：写 `retiredQuestIds`，不物理删除；已领取记录保留 |
-| `POST` | `/api/progression/quests/:id/duplicate` | 复制任务 | 生成新 id（如 `8-1-copy`），默认 disabled |
-| `GET` | `/api/progression/achievements?status=...` | 成就列表 | 返回 `rule` 与 `builtin` 标记 |
-| `POST` | `/api/progression/achievements` | 新建数据驱动成就 | body: `AchievementDefV2`；`rule.kind` 只允许四种 |
-| `PUT` | `/api/progression/achievements/:id` | 修改草稿成就 | 不可改 id；内置复杂成就只读 |
-| `DELETE` | `/api/progression/achievements/:id` | 退役成就 | 软删除；已解锁记录保留 |
-| `POST` | `/api/progression/validate` | 校验草稿 | 返回 `issues: [{path, code, message, level}]`；不写盘 |
-| `POST` | `/api/progression/publish` | 发布草稿 | `{ note }`；校验通过后原子写、bump revision、广播、审计 |
-| `POST` | `/api/progression/rollback` | 回滚 | `{ version }`；加载备份 + 校验 + 原子替换 |
+| `GET` | `/api/progression/catalog?status=published\|draft&full=1` | 取完整 Catalog 供编辑器/导出 | `{ catalog, revision, version }`；默认只返回摘要 |
+| `GET` | `/api/progression/quests?status=published\|draft` | 任务列表 | `{ quests, chapters, total }`；支持状态/来源/搜索/分页 |
+| `GET` | `/api/progression/quests/:id?status=...` | 单个任务详情 | 完整 `CampaignQuestDef` + 引用计数 |
+| `POST` | `/api/progression/quests` | 新建草稿任务 | body: `CampaignQuestDef`；`id` 必须 `admin-` 前缀；服务端补 `source/version/timestamps` |
+| `PUT` | `/api/progression/quests/:id` | 修改草稿任务（含内置） | 不允许改 `id`；可改 `chapter/order/name/desc/main/sub/reward/enabled/tags`；`version` 乐观锁 |
+| `DELETE` | `/api/progression/quests/:id?mode=retire\|purge` | 退役/物理清除 | 默认 `retire`：写 `retired.quests` 墓碑；`purge` 仅 `source=admin` 且无 `claimed` 引用，否则 409 |
+| `POST` | `/api/progression/quests/:id/restore` | 恢复退役任务 | 清除墓碑、`enabled=false` 先恢复为草稿；已 `claimed` 保留 |
+| `POST` | `/api/progression/quests/:id/duplicate` | 复制任务 | 生成 `admin-<slug>` 新 id，默认 disabled，`version=1` |
+| `GET` | `/api/progression/achievements?status=...` | 成就列表 | 返回 `rule`、`builtin`、`editableRule` 标记 |
+| `GET` | `/api/progression/achievements/:id?status=...` | 单个成就详情 | 完整 `AchievementDefV2` + 引用计数 |
+| `POST` | `/api/progression/achievements` | 新建成就 | `rule.kind` 允许 `stat/counter/flag/collection/predicate`；`builtin` 仅内置 id 可用 |
+| `PUT` | `/api/progression/achievements/:id` | 修改草稿成就（含内置） | 不可改 id；内容字段全可改；`calculator/bankrupt` 只能改 params，不能改 evaluator |
+| `DELETE` | `/api/progression/achievements/:id?mode=retire\|purge` | 退役/物理清除 | 默认 `retire`；`purge` 仅 `source=admin` 且无 `unlocked` 引用，否则 409 |
+| `POST` | `/api/progression/achievements/:id/restore` | 恢复退役成就 | 已 `unlocked` 保留，恢复后不会重复解锁 |
+| `POST` | `/api/progression/validate` | 校验草稿 | 返回 `issues: [{path, code, message, level}]` + `diff`；不写盘 |
+| `POST` | `/api/progression/publish` | 发布草稿 | `{ note, compatibility:'additive'\|'breaking', confirmBreaking? }`；校验→备份→原子写→bump revision→广播→审计 |
+| `POST` | `/api/progression/rollback` | 回滚 | `{ version }`；先备份当前，再加载备份 + 校验 + 原子替换 |
+| `GET` | `/api/progression/baseline` | 查看原版基线 | `{ hash, createdAt, quests, achievements, version }`；baseline 只读 |
+| `POST` | `/api/progression/baseline/restore` | 从原版基线恢复 | `{ scope:'builtin-only'\|'full' }`；full 会清掉后台新增，恢复前自动备份 |
+| `GET` | `/api/progression/backups` | 备份列表 | 按时间倒序返回 `id/reason/version/actor/note/size`；最多 60 条 |
+| `GET` | `/api/progression/backups/:id` | 下载/查看单个备份 | 返回完整 `CatalogFile`；下载文件名 `progression-<version>-<reason>.json` |
+| `POST` | `/api/progression/backups/:id/restore` | 从备份恢复 | 先给当前版本写 `pre-restore` 备份，再校验/替换/审计 |
+| `POST` | `/api/progression/import` | 导入 JSON 到草稿 | `multipart` 或 JSON body；大小上限、schema 校验、id 冲突检查；不直接发布 |
+| `GET` | `/api/progression/export?status=published\|draft` | 导出完整 JSON | 附件下载；`Content-Disposition` 带 revision/version |
 | `GET` | `/api/leaderboard` | 排行榜查询 | `cycle/category/page/pageSize/search/online`；返回 `LeaderboardPage` |
 | `GET` | `/api/leaderboard/player/:id` | 玩家分数详情 | `{ score, breakdown, ranks, updatedAt }` |
 | `GET` | `/api/progression/players/:id` | 玩家进度详情（只读） | `{ campaign, achievements, stats, counters, catalogRevision }` |
@@ -624,11 +738,11 @@ export interface RewardPort {
 
 ```json
 {
-  "id": "8-1",
-  "chapter": 8,
-  "order": 1,
-  "name": "新纪元",
-  "desc": "在第八章节迈出第一步",
+  "id": "admin-7-21",
+  "chapter": 7,
+  "order": 21,
+  "name": "新纪元：联合生产线",
+  "desc": "在第七章追加一条后台制作任务",
   "main": { "type": "building", "target": "mine", "amount": 3 },
   "sub": [{ "type": "research", "target": "automation", "amount": 1 }],
   "reward": { "materials": { "ironPlate": 200 }, "darkMatter": 100 },
@@ -641,23 +755,27 @@ export interface RewardPort {
 
 ```json
 {
-  "id": "veteranLauncher",
+  "id": "admin-veteran-launcher",
   "name": "老练发射员",
   "desc": "累计发射 30 次",
   "rule": { "kind": "counter", "key": "launch.count", "gte": 30 },
   "reward": { "darkMatter": 500 },
-  "enabled": true
+  "enabled": true,
+  "order": 13
 }
 ```
 
 校验规则（必须）：
 
-- id 唯一、非空、长度受限；不得与内置/已退役 id 冲突。
-- `chapter` 必须存在于 `chapters`；`order` 在章节内唯一。
+- id 唯一、非空、长度受限；后台新建必须 `admin-` 前缀；不得与内置/已退役 id 冲突。
+- `chapter` 必须是现有章节；v1 不开放新增章节，任务只能挂到 1–7 章；`order` 在章节内唯一。
 - `main` 和 `sub` 的目标类型必须在 14 种白名单内；`target` 必须能在当前 `ContentIndex` 解析（材料/建筑/科技/载荷/舰船/发电机械/波次号）。
 - `amount` 为正数；`wave` 为正整数且在合理波次上限内；`produce` 的 amount 为每秒产能。
 - 奖励 key 必须能在当前内容/配置中解析；`suit` 只能是 `basic/reinforced/modular`；`moduleSlotBonus` 有上限。
-- 成就 `rule.key` 必须在服务端注册的 `CounterKey` 列表中；不允许任意字符串。
+- `source`、`version`、`createdAt`、`updatedAt`、`builtinHash` 由服务端生成，客户端提交值被忽略；`version` 用于乐观锁，提交旧版本返回 409。
+- 成就 `rule.kind` 必须在白名单内：`stat/counter/flag/collection/predicate/builtin`；`counter.key` 必须是注册的 `CounterKey`；`predicate.key` 必须是注册谓词；`builtin.evaluator` 只允许 `calculator/bankrupt`，参数必须在上下限内。
+- 不允许任意表达式、函数体、JSONPath、脚本字段；出现未知字段直接 400。
+- 导入 JSON 必须过 schema 校验、大小上限（建议 5 MB）和 id 冲突检查；导入只写 `draft.json`，不直接发布。
 - 发布前必须通过全部 error 级校验；warning 可确认后发布。
 
 ### 5.4 发布、分发与客户端一致性
@@ -666,22 +784,30 @@ export interface RewardPort {
 
 推荐 v1 分发链路：
 
-1. 服务端启动时从 `data/progression/published.json` 加载 Catalog；不存在则用内置 Catalog。
+1. 服务端启动时先执行 `ensureBaseline()`：从代码构建内置 Catalog，写 `baseline/builtin-<hash>.json`；若 `data/progression/published.json` 不存在，用它生成 `published.json`（version=1），而不是只在内存里用内置常量。
 2. `welcome` 消息增加可选字段：
    ```ts
    progression?: {
      revision: string
      version: number
+     /** full：完整 Catalog；builtin-only：旧客户端/单机回退 */
+     capability: 'full' | 'builtin-only'
      catalog: ProgressionCatalog
    }
    ```
    客户端 `progressionCatalogStore` 用它覆盖内置 Catalog；单机/旧服务端没有该字段时回退内置 Catalog。
 3. 后台发布成功后：
    - 在 tick 间隙原子替换 `GameContext.progression.catalog`；
-   - 通过新增的 `progression.catalog` 消息广播给在线客户端（旧客户端会忽略未知消息，继续显示内置目录；服务端仍按新 Catalog 判定）；
+   - 通过新增的 `progression.catalog` 消息广播给 `capability='full'` 的在线客户端；
    - 客户端收到后替换 Catalog，重新渲染任务/成就列表；
    - `AdminEventBus.publish` 推送一条 `admin.progression.catalog.publish` 审计事件，后台事件流和告警页即时可见。
-4. 若团队不接受“旧客户端看不到后台新增任务”，则在启用后台定义时把 `PROTOCOL_VERSION` 提升一版，并在 join 时拒绝旧客户端；这属于产品决策，不是技术必需。
+4. **兼容性分级**由服务端在发布前计算，不靠管理员记忆：
+   - `additive`：只新增后台任务/成就，旧客户端看不到但逻辑不受影响，可直接热发布；
+   - `display`：只改名称/描述/顺序/标签，旧客户端显示旧文案但判定不变，发布页给 warning；
+   - `breaking`：修改内置任务的 `chapter/main/sub/reward/enabled`、退役内置任务、修改内置成就规则/奖励/参数。旧客户端会用旧定义算进度，必须满足以下任一条件才能发布：
+     - 当前没有 `capability='builtin-only'` 的在线客户端；或
+     - 管理员显式确认 `confirmBreaking`，并接受旧客户端显示不一致；或
+     - 提升 `PROTOCOL_VERSION`，join 时拒绝旧客户端（适合大版本更新）。
 5. 单机模式明确只使用内置 Catalog；后台新增定义只对联机服生效。若要让单机也吃到，后续把 Catalog 导出为内容包/内置文件再发版。
 
 **为什么 v1 不直接塞进内容包：**
@@ -694,28 +820,42 @@ export interface RewardPort {
 
 ### 5.5 后台页面结构
 
-新增「进度」导航页，内部三个 tab：
+新增「进度」导航页，内部四个 tab：**任务、成就、排行榜、备份与基线**。所有编辑通过表单完成，不要求管理员手写 JSON。
 
 **任务制作**
 
-- 左侧章节树（章节名/顺序/启用状态），右侧任务列表（id、名称、章节、顺序、启用、目标摘要、奖励摘要）。
-- 编辑器：基础信息、主目标、子目标列表、奖励（材料/载荷/装备/舰船/暗物质/建筑/等级/配方/加成/模块槽/工程服）、标签、启用。
+- 顶部工具栏：搜索、章节/来源（内置/后台）/状态（启用/退役）过滤、新建、复制、校验、保存草稿、发布、导入、导出。
+- 左侧章节树（章节名/顺序/启用状态），右侧任务列表（id、名称、章节、顺序、状态、来源、版本、目标摘要、奖励摘要、引用数、更新时间）。
+- 行操作：编辑、复制、退役、恢复、查看 JSON。退役任务单独分组显示，可一键恢复。
+- 编辑器抽屉：`id` 只读、章节/顺序、名称/描述、主目标、子目标列表（增删/上下移）、奖励（材料/载荷/装备/舰船/暗物质/建筑/等级/配方/加成/模块槽/工程服）、标签、启用。
 - 目标编辑器按 `CampaignGoalType` 渲染对应 target 选择器：材料选择器、建筑选择器、科技选择器、舰船选择器、波次数字输入、发电机械选择器。
-- 顶部按钮：新建、复制、校验、保存草稿、发布、回滚、导入/导出 JSON。
+- 删除弹窗必须二选一：**退役**（默认，玩家不再看到/判定，`claimed` 保留）或 **物理清除**（仅后台新建且无任何存档引用，按钮显示为危险操作，需输入 id 二次确认）。
 - 右侧预览：用与游戏内相同的 `questStatus/goalProgress` 渲染当前任务卡，支持选择一名在线玩家做“只读预览”。
+- 发布前 diff：新增/修改/退役/恢复的任务分列；修改了 `main/sub/reward/chapter/enabled` 的任务标红并列出“将清空哪些玩家的 ready（不碰 claimed）”；会破坏旧客户端展示的改动标 `breaking`。
 
 **成就**
 
-- 列表：id、名称、规则类型、阈值、奖励、启用、来源（内置/后台）。
-- 编辑器：名称/描述/奖励 + 规则类型选择；`counter` 只能选服务端注册的 key；`builtin` 只读并标注“代码实现”。
-- 发布前校验：奖励 key、规则 key、id 冲突。
+- 列表：id、名称、规则类型、阈值/参数、奖励、隐藏、启用、来源（内置/后台）、已解锁人数、更新时间。
+- 行操作：编辑、退役、恢复、查看 JSON；退役成就单独分组，已解锁记录保留。
+- 编辑器：名称/描述/奖励/顺序/隐藏/启用 + 规则构建器；规则类型下拉只显示当前允许的 `stat/counter/flag/collection/predicate`；`builtin` 仅内置 `calculator`/`bankrupt` 条目显示，新建成就不可选。
+- 规则构建器按类型渲染：`stat` 选字段/比较符/值；`counter` 选注册 key/阈值；`flag` 选注册 key；`collection` 选 `allMaterials`/最小值；`predicate` 选 `outpostsActive`/阈值；`builtin` 只允许 `calculator`/`bankrupt`，evaluator 只读、参数可调并显示上下限。
+- 发布前校验：奖励 key、规则 key、id 冲突、参数越界；`calculator`/`bankrupt` 的算法字段不可编辑，页面明确标注“代码实现，参数可调”。
 
 **排行榜**
 
 - 过滤器：周目、维度、在线状态、昵称搜索。
 - 表格：名次、玩家、产能、发射、最高波次、前哨、在线、最后在线时间。
-- 分页 + CSV 导出；点击行打开玩家进度详情（只读），显示 claimed/ready/unlocked/stats/score breakdown。
+- 分页 + CSV 导出；点击行打开玩家进度详情（只读），显示 claimed/ready/readyHash/unlocked/stats/score breakdown。
 - “刷新快照”按钮只重建服务端缓存，不改玩家数据。
+
+**备份与基线**
+
+- 基线卡片：显示 `baseline/builtin-<hash>.json` 的 hash、生成时间、132 条任务、12 个成就、文件大小；提供下载和“从基线恢复”。
+- 恢复范围二选一：`builtin-only` 只重置内置任务/成就，保留后台新增；`full` 整份回到原版（后台新增会被备份后清除）。两种都要二次确认。
+- 备份列表：时间、版本、原因（publish/rollback/import/restore/purge）、操作者、备注、大小；支持查看、下载、与当前版本 diff、恢复。
+- “从备份恢复”会先给当前版本自动写一条 `pre-restore` 备份，再替换；恢复后可继续编辑草稿。
+- 页面显示当前落盘路径 `data/progression/published.json`、最后写入时间、revision/version、备份数量，方便运维排查。
+- JSON 导入/导出放在本 tab 的“高级”区：导入只写 draft，导出可选择 published/draft；日常制作不依赖它。
 
 ### 5.6 后台 UI 对接点（具体文件）
 
@@ -727,7 +867,7 @@ export interface RewardPort {
 - `server/admin/adminScriptPlus.ts`：`viewTitles()` 增加 `progression: '进度与排行榜'`；若进度页也接 SSE，事件处理沿用 `initExtensions` 里已有的 `EventSource`。
 - `server/admin/adminStyles.ts`：复用现有 `.card/.table/.field/.btn`，只补编辑器双栏、目标行、排行榜表格的少量样式；符合 `DESIGN_UI_SYSTEM.md` 的后台控制台层令牌。
 - `server/admin/adminServer.ts`：新增 `adminProgressionRoutes.ts`，在 `adminServer` 的请求入口按 `pathname.startsWith('/api/progression')` / `pathname === '/api/leaderboard'` 挂载；不要把十几条路由塞进 1591 行的主 switch。所有写操作调用 `AdminDomainService` 上的进度方法，并 `appendAudit`。
-- `server/admin/adminEvents.ts`：发布/回滚调用 `AdminEventBus.publish({ kind: 'audit', level: 'warn', ... })`；把 `admin.progression.catalog.publish`、`admin.progression.catalog.rollback` 加入 `HIGH_RISK_AUDIT_TYPES`，让后台事件流即时提醒。
+- `server/admin/adminEvents.ts`：发布/回滚/purge/baseline 恢复调用 `AdminEventBus.publish({ kind: 'audit', level: 'warn', ... })`；把 `admin.progression.catalog.publish`、`admin.progression.catalog.rollback`、`admin.progression.quest.purge`、`admin.progression.baseline.restore` 加入 `HIGH_RISK_AUDIT_TYPES`，让后台事件流即时提醒。
 - `doc/design/DESIGN_ADMIN_CONSOLE.md`：落地后在模块表新增 `M14 进度与成就`，避免后台能力清单与实现脱节。
 
 审计事件建议：
@@ -736,16 +876,87 @@ export interface RewardPort {
 admin.progression.quest.create
 admin.progression.quest.update
 admin.progression.quest.retire
+admin.progression.quest.purge
+admin.progression.quest.restore
 admin.progression.achievement.create
 admin.progression.achievement.update
 admin.progression.achievement.retire
+admin.progression.achievement.purge
+admin.progression.achievement.restore
 admin.progression.catalog.validate
 admin.progression.catalog.publish
 admin.progression.catalog.rollback
+admin.progression.catalog.import
+admin.progression.backup.restore
+admin.progression.baseline.restore
 admin.leaderboard.query
 ```
 
-审计只记录 id、revision、操作者、时间、变更摘要；不记录完整奖励 JSON（避免日志过大），完整版本留在 `data/progression/backups/`。
+审计只记录 id、revision、操作者、时间、变更摘要；不记录完整奖励 JSON（避免日志过大），完整版本留在 `data/progression/backups/`。`purge` 和 `baseline.restore` 必须记录 `backupId` 和引用扫描结果。
+
+### 5.7 JSON 落盘与自动备份
+
+**目录布局**
+
+```text
+data/progression/
+  published.json                         # 当前已发布完整 Catalog
+  draft.json                             # 当前草稿完整 Catalog
+  draft.prev.json                        # 上一次草稿，单步撤销用
+  baseline/
+    builtin-<sha256-12>.json              # 原版任务/成就，不可变；按内容 hash 分文件
+  backups/
+    20261208T104500Z-v12-publish.json    # 发布前自动备份
+    20261208T110000Z-v12-rollback.json
+    20261208T111500Z-v12-pre-restore.json
+```
+
+**文件格式**
+
+- `published.json` / `draft.json` / `backups/*.json` / `baseline/*.json` 都是 `CatalogFile`：文件头 `kind/revision/version/createdAt/updatedAt/actor/note` + 完整 `catalog`。
+- `revision` 是 `catalog` 内容（chapters/quests/achievements/retired）的规范化 SHA-256，不包含 `updatedAt/actor/note`；文件头 `revision` 必须与重算结果一致，否则判定损坏；加载时用文件头 `revision/version` 补回运行时 `ProgressionCatalog`。
+- 备份文件包含 `reason`（`publish/rollback/import/restore/purge/pre-restore/bootstrap`）、`fromVersion`、`backupId`、`size`；文件本身不加密，依赖 `data/` 目录权限。
+
+**生命周期**
+
+1. **启动基线（原版自动备份）**
+   - `ensureBaseline()` 在服务端接受连接前执行：`buildBuiltinCatalog()` 生成内置 132 条任务 + 12 个成就，计算 hash；
+   - 若 `baseline/builtin-<hash>.json` 不存在，原子写入；存在则不覆盖；
+   - 若游戏版本更新导致内置定义变化，新 hash 生成新 baseline 文件，旧文件保留；
+   - baseline 是“原版”，不随后台编辑变化，也不参与 60 个备份的淘汰。
+2. **首次发布**
+   - `published.json` 不存在时，用 baseline 生成 `published.json`（version=1，note=`bootstrap`），并写一条 `bootstrap` 备份；
+   - 若 `published.json` 存在但损坏：先重命名为 `published.corrupt-<timestamp>.json`，再加载最近一个校验通过的备份；没有备份则回退 baseline，并发布告警，绝不静默覆盖。
+3. **保存草稿**
+   - 每次保存把旧 `draft.json` 复制为 `draft.prev.json`，再原子写新 `draft.json`；
+   - 草稿不进入 60 个发布备份，避免编辑过程把备份列表刷满。
+4. **发布**
+   - 先校验；校验失败不写盘；
+   - 把当前 `published.json` 复制为 `backups/<timestamp>-v<version>-publish.json`；
+   - 备份成功后才原子替换 `published.json`，`version = 当前 version + 1`，广播、审计；
+   - 备份失败或磁盘满时中止发布，返回 500，当前版本保持不变。
+5. **回滚 / 从备份恢复 / 从基线恢复**
+   - 先把当前版本写为 `pre-restore` 备份；
+   - 读取目标 `CatalogFile`，校验 schema/revision/引用；
+   - 原子替换 `published.json`，`version = 当前 version + 1`（保持单调，不倒退）；
+   - 恢复只换定义，不回滚玩家已领取/已解锁奖励。
+6. **purge / 物理清除**
+   - 先扫描所有存档的 `campaign.claimed` / `achievements.unlocked`；有引用则 409；
+   - 仅 `source='admin'` 允许 purge；内置定义只能 `retire`；
+   - purge 前写备份，purge 后写墓碑 `mode='purge'`，仍可从备份恢复。
+7. **保留与清理**
+   - `backups/` 只保留最近 60 个，按时间淘汰最旧；`baseline/` 永不自动删除；
+   - 备份大小按 132 条任务估算约 100–200 KB/份，60 份约 6–12 MB，不需要数据库。
+8. **原子写与并发**
+   - 复用 `server/admin/adminConfigHistory.ts` 已验证的 `tmp + rename` 模式：写临时文件、`fsync`、`rename` 覆盖；
+   - `CatalogStore` 内部用单一 Promise 队列串行化保存/发布/恢复，避免两个管理员同时写；
+   - 所有写接口带 `If-Match`/`version` 乐观锁，旧版本提交返回 409。
+9. **错误处理**
+   - JSON 解析失败、revision 不匹配、schema 缺字段、引用了不存在的材料/建筑/科技：都进入“损坏/非法”分支，保留原文件并告警；
+   - 不允许把损坏文件直接覆盖成空 Catalog；
+   - 启动时若 baseline 也缺失，才使用代码内置常量并在内存中运行，同时写一条 `bootstrap-failed` 告警。
+
+这套落盘方式与现有 `ConfigHistory` 的“完整快照 + 最近 60 条 + tmp/rename”一致，不引入数据库、ORM 或外部依赖。
 
 ---
 
@@ -768,12 +979,14 @@ admin.leaderboard.query
 - 把 `logic/factory/achievements.ts` 的统计/判定拆到 `logic/progression/rules/achievements.ts`。
 - 把 `logic/factory/leaderboard.ts` 拆到 `logic/progression/rules/leaderboard.ts`。
 - 新建 `ProgressionCatalog`，先由内置 `CAMPAIGN_QUESTS`/`ACHIEVEMENTS` 组装；保留旧路径 re-export。
+- 把 `campaign.ts` 末尾的奖励放大循环改成 `buildBuiltinCatalog()` 内的纯函数缩放：深拷贝原始定义、生成新对象，不在 import 时改 `QUESTS`；补一条 `baseline -> JSON -> load -> revision 不变` 的 round-trip 测试。
+- 定义 `AchievementDefV2`/`AchievementRule` 与 12 个内置成就的规则映射；`calculator`/`bankrupt` 保留 evaluator，参数外置；先不接后台 UI。
 - **修复两个 P0 语义问题：**
   1. 发射后同时清空 `campaignReady` 与 `campaignClaimed`；
   2. `normalizeFactoryAccount` 对 `achStats` 改为逐字段合并，不整体重置。
 - 更新 `check-doc-counts.mjs` 的读取路径。
 
-**退出标准：** `pnpm test:factory` 全绿；行为快照不变（除两个明确修复）；`check:docs` 通过；没有新增循环依赖。
+**退出标准：** `pnpm test:factory` 全绿；行为快照不变（除两个明确修复）；`check:docs` 通过；内置 Catalog JSON round-trip 的 revision 一致、奖励不二次放大；没有新增循环依赖。
 
 ### Phase 2：状态命名空间 + 服务 + 同步事实总线（核心阶段）
 
@@ -783,6 +996,7 @@ admin.leaderboard.query
 - `claimQuestRewardAccount` 改为调用 `ProgressionService.claim`；`actions.ts` 保留薄兼容包装。
 - `launchRocketAccount` 去掉 `achStats.minimalLaunch` 写入，改为在命令成功后发 `factory.launch` 事实；`ProgressionService` 记录“建筑数 ≤20 时发射”。
 - 新增 `GameContext.progression` 可选字段；单机/服务端各自组装。
+- `syncCampaignReady` 锁存 ready 时写入当前任务定义 hash；`normalizeProgression` 发现 hash 变化时清 ready、不碰 claimed，下一 tick 按新目标重新判定。
 - UI 增加 `progressionStore` 读模型；`FactoryCampaign`/`FactoryAchievements` 改读 selector，不直接 import 定义。
 
 **退出标准：** 老存档加载后 `progression` 正确生成；新存档 round-trip 后旧字段与新字段一致；`smoke:factory-cycle` 证明发射后 ready 清空；`smoke:factory-progression` 的 tick 开销不超过基线 5%；单机/联机行为一致。
@@ -797,17 +1011,40 @@ admin.leaderboard.query
 
 **退出标准：** `grep` 证明 `core/protocol.ts` 不再依赖 `logic/factory/leaderboard`；后台排行榜查询与游戏内同周目同维度排序一致；服务端重启后 `production` 不无故归零（stale 标记正确）。
 
-### Phase 4：后台 Catalog + 任务/成就制作 + 排行榜页面
+### Phase 4：后台 Catalog 落盘 + 全量 CRUD + 可视化页面
 
-- `CatalogStore`：`draft.json`/`published.json`/`backups/`，原子写（tmp + rename），revision 计算，启动加载。
-- `ProgressionAdminService`：CRUD、校验、发布、回滚、玩家进度只读、排行榜查询。
+Phase 4 拆成 4A–4D，四个 PR 可独立合并；不要一个 PR 同时做落盘、CRUD、页面和分发。
+
+**4A：JSON 落盘与基线**
+
+- `CatalogStore`/`CatalogPersistence`：`published.json`/`draft.json`/`draft.prev.json`/`baseline/`/`backups/`，原子写（tmp + fsync + rename），revision 计算，启动加载。
+- `ensureBaseline()`：首次启动写 `baseline/builtin-<hash>.json`；`published.json` 缺失时从 baseline 生成；损坏文件隔离并回退最近备份。
+- 单写队列、`version` 乐观锁、备份保留 60、baseline 不淘汰。
+- `scripts/progression-catalog-smoke.ts`：round-trip、baseline 自动生成、损坏回退、备份恢复。
+
+**4B：管理服务与 CRUD**
+
+- `ProgressionAdminService`：任务/成就全量 CRUD、章节内排序、退役/恢复、purge 引用扫描、校验、diff、发布、回滚、备份/基线恢复。
 - `adminServer` 路由 + `AdminDomainService` 门面 + 审计；路由拆到 `adminProgressionRoutes.ts`，并接入 `AdminEventBus` SSE。
-- `adminUi/adminScript/adminScriptPlus/adminStyles` 增加「进度」页三 tab；`adminProgressionUi.ts` 承载复杂渲染。
-- 定义分发：`welcome.progression` + `progression.catalog` 广播；客户端 `progressionCatalogStore` 合并。
 - 校验器复用 `ContentIndex` 的 `buildingById/techById/recipeById/itemById`，不另建 ID 表。
+- 所有写接口带 CSRF + `version` 乐观锁；purge/baseline restore 必须二次确认 + 自动备份 + 引用扫描。
+
+**4C：可视化后台页面**
+
+- `adminUi/adminScript/adminScriptPlus/adminStyles` 增加「进度」页四 tab；`adminProgressionUi.ts` 承载列表、编辑器抽屉、目标/奖励构建器、diff、备份页。
+- 任务：全字段表单、行内退役/恢复、purge 危险确认、发布前 diff。
+- 成就：规则构建器（stat/counter/flag/collection/predicate/builtin）、参数上下限、内置算法只读标注。
+- 备份与基线：基线卡片、备份列表、diff、下载、恢复；JSON 导入/导出放“高级”区。
 - 后台设计文档 `doc/design/DESIGN_ADMIN_CONSOLE.md` 增加 M14 进度与成就模块。
 
-**退出标准：** 后台能新建一条任务、通过校验、发布，在线客户端在下一个消息周期看到；能回滚到上一版本；非法目标/奖励被 400 拒绝并给出字段级错误；所有写操作有审计；排行榜分页/搜索/CSV 可用。
+**4D：分发、兼容与验收**
+
+- 定义分发：`welcome.progression` + `progression.catalog` 广播；客户端 `progressionCatalogStore` 合并。
+- 发布前计算 `additive/display/breaking`；`breaking` 检查在线旧客户端，要求 `confirmBreaking` 或提升 `PROTOCOL_VERSION`。
+- `scripts/progression-admin-smoke.ts`：可视化 CRUD、发布/回滚、备份/恢复、基线恢复、排行榜分页。
+- 更新 `DESIGN_ADMIN_CONSOLE.md` M14、`doc/README.md` 索引与后台截图/说明（如需要）。
+
+**退出标准：** 后台可视化完成“新增任务 → 修改目标/奖励 → 退役 → 恢复 → 发布 → 回滚”全链路；成就完成“新增规则成就 → 修改阈值 → 退役/恢复 → 发布”；`data/progression/` 下 published/draft/backups/baseline 全部生成且可恢复；非法目标/奖励/规则被 400 拒绝并给出字段级错误；所有写操作有审计；在线客户端在下一个消息周期看到新 Catalog；旧客户端兼容分级生效；排行榜分页/搜索/CSV 可用。
 
 ### Phase 5：清理与固化
 
@@ -828,23 +1065,32 @@ admin.leaderboard.query
 | R1 | 扁平字段 → 嵌套 `progression` 丢进度 | 老存档首次加载、版本回滚 | 玩家任务/成就丢失 | 双读双写；`normalizeProgression` 幂等；老存档 fixture 回归；保留旧字段至少 2 个版本 |
 | R2 | `achStats` 整体重置 | 新增统计字段、单字段类型异常 | 累计达标进度清零 | 改为逐字段 `typeof` + 默认值合并；迁移测试覆盖“缺一个字段” |
 | R3 | 发射后 `campaignReady` 未清空 | 周目切换 | 旧任务在新周目直接可领，奖励可刷 | Phase 1 修复；`smoke:factory-cycle` 断言 `ready`/`claimed` 均为空；加“发射前有 ready、发射后不可领”用例 |
-| R4 | 任务 id 变更/复用 | 后台改名、删除后重建 | 旧 `claimed/ready` 对不上，可能重复发奖 | id 永久稳定；删除走 `retiredQuestIds` 墓碑；禁止复用；后台只允许改 name/desc/order/reward，不允许改 id |
-| R5 | 成就定义删除后重复解锁 | 后台删成就再新建同 id | 已发奖励再发一次 | `achievements.unlocked` 永久保留；id 不复用；奖励幂等键；后台软删除 |
-| R6 | Catalog 版本变化导致 ready 误判 | 发布新任务/改目标/回滚 | 已完成任务显示未完成，或反之 | `catalogRevision` 变化时只重新评估“未 claimed”的任务；ready 已锁存的保留至领取；后台预览显示影响范围 |
+| R4 | 任务 id 变更/复用 | 后台改名、删除后重建 | 旧 `claimed/ready` 对不上，可能重复发奖 | id 永久稳定；后台新建必须 `admin-` 前缀；删除默认 `retire` 墓碑，内置禁止 purge；`purge` 仅后台新建且无引用；禁止复用 id |
+| R5 | 成就定义删除后重复解锁 | 后台删成就再新建同 id | 已发奖励再发一次 | `achievements.unlocked` 永久保留；id 不复用；奖励幂等键；退役/恢复保留原 id；purge 仅后台新建且无 unlocked 引用 |
+| R6 | 编辑任务后 ready 误判 | 改主/子目标、奖励、章节、启用，或回滚 | 玩家用旧完成态领取新奖励，或已完成任务被错误清空 | `readyHash` 记录锁存时的定义哈希；只清空“定义已变且未 claimed”的 ready；`claimed` 永不清；成就已 unlocked 不回收；后台 diff 显示影响玩家数 |
 | R7 | 联机/单机 Catalog 不一致 | 后台定义只在服务端；单机仍用内置 | 玩家切换模式后看到不同任务 | 单机明确只用内置；联机客户端从 welcome 拿 Catalog；未知 id 保留不删；导出/内置化流程 |
-| R8 | 旧客户端不认新 Catalog | 服务端启用后台任务，旧客户端仍用 TS 常量 | 旧客户端看不到新任务，但服务端按新规则判定 | 旧客户端忽略未知消息、继续内置目录；若必须一致，提升 `PROTOCOL_VERSION` 并拒绝旧客户端；发布页提示兼容版本 |
+| R8 | 旧客户端不认新 Catalog | 修改/退役内置任务，旧客户端仍用 TS 常量 | 旧客户端显示旧任务，服务端按新规则判定，领取报错/进度不一致 | 发布前计算 `additive/display/breaking`；`breaking` 检查在线旧客户端，要求 `confirmBreaking` 或提升 `PROTOCOL_VERSION`；后台明确提示影响 |
 | R9 | 重启后排行榜产能为 0 | `productionWindow` 是内存 WeakMap | 后台排行榜/游戏内产能排名突然掉底 | `productionMaterialRates` 持久化回退；`stale` 标记；快照持久化可选；重启冒烟 |
 | R10 | 奖励被上限吞掉但仍标记领取 | 建筑实例满、等级满、配方已解锁 | 玩家少拿奖励，客服投诉 | `RewardApplyResult.skipped`；按设计书 §10.4 折算补偿；领取前预检；后台奖励上限校验 |
 | R11 | 内容包 id 前缀改变任务主键 | v2 把定义搬进非 core 内容包 | 老存档 `1-1` 对不上 `pack:1-1` | 迁移时保留 core 原 id / alias 映射；`canonicalToLegacyId` 只对 core 生效；上线前做全量 id 对照 |
 | R12 | 发布与 tick 并发 | 后台在 tick/插件 await 期间发布 | 一半玩家用旧 Catalog、一半用新 Catalog | 发布排到 tick 边界；Catalog 对象原子替换；发布前暂停接受新 claim；审计 revision |
 | R13 | 总线性能退化 | 每个槽位/材料都发事件 | tick 变慢、GC 压力 | 每步一条聚合事实；规则只读 `ProgressionQuery`；`bench:capacity` 对比；禁止 wildcard |
 | R14 | 文档/计数校验失效 | 定义迁走后 `check-doc-counts` 仍读旧文件 | CI 误报/漏报 | Phase 1 同步更新路径；保留稳定 re-export 或显式改脚本；`pnpm check:docs` 纳入门禁 |
+| R15 | JSON 损坏/半写 | 磁盘满、进程被杀、手工改坏 | 启动无 Catalog、后台打不开、玩家进度异常 | tmp + fsync + rename；revision 校验；损坏文件隔离；回退最近备份/baseline；启动告警 |
+| R16 | 备份无限增长/磁盘占满 | 高频发布、导入、恢复 | 磁盘写满导致存档/日志失败 | 只保留最近 60 个备份；baseline 不淘汰；发布前检查磁盘余量；备份大小展示；定期归档可选 |
+| R17 | 内置奖励二次放大 | JSON 导入后再次经过 `CAMPAIGN_REWARD_SCALE` 循环 | 后台导入后奖励翻倍，经济失衡 | Phase 1 移除模块加载原地放大；`buildBuiltinCatalog()` 新对象；JSON 存最终值；round-trip 测试 revision 与奖励值 |
+| R18 | purge 删掉仍被引用的定义 | 玩家已领取/已解锁，后台执行物理清除 | 历史进度丢失、客服无法解释 | purge 前扫描全部存档；有引用返回 409；仅 `source=admin` 允许；先备份再写墓碑 |
+| R19 | 可视化编辑器产生非法组合 | 目标/奖励类型与 target 不匹配、规则参数越界、id 冲突 | 发布后判定异常或客户端崩溃 | 前后端共用 schema 校验；编辑器按类型限制选择器；发布前全量 validate；未知字段 400 |
+| R20 | 多管理员并发编辑覆盖 | 两人同时改同一任务/发布 | 后写覆盖先写，丢改动 | `version` 乐观锁；旧版本 409；`CatalogStore` 单写队列；发布 diff 展示 base revision |
+| R21 | 从 baseline 全量恢复误删后台内容 | 管理员选 `full` 恢复 | 后台新建任务/成就被清空 | 恢复前自动备份；`builtin-only/full` 二选一确认；审计记录 backupId；可从 `pre-restore` 找回 |
 
 **迁移原则：**
 
 - 先“双读双写”，再“读新写新”，最后“删旧字段”；不要一步到位。
-- 任何 id 变更都必须有 alias 表；任何删除都必须软删除 + 墓碑。
-- 任何后台发布都必须可回滚；回滚只换 Catalog，不回滚玩家已得奖励（避免二次发奖）。
+- 任何 id 变更都必须有 alias 表；内置/有玩家引用的定义只能软删除（`retire`）；只有后台新建且无引用的定义才允许 `purge`，且必须先备份。
+- 任何后台发布都必须可回滚；回滚/恢复只换 Catalog，不回滚玩家已得奖励（避免二次发奖）。
+- 任何定义变更都要先过 schema/引用校验；`breaking` 变更必须先过旧客户端兼容检查。
+- JSON 文件是唯一权威定义源；内存 Catalog 只是它的只读快照，禁止绕过 `CatalogStore` 直接改内存。
 
 ---
 
@@ -858,30 +1104,45 @@ admin.leaderboard.query
 - [ ] 发射火箭后，`campaignReady` 与 `campaignClaimed` 同时清空；新周目不能直接领取上一周目 ready 的任务。
 - [ ] 成就只解锁一次、只发一次奖励；周目切换不清空成就。
 - [ ] 游戏内排行榜与后台排行榜在同一周目、同一维度、同一数据快照下排序一致；重启后 `production` 不无故归零。
-- [ ] 后台能完成“新建章节/任务 → 校验 → 发布 → 在线客户端看到 → 回滚”的完整链路。
+- [ ] 后台可视化完成“新建任务 → 修改主/子目标与奖励 → 退役 → 恢复 → 发布 → 回滚”全链路；132 条内置任务中的任意一条都能改目标/奖励/名称/顺序并发布。
+- [ ] 后台可视化完成“新建成就 → 修改规则/阈值 → 退役 → 恢复 → 发布”；10 个可规则化成就全部可改，`calculator`/`bankrupt` 可改名称/描述/奖励/开关和参数，但 evaluator 只读。
+- [ ] `purge` 仅对后台新建且无 `claimed`/`unlocked` 引用的定义生效；有引用返回 409；内置定义只能退役不能 purge。
+- [ ] `data/progression/published.json`、`draft.json`、`backups/`、`baseline/` 在首次启动/首次发布后自动生成；baseline 含 132 条任务 + 12 个成就且不随后台编辑变化。
+- [ ] 每次发布/回滚/导入/恢复/purge 前都自动产生备份；备份列表最多 60 条，baseline 不在淘汰列表。
+- [ ] 从备份恢复、从 baseline 的 `builtin-only/full` 恢复都能成功；恢复前自动生成 `pre-restore` 备份；玩家已领取/已解锁奖励不回滚。
+- [ ] 修改任务目标/奖励后，旧 `ready` 被清空并重新判定，`claimed` 保留；未修改的任务 ready 不受影响。
+- [ ] 修改成就规则/阈值后，已 `unlocked` 玩家不回收、不二次发奖；未解锁玩家按新规则判定。
 - [ ] 后台能新建一个 `counter` 成就，玩家达成后解锁并只发一次奖励。
-- [ ] 后台非法输入（不存在的材料/建筑/科技、重复 id、负数量、非法奖励字段）返回 400 + 字段级错误。
+- [ ] 后台非法输入（不存在的材料/建筑/科技、重复 id、负数量、非法奖励字段、非法规则 key、参数越界、未知字段）返回 400 + 字段级错误。
+- [ ] `breaking` 发布在存在旧客户端在线时被拦截或要求 `confirmBreaking`；`additive` 发布可直接热更新。
 
 ### 8.2 技术验收
 
 - [ ] `pnpm typecheck` 通过。
 - [ ] `pnpm lint` 通过。
-- [ ] `pnpm test:unit` 通过，新增 `tests/progression/*` 覆盖规则/迁移/校验/排行榜。
+- [ ] `pnpm test:unit` 通过，新增 `tests/progression/*` 覆盖规则/迁移/校验/排行榜/CatalogPersistence/备份恢复。
 - [ ] `pnpm test:factory` 通过（含 `smoke:factory-campaign`、`smoke:factory-achievements`、`smoke:factory-cycle`、`smoke:factory-progression`）。
 - [ ] `pnpm smoke:admin-console` 通过；新增的 `smoke:progression-admin` 与 `smoke:admin-console` 一起进入发布门禁。
+- [ ] `scripts/progression-catalog-smoke.ts` 通过：内置 Catalog JSON round-trip revision 不变、奖励不二次放大；baseline 自动生成；损坏 published 回退最近备份；60 条备份淘汰正确。
 - [ ] `pnpm check:docs` 通过，任务计数仍为 132（后台新增不计入内置 README 口径）。
 - [ ] `scripts/progression-boundary-smoke.ts` 通过：`logic/progression/rules` 无禁止 import；`core/protocol.ts` 不 import 排行榜；`account.ts` 不 import 进度规则。
-- [ ] `scripts/progression-admin-smoke.ts` 通过：鉴权/CSRF/校验/发布/回滚/审计/排行榜分页。
+- [ ] `scripts/progression-admin-smoke.ts` 通过：鉴权/CSRF/校验/任务 CRUD/成就 CRUD/退役/恢复/purge 409/发布/回滚/备份恢复/基线恢复/审计/排行榜分页。
 - [ ] 同一存档、同一机器，`bench:capacity` 的 tick 时间相对 Phase 0 基线不超过 +5%。
 - [ ] 发布 500 条任务/200 个成就的 Catalog，后台列表分页与客户端渲染不出现明显卡顿（目标 P95 < 100ms，按实际机器校准）。
+- [ ] `data/progression/backups/` 连续 70 次发布后只保留 60 条；baseline 文件数量随内置 hash 增加，不因发布减少。
 
 ### 8.3 安全与运维验收
 
 - [ ] 所有写接口必须登录 + CSRF；未登录返回 401，缺 CSRF 返回 403。
-- [ ] 所有创建/修改/退役/发布/回滚/查询写审计；审计不含完整奖励 JSON/令牌。
+- [ ] 所有创建/修改/退役/恢复/purge/发布/回滚/导入/备份恢复/基线恢复写审计；审计不含完整奖励 JSON/令牌。
+- [ ] `purge` 前必须扫描全部存档引用；有 `claimed`/`unlocked` 返回 409；执行前自动备份；审计记录 `backupId`。
+- [ ] `baseline` 文件只读；后台接口不能覆盖/删除 baseline，只能读取和恢复。
+- [ ] 导入 JSON 有 5 MB 上限、schema 校验、未知字段拒绝、id 冲突检查；导入只写 draft，不直接发布。
+- [ ] 备份下载/恢复只接受服务端生成的 `backupId`，不接受任意路径；防止路径穿越。
 - [ ] 后台渲染对名称/描述做转义，禁止 HTML 注入；长度限制生效。
 - [ ] `data/progression/published.json` 原子写；发布失败不破坏当前版本；备份可回滚。
-- [ ] 发布/回滚演练：至少两次连续发布 + 一次回滚，在线客户端不崩、玩家状态不丢。
+- [ ] 损坏/半写 JSON 不会导致启动崩溃：隔离损坏文件，回退最近有效备份/baseline，并产生告警。
+- [ ] 发布/回滚演练：至少两次连续发布 + 一次回滚 + 一次 baseline 恢复，在线客户端不崩、玩家状态不丢。
 
 ### 8.4 文档验收
 
@@ -895,13 +1156,13 @@ admin.leaderboard.query
 
 ## 9. 建议的下一步
 
-1. **先做 Phase 0 + Phase 1**：抽规则、建 Catalog 外壳、补行为快照，同时修 `campaignReady` 和 `achStats` 两个 P0 问题。这一步不改 tick 主体，风险最低，但能立刻止住“周目刷任务奖励”和“迁移丢成就统计”的隐患。
+1. **先做 Phase 0 + Phase 1**：抽规则、建 Catalog 外壳、补行为快照，同时修 `campaignReady` 和 `achStats` 两个 P0 问题，并移除奖励放大副作用。这一步不改 tick 主体，风险最低，但能立刻止住“周目刷任务奖励”“迁移丢成就统计”和“JSON 二次放大奖励”的隐患。
 2. **再做 Phase 2**：引入 `ProgressionState` + `ProgressionService` + 同步事实总线，把 `account.ts` 里的直接调用移出去。这是模块化的核心，不宜和后台改造混在一个 PR。
-3. **后台放 Phase 4**：等 Catalog/State 稳定后再做 CRUD/发布/排行榜页面，避免后台先于运行时契约落地。
+3. **后台按 4A → 4B → 4C → 4D 推进**：先落盘/基线，再 CRUD/接口，再做可视化页面，最后接分发/兼容；不要先做页面再补存储。
 4. **开工前需要确认 3 个产品决策：**
-   - 后台新增任务是只对联机服生效，还是也要能导出给单机/内置？
-   - 内置 132 条任务是否允许后台直接编辑，还是只能“新增/复制”，内置保持只读？
-   - 后台发布后，旧客户端是“忽略新任务继续玩”，还是提升协议版本强制更新？
+   - 后台新增任务是只对联机服生效，还是也要能导出给单机/内置？（本文默认：联机热更新；单机只用内置，需要时导出 JSON 再发版）
+   - `breaking` 发布时，旧客户端在线是“直接拒绝”“管理员确认后强发”，还是“提升 `PROTOCOL_VERSION` 强制更新”？（本文默认：默认拒绝，允许 `confirmBreaking` 强发）
+   - `baseline` 的 `full` 恢复是否需要更高权限/二次审批？本文默认：仅管理员 + 二次确认 + 自动备份，不额外做角色系统。
 
 如果只能先做一件事：**先修 `campaignReady` 周目清空问题，并把 `achStats` 归一化改成逐字段合并。** 这两个是当前代码里最确定的正确性/数据风险，且不依赖任何模块化重构。
 
@@ -911,7 +1172,7 @@ admin.leaderboard.query
 
 | 文件 | 行数 | 说明 |
 |---|---:|---|
-| `src/config/factory/campaign.ts` | 440 | 132 条任务、7 章、奖励放大副作用 |
+| `src/config/factory/campaign.ts` | 440 | 132 条任务、7 章、模块加载时奖励放大（Phase 1 移除） |
 | `src/config/factory/achievements.ts` | 39 | 12 个成就定义 |
 | `src/logic/factory/campaign.ts` | 289 | 目标判定、章节解锁、奖励发放 |
 | `src/logic/factory/achievements.ts` | 118 | 12 个固定成就判定 + 统计类型 |
@@ -928,6 +1189,7 @@ admin.leaderboard.query
 | `server/admin/adminScriptPlus.ts` | 1233 | 后台扩展脚本：态势感知/告警/SSE/命令面板/配置预演 |
 | `server/admin/adminEvents.ts` | 113 | 后台 SSE 事件总线与高危审计类型 |
 | `server/admin/adminDomain.ts` | 154 | 后台领域门面 |
+| `server/admin/adminConfigHistory.ts` | 116 | 现有“完整快照 + 最近 60 条 + tmp/rename”落盘参考 |
 
 ## 附录 B：现有命令/状态字段索引
 
@@ -944,3 +1206,5 @@ admin.leaderboard.query
 | 后台玩家/存档读取 | `server/admin/adminDomain.ts` 的 `listPlayers` / `listSaveSummaries` |
 | 后台事件流 | `server/admin/adminEvents.ts` 的 `AdminEventBus.publish` / `subscribe` |
 | 后台路由 | `server/admin/adminServer.ts` 的 `/api/saves`、`/api/accounts` 等 |
+| 现有落盘参考 | `server/admin/adminConfigHistory.ts` 的 `record/persist`（tmp + rename、60 版本） |
+| 进度定义落盘 | 计划为 `data/progression/published.json`、`draft.json`、`backups/`、`baseline/` |

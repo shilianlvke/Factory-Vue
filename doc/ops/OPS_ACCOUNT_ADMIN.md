@@ -356,8 +356,31 @@ ProfilePage 编辑
 | POST | `/api/accounts/:id/merge` | 合并重复账号：转移设备与令牌，删除被合并账号 |
 | DELETE | `/api/accounts/:id` | 注销账号并删除存档（先备份） |
 | GET | `/api/mods` | 内容包 / 插件目录、启用状态、诊断 |
-| GET | `/api/audit?limit=200` | 审计日志 |
+| GET | `/api/audit?limit=200` | 审计日志（支持 `type` 前缀 / `actor` / `q` / `since` / `until` / `risk=1` 组合检索） |
+| GET | `/api/audit/export` | 审计导出 CSV（同一套检索条件，带 BOM） |
 | POST | `/api/admin-password` | 修改后台密码（会使所有后台会话失效） |
+
+### 8.3.1 态势感知与治理扩展
+
+第一梯队扩展的接口（设计见 [后台控制台功能扩展设计](../design/DESIGN_ADMIN_CONSOLE.md)）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/metrics` | 指标快照：tick P50/P95、存档耗时、堆内存、磁盘余量、Prometheus 抓取地址与样例 |
+| GET | `/api/health/deps` | 依赖健康：内容 hash / 插件 simHash / 模组 pin / 磁盘余量 / 存档元信息 / 内容一致性 |
+| GET | `/api/alerts` | 告警规则、当前触发列表、指标样本 |
+| PUT | `/api/alerts` | 覆盖告警规则（校验后落 `data/admin-alerts.json`） |
+| GET | `/api/events?limit=60` | 最近事件（告警 + 高危操作 + 系统事件） |
+| GET | `/api/events/stream` | 事件流 SSE（登录后连接，25 秒心跳，最多 8 个订阅） |
+| GET | `/api/search?q=` | 全局搜索：账号 / 存档 / 模组 / 配置项 |
+| POST | `/api/config/preview` | 变更预演：diff、影响面、服务端收敛值（不写入） |
+| GET | `/api/config/history` | 配置版本历史（最近 60 版，落 `data/admin-config-history.json`） |
+| GET | `/api/config/history/:id` | 版本详情与"与当前配置的差异" |
+| POST | `/api/config/rollback` | 回滚到指定版本（本身也记一条新版本） |
+| POST | `/api/saves/audit` | 存档体检：损坏 / 孤儿 / 内容漂移 / 缺模组 / 重名 / 冷档 / 超体积 |
+| POST | `/api/saves/batch` | 批量备份 / 重置 / 删除；`dryRun` 先出计划，确认后逐项自动备份 |
+
+写操作（配置保存、回滚、批量操作、账号与存档的破坏性操作）都接受可选的 `note` 字段，作用是"操作原因"：会写进审计明细，并推送到事件流。
 
 后台对账号（解绑 / 启停 / 重置密码 / 注销）和存档（备份后会修改数据的操作）完成变更后会调用 `Room.persistNow()`，不等待下一次自动存档。
 

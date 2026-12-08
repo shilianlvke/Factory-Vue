@@ -26,6 +26,7 @@
 
 - `docs/` 是 `vite build` 产物，不属于文档体系，也不参与视觉规范。
 - `public/icons/` 下的图标**素材**规范见 [图标设计规范 v2](icons/DESIGN_ICON_SYSTEM_V2.md)，本文只规定**界面内图标的尺寸与配对**。
+- 后台控制台（`server/admin`）不参与 Vue 运行时，但仍在同一体系内，规则见[第十五章](#十五后台控制台serveradmin)。
 
 ---
 
@@ -886,7 +887,73 @@ Input 与 SelectTrigger 全断点统一 12px（`text-xs`）、32px 高、`--r-ct
 
 ---
 
-## 十五、附录
+## 十五、后台控制台（`server/admin`）
+
+后台是独立的运维控制台：零构建、单文件、独立端口、独立登录通道，**不复用 Vue 运行时**。视觉上它属于同一体系的第四层。
+
+| 层 | 载体 | 语言特征 | 令牌来源 |
+| --- | --- | --- | --- |
+| **L4 控制台** | `server/admin/adminStyles.ts`、`adminUi.ts` | 壳层几何 + 内容卡 + 密集表格；无氛围层、无材质 | `tokens.css`（构建期 `?raw` 内联） |
+
+### 15.1 单一令牌源的内联方式
+
+`adminStyles.ts` 用 `import tokensCss from '../../src/styles/shell/tokens.css?raw'` 把令牌文件**原文**拼进后台样式。因此后台里的 `--accent`、`--text-1`、`--fs-12`、`--dur` 与主界面是同一个值，不存在第二份色表。
+
+- 后台**不得**新增硬编码颜色、字号、圆角；需要新尺寸时先在 `tokens.css` 定义再引用。
+- 固定档位（后台无偏好存储）：`data-theme` 跟随 `prefers-color-scheme`、`data-accent="blue"`、`data-material="off"`。
+- 材质关闭是有意的：控制台只保留 P3/P5 的实心层级，不做玻璃与模糊。
+
+### 15.2 结构映射
+
+六区壳层在后台收敛为"抽屉 + 主卡"两栏：
+
+| 壳层 | 后台等价物 | 值 |
+| --- | --- | --- |
+| `.app-desktop` 外边距 | `.shell` 的 `padding` / `gap` | 8px |
+| `.app-drawer` 248px | `.side` | `--drawer-w`，`--nav-solid` 底 |
+| `.app-drawer-item` | `.nav-item` | 36px 高、`7px 10px`、`--r-nav`、2px `--accent` 左标 |
+| `.app-main-card` | `.main` | `--surface` 底 + `--line` 边框 + `--r-card` |
+| `.app-titlebar` 40px | `.topbar` | `--tb-h`，`--chrome-solid` 底 |
+| `.app-page-scroll` | `.view` | `22px 24px 26px`，`overflow: auto` |
+| `.app-statusbar` 30px | `.statusbar` | `--status-h`，`--chrome-solid` 底 |
+
+内容区规则直接沿用 L2：卡片 `--surface-2` + `--line` + `--r-card` 且无阴影；数据行 11px、`--text-2`、`tabular-nums`、末行去边框；徽标 18px 胶囊、语义"前景 + 同色 soft 底"。
+
+### 15.3 记录在案的偏差
+
+| 偏差 | 原因 | 边界 |
+| --- | --- | --- |
+| 保留原生 `<select>` | 零构建、零依赖约束下无法内联 reka-ui | 用 `appearance: none` + 自绘 chevron 保证与 Input 同几何；靠 `color-scheme` 让原生弹层跟随主题 |
+| 行内危险操作使用 `danger-soft` | 密集表格行不能出现成片实心红 | 对话框里的破坏性主操作同样用 soft，符合 8.2 的 `material="on"` 形态 |
+| 浮层用 `--shadow-window` | 改密 / 迁移 / 合并是阻断级决策，按窗口级处理 | 不用 `--shadow-pop` |
+| 断点只取 1100 / 640 / 380 | 后台无右侧抽屉与活动日志，1360 档无对应结构 | 页面级栅格仍按 1024 / 768 / 640 收敛 |
+| 密度轴 `data-density`（compact / cozy） | 控制台要在同一屏里比表格与日志，密度是使用习惯不是风格档 | 只改行高与内边距，不动字号阶梯；唯一落到 `localStorage` 的后台偏好，主题 / 强调色 / 材质仍固定 |
+| 宽版浮层 760px | 差异表与批量计划需要四列，520px 装不下 | 仅变更预演与批量计划两类浮层加宽；圆角、阴影、遮罩与 520px 版一致 |
+
+### 15.4 新增模块的落位
+
+后台第一梯队扩展（告警、事件流、命令面板、批量治理、配置预演）落在 L4 的既有几何里：
+
+| 组件 | 载体 | 关键几何 |
+| --- | --- | --- |
+| 指标带 | `.meter-strip` + `.meter` | 6 列栅格（1100px 起 3 列、640px 起 2 列）、卡片 `--surface-2` + `--r-card`、数值 `--fs-16` / `tabular-nums` |
+| 趋势折线 | `.spark` | 内联 SVG，`viewBox="0 0 100 14"`，描边取 `--chart-emerald` / `--chart-amber` / `--danger` |
+| 告警条 | `.alert-bar` | `--warn-soft` / `--danger-soft` 底 + 同色 32% 描边，11px 数据行 |
+| 健康卡 | `.health-item` | `--surface-3` 内嵌块 + `--r-ctl`，5px 状态点 |
+| 命令面板 | `.cmd-box` | 浮层圆角 12px + `--shadow-window`，输入 44px，条目 `--r-ctl` + 2px `--accent` 左标 |
+| 批量条 | `.batch-bar` | 吸底 + `--shadow-pop`，控件沿用 `.btn sm` |
+| 差异表 | `table` + `.diff-before/.diff-after` | 11px 数据行；旧值 `--danger` 删除线，新值 `--success` |
+
+浮层宽度默认 520px；变更预演与批量计划用 `.modal.wide`（760px），其余不变。
+
+### 15.5 自检
+
+修改后台视觉时，除 14.3 的六项外，额外确认：浅色与深色都成立、`prefers-reduced-motion` 下无残留动画、表格在 640px 宽度下横向滚动而非撑破卡片。
+
+---
+
+## 十六、附录
+
 
 ### A. 令牌速查
 
@@ -953,4 +1020,5 @@ Input 与 SelectTrigger 全断点统一 12px（`text-xs`）、32px 高、`--r-ct
 | 日期 | 变更 |
 | --- | --- |
 | 2026-12-08 | 首版：基于 `v2.0.0` 代码普查，建立三层视觉模型、令牌表与落地约定 |
+| 2026-12-08 | 新增第十五章"后台控制台"：`server/admin` 经 `?raw` 内联 `tokens.css`，结构映射六区壳层，登记四处偏差；附录顺延为第十六章 |
 | 2026-12-08 | 同步代码现状：补齐字号（`--fs-9/--fs-10`）、阴影（`--shadow-window`）、环境色（`--ambient-cool`）令牌；卡片几何统一；断点收敛 640 / 768 / 1024；状态栏、告警与星图改语义色；组件全面令牌化并移除原生 `<select>`；补页面过渡；`--dur` 接入动效偏好；移除零引用壳层皮肤 |

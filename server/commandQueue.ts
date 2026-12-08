@@ -41,6 +41,11 @@ export class CommandQueue {
     this.host = host
   }
 
+  /** 待结算命令数；后台"命令队列深度"指标直接读它 */
+  get depth(): number {
+    return this.pending.length
+  }
+
   private consumeBudget(session: Session, now: number): boolean {
     if (now >= session.budgetResetAt) {
       session.commandBudget = this.host.commandRateLimit()

@@ -132,7 +132,13 @@ export const configFromEnv = (env: NodeJS.ProcessEnv): OnlineConfig => ({
   safeMode: env.FACTORY_SAFE_MODE === '1'
 })
 
-const sanitizeConfig = (raw: Partial<OnlineConfig>, base: OnlineConfig): OnlineConfig => {
+/**
+ * 把补丁收敛到合法配置。
+ *
+ * 导出给后台"变更预演"用：预演必须与真实写入走同一套收敛逻辑，
+ * 否则预览里看到的值和保存后落盘的值会不一致。
+ */
+export const normalizeConfig = (raw: Partial<OnlineConfig>, base: OnlineConfig): OnlineConfig => {
   const config: OnlineConfig = { ...base }
   if (raw.registrationMode === 'open' || raw.registrationMode === 'closed')
     config.registrationMode = raw.registrationMode
@@ -195,7 +201,7 @@ export class ServerConfigStore {
   private readonly listeners = new Set<(change: ServerConfigChange) => void>()
 
   constructor(initial: Partial<OnlineConfig>, options: { file?: string | null } = {}) {
-    this.current = sanitizeConfig(initial, ONLINE_CONFIG_DEFAULTS)
+    this.current = normalizeConfig(initial, ONLINE_CONFIG_DEFAULTS)
     this.file = options.file ?? null
   }
 
@@ -210,7 +216,7 @@ export class ServerConfigStore {
 
   /** 合并更新；返回实际变化的字段与其中需要重启的字段 */
   update(patch: Partial<OnlineConfig>): ServerConfigChange {
-    const next = sanitizeConfig(patch, this.current)
+    const next = normalizeConfig(patch, this.current)
     const changed: Array<keyof OnlineConfig> = []
     for (const key of Object.keys(next) as Array<keyof OnlineConfig>) {
       if (JSON.stringify(next[key]) !== JSON.stringify(this.current[key])) changed.push(key)

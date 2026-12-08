@@ -19,6 +19,8 @@ export interface AdminServerStats {
   players: number
   saves: number
   tick: number
+  /** 等待结算的命令数，用于态势感知的积压判断 */
+  queueDepth: number
 }
 
 export type AdminMergeResult =
@@ -47,7 +49,8 @@ export class AdminDomainService {
       online: this.room.onlineCount,
       players: this.room.playerCount,
       saves: Object.keys(this.state.players).length,
-      tick: this.room.tickCount
+      tick: this.room.tickCount,
+      queueDepth: this.room.commandQueueDepth
     }
   }
 

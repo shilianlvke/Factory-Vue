@@ -28,7 +28,7 @@
 
 **适配度评估：7/10。** 收益主要来自“进度域变化不再穿透仿真层”，风险主要来自存档字段迁移、定义版本管理和后台发布时的客户端/服务端一致性。分阶段做可以拿到大部分收益，且每阶段都能独立回退。后台全量 CRUD、JSON 落盘和自动备份会增加 Phase 4 的工作量，但不改变模块边界。
 
-### 0.1 四个问题的直接回答
+### 0.1 关键问题的直接回答
 
 | 问题 | 结论 | 边界与说明 |
 |---|---|---|
@@ -37,6 +37,7 @@
 | 能否用 JSON 文件落盘？ | **能。** `published.json`、`draft.json`、`backups/`、`baseline/` 全部是完整快照，不存增量 diff。 | 玩家进度仍保存在世界存档；Catalog JSON 只承载任务/成就定义、版本和备份元数据，不混入玩家状态。 |
 | 原版任务/成就能否自动备份？ | **能。** 首次启动即生成不可变的 `baseline/builtin-<hash>.json`；每次发布、回滚、导入、恢复、purge 前自动写 `backups/`；备份保留最近 60 个，baseline 不淘汰。 | 游戏版本更新导致内置定义变化时，按新 hash 追加 baseline，不覆盖旧 baseline；后台只能读取/恢复，不能改写 baseline。 |
 | 后台能否可视化增删改？ | **能。** 表格 + 编辑器抽屉/模态框 + 目标/奖励构建器 + 删除确认 + 备份恢复页；日常操作不需要手写 JSON。 | JSON 导入/导出只作为批量导入、排障和跨环境迁移的补充入口；沿用现有字符串式后台 UI，不引入 React/Vue 管理端。 |
+| 任务锚点会不会被后台变更重置？ | **不会。** 玩家状态持久化 `anchorId + anchorChapter + anchorOrder`；当前任务删除时按保存顺序找后继，前置插入标记 `skipped`，重写只清当前 ready。 | 当前任务之后的任务全部 `locked`，不能提前 ready/领取；内置定义变更只在维护窗口发布并强制更新客户端，不做旧客户端在线兼容。 |
 
 因此，本轮方案把“后台只读预览 + 少量新增”提升为“**内容层全量 CRUD + 文件落盘 + 自动备份 + 可视化编辑**”。代价是 Phase 4 需要拆成 4A–4D 四个可独立合并的小步，而不是一个 PR 全做完。
 
@@ -442,12 +443,18 @@ export interface ProgressionState {
   campaign: {
     /** 永久领取记录；跨周目会清空，但保留 retired id 识别能力 */
     claimed: string[]
-    /** 已锁存的完成态；周目切换必须与 claimed 一起清空 */
+    /** 已锁存的完成态；同一时刻只允许当前锚点一条 */
     ready: string[]
     /** quest id -> 锁存 ready 时的定义哈希；定义改了但未领取时要重新判定 */
     readyHash: Record<string, string>
     /** ready 锁存时间，便于后台排查“为什么一直可领” */
     readyAt: Record<string, number>
+    /** 当前任务锚点：稳定 id 与保存时的章节/章节内顺序 */
+    anchorId?: string
+    anchorChapter?: number
+    anchorOrder?: number
+    /** 已越过但未领取的任务；当前任务被删除/重写或前置插入时写入，永不回退到它 */
+    skipped: string[]
     lastCheckAt: number
   }
   achievements: {
@@ -495,6 +502,48 @@ export interface FactoryAccount {
 4. 读取一律走 `progressionOf(account)`；旧字段只用于旧客户端兼容和回滚。
 
 **不要做的事：** 不要在 `normalizeFactoryAccount` 里因为一个字段缺失就 `account.achStats = createAchievementStats()`。改为逐字段 `typeof` 检查 + 默认值合并；这是现有代码里最现实的数据丢失风险。
+
+### 4.2.1 战役任务锚点与顺序锁（本轮新增的硬约束）
+
+**结论：** 任务序列必须是“全局单线、当前任务唯一”。不能再用“数组里第一个未领取”隐式推导当前任务，也不能让 `syncCampaignReady` 扫描全部任务。玩家状态里必须持久化 `anchorId + anchorChapter + anchorOrder`，它是唯一权威的“我在哪”标记。
+
+**状态不变量：**
+
+1. **唯一当前任务。** 任意时刻最多一个任务处于 `active` 或 `ready`；`anchorId` 指向它。其他未领取任务只能是 `locked` 或 `skipped`。
+2. **后续任务锁定。** 所有 `(chapter, order)` 大于锚点的任务一律 `locked`，即使目标条件已满足也不能 `ready`、不能领取。只有当前任务领取后，锚点才推进到下一个未领取任务。
+3. **领取即推进。** `claim` 只接受 `anchorId` 且状态为 `ready` 的任务；领取成功后把该 id 写入 `claimed`、从 `ready` 移除、清 `readyHash`，再按顺序找下一个未领取任务作为新锚点。
+4. **锚点不因定义集合变化而回退。** 新增任务、删除任务、重排章节都只影响锚点之后的序列；绝不能把玩家重置回 `1-1`。
+5. **已越过的任务不补做。** 锚点之前新增的任务标记为 `skipped`，显示“已跳过”，不参与判定、不发奖、不回退。是否允许玩家补做属于产品选择；v1 明确不补做，避免“新任务插队”改变当前进度。`skipped` 计入 UI 的“已处理”数量，但**不计入 `claimed`**，也不发奖励。
+
+**锚点解析规则（`normalizeCampaignAnchor` 的唯一入口）：**
+
+| 情况 | 处理 |
+|---|---|
+| 存档无锚点（老存档） | 按 `claimed` 从全局顺序找第一个未领取任务作为锚点；若 `campaignReady` 里有未来任务，只保留“恰好等于该锚点”的一条，其余清掉 |
+| 锚点任务仍存在且未领取 | 保留同一 `anchorId`，用当前 Catalog 刷新 `anchorChapter/anchorOrder`；把锚点之前所有未领取任务写入 `skipped` |
+| 当前任务被删除/退役 | 用保存的 `(anchorChapter, anchorOrder)` 找“顺序在其之后、第一个未领取且未退役”的任务；旧 id 写入 `skipped`；找不到则 `anchor=null`，表示没有可进行任务，不回退 |
+| 当前任务之前新增任务 | 新任务顺序小于锚点，写入 `skipped`；锚点不变 |
+| 当前任务之后新增任务 | 新任务成为锚点领取后的后继，不能立即 ready |
+| 当前任务被重写（同 id） | 锚点不变；`readyHash` 与当前定义不一致时只清该任务的 `ready`，`claimed` 不动，下一次 tick 按新目标重新判定 |
+| 当前任务被移动到更早章节/顺序 | 仍保留当前锚点，不自动回退；后台 diff 必须提示“该任务已位于玩家锚点之前，将按 skipped 处理” |
+| 全部任务已领取/跳过 | `anchor=null`；UI 显示“暂无可进行任务”，不回到第一个 |
+| 周目切换 | 清 `claimed`、`ready`、`readyHash`、`anchor*`、`skipped`，重新从新周目第一个未领取任务开始；不得保留旧周目 ready |
+
+**判定顺序（`questStatus`）：**
+
+1. 已 `claimed` → `claimed`。
+2. 不在当前锚点：顺序在锚点之前 → `skipped`；顺序在锚点之后 → `locked`。**这一步必须先于“目标是否达成”判断**，否则未来任务仍会被算成 `ready`。
+3. 等于当前锚点：`ready`（已锁存或目标已达成）否则 `active`。
+4. 无锚点：所有未领取任务 → `skipped`/`locked`，不返回 `active`。
+
+**`ready` 锁存规则：**
+
+- `syncCampaignReadyAccount` 只评估当前锚点，不再遍历全部 `CAMPAIGN_QUESTS`。
+- 锁存时写入 `readyHash[anchorId] = campaignQuestHash(anchor)`；定义变化时只清当前锚点的 ready。
+- 归一化时 `ready` 只保留 `anchorId` 一条；任何未来任务的历史 ready 一律清掉，等它成为锚点后重新判定。
+- `readyAt` 同理只保留当前锚点。
+
+**与后台维护窗口的关系：** 内置任务/成就的修改、退役、重排只在服务器维护窗口发布；维护完成后提升 `PROTOCOL_VERSION` 并强制旧客户端更新。因此锚点逻辑不需要为“旧客户端还在用旧定义”做在线兼容分支，只需要保证**服务端 Catalog 的锚点解析是确定的**，并且客户端更新后拿到同一份 Catalog。后台新增任务仍按同一套锚点规则处理，不另开“旧客户端兼容”路径。
 
 进度规则不直接拿 `PlanetFactory`，而是拿一个只读查询端口；这样规则可以脱离引擎单测，后台预览也能复用同一套判定。
 
@@ -695,7 +744,7 @@ export interface RewardPort {
 | 可视化编辑 | 列表、搜索、状态/来源过滤、抽屉编辑器、目标/奖励构建器、删除确认、发布 diff 预览、备份恢复页 | 日常操作不需要手写 JSON；JSON 导入/导出只作为批量、排障和跨环境迁移入口 |
 | 排行榜查询 | 按周目/维度/分页/在线状态/昵称搜索；玩家详情；CSV 导出 | 复用服务端 `LeaderboardService`，与游戏内同一算分函数 |
 | 玩家进度查看 | 只读：claimed/ready/readyHash/unlocked/stats/counters/score | 用于客服排查；不做直接改存档 |
-| 发布/回滚 | 草稿校验、发布、历史版本、回滚、审计、兼容性检查 | 原子写；发布时在线客户端收到新 Catalog；会破坏旧客户端展示的发布要提示/拒绝 |
+| 发布/回滚 | 草稿校验、发布、历史版本、回滚、审计、维护窗口检查 | 原子写；发布时在线客户端收到新 Catalog；只在维护窗口发布，维护后强制更新旧客户端 |
 | 高风险操作 | purge、baseline 恢复、回滚、批量退役 | 必须二次确认 + 自动备份 + 引用扫描 + 审计；内置定义禁止 purge |
 
 ### 5.3 接口设计
@@ -720,7 +769,7 @@ export interface RewardPort {
 | `DELETE` | `/api/progression/achievements/:id?mode=retire\|purge` | 退役/物理清除 | 默认 `retire`；`purge` 仅 `source=admin` 且无 `unlocked` 引用，否则 409 |
 | `POST` | `/api/progression/achievements/:id/restore` | 恢复退役成就 | 已 `unlocked` 保留，恢复后不会重复解锁 |
 | `POST` | `/api/progression/validate` | 校验草稿 | 返回 `issues: [{path, code, message, level}]` + `diff`；不写盘 |
-| `POST` | `/api/progression/publish` | 发布草稿 | `{ note, compatibility:'additive'\|'breaking', confirmBreaking? }`；校验→备份→原子写→bump revision→广播→审计 |
+| `POST` | `/api/progression/publish` | 发布草稿 | `{ note, maintenance: true, protocolVersion }`；仅维护窗口可调用；校验→备份→原子写→bump revision→广播→审计 |
 | `POST` | `/api/progression/rollback` | 回滚 | `{ version }`；先备份当前，再加载备份 + 校验 + 原子替换 |
 | `GET` | `/api/progression/baseline` | 查看原版基线 | `{ hash, createdAt, quests, achievements, version }`；baseline 只读 |
 | `POST` | `/api/progression/baseline/restore` | 从原版基线恢复 | `{ scope:'builtin-only'\|'full' }`；full 会清掉后台新增，恢复前自动备份 |
@@ -790,24 +839,22 @@ export interface RewardPort {
    progression?: {
      revision: string
      version: number
-     /** full：完整 Catalog；builtin-only：旧客户端/单机回退 */
-     capability: 'full' | 'builtin-only'
+     /** server：联机服务端下发；builtin：单机回退 */
+     source: 'server' | 'builtin'
      catalog: ProgressionCatalog
    }
    ```
-   客户端 `progressionCatalogStore` 用它覆盖内置 Catalog；单机/旧服务端没有该字段时回退内置 Catalog。
+   客户端 `progressionCatalogStore` 用它覆盖内置 Catalog；单机没有该字段时用内置 Catalog。联机模式**不保留“旧客户端 + 旧定义”回退**：维护后客户端必须更新到同一 `PROTOCOL_VERSION` 才能进入。
 3. 后台发布成功后：
    - 在 tick 间隙原子替换 `GameContext.progression.catalog`；
-   - 通过新增的 `progression.catalog` 消息广播给 `capability='full'` 的在线客户端；
+   - 通过新增的 `progression.catalog` 消息广播给所有在线客户端；
    - 客户端收到后替换 Catalog，重新渲染任务/成就列表；
    - `AdminEventBus.publish` 推送一条 `admin.progression.catalog.publish` 审计事件，后台事件流和告警页即时可见。
-4. **兼容性分级**由服务端在发布前计算，不靠管理员记忆：
-   - `additive`：只新增后台任务/成就，旧客户端看不到但逻辑不受影响，可直接热发布；
-   - `display`：只改名称/描述/顺序/标签，旧客户端显示旧文案但判定不变，发布页给 warning；
-   - `breaking`：修改内置任务的 `chapter/main/sub/reward/enabled`、退役内置任务、修改内置成就规则/奖励/参数。旧客户端会用旧定义算进度，必须满足以下任一条件才能发布：
-     - 当前没有 `capability='builtin-only'` 的在线客户端；或
-     - 管理员显式确认 `confirmBreaking`，并接受旧客户端显示不一致；或
-     - 提升 `PROTOCOL_VERSION`，join 时拒绝旧客户端（适合大版本更新）。
+4. **兼容策略按维护窗口统一处理，不再做在线分级：**
+   - 内置任务/成就的新增、修改、退役、重排，只在服务器维护窗口发布；
+   - 维护完成时提升 `PROTOCOL_VERSION`（至少 +1），join 时拒绝旧客户端并提示更新；
+   - 发布页只展示“本次变更会影响哪些定义/哪些玩家 ready 会被清空”，不计算 `additive/display/breaking`，也不检查在线旧客户端；
+   - 后台新增的纯 admin 定义可以随同一维护窗口发布，不单独做热更新兼容。
 5. 单机模式明确只使用内置 Catalog；后台新增定义只对联机服生效。若要让单机也吃到，后续把 Catalog 导出为内容包/内置文件再发版。
 
 **为什么 v1 不直接塞进内容包：**
@@ -831,7 +878,7 @@ export interface RewardPort {
 - 目标编辑器按 `CampaignGoalType` 渲染对应 target 选择器：材料选择器、建筑选择器、科技选择器、舰船选择器、波次数字输入、发电机械选择器。
 - 删除弹窗必须二选一：**退役**（默认，玩家不再看到/判定，`claimed` 保留）或 **物理清除**（仅后台新建且无任何存档引用，按钮显示为危险操作，需输入 id 二次确认）。
 - 右侧预览：用与游戏内相同的 `questStatus/goalProgress` 渲染当前任务卡，支持选择一名在线玩家做“只读预览”。
-- 发布前 diff：新增/修改/退役/恢复的任务分列；修改了 `main/sub/reward/chapter/enabled` 的任务标红并列出“将清空哪些玩家的 ready（不碰 claimed）”；会破坏旧客户端展示的改动标 `breaking`。
+- 发布前 diff：新增/修改/退役/恢复的任务分列；修改了 `main/sub/reward/chapter/enabled/order` 的任务标红并列出“将清空哪些玩家的 ready（不碰 claimed）”；如果任务被移动到玩家锚点之前，额外提示“该玩家将按 skipped 处理”。
 
 **成就**
 
@@ -991,15 +1038,17 @@ data/progression/
 ### Phase 2：状态命名空间 + 服务 + 同步事实总线（核心阶段）
 
 - 增加 `FactoryAccount.progression`，实现 `normalizeProgression` 与双读双写。
+- **新增锚点字段：`campaign.anchorId/anchorChapter/anchorOrder/skipped`。** 锚点由 `normalizeCampaignAnchor` 统一解析；老存档无锚点时按 `claimed` 推导第一个未领取任务，不能默认回到 `1-1`。
+- **顺序锁：** `questStatus` 只允许锚点任务 `active/ready`；锚点之前未领取 → `skipped`，锚点之后 → `locked`。`syncCampaignReadyAccount` 只评估锚点，不再遍历全部任务；`claimQuestRewardAccount` 只接受锚点且 `ready` 的任务，领取后推进锚点。
 - 新增 `logic/progression/service.ts`：订阅 `factory.step`/`wave.settled`/`launch` 事实，维护 stats/counters/ready/unlocked。
 - 在 `tickFactoryAccountSteps` 的 `commit` 之后增加 `settled` 阶段（或等价的 post-commit 回调），由 `ProgressionService` 处理；`account.ts` 不再直接 import campaign/achievements。
 - `claimQuestRewardAccount` 改为调用 `ProgressionService.claim`；`actions.ts` 保留薄兼容包装。
-- `launchRocketAccount` 去掉 `achStats.minimalLaunch` 写入，改为在命令成功后发 `factory.launch` 事实；`ProgressionService` 记录“建筑数 ≤20 时发射”。
+- `launchRocketAccount` 去掉 `achStats.minimalLaunch` 写入，改为在命令成功后发 `factory.launch` 事实；`ProgressionService` 记录“建筑数 ≤20 时发射”。发射时必须清空 `claimed/ready/readyHash/anchor*/skipped`，不能只清 `claimed`。
 - 新增 `GameContext.progression` 可选字段；单机/服务端各自组装。
-- `syncCampaignReady` 锁存 ready 时写入当前任务定义 hash；`normalizeProgression` 发现 hash 变化时清 ready、不碰 claimed，下一 tick 按新目标重新判定。
+- `syncCampaignReady` 锁存 ready 时写入当前锚点定义 hash；`normalizeProgression` 发现 hash 变化时只清当前锚点的 ready、不碰 claimed，下一 tick 按新目标重新判定。
 - UI 增加 `progressionStore` 读模型；`FactoryCampaign`/`FactoryAchievements` 改读 selector，不直接 import 定义。
 
-**退出标准：** 老存档加载后 `progression` 正确生成；新存档 round-trip 后旧字段与新字段一致；`smoke:factory-cycle` 证明发射后 ready 清空；`smoke:factory-progression` 的 tick 开销不超过基线 5%；单机/联机行为一致。
+**退出标准：** 老存档加载后 `progression` 正确生成；新存档 round-trip 后旧字段与新字段一致；`smoke:factory-cycle` 证明发射后 ready/anchor/skipped 清空；`smoke:factory-progression` 的 tick 开销不超过基线 5%；单机/联机行为一致；当前任务删除、前置插入、重写、后续任务提前达标四类 fixture 全部按 §4.2.1 处理。
 
 ### Phase 3：排行榜服务端读模型 + 协议解耦
 
@@ -1040,11 +1089,11 @@ Phase 4 拆成 4A–4D，四个 PR 可独立合并；不要一个 PR 同时做�
 **4D：分发、兼容与验收**
 
 - 定义分发：`welcome.progression` + `progression.catalog` 广播；客户端 `progressionCatalogStore` 合并。
-- 发布前计算 `additive/display/breaking`；`breaking` 检查在线旧客户端，要求 `confirmBreaking` 或提升 `PROTOCOL_VERSION`。
-- `scripts/progression-admin-smoke.ts`：可视化 CRUD、发布/回滚、备份/恢复、基线恢复、排行榜分页。
+- 发布只在服务器维护窗口执行：维护完成时提升 `PROTOCOL_VERSION`，join 拒绝旧客户端；不再计算 `additive/display/breaking`，也不检查在线旧客户端。
+- `scripts/progression-admin-smoke.ts`：可视化 CRUD、发布/回滚、备份/恢复、基线恢复、排行榜分页；额外覆盖“当前任务删除 → 后继锚点”“前置插入 → skipped”“重写 → readyHash 清 ready”“后续任务提前达标 → locked”。
 - 更新 `DESIGN_ADMIN_CONSOLE.md` M14、`doc/README.md` 索引与后台截图/说明（如需要）。
 
-**退出标准：** 后台可视化完成“新增任务 → 修改目标/奖励 → 退役 → 恢复 → 发布 → 回滚”全链路；成就完成“新增规则成就 → 修改阈值 → 退役/恢复 → 发布”；`data/progression/` 下 published/draft/backups/baseline 全部生成且可恢复；非法目标/奖励/规则被 400 拒绝并给出字段级错误；所有写操作有审计；在线客户端在下一个消息周期看到新 Catalog；旧客户端兼容分级生效；排行榜分页/搜索/CSV 可用。
+**退出标准：** 后台可视化完成“新增任务 → 修改目标/奖励 → 退役 → 恢复 → 发布 → 回滚”全链路；成就完成“新增规则成就 → 修改阈值 → 退役/恢复 → 发布”；`data/progression/` 下 published/draft/backups/baseline 全部生成且可恢复；非法目标/奖励/规则被 400 拒绝并给出字段级错误；所有写操作有审计；在线客户端在下一个消息周期看到新 Catalog；发布只发生在维护窗口，维护后旧客户端被 `PROTOCOL_VERSION` 拒绝；排行榜分页/搜索/CSV 可用。
 
 ### Phase 5：清理与固化
 
@@ -1069,7 +1118,11 @@ Phase 4 拆成 4A–4D，四个 PR 可独立合并；不要一个 PR 同时做�
 | R5 | 成就定义删除后重复解锁 | 后台删成就再新建同 id | 已发奖励再发一次 | `achievements.unlocked` 永久保留；id 不复用；奖励幂等键；退役/恢复保留原 id；purge 仅后台新建且无 unlocked 引用 |
 | R6 | 编辑任务后 ready 误判 | 改主/子目标、奖励、章节、启用，或回滚 | 玩家用旧完成态领取新奖励，或已完成任务被错误清空 | `readyHash` 记录锁存时的定义哈希；只清空“定义已变且未 claimed”的 ready；`claimed` 永不清；成就已 unlocked 不回收；后台 diff 显示影响玩家数 |
 | R7 | 联机/单机 Catalog 不一致 | 后台定义只在服务端；单机仍用内置 | 玩家切换模式后看到不同任务 | 单机明确只用内置；联机客户端从 welcome 拿 Catalog；未知 id 保留不删；导出/内置化流程 |
-| R8 | 旧客户端不认新 Catalog | 修改/退役内置任务，旧客户端仍用 TS 常量 | 旧客户端显示旧任务，服务端按新规则判定，领取报错/进度不一致 | 发布前计算 `additive/display/breaking`；`breaking` 检查在线旧客户端，要求 `confirmBreaking` 或提升 `PROTOCOL_VERSION`；后台明确提示影响 |
+| R8 | 内置定义变更与客户端不一致 | 维护窗口修改/退役内置任务或成就 | 旧客户端用旧定义判定，结果与服务端不一致 | 只在维护窗口发布；维护完成提升 `PROTOCOL_VERSION` 并强制更新；join 拒绝旧客户端；不做在线兼容分支 |
+| R22 | 玩家任务被重置回第一个 | 老存档无锚点、当前任务被删除、当前任务之前插入新任务、章节重排 | 玩家进度倒退、重复领奖、客服投诉 | 持久化 `anchorId + anchorChapter + anchorOrder`；当前任务删除时按保存顺序找后继而不是 `find first`；前置插入写入 `skipped`；`smoke:factory-campaign` 覆盖四类 fixture |
+| R23 | 未来任务被提前完成/提前 ready | `syncCampaignReady` 扫描全部任务、`claim` 不校验锚点、章节解锁看 `ready` | 玩家一次完成多条任务、奖励被批量领取 | 只评估锚点；`questStatus` 先判锚点/顺序再判目标；`claim` 只接受锚点 `ready`；章节解锁只作展示，不再放开后续任务 |
+| R24 | 锚点定义被重写后旧 ready 继续可领 | 后台改主/子目标、奖励、顺序但 id 不变 | 用旧完成态领新奖励 | `readyHash` 只记录当前锚点；hash 变化清该锚点 ready、不碰 claimed；下一次 tick 重新判定 |
+| R25 | 全量退役/无可用任务时锚点悬空 | 当前任务被删除且后续无可领取任务 | UI 回到第一个任务或报错 | `anchor=null` 是合法状态；UI 显示“暂无可进行任务”；不自动回退；后台 diff 提示 |
 | R9 | 重启后排行榜产能为 0 | `productionWindow` 是内存 WeakMap | 后台排行榜/游戏内产能排名突然掉底 | `productionMaterialRates` 持久化回退；`stale` 标记；快照持久化可选；重启冒烟 |
 | R10 | 奖励被上限吞掉但仍标记领取 | 建筑实例满、等级满、配方已解锁 | 玩家少拿奖励，客服投诉 | `RewardApplyResult.skipped`；按设计书 §10.4 折算补偿；领取前预检；后台奖励上限校验 |
 | R11 | 内容包 id 前缀改变任务主键 | v2 把定义搬进非 core 内容包 | 老存档 `1-1` 对不上 `pack:1-1` | 迁移时保留 core 原 id / alias 映射；`canonicalToLegacyId` 只对 core 生效；上线前做全量 id 对照 |
@@ -1089,7 +1142,7 @@ Phase 4 拆成 4A–4D，四个 PR 可独立合并；不要一个 PR 同时做�
 - 先“双读双写”，再“读新写新”，最后“删旧字段”；不要一步到位。
 - 任何 id 变更都必须有 alias 表；内置/有玩家引用的定义只能软删除（`retire`）；只有后台新建且无引用的定义才允许 `purge`，且必须先备份。
 - 任何后台发布都必须可回滚；回滚/恢复只换 Catalog，不回滚玩家已得奖励（避免二次发奖）。
-- 任何定义变更都要先过 schema/引用校验；`breaking` 变更必须先过旧客户端兼容检查。
+- 任何定义变更都要先过 schema/引用校验；内置定义变更只在服务器维护窗口发布，维护完成提升 `PROTOCOL_VERSION` 并强制更新旧客户端，不做在线兼容分级。
 - JSON 文件是唯一权威定义源；内存 Catalog 只是它的只读快照，禁止绕过 `CatalogStore` 直接改内存。
 
 ---
@@ -1114,7 +1167,14 @@ Phase 4 拆成 4A–4D，四个 PR 可独立合并；不要一个 PR 同时做�
 - [ ] 修改成就规则/阈值后，已 `unlocked` 玩家不回收、不二次发奖；未解锁玩家按新规则判定。
 - [ ] 后台能新建一个 `counter` 成就，玩家达成后解锁并只发一次奖励。
 - [ ] 后台非法输入（不存在的材料/建筑/科技、重复 id、负数量、非法奖励字段、非法规则 key、参数越界、未知字段）返回 400 + 字段级错误。
-- [ ] `breaking` 发布在存在旧客户端在线时被拦截或要求 `confirmBreaking`；`additive` 发布可直接热更新。
+- [ ] 老存档（无锚点字段）加载后，按 `claimed` 推导第一个未领取任务作为锚点；不会因为数组顺序变化回到 `1-1`。
+- [ ] 当前任务目标已达成但未领取时，后续任务保持 `locked`；完成/领取当前任务后，下一条才 `active`。
+- [ ] 当前任务之后的任务即使目标条件全部满足，也不进入 `ready`、不可领取；`claimReady` 不能批量领取未来任务。
+- [ ] 当前任务被删除/退役时，锚点按保存的 `(chapter, order)` 推进到下一个未领取任务，不回到第一个；旧 id 进入 `skipped`。
+- [ ] 当前任务之前新增任务时，新任务标记 `skipped`，当前锚点不变；当前任务之后新增任务时，新任务只能成为后继，不能立即 ready。
+- [ ] 当前任务同 id 被重写时，`readyHash` 变化只清该任务 ready，`claimed` 保留，下一次 tick 按新目标重新判定。
+- [ ] 全量退役/无可用任务时 `anchor=null`，UI 显示“暂无可进行任务”，不自动回到第一个。
+- [ ] 内置任务/成就变更只在维护窗口发布；维护后 `PROTOCOL_VERSION` 提升，旧客户端 join 被拒绝；不存在 `additive/display/breaking` 在线兼容分支。
 
 ### 8.2 技术验收
 
@@ -1158,11 +1218,11 @@ Phase 4 拆成 4A–4D，四个 PR 可独立合并；不要一个 PR 同时做�
 
 1. **先做 Phase 0 + Phase 1**：抽规则、建 Catalog 外壳、补行为快照，同时修 `campaignReady` 和 `achStats` 两个 P0 问题，并移除奖励放大副作用。这一步不改 tick 主体，风险最低，但能立刻止住“周目刷任务奖励”“迁移丢成就统计”和“JSON 二次放大奖励”的隐患。
 2. **再做 Phase 2**：引入 `ProgressionState` + `ProgressionService` + 同步事实总线，把 `account.ts` 里的直接调用移出去。这是模块化的核心，不宜和后台改造混在一个 PR。
-3. **后台按 4A → 4B → 4C → 4D 推进**：先落盘/基线，再 CRUD/接口，再做可视化页面，最后接分发/兼容；不要先做页面再补存储。
+3. **后台按 4A → 4B → 4C → 4D 推进**：先落盘/基线，再 CRUD/接口，再做可视化页面，最后接分发与维护窗口；不要先做页面再补存储。
 4. **开工前需要确认 3 个产品决策：**
-   - 后台新增任务是只对联机服生效，还是也要能导出给单机/内置？（本文默认：联机热更新；单机只用内置，需要时导出 JSON 再发版）
-   - `breaking` 发布时，旧客户端在线是“直接拒绝”“管理员确认后强发”，还是“提升 `PROTOCOL_VERSION` 强制更新”？（本文默认：默认拒绝，允许 `confirmBreaking` 强发）
+   - 后台新增任务是只对联机服生效，还是也要能导出给单机/内置？（本文默认：联机维护窗口发布；单机只用内置，需要时导出 JSON 再发版）
    - `baseline` 的 `full` 恢复是否需要更高权限/二次审批？本文默认：仅管理员 + 二次确认 + 自动备份，不额外做角色系统。
+   - 已越过任务是否允许玩家补做？（本文默认：不允许，显示 `skipped`，避免新任务插队改变当前进度）
 
 如果只能先做一件事：**先修 `campaignReady` 周目清空问题，并把 `achStats` 归一化改成逐字段合并。** 这两个是当前代码里最确定的正确性/数据风险，且不依赖任何模块化重构。
 

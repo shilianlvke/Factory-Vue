@@ -1,4 +1,5 @@
 import type { Planet } from '@/types/game'
+import { randomPlanetVisualId } from '@/config/planetVisualIds'
 
 /**
  * 创建初始星球（工厂版只保留身份与坐标）。
@@ -8,5 +9,6 @@ export const createInitialPlanet = (playerId: string, planetName: string = 'Home
   id: 'planet1',
   name: planetName,
   ownerId: playerId,
+  visualId: randomPlanetVisualId(),
   position: { galaxy: 1, system: 1, position: 1 }
 })

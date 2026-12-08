@@ -268,14 +268,22 @@ export const visualForKey = (key: string): PlanetVisual => PLANET_VISUALS[hashSt
 
 export const visualForPlanet = (
   planet:
-    | { id: string; name?: string; ownerId?: string; position?: { galaxy: number; system: number; position: number } }
+    | {
+        id: string
+        name?: string
+        ownerId?: string
+        visualId?: string
+        position?: { galaxy: number; system: number; position: number }
+      }
     | null
     | undefined,
   homePlanetId?: string | null
 ): PlanetVisual | null => {
   if (!planet) return null
+  // 新存档在创建时已随机分配类型并落盘，优先使用它，避免重载后变化。
+  if (planet.visualId) return getVisualById(planet.visualId)
   if (homePlanetId && planet.id === homePlanetId) {
-    // 母星不再固定为“苍翠母星”：用玩家 id 做稳定种子，同一玩家始终同类型，
+    // 旧存档没有 visualId：用玩家 id 做稳定种子，同一玩家始终同类型，
     // 不同新玩家会落到不同星球类型；保留 id 兜底以兼容没有 ownerId 的旧存档。
     return visualForKey(`home:${planet.ownerId ?? planet.id}`)
   }

@@ -1,5 +1,5 @@
 ﻿<template>
-  <div :class="props.embedded ? 'space-y-4' : 'container mx-auto space-y-4 p-4 sm:p-6'">
+  <div :class="props.embedded ? 'h-full min-h-0 space-y-4 overflow-y-auto' : 'container mx-auto space-y-4 p-4 sm:p-6'">
     <FactoryPageHeader
       title="前哨站"
       description="建立采矿殖民地，配置运输航线，并从这里打造你的舰队；最多可同时运营 9 座前哨。"

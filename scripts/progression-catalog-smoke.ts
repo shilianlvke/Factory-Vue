@@ -61,6 +61,13 @@ for (let round = 0; round < 70; round += 1) {
 }
 const retained = await store.listBackups()
 assert(retained.length === 60, `备份应保留 60 份，实际 ${retained.length}`)
+let blockedPath = false
+try {
+  await store.readBackup('../published')
+} catch {
+  blockedPath = true
+}
+assert(blockedPath, '备份 id 路径穿越应被拒绝')
 
 // 制造损坏：重新打开时应隔离并回退到最近备份，而不是静默清空
 await writeFile(path.join(dataDir, 'progression', 'published.json'), '{ broken', 'utf8')

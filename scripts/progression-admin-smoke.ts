@@ -214,6 +214,13 @@ const main = async (): Promise<void> => {
     assert.ok(publish.body.published.version > 1, '发布后的版本应递增')
     assert.equal(publish.body.published.quests, 133)
 
+    const publishAgain = await api<{ ok: true; published: { version: number; quests: number } }>(
+      `/api/progression/publish?version=${publish.body.published.version}`,
+      { method: 'POST', body: { maintenance: true, note: '连续发布演练' } }
+    )
+    assert.equal(publishAgain.status, 200)
+    assert.equal(publishAgain.body.published.quests, 133)
+
     const rollback = await api<{ ok: true; published: { version: number; quests: number } }>('/api/progression/rollback', {
       method: 'POST',
       body: { version: 1 }

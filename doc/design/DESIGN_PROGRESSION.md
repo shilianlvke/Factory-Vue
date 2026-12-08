@@ -710,7 +710,7 @@ export interface RewardPort {
 | `GET` | `/api/progression/quests/:id?status=...` | 单个任务详情 | 完整 `CampaignQuestDef` + 引用计数 |
 | `POST` | `/api/progression/quests` | 新建草稿任务 | body: `CampaignQuestDef`；`id` 必须 `admin-` 前缀；服务端补 `source/version/timestamps` |
 | `PUT` | `/api/progression/quests/:id` | 修改草稿任务（含内置） | 不允许改 `id`；可改 `chapter/order/name/desc/main/sub/reward/enabled/tags`；`version` 乐观锁 |
-| `DELETE` | `/api/progression/quests/:id?mode=retire\|purge` | 退役/物理清除 | 默认 `retire`：写 `retired.quests` 墓碑；`purge` 仅 `source=admin` 且无 `claimed` 引用，否则 409 |
+| `DELETE` | `/api/progression/quests/:id?mode=retire\|purge` | 退役/物理清除 | 默认 `retire`：写 `retired.quests` 墓碑；`purge` 仅 `source=admin` 且无 `claimed/ready` 引用，否则 409 |
 | `POST` | `/api/progression/quests/:id/restore` | 恢复退役任务 | 清除墓碑、`enabled=false` 先恢复为草稿；已 `claimed` 保留 |
 | `POST` | `/api/progression/quests/:id/duplicate` | 复制任务 | 生成 `admin-<slug>` 新 id，默认 disabled，`version=1` |
 | `GET` | `/api/progression/achievements?status=...` | 成就列表 | 返回 `rule`、`builtin`、`editableRule` 标记 |
@@ -941,7 +941,7 @@ data/progression/
    - 原子替换 `published.json`，`version = 当前 version + 1`（保持单调，不倒退）；
    - 恢复只换定义，不回滚玩家已领取/已解锁奖励。
 6. **purge / 物理清除**
-   - 先扫描所有存档的 `campaign.claimed` / `achievements.unlocked`；有引用则 409；
+   - 先扫描所有存档的 `campaign.claimed`、`campaign.ready`、`achievements.unlocked`；有引用则 409；
    - 仅 `source='admin'` 允许 purge；内置定义只能 `retire`；
    - purge 前写备份，purge 后写墓碑 `mode='purge'`，仍可从备份恢复。
 7. **保留与清理**
@@ -1079,7 +1079,7 @@ Phase 4 拆成 4A–4D，四个 PR 可独立合并；不要一个 PR 同时做�
 | R15 | JSON 损坏/半写 | 磁盘满、进程被杀、手工改坏 | 启动无 Catalog、后台打不开、玩家进度异常 | tmp + fsync + rename；revision 校验；损坏文件隔离；回退最近备份/baseline；启动告警 |
 | R16 | 备份无限增长/磁盘占满 | 高频发布、导入、恢复 | 磁盘写满导致存档/日志失败 | 只保留最近 60 个备份；baseline 不淘汰；发布前检查磁盘余量；备份大小展示；定期归档可选 |
 | R17 | 内置奖励二次放大 | JSON 导入后再次经过 `CAMPAIGN_REWARD_SCALE` 循环 | 后台导入后奖励翻倍，经济失衡 | Phase 1 移除模块加载原地放大；`buildBuiltinCatalog()` 新对象；JSON 存最终值；round-trip 测试 revision 与奖励值 |
-| R18 | purge 删掉仍被引用的定义 | 玩家已领取/已解锁，后台执行物理清除 | 历史进度丢失、客服无法解释 | purge 前扫描全部存档；有引用返回 409；仅 `source=admin` 允许；先备份再写墓碑 |
+| R18 | purge 删掉仍被引用的定义 | 玩家已领取/已 ready/已解锁，后台执行物理清除 | 历史进度丢失、客服无法解释 | purge 前扫描全部存档（claimed/ready/unlocked）；有引用返回 409；仅 `source=admin` 允许；先备份再写墓碑 |
 | R19 | 可视化编辑器产生非法组合 | 目标/奖励类型与 target 不匹配、规则参数越界、id 冲突 | 发布后判定异常或客户端崩溃 | 前后端共用 schema 校验；编辑器按类型限制选择器；发布前全量 validate；未知字段 400 |
 | R20 | 多管理员并发编辑覆盖 | 两人同时改同一任务/发布 | 后写覆盖先写，丢改动 | `version` 乐观锁；旧版本 409；`CatalogStore` 单写队列；发布 diff 展示 base revision |
 | R21 | 从 baseline 全量恢复误删后台内容 | 管理员选 `full` 恢复 | 后台新建任务/成就被清空 | 恢复前自动备份；`builtin-only/full` 二选一确认；审计记录 backupId；可从 `pre-restore` 找回 |
@@ -1106,7 +1106,7 @@ Phase 4 拆成 4A–4D，四个 PR 可独立合并；不要一个 PR 同时做�
 - [ ] 游戏内排行榜与后台排行榜在同一周目、同一维度、同一数据快照下排序一致；重启后 `production` 不无故归零。
 - [ ] 后台可视化完成“新建任务 → 修改主/子目标与奖励 → 退役 → 恢复 → 发布 → 回滚”全链路；132 条内置任务中的任意一条都能改目标/奖励/名称/顺序并发布。
 - [ ] 后台可视化完成“新建成就 → 修改规则/阈值 → 退役 → 恢复 → 发布”；10 个可规则化成就全部可改，`calculator`/`bankrupt` 可改名称/描述/奖励/开关和参数，但 evaluator 只读。
-- [ ] `purge` 仅对后台新建且无 `claimed`/`unlocked` 引用的定义生效；有引用返回 409；内置定义只能退役不能 purge。
+- [ ] `purge` 仅对后台新建且无 `claimed`/`ready`/`unlocked` 引用的定义生效；有引用返回 409；内置定义只能退役不能 purge。
 - [ ] `data/progression/published.json`、`draft.json`、`backups/`、`baseline/` 在首次启动/首次发布后自动生成；baseline 含 132 条任务 + 12 个成就且不随后台编辑变化。
 - [ ] 每次发布/回滚/导入/恢复/purge 前都自动产生备份；备份列表最多 60 条，baseline 不在淘汰列表。
 - [ ] 从备份恢复、从 baseline 的 `builtin-only/full` 恢复都能成功；恢复前自动生成 `pre-restore` 备份；玩家已领取/已解锁奖励不回滚。

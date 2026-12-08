@@ -35,7 +35,7 @@ export const DEFAULT_LAYOUT_SEED = 20261018
 export const MAX_GALAXY = CYCLE_COUNT * GALAXY_CONFIG.REGIONS_PER_CYCLE
 
 /**
- * 星图布局参数（见 doc/GALAXY_MAP_DESIGN.md）
+ * 星图布局参数（见 doc/design/galaxy/GALAXY_MAP_DESIGN.md）
  *
  * 只影响坐标与航道，不影响玩法数值；改了它等于换一张星图，
  * 所以必须与 `LAYOUT_VERSION` 一起升级。

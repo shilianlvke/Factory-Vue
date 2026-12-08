@@ -1,7 +1,7 @@
 /**
  * 星门占领：控制点推进（纯函数，可单测）
  *
- * 规则（见 doc/GALAXY_SYSTEMS_DETAIL.md §3）：
+ * 规则（见 doc/design/galaxy/GALAXY_SYSTEMS_DETAIL.md §3）：
  * - 驻守舰队按战力推进控制点，速率 = clamp(power / 10000, 0.5, 6) 点/分钟；
  * - 无驻守时控制点缓慢衰减；
  * - 挑战方净推进，满 100 换手，控制点清零。

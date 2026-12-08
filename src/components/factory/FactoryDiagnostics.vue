@@ -73,9 +73,14 @@
 
         <div class="space-y-2 rounded-lg border p-2">
           <div class="text-3xs text-muted-foreground">选择配方</div>
-          <select v-model="selectedId" class="h-7 w-full rounded-md border bg-background px-2 text-2xs">
-            <option v-for="row in activeRows" :key="row.recipeId" :value="row.recipeId">{{ row.name }}</option>
-          </select>
+          <Select v-model="selectedId">
+            <SelectTrigger class="w-full" size="sm">
+              <SelectValue placeholder="暂无活跃配方" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="row in activeRows" :key="row.recipeId" :value="row.recipeId">{{ row.name }}</SelectItem>
+            </SelectContent>
+          </Select>
           <div class="grid grid-cols-2 gap-2">
             <div class="rounded-md bg-muted/40 p-2">
               <div class="text-3xs text-muted-foreground">实际 /s</div>

@@ -2,7 +2,7 @@
   <DialogPortal>
     <DialogOverlay
       data-slot="dialog-overlay"
-      class="data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-60 bg-black/80 flex items-center justify-center p-4"
+      class="data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-60 bg-[var(--scrim)] flex items-center justify-center p-4"
     >
       <DialogContent
         data-slot="dialog-content"
@@ -19,7 +19,7 @@
         <DialogClose
           v-if="showCloseButton"
           data-slot="dialog-close"
-          class="ring-offset-background focus:ring-ring data-[state=open]:bg-accent absolute top-4 right-4 rounded-xs text-[var(--text-2)] transition-colors hover:bg-[var(--surface-3)] hover:text-foreground focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+          class="absolute top-3 right-3 grid size-7 place-items-center rounded-[var(--r-ctl)] text-[var(--text-2)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--text-1)] disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
         >
           <X />
           <span class="sr-only">Close</span>

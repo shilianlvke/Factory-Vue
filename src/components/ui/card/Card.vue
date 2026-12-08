@@ -1,5 +1,5 @@
 <template>
-  <div data-slot="card" :class="cn('bg-card text-card-foreground flex flex-col gap-6 rounded-xl border py-6 shadow-sm', props.class)">
+  <div data-slot="card" :class="cn('flex flex-col gap-6 rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface-2)] py-6 text-[var(--text-1)]', props.class)">
     <slot />
   </div>
 </template>

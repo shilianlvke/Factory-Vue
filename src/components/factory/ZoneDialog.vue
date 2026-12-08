@@ -3,7 +3,7 @@
     <DialogContent class="max-h-[88vh] overflow-y-auto sm:max-w-md">
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
-          <Map class="h-4 w-4 text-primary" />{{ mergeInto ? '合并到区域' : '新建区域' }}
+          <Map class="h-4 w-4 text-primary" />{{ merging ? '合并到区域' : '新建区域' }}
           <Badge variant="secondary" class="text-3xs">{{ cells.length }} 格</Badge>
         </DialogTitle>
         <DialogDescription class="text-2xs">
@@ -14,15 +14,15 @@
       <div class="space-y-3">
         <div>
           <label class="mb-1 block text-2xs text-muted-foreground">区域名称</label>
-          <Input v-model="name" maxlength="24" placeholder="例如：采掘区、冶炼区、制作区" class="h-8 text-xs" :disabled="Boolean(mergeInto)" />
+          <Input v-model="name" maxlength="24" placeholder="例如：采掘区、冶炼区、制作区" class="h-8 text-xs" :disabled="merging" />
         </div>
 
-        <div v-if="!mergeInto">
+        <div v-if="!merging">
           <div class="mb-1 text-2xs text-muted-foreground">区域颜色</div>
           <ZoneColorPicker v-model="color" />
         </div>
 
-        <div v-if="!mergeInto" class="space-y-2">
+        <div v-if="!merging" class="space-y-2">
           <div class="flex items-center gap-2">
             <span class="text-2xs text-muted-foreground">名称形式</span>
             <button type="button" class="rounded-md border px-2 py-1 text-3xs" :class="!useIcon ? 'border-primary bg-primary/10 text-primary' : 'border-border'" @click="useIcon = false">文字</button>
@@ -56,12 +56,17 @@
 
         <div>
           <label class="mb-1 block text-2xs text-muted-foreground">合并到已有区域</label>
-          <select v-model="mergeInto" class="h-8 w-full rounded-md border bg-background px-2 text-xs">
-            <option value="">不合并，创建新区域</option>
-            <option v-for="zone in zones" :key="zone.id" :value="zone.id">{{ zone.name }}（{{ zone.cells.length }} 格）</option>
-          </select>
+          <Select v-model="mergeInto">
+            <SelectTrigger class="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem :value="MERGE_NONE">不合并，创建新区域</SelectItem>
+              <SelectItem v-for="zone in zones" :key="zone.id" :value="zone.id">{{ zone.name }}（{{ zone.cells.length }} 格）</SelectItem>
+            </SelectContent>
+          </Select>
           <p v-if="impact" class="mt-1 text-xs text-[var(--warn)]">{{ impact }}</p>
-          <p v-if="mergeInto" class="mt-1 text-3xs text-[var(--warn)]">合并后沿用目标区域的名称与颜色。</p>
+          <p v-if="mergeInto !== MERGE_NONE" class="mt-1 text-3xs text-[var(--warn)]">合并后沿用目标区域的名称与颜色。</p>
         </div>
       </div>
 
@@ -82,6 +87,7 @@
   import { Button } from '@/components/ui/button'
   import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
   import { Input } from '@/components/ui/input'
+  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
   import ZoneColorPicker from './ZoneColorPicker.vue'
   import { zoneColorForIcon } from '@/config/factory/zoneColors'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
@@ -96,7 +102,10 @@
 
   const name = ref('')
   const color = ref(DEFAULT_ZONE_COLOR)
-  const mergeInto = ref('')
+  // reka Select 不允许空字符串作为选项值，用哨兵表示"创建新区域"。
+  const MERGE_NONE = '__new_zone__'
+  const mergeInto = ref(MERGE_NONE)
+  const merging = computed(() => mergeInto.value !== MERGE_NONE)
   const impact = computed(() => {
     const picked = new Set(props.cells)
     return props.zones.flatMap(zone => {
@@ -113,7 +122,7 @@
     if (!value) return
     name.value = ''
     color.value = ZONE_COLORS[props.zones.length % ZONE_COLORS.length]?.color ?? DEFAULT_ZONE_COLOR
-    mergeInto.value = ''
+    mergeInto.value = MERGE_NONE
     useIcon.value = false
     icon.value = ''
     iconSearch.value = ''
@@ -130,7 +139,9 @@
   })
   const selectedIconLabel = computed(() => iconOptions.value.find(item => item.id === icon.value)?.label ?? '')
 
-  const canSubmit = computed(() => Boolean(mergeInto.value || name.value.trim() || !useIcon.value || icon.value))
+  const canSubmit = computed(
+    () => Boolean(mergeInto.value !== MERGE_NONE || name.value.trim() || !useIcon.value || icon.value)
+  )
 
 
   function selectIcon(item: { id: string; label: string }): void {
@@ -151,7 +162,7 @@
       name: name.value.trim() || selectedIconLabel.value || `区域 ${props.zones.length + 1}`,
       color: color.value,
       icon: useIcon.value && icon.value ? icon.value : undefined,
-      mergeInto: mergeInto.value || undefined
+      mergeInto: mergeInto.value === MERGE_NONE ? undefined : mergeInto.value
     })
     open.value = false
   }

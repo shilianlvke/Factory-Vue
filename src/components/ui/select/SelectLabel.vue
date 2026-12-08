@@ -1,5 +1,5 @@
 <template>
-  <SelectLabel data-slot="select-label" :class="cn('text-muted-foreground px-2 py-1.5 text-xs', props.class)">
+  <SelectLabel data-slot="select-label" :class="cn('px-2 py-1.5 text-2xs font-medium text-[var(--text-3)]', props.class)">
     <slot />
   </SelectLabel>
 </template>

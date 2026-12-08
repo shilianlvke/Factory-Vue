@@ -76,11 +76,16 @@
       <div class="app-drawer-static">
         <div class="app-drawer-group">
           <div class="app-g-tt">当前星球</div>
-          <select v-if="planets.length" v-model="planetId" class="app-field" style="width: 100%" @change="switchPlanet">
-            <option v-for="item in planets" :key="item.id" :value="item.id">
-              {{ item.name }} [{{ item.position.galaxy }}:{{ item.position.system }}:{{ item.position.position }}]
-            </option>
-          </select>
+          <Select v-if="planets.length" v-model="planetId" @update:model-value="switchPlanet">
+            <SelectTrigger size="sm" class="w-full" aria-label="当前星球">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="item in planets" :key="item.id" :value="item.id">
+                {{ item.name }} [{{ item.position.galaxy }}:{{ item.position.system }}:{{ item.position.position }}]
+              </SelectItem>
+            </SelectContent>
+          </Select>
           <div v-else class="app-mini-info"><span>星球</span><b>尚未创建</b></div>
           <button v-if="planet" type="button" class="app-drawer-item" @click="openRename">
             <Pencil /> 重命名星球
@@ -154,6 +159,7 @@
   import { formatNumber } from '@/utils/format'
   import type { MaterialId } from '@/types/factory'
   import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
   import { Input } from '@/components/ui/input'
   import { Button } from '@/components/ui/button'
   import pkg from '../../../package.json'

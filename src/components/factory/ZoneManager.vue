@@ -8,9 +8,14 @@
       <div class="flex flex-wrap items-end justify-between gap-3 rounded-xl border bg-muted/30 p-3">
         <label v-if="zones.length" class="grid min-w-44 flex-1 gap-1 text-xs font-medium text-muted-foreground">
           当前区域
-          <select v-model="zoneId" class="h-8 rounded-md border bg-background px-2 text-xs text-foreground">
-            <option v-for="zone in zones" :key="zone.id" :value="zone.id">{{ zone.name }}（{{ zone.cells.length }} 格）</option>
-          </select>
+          <Select v-model="zoneId">
+            <SelectTrigger class="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="zone in zones" :key="zone.id" :value="zone.id">{{ zone.name }}（{{ zone.cells.length }} 格）</SelectItem>
+            </SelectContent>
+          </Select>
         </label>
         <p v-else class="text-sm text-muted-foreground">还没有区域。</p>
         <Button size="sm" variant="outline" :disabled="!cells.length" @click="emit('create')">从选区新建（{{ cells.length }} 格）</Button>
@@ -74,6 +79,7 @@
   import { zoneColorForIcon } from '@/config/factory/zoneColors'
   import { Button } from '@/components/ui/button'
   import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
   import { BUILDINGS, MATERIALS } from '@/config/legacyGameConfig'
   import { useFactoryStore } from '@/stores/factoryStore'
   import type { FactoryZone } from '@/types/factory'

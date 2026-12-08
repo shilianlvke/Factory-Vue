@@ -113,6 +113,13 @@
     outline: none;
   }
 
+  /* 选择器与输入框同策略：触发器用 1px --focus 描边表达焦点，选项用中性高亮底；
+     二者都不叠加 2px 外环（外环会落在浮层边缘，视觉上是“突兀的蓝框”）。 */
+  [data-slot='select-trigger']:focus-visible,
+  [data-slot='select-item']:focus-visible {
+    outline: none;
+  }
+
   html {
     /* 平滑过渡 */
     transition: background-color 0.3s ease, color 0.3s ease;

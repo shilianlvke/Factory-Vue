@@ -2,7 +2,7 @@
   <Teleport to="body">
     <div
       v-if="netStore.modSync"
-      class="fixed inset-0 z-[1200] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      class="fixed inset-0 z-[1200] flex items-center justify-center bg-[var(--scrim)] p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="mod-sync-title"

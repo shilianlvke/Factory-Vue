@@ -5,7 +5,7 @@
     v-bind="forwarded"
     :class="
       cn(
-        'peer border-input data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground data-[state=checked]:border-primary focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive size-4 shrink-0 rounded-sm border shadow-xs transition-shadow outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-60',
+        'peer border-[var(--line)] bg-[var(--surface-2)] data-[state=checked]:bg-[var(--accent)] data-[state=checked]:text-[var(--on-accent)] data-[state=checked]:border-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus)] aria-invalid:border-[var(--danger)] size-4 shrink-0 rounded-sm transition-shadow disabled:cursor-not-allowed disabled:opacity-60',
         props.class
       )
     "

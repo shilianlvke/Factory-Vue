@@ -2,11 +2,11 @@
   <ProgressRoot
     data-slot="progress"
     v-bind="delegatedProps"
-    :class="cn('bg-primary/20 relative h-2 w-full overflow-hidden rounded-full', props.class)"
+    :class="cn('relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-3)]', props.class)"
   >
     <ProgressIndicator
       data-slot="progress-indicator"
-      class="bg-primary h-full w-full flex-1 transition-all"
+      class="h-full w-full flex-1 bg-[var(--accent)] transition-[transform] duration-[400ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
       :style="`transform: translate3d(-${100 - (props.modelValue ?? 0)}%, 0, 0);`"
     />
   </ProgressRoot>

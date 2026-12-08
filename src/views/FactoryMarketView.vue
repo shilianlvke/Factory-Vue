@@ -100,7 +100,7 @@
       </div>
 
       <!-- 移动端交易面板遮罩 -->
-      <div v-if="mobileTradeOpen" class="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px] xl:hidden" @click="mobileTradeOpen = false" />
+      <div v-if="mobileTradeOpen" class="fixed inset-0 z-40 bg-[var(--scrim)] backdrop-blur-[2px] xl:hidden" @click="mobileTradeOpen = false" />
 
       <!-- 快速交易 + 订单中心：桌面右侧栏，移动端底部抽屉 -->
       <aside
@@ -202,9 +202,14 @@
 
             <div v-if="tradeMode === 'order'" class="flex items-center justify-between text-xs">
               <span class="text-muted-foreground">挂单有效期</span>
-              <select v-model.number="expirySeconds" class="h-7 rounded-md border bg-background px-2 text-2xs">
-                <option v-for="option in expiryOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-              </select>
+              <Select v-model="expirySeconds">
+                <SelectTrigger size="sm" class="w-28">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="option in expiryOptions" :key="option.value" :value="option.value">{{ option.label }}</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             <div class="space-y-1 rounded-md bg-muted/50 p-2 text-2xs">
@@ -243,6 +248,7 @@
   import { Button } from '@/components/ui/button'
   import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
   import { Input } from '@/components/ui/input'
+  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import FactoryFactions from '@/components/factory/FactoryFactions.vue'
   import FactoryMarketOrders from '@/components/factory/FactoryMarketOrders.vue'

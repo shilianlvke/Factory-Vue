@@ -1,5 +1,5 @@
 <template>
-  <div data-slot="skeleton" :class="cn('animate-pulse rounded-md bg-primary/10', props.class)" />
+  <div data-slot="skeleton" :class="cn('animate-pulse rounded-[var(--r-ctl)] bg-[var(--surface-3)] motion-reduce:animate-none', props.class)" />
 </template>
 
 <script setup lang="ts">

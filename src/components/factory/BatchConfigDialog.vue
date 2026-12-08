@@ -19,14 +19,25 @@
             <span class="text-3xs text-muted-foreground">{{ compatibleRecipes.length }} 种可用</span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <select v-model="recipeId" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" :disabled="compatibleRecipes.length === 0">
-              <option value="">{{ compatibleRecipes.length ? '选择配方…' : '选中建筑没有可用配方' }}</option>
-              <option v-for="recipe in compatibleRecipes" :key="recipe.id" :value="recipe.id">{{ recipe.name }} · {{ recipe.category }}</option>
-            </select>
-            <select v-model="slotMode" class="h-8 rounded-md border bg-background px-2 text-2xs">
-              <option value="all">全部槽位</option>
-              <option value="empty">只填空槽</option>
-            </select>
+            <Select v-model="recipeId" :disabled="compatibleRecipes.length === 0">
+              <SelectTrigger class="min-w-0 flex-1">
+                <SelectValue :placeholder="compatibleRecipes.length ? '选择配方…' : '选中建筑没有可用配方'" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="recipe in compatibleRecipes" :key="recipe.id" :value="recipe.id">
+                  {{ recipe.name }} · {{ recipe.category }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <Select v-model="slotMode">
+              <SelectTrigger class="w-28">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部槽位</SelectItem>
+                <SelectItem value="empty">只填空槽</SelectItem>
+              </SelectContent>
+            </Select>
             <Button size="sm" class="h-8 text-2xs" :disabled="!recipeId" @click="applyRecipe">应用</Button>
           </div>
           <p class="mt-1 text-3xs text-muted-foreground">只对配方类别兼容且已解锁的槽位生效，不消耗材料。</p>
@@ -36,10 +47,14 @@
         <section v-if="oreOptions.length > 0" class="rounded-lg border p-2.5">
           <div class="mb-1.5 text-xs font-medium">批量矿种</div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <select v-model="ore" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs">
-              <option value="">选择矿种/流体…</option>
-              <option v-for="item in oreOptions" :key="item" :value="item">{{ MATERIALS[item].name }}</option>
-            </select>
+            <Select v-model="ore">
+              <SelectTrigger class="min-w-0 flex-1">
+                <SelectValue placeholder="选择矿种/流体…" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="item in oreOptions" :key="item" :value="item">{{ MATERIALS[item].name }}</SelectItem>
+              </SelectContent>
+            </Select>
             <Button size="sm" class="h-8 text-2xs" :disabled="!ore" @click="applyOre">应用到采掘槽</Button>
           </div>
         </section>
@@ -51,11 +66,16 @@
             <span class="text-3xs text-muted-foreground">会消耗仓库模块</span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <select v-model="moduleType" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs">
-              <option value="speed">速度模块</option>
-              <option value="productivity">产能模块</option>
-              <option value="efficiency">节能模块</option>
-            </select>
+            <Select v-model="moduleType">
+              <SelectTrigger class="min-w-0 flex-1">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="speed">速度模块</SelectItem>
+                <SelectItem value="productivity">产能模块</SelectItem>
+                <SelectItem value="efficiency">节能模块</SelectItem>
+              </SelectContent>
+            </Select>
             <Input v-model.number="moduleCount" type="number" min="0" max="8" class="h-8 w-16 text-xs" />
             <Button size="sm" class="h-8 text-2xs" @click="applyModule">应用</Button>
           </div>
@@ -99,6 +119,7 @@
   import { Button } from '@/components/ui/button'
   import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
   import { Input } from '@/components/ui/input'
+  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { BUILDINGS } from '@/config/legacyGameConfig'

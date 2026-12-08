@@ -5,7 +5,17 @@
     v-bind="forwardedProps"
     :class="
       cn(
-        'border-input data-[placeholder]:text-muted-foreground [&_svg:not([class*=\'text-\'])]:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:bg-input/30 dark:hover:bg-input/50 flex w-fit items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-xs whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:bg-[var(--surface-3)] disabled:text-[var(--text-2)] disabled:opacity-100 data-[size=default]:h-8 data-[size=sm]:h-7 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=\'size-\'])]:size-4',
+        // 与 Input 完全同几何：surface-2 底、--line 描边、--r-ctl 圆角；
+        // 焦点只改描边色（不叠加 ring），与输入框的豁免策略一致。
+        'flex w-full min-w-0 items-center justify-between gap-2 rounded-[var(--r-ctl)] border border-[var(--line)] bg-[var(--surface-2)] px-2.5 text-xs whitespace-nowrap text-[var(--text-1)] outline-none transition-colors',
+        'hover:border-[var(--line-strong)]',
+        'focus-visible:border-[var(--focus)] focus-visible:ring-0',
+        'aria-invalid:border-[var(--danger)]',
+        'data-[placeholder]:text-[var(--text-3)]',
+        'disabled:cursor-not-allowed disabled:border-[var(--line)] disabled:bg-[var(--surface-3)] disabled:text-[var(--text-2)] disabled:opacity-100',
+        'data-[size=default]:h-8 data-[size=sm]:h-7',
+        '*:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2',
+        '[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=\'size-\'])]:size-4 [&_svg]:text-[var(--text-3)]',
         props.class
       )
     "

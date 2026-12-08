@@ -235,6 +235,11 @@ html[data-platform="win"] .app-rail-btn[aria-current="page"]::before {
   padding: 0 8px 5px;
 }
 
+/* 抽屉内的星球选择器与分组标题左对齐，宽度撑满静态区。 */
+.app-drawer-static [data-slot="select-trigger"] {
+  width: 100%;
+}
+
 .app-drawer-item {
   width: 100%;
   min-height: 36px;
@@ -878,14 +883,6 @@ html[data-theme='light'] .app-desktop.is-overview::before {
   color: var(--accent-ink);
 }
 
-.app-sb-chip {
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 1px 8px;
-  background: var(--surface-2);
-  color: var(--text-2);
-}
-
 .app-tool-dock {
   display: flex;
   align-items: center;
@@ -945,20 +942,6 @@ html[data-theme='light'] .app-desktop.is-overview::before {
   background: var(--scrim);
 }
 
-.app-modal-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 200;
-  background: var(--scrim);
-}
-
-.app-dialog-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 240;
-  background: var(--scrim);
-}
-
 /* ===== Generic controls ===== */
 .app-btn {
   display: inline-flex;
@@ -1007,17 +990,6 @@ html[data-theme='light'] .app-desktop.is-overview::before {
   color: var(--text-2);
   opacity: 1;
   cursor: not-allowed;
-}
-
-.app-field {
-  height: 30px;
-  min-width: 0;
-  padding: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-ctl);
-  background: var(--surface-2);
-  color: var(--text-1);
-  font-size: var(--fs-12);
 }
 
 .app-badge {
@@ -1303,7 +1275,9 @@ html[data-material="off"] .app-drawer {
   font-size: var(--fs-12);
 }
 
-[data-slot="dialog-overlay"] {
+[data-slot="dialog-overlay"],
+[data-slot="alert-dialog-overlay"],
+[data-slot="sheet-overlay"] {
   background: var(--scrim);
 }
 
@@ -1332,6 +1306,19 @@ html[data-material="off"] .app-drawer {
   border: 1px solid var(--line);
   box-shadow: var(--shadow-pop);
   font-size: var(--fs-11);
+}
+
+/* ===== 选择器（Select）===== */
+/* 触发器按表单控件处理：焦点只用 1px --focus 描边，不再叠加 2px 外环。
+   指针点击不会命中 :focus-visible，因此“点开下拉出现蓝框”的观感彻底消失，
+   键盘用户仍能获得可见的焦点反馈（见 style.css 的 outline 豁免）。 */
+[data-slot="select-trigger"]:focus-visible {
+  border-color: var(--focus);
+}
+
+/* 展开面板内部：选项高亮与选中态走中性底，滚动时选项不被裁掉。 */
+[data-slot="select-item"] {
+  scroll-margin: 4px;
 }
 
 @media (max-width: 640px) {

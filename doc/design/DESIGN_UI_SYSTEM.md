@@ -1,6 +1,6 @@
 # 界面视觉体系规范（UI System）
 
-> **状态：现行**：第一至十三章描述**代码中已经落地**的视觉规则，第十四章记录 13 项偏差的关闭状态与修复记录，第十五章为**推导约定**。
+> **状态：现行**：第一至十三章描述**代码中已经落地**的视觉规则，第十四章记录偏差关闭状态与修复记录，第十五章为**推导约定**。
 > 基线版本：`v2.0.0` · 核对日期：2026-12-08 · 核对范围：`src/views`、`src/components`、`src/styles`、`src/style.css`
 > 前序审计：[AnyGui 视觉规范一致性审计](../reviews/REVIEW_UI_2026-12-05.md)（2026-12-05，结论只对当时代码有效）
 > 相关文档：[图标设计规范 v2](icons/DESIGN_ICON_SYSTEM_V2.md) · [项目架构](../guides/GUIDE_ARCHITECTURE.md) · [功能与代码地图](../guides/GUIDE_FEATURE_MAP.md)
@@ -17,8 +17,9 @@
 | --- | --- | --- |
 | **【现行】** | 代码中已稳定实现，有明确的令牌或组件承载 | 直接依赖，不要另起写法 |
 | **【建议】** | 由现状推导出的一致化约定，尚未全面落地 | 新代码遵守；存量按第十四章分批收敛 |
-| **【偏差】** | 现状与规范冲突，已定位到文件 | 登记在第十四章，标注影响范围与统一方向 |
-| **【空缺】** | 当前没有明确规则 | 按第十五章的可执行约定补齐 |
+| **【偏差】** | 现状与规范冲突，已定位到文件 | 登记在第十四章；关闭后改标"✅ 已关闭" |
+
+> 截至 2026-12-08，全部 13 项偏差已关闭、原标记为【建议】/【空缺】的约定已落地，因此正文以【现行】为主；新发现的偏差仍按上表登记。
 
 ### 1.2 权威来源顺序
 
@@ -291,14 +292,14 @@ L3 页面仍保留更细的阶梯（`8 / 8.5 / 9 / 9.5 / 10 / 10.5 / 11 / 11.5 /
 | 壳层模块间距 | 8px | `.app-main { gap: 8px }`、`.app-content { gap: 8px }` |
 | 页面内容内边距 | `22px 24px 26px` | `.app-page-scroll` |
 | 移动端页面内边距 | `16px 14px 24px` | `@media (max-width: 640px)` |
-| 统计卡内边距 | `10px 12px` | `.app-stat` |
-| 面板头 / 面板体 | `9px 12px` / `10px 12px` | `.app-panel-hd` / `.app-panel-bd` |
+| 卡片头 / 卡片体 | `11px 13px 8px` / `0 13px 13px` | `.app-main-card [data-slot="card-*"]`、浮层内同款 |
 | 抽屉条目 | `7px 10px`，最小高 36px | `.app-drawer-item` |
 | 轨道按钮 | 44×44 | `.app-rail-btn` |
+| 表单控件 | 32px 高，水平内边距 10px | `Input` / `SelectTrigger` |
 
-### 6.3 【建议】间距阶梯
+### 6.3 【现行】间距阶梯
 
-新增代码按 4px 网格取值，L1 允许 8px 网格的 2px 偏移（如 10px、14px 用于垂直微调）：
+新增代码按 4px 网格取值，L1 允许 8px 网格的 2px 偏移（如 10px、14px 用于垂直微调）。存量已按此表收敛：
 
 ```
 2 · 4 · 6 · 8 · 10 · 12 · 14 · 16 · 20 · 24 · 32
@@ -504,11 +505,11 @@ Tailwind 侧通过 `@theme` 派生：`--radius-sm: calc(--radius - 4px)` → 4px
       └─ .app-statusbar  30px   状态栏：电力 / 仓储 / 建筑 / 科技 / 联机 / 存档
 ```
 
-浮层：`.app-side-scrim`（抽屉遮罩）、`.app-modal-scrim`（z-200）、`.app-dialog-scrim`（z-240）、`ToolPanels`、`CommandPalette`、`SettingsWindow`、`GuideOverlay`、`HintToast`、`Sonner`。
+浮层：`.app-side-scrim`（抽屉遮罩，z-30）、`ToolPanels`、`CommandPalette`、`SettingsWindow`、`GuideOverlay`、`HintToast`、`Sonner`。模态遮罩统一由 `[data-slot="dialog-overlay"]` / `alert-dialog-overlay` / `sheet-overlay` 承载并取 `--scrim`，不再维护独立的 `.app-modal-scrim` / `.app-dialog-scrim`。
 
 ### 10.2 尺寸令牌
 
-| 令牌 | 值 | 移动端（≤680） |
+| 令牌 | 值 | 移动端（≤640） |
 | --- | --- | --- |
 | `--rail-w` | 64px | 56px（轨道转为底部横条，高 56） |
 | `--drawer-w` | 248px | 224px（转为左侧抽屉，宽 `min(320px, 86vw)`） |
@@ -532,11 +533,10 @@ Tailwind 侧通过 `@theme` 派生：`--radius-sm: calc(--radius - 4px)` → 4px
 
 | 场景 | 栅格 | 示例 |
 | --- | --- | --- |
-| 统计条（壳层） | `repeat(6, 1fr)` → 3（≤1100）→ 2（≤680） | `.app-stat-grid` |
-| 键值对（壳层） | `repeat(2, 1fr)` | `.app-kv-grid` |
-| 快捷磁贴（壳层） | `repeat(3, 1fr)` → 2（≤680） | `.app-quick-grid` |
 | 卡片列表 | `1 → md:2 → xl:3` | `FactoryOutpostView` 前哨卡 |
 | 表单行 | `md:grid-cols-[1fr_12rem_auto]` | 新建前哨表单 |
+| 指标组 | `grid grid-cols-2/3` + `bg-[var(--surface-3)]` 内嵌块 | `FactoryOutpostView` 产出/待运/运回 |
+| 壳层内容皮肤 | 已删除（原 D-10），内容页一律用 Tailwind 栅格 | —— |
 
 ### 10.5 全屏模式
 
@@ -550,9 +550,9 @@ Tailwind 侧通过 `@theme` 派生：`--radius-sm: calc(--radius - 4px)` → 4px
 
 **规则**：新增全屏页面必须在此处登记，并在 `shell.css` 补对应规则；不要用页面内 `position: fixed` 覆盖壳层。
 
-### 10.6 【建议】内容页标准骨架
+### 10.6 【现行】内容页标准骨架
 
-新增基地子页按此顺序组装，避免每个页面各自发明结构：
+**【现行】** 基地子页统一按此顺序组装（`FactoryOutpostView`、`FactoryCombatView` 等已按此实现）：
 
 ```vue
 <FactoryPageHeader title="…" description="…" :icon="…">   <!-- 唯一页头 -->
@@ -595,7 +595,7 @@ Tailwind 侧通过 `@theme` 派生：`--radius-sm: calc(--radius - 4px)` → 4px
 | 首页与聊天（`HomeView`、`HomeBriefing`、`HeroOrbitScene`、`ChatPanel`） | 640（桌面分支用 `min-width: 641px`） |
 | Tailwind 默认 | 640 / 768 / 1024 / 1280 / 1536 |
 
-页面皮肤的 640 与 Tailwind 的 `sm:` 现在同值，641–680px 区间的「底部导航 + 双列卡片」错位已消除。
+页面皮肤的 640 与 Tailwind 的 `sm:` 现在同值，旧版 641–680px 区间的「底部导航 + 双列卡片」错位已消除。
 
 ### 11.3 【现行】移动断点统一为 640
 
@@ -626,7 +626,7 @@ Tailwind 侧通过 `@theme` 派生：`--radius-sm: calc(--radius - 4px)` → 4px
 | 默认 | 边框 `--line`，底 `--ctl-bg` | —— |
 | 悬停 | 边框 `--line-strong`；或底 `--hover` | `--hover` |
 | 按下 | 底 `--active` | `--active` |
-| 焦点 | 2px `--focus` 环，offset 2px | `--focus` |
+| 焦点 | 键盘：2px `--focus` 外环；表单控件：1px `--focus` 描边（见 12.2） | `--focus` |
 | 选中 | 底 `--selection-bg` + 2px `--accent` 左标 | `--selection-bg` |
 | 展开 | 底 `--accent-soft`，字 `--accent-ink` | `--accent-soft` |
 | 禁用 | 底 `--disabled-bg`，字 `--disabled-ink`，`cursor: not-allowed`，**不压 opacity** | `--disabled-*` |
@@ -654,7 +654,8 @@ input:not([type='checkbox'])…, textarea { outline: none; }
 **规则**：
 - 焦点环颜色永远是 `--focus`（浅 `#1f5fcc` / 深 `#a9c3ff`），不跟随强调色。
 - 输入框、文本域**不显示**外环；它们的焦点态靠光标 + `aria-invalid` 边框表达。
-- 复选框、单选框、开关**保留**外环。
+- **选择器与输入框同策略**：`[data-slot="select-trigger"]` 与 `[data-slot="select-item"]` 均豁免外环，触发器改用 1px `--focus` 描边，选项改用中性高亮底。这样指针点开下拉不会出现"突兀的蓝框"，键盘操作仍有可见反馈。
+- 复选框、单选框、开关、标签页、按钮**保留**外环。
 
 ### 12.3 禁用态
 
@@ -663,23 +664,27 @@ input:not([type='checkbox'])…, textarea { outline: none; }
 | 控件 | 禁用样式 | 依据 |
 | --- | --- | --- |
 | Button | `--disabled-bg` / `--disabled-ink` / `border-transparent` / `opacity-100` | `ui/button/index.ts` |
-| Input / SelectTrigger | `--surface-3` / `--text-2` / `opacity-100` | `ui/input/Input.vue` |
+| Input / SelectTrigger | `--surface-3` 底 / `--text-2` 字 / `--line` 描边 / `opacity-100` | `ui/input/Input.vue`、`ui/select/SelectTrigger.vue` |
 | `.app-btn` | `--surface-3` / `--text-2` / `opacity: 1` | `shell.css` |
 | `.app-quick-act` | 同上 | `shell.css` |
-| Checkbox / Switch | `opacity: 0.6`（**唯一豁免**） | 原生控件，避免覆盖 checked 态 |
+| Checkbox | `--surface-2` 底 / `--line` 描边 / checked 时 `--accent` 实心 + `--on-accent` 字 | `ui/checkbox/Checkbox.vue` |
+| Switch | `disabled:opacity-60`（**唯一 opacity 豁免**），轨道 checked 时 `--accent` | `ui/switch/Switch.vue` |
 
 ### 12.4 选中态
 
-**【现行】** 两套语义，按"是否列表"区分：
+**【现行】** 四类语义，按"是否列表"区分：
 
 | 场景 | 底 | 文字 | 指示器 |
 | --- | --- | --- | --- |
 | 导航项（轨道 / 抽屉） | `--accent-soft` | `--accent-ink` | 2–3px `--accent` 左标（抽屉 2px、轨道 3px） |
 | 列表行（聊天、星图名单） | `--selection-bg`（中性 12%） | `--text-1` | 2px `--accent` 内阴影左标 |
 | 分段控件（星图视图切换） | `--accent` 实心 | `--on-accent` | 无 |
-| 标签页 | `--background` + 阴影 | `--text-1` | 无 |
+| 标签页 | `--surface-solid` + `--line` 描边 | `--text-1` | 无 |
+| **下拉选项（Select）** | `--selection-bg`（中性 12%） | `--text-1` | 2px `--accent` 左标 + 右侧 `--accent-ink` 勾选 |
 
 **不要**把列表选中做成 `--accent-soft`——审计 P0-04 修的就是这个问题。
+
+**下拉选项的悬停与选中必须分开**：悬停/键盘高亮用 `--hover`（比选中更浅），选中用 `--selection-bg`；两者都不使用品牌色大面积底。
 
 ### 12.5 动效
 
@@ -689,11 +694,11 @@ input:not([type='checkbox'])…, textarea { outline: none; }
 | --- | --- | --- |
 | `--dur` | 150ms | 默认过渡 |
 | `--ease` | `cubic-bezier(0.2, 0.75, 0.25, 1)` | 默认缓动 |
-| `--motion-duration` | 220ms（用户可调 0–500） | **仅设置窗口消费** |
+| `--motion-duration` | 150ms（用户可调 0–500） | 全站动效偏好，`--dur` 直接引用 |
 
-实测过渡时长：`150ms` × 48、`200ms` × 4、`180ms` × 3、`160ms` × 3、`420ms` × 2（进度条宽度）、`360ms` × 1。
+`--dur: var(--motion-duration, 150ms)`，因此壳层 CSS 与 Tailwind `transition-*`（`@theme --default-transition-duration`）都跟随同一偏好；用户把时长调到 0 时全站动画同时停用。
 
-**【建议】** 三档即可：`120ms`（微反馈：hover、按下）、`150ms`（默认）、`240ms`（面板进出）。进度条等数值动画允许 `400ms` 并配 `cubic-bezier(0.22, 1, 0.36, 1)`。
+**【现行】** 常用档位：`--dur`（150ms 默认，hover / 按下 / 面板进出）、`400ms` + `cubic-bezier(0.22, 1, 0.36, 1)`（进度条等数值动画）。
 
 ### 12.6 降低动效
 
@@ -755,9 +760,9 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 
 | 控件 | 高度 | 圆角 | 字号 | 焦点 |
 | --- | --- | --- | --- | --- |
-| `Input` | 32px（`h-8`） | 6px | 12px（全断点一致） | 无外环，`aria-invalid` 变红边 |
-| `SelectTrigger` | 32px / 28px（`sm`） | 6px | 12px | 无外环 |
-| `.app-field` | 30px | 5px | 12px | 无外环 |
+| `Input` | 32px（`h-8`） | `--r-ctl`（5px） | 12px（全断点一致） | 无外环，1px `--focus` 描边 + `aria-invalid` 变红边 |
+| `SelectTrigger` | 32px（默认）/ 28px（`sm`） | `--r-ctl` | 12px | 无外环，1px `--focus` 描边（与 Input 完全同几何） |
+| `.app-btn` | 30px / 26px（`.sm`） | `--r-ctl` | 12px / 11px | 无外环，`--focus` 描边 |
 | `Checkbox` | 16px | 4px | —— | 保留外环 |
 | `Switch` | 24×44 | 999px | —— | 保留外环 |
 
@@ -767,7 +772,21 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 - 输入框内不要放图标按钮，需要时用右侧独立按钮。
 - 数字输入统一右对齐 + `tabular-nums`。
 
-**【现行】** Input 与 SelectTrigger 全断点统一 12px（`text-xs`），高度 32px，与壳层 `.app-field`（30px / 12px）同节奏。原先"桌面 14px / 移动 16px"的跳变随 `text-base md:text-sm` 一起移除。
+**【现行】** Input 与 SelectTrigger 全断点统一 12px（`text-xs`）、32px 高、`--r-ctl` 圆角、`--surface-2` 底、`--line` 描边，两者几何完全一致，同一表单里混排不会错位。壳层 `.app-btn`（30px / 12px）保持"同一节奏、不同基准"。
+
+### 13.2.1 选择器（Select）
+
+**【现行】** 全仓**不允许使用原生 `<select>`**：原生弹出的选项列表由操作系统绘制，无法套用令牌，在深色主题下会渲染成浅灰底并附带系统蓝色焦点框。统一使用 `components/ui/select`。
+
+| 部件 | 规则 |
+| --- | --- |
+| `SelectTrigger` | 与 `Input` 同几何（32/28px、`--r-ctl`、`--surface-2`、`--line`）；悬停 `--line-strong`；焦点 1px `--focus` 描边、**无外环**；禁用 `--surface-3`/`--text-2`/`opacity-100` |
+| `SelectContent` | `--surface-solid` 实底 + `--line` 描边 + `--r-card` + `--shadow-pop`；材质开启时由 `shell.css` 浮层白名单接管为 `--pop-bg` + `--pop-blur` |
+| `SelectItem` | 12px；内边距 `py-1.5 pr-8 pl-2`；悬停/键盘高亮 `--hover`；选中 `--selection-bg` + 2px `--accent` 左标 + 右侧 `--accent-ink` 勾选 |
+| `SelectLabel` / `SelectSeparator` | 11px `--text-3` / 1px `--line` |
+| 占位符 | `--text-3`，用 `placeholder` 属性而非空字符串选项 |
+
+**注意**：reka-ui 禁止 `<SelectItem value="">`。需要"不选择"语义时（如新建区域不会被合并）用显式哨兵值并在业务侧换算，不要退化成原生 select。
 
 ### 13.3 卡片
 
@@ -777,7 +796,7 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 | --- | --- | --- | --- |
 | 主卡 | `.app-main-card` | 1px `--line` + `--surface` + `--r-card` | 页面唯一大容器 |
 | 内容卡 | `<Card>` | 被收敛为 `--surface-2` + `--r-card` + 无阴影 | 列表项、表单块 |
-| 内嵌块 | `div.rounded-md.border` + `bg-muted/20` | 6px + `--surface-3` 半透 | 卡片内的小指标组 |
+| 内嵌块 | `div.rounded-md.border` + `--surface-3` 底 | 6px + `--surface-3` 半透 | 卡片内的小指标组 |
 
 **规则**：
 - 卡片不嵌套超过两层（主卡 → 内容卡 → 内嵌块，到此为止）。
@@ -807,18 +826,19 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 
 | 类型 | 组件 | 圆角 | 阴影 | 材质 |
 | --- | --- | --- | --- | --- |
-| 对话框 | `DialogContent` | 10px（`--r-card + 2`） | `--shadow-pop` | 是 |
+| 对话框 | `DialogContent` | `--r-card + 2` | `--shadow-pop` | 是 |
 | 可滚动对话框 | `ScrollableDialogContent` | 同上 | 同上 | 是 |
 | 确认框 | `AlertDialogContent` | 同上 | 同上 | 是 |
 | 抽屉面板 | `SheetContent` | 同上 | 同上 | 是 |
-| 气泡 | `PopoverContent` | 8px | `--shadow-pop` | 是 |
-| 下拉 | `SelectContent` | 8px | `--shadow-pop` | 是 |
-| 提示 | `TooltipContent` | 5px | `--shadow-pop` | 否（实底） |
+| 气泡 | `PopoverContent` | `--r-card` | `--shadow-pop` | 是 |
+| 下拉 | `SelectContent` | `--r-card` | `--shadow-pop` | 是 |
+| 提示 | `TooltipContent` | `--r-ctl` | `--shadow-pop` | 否（实底） |
 | 浮动面板 | `.factory-float-panel` | 12px | `shadow-2xl` | 是 |
 | Toast | `Sonner` | `--radius` | 库默认 | 是 |
+| 设置窗口 | `.sw-window` / `.sw-dlg` | `--r-card` / 12px | `--shadow-window` | 是 |
 
 **规则**：
-- 遮罩统一 `--scrim`（浅 30% / 深 52%），不要用 `bg-black/50`。
+- 遮罩统一 `--scrim`（浅 30% / 深 52%），**禁止** `bg-black/50` 之类的固定黑：Dialog、AlertDialog、Sheet、ModSyncDialog 与移动端市场遮罩全部直接写 `bg-[var(--scrim)]`。
 - 浮层层级：侧栏遮罩 30 → 抽屉 55 → 模态遮罩 200 → 对话框 240 → Toast 最高。
 - 对话框宽度：`sm:max-w-lg` 起步，表单类可到 `max-w-2xl`，不再更宽。
 - 关闭按钮固定在右上角，图标 16px，色 `--text-2`，**不加 opacity**。
@@ -830,8 +850,8 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 | 组件 | 规则 |
 | --- | --- |
 | `Table` | 表头 11px/`--text-3`，单元格 12px；行高 36px；数字列右对齐 + `tabular-nums` |
-| `Badge` | 高度 18px，圆角 999px，字号 11px，`padding: 0 7px` |
-| `Progress` | 高 4–6px，圆角 999px，槽 `--surface-3`，条 `--accent` |
+| `Badge` | 高 18px、圆角 999px、11px、`padding: 0 6px`；语义变体用"前景色 + 同色 soft 底"（`default` = accent-soft/accent-ink，`secondary` = surface-3/text-2，`destructive` = danger-soft/danger，`outline` = line 描边/text-2） |
+| `Progress` | 高 6px（可 `h-1`/`h-2` 覆盖），圆角 999px，槽 `--surface-3`，条 `--accent`，数值动画 400ms |
 | 统计卡 | 标签 11px/`--text-3`，数值 20px/650，单位 11px |
 | 台账行 | 虚线分隔 `--line`，键 `--text-2`，值 `--text-1` + 600 + `tabular-nums` |
 
@@ -889,13 +909,14 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 
 ---
 
-## 十五、落地约定（【空缺】补齐）
+## 十五、落地约定
 
 ### 15.1 新增页面检查清单
 
 - [ ] 路由在 `AppShell.vue` 的 `pageClass` 中登记（标准 / flush / contain）
 - [ ] 页头用 `FactoryPageHeader`，全页只有一个 `h1`
 - [ ] 颜色只用语义令牌或 `bg-card` / `text-muted-foreground` 等桥接类
+- [ ] 下拉/选择器一律用 `components/ui/select`，**不写原生 `<select>`**（原生面板无法令牌化）
 - [ ] 字号用 5.2 的令牌工具类（`text-4xs`/`text-3xs`/`text-2xs`/`text-xs`），不新增 8.5 / 10.5 / 11.5 这类半档
 - [ ] 间距落在 4px 网格
 - [ ] 圆角取 7.4 的五档语义值
@@ -921,7 +942,7 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 
 新增或修改界面时，按以下顺序自检，任一项不通过则退回：
 
-1. **令牌**：有没有新增硬编码颜色/字号/圆角？
+1. **令牌**：有没有新增硬编码颜色/字号/圆角？有没有出现原生 `<select>` / `<input type=date>` 这类由系统绘制的控件？
 2. **状态**：hover / focus / disabled / selected 是否都有？
 3. **对比度**：正文 ≥ 4.5:1，大字 ≥ 3:1（口径见 [审计第 2 节](../reviews/REVIEW_UI_2026-12-05.md#2-审计与验证方法)）
 4. **主题**：浅色 / 深色 / 5 套强调色 / 材质开关 是否都成立？
@@ -977,8 +998,8 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 /* 浮层 */
 --pop-bg  --pop-blur  --shadow-pop  --shadow-window  --scrim  --focus
 
-/* L3 氛围 */
---ambient-cool  --galaxy-own  --galaxy-scanned（页面私有，见 GalaxyView.css）
+/* L3 氛围（--galaxy-* 为页面私有，见 GalaxyView.css） */
+--ambient-cool
 ```
 
 ### B. 文件索引
@@ -1004,3 +1025,4 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 | --- | --- |
 | 2026-12-08 | 首版：基于 `v2.0.0` 代码普查，建立三层视觉模型、令牌表、偏差清单（D-01–D-13）与落地约定 |
 | 2026-12-08 | D-01–D-13 全部修复：补 `--fs-9/--fs-10`、`--shadow-window`、`--ambient-cool`；卡片收敛到浮层；断点统一 640；状态栏/告警/星图改语义色；删除零引用壳层皮肤；补页面过渡；`--dur` 接入动效偏好；`--color-accent` 回归中性悬停 |
+| 2026-12-08 | 通用组件令牌化并消灭原生 `<select>`：`Select`（触发器/面板/选项/标签）、`Input`、`Button`、`Badge`、`Progress`、`Skeleton`、`Tabs`、`Checkbox`、`Switch` 全部改用语义令牌；下拉选项「悬停 `--hover` / 选中 `--selection-bg` + 强调左标」；选择器焦点改 1px `--focus` 描边、去掉外环；遮罩统一 `--scrim`；删除随之失效的 `.app-field`、`.app-sb-chip`、`.app-modal-scrim`、`.app-dialog-scrim` |

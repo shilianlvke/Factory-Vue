@@ -4,8 +4,8 @@
     v-bind="delegatedProps"
     :class="
       cn(
-        'bg-muted text-muted-foreground inline-flex w-fit items-center justify-center rounded-lg p-[3px]',
-        tabCount && tabCount > 3 ? (tabCount > 6 ? 'h-[85px] sm:h-9' : 'h-[65px] sm:h-9') : 'h-9',
+        'inline-flex w-fit items-center justify-center gap-0.5 rounded-[var(--r-card)] border border-[var(--line)] bg-[var(--surface-3)] p-[3px] text-[var(--text-2)]',
+        tabCount && tabCount > 3 ? (tabCount > 6 ? 'h-[85px] sm:h-8' : 'h-[65px] sm:h-8') : 'h-8',
         props.class
       )
     "

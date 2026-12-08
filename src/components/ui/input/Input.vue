@@ -4,9 +4,12 @@
     data-slot="input"
     :class="
       cn(
-        'file:text-foreground placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground dark:bg-input/30 border-input h-8 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 text-xs shadow-xs transition-[color,box-shadow] outline-none file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-[var(--surface-3)] disabled:text-[var(--text-2)] disabled:opacity-100',
-        'focus-visible:outline-none',
-        'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive',
+        'h-8 w-full min-w-0 rounded-[var(--r-ctl)] border border-[var(--line)] bg-[var(--surface-2)] px-2.5 text-xs text-[var(--text-1)] transition-colors outline-none',
+        'placeholder:text-[var(--text-3)] selection:bg-[var(--accent-soft)] selection:text-[var(--text-1)]',
+        'hover:border-[var(--line-strong)] focus:border-[var(--focus)] focus-visible:outline-none',
+        'file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-[var(--text-2)]',
+        'disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-[var(--line)] disabled:bg-[var(--surface-3)] disabled:text-[var(--text-2)] disabled:opacity-100',
+        'aria-invalid:border-[var(--danger)]',
         props.class
       )
     "

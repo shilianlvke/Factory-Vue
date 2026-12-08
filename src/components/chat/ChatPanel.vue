@@ -102,7 +102,7 @@
                 <Search class="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                 <Input
                   v-model="search"
-                  class="h-8 border-border bg-background pl-8 text-xs text-foreground placeholder:text-muted-foreground"
+                  class="h-8 bg-transparent pl-8 text-xs text-foreground placeholder:text-muted-foreground"
                   :placeholder="t('chat.search')"
                 />
                 <button
@@ -169,11 +169,11 @@
 
             <!-- 通讯录 -->
             <template v-else>
-              <div class="mx-2 mb-1 grid shrink-0 grid-cols-2 gap-1 rounded-md bg-card p-0.5 text-2xs">
+              <div class="mx-2 mb-1 grid shrink-0 grid-cols-2 gap-1 rounded-[var(--r-ctl)] border border-border/60 bg-transparent p-0.5 text-2xs">
                 <button
                   type="button"
                   class="rounded px-2 py-1 transition-colors"
-                  :class="contactSection === 'friends' ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground'"
+                  :class="contactSection === 'friends' ? 'bg-[var(--selection-bg)] text-foreground' : 'text-muted-foreground hover:text-foreground'"
                   @click="selectContactSection('friends')"
                 >
                   {{ t('nav.players') }}
@@ -182,7 +182,7 @@
                 <button
                   type="button"
                   class="rounded px-2 py-1 transition-colors"
-                  :class="contactSection === 'groups' ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground'"
+                  :class="contactSection === 'groups' ? 'bg-[var(--selection-bg)] text-foreground' : 'text-muted-foreground hover:text-foreground'"
                   @click="selectContactSection('groups')"
                 >
                   {{ t('chat.groups') }}

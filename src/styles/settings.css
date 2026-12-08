@@ -884,7 +884,7 @@
   min-width: 120px;
   padding: 5px;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: var(--r-card);
   background: var(--pop-bg);
   box-shadow: var(--shadow-pop);
   overflow-y: auto;

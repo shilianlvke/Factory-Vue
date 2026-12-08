@@ -3,7 +3,7 @@
 > 定位：借用《无人深空》「抵达星系核心 → 跃迁到下一个宇宙」的仪式感，
 > 但改造成**联机共享层**：周目是全服共享的高阶宇宙层，玩家自己决定何时上去、也能下来。
 >
-> 关联文档：[GALAXY_REDESIGN.md](./GALAXY_REDESIGN.md)（总体）、
+> 关联文档：[GALAXY_REDESIGN.md](../../history/GALAXY_REDESIGN.md)（总体）、
 > [GALAXY_MAP_DESIGN.md](./GALAXY_MAP_DESIGN.md)（星图）、
 > [GALAXY_SYSTEMS_DETAIL.md](./GALAXY_SYSTEMS_DETAIL.md)（结算）、
 > [GALAXY_BALANCE.md](./GALAXY_BALANCE.md)（数值）。

@@ -1,6 +1,6 @@
 # 项目架构
 
-> 适用于当前 `v2.0.0` 代码库。本文描述模块边界与运行链路；具体玩法与数值见 [玩法概览](GAMEPLAY.md) 和 [《星火》规划书](DESIGN_FACTORY.md)。
+> 适用于当前 `v2.0.0` 代码库。本文描述模块边界与运行链路；具体玩法与数值见 [玩法概览](GAMEPLAY.md) 和 [《星火》规划书](../design/DESIGN_FACTORY.md)。
 
 ## 设计原则
 
@@ -88,7 +88,7 @@ tick()
 - `src/config/factory/*` 只是读取活动 `ContentIndex` 的兼容适配器，不再保存数值；
 - 运行时由 `ContentIndex` 编译内容并计算稳定哈希；
 - 联机握手校验 `contentHash`；客户端与服务端内容不一致时拒绝进入或给出可读提示；
-- 内容包结构、校验命令与示例见 [内容包与插件](MODDING.md)。
+- 内容包结构、校验命令与示例见 [内容包与插件](../modding/MODDING.md)。
 
 ## 插件运行时
 
@@ -98,7 +98,7 @@ tick()
 - 服务端支持 Ed25519 签名、哈希 allowlist、公钥吊销与 `strict` / `compat` 内容策略；
 - 联机握手比较 `simHash`（内容 + 模拟插件）与 `uiHash`（仅 UI 插件）；运行期插件失败会改变 `simHash` 并触发旧客户端重新握手。
 
-插件 ABI、能力与安全配置见 [插件 SDK](PLUGIN_SDK.md) 与 [插件阶段三](MOD_PLUGIN_PHASE3.md)。
+插件 ABI、能力与安全配置见 [插件 SDK](../modding/PLUGIN_SDK.md) 与 [插件阶段三](../modding/MOD_PLUGIN_PHASE3.md)。
 
 ## 技术栈
 
@@ -152,6 +152,6 @@ tick()
 ## 进一步阅读
 
 - [开发与测试](DEVELOPMENT.md)
-- [联机架构](MULTIPLAYER.md)
-- [内容包与插件](MODDING.md)
-- [飞牛 fnOS Docker 部署](DEPLOY_DOCKER.md)
+- [联机架构](../ops/MULTIPLAYER.md)
+- [内容包与插件](../modding/MODDING.md)
+- [飞牛 fnOS Docker 部署](../ops/DEPLOY_DOCKER.md)

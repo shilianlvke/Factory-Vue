@@ -21,7 +21,7 @@
 
 本项目采用：
 
-**[Creative Commons Attribution-NonCommercial 4.0 International（CC BY-NC 4.0）](https://creativecommons.org/licenses/by-nc/4.0/)** · [许可证文件](../LICENSE)
+**[Creative Commons Attribution-NonCommercial 4.0 International（CC BY-NC 4.0）](https://creativecommons.org/licenses/by-nc/4.0/)** · [许可证文件](../../LICENSE)
 
 本项目**不提供任何商业授权**。如需将相关代码或内容用于商业目的，请勿使用本项目。
 
@@ -70,6 +70,6 @@
 
 ## 相关链接
 
-- [返回项目 README](../README.md)
-- [文档索引](README.md)
+- [返回项目 README](../../README.md)
+- [文档索引](../README.md)
 - [仓库 Issue](https://github.com/shilianlvke/Factory-Vue/issues)

@@ -4,7 +4,7 @@
 
 > **素材说明**：本目录图标为 Factory Vue TS 项目定制素材，不含 **Factorio** 官方美术、图标或标识文件。生成与整理时已避免复刻任何现有游戏图标、商标与受保护元素；相关名称仅用于描述玩法参考。
 >
-> 当前 105 个 PNG 已统一为 **256×256、1:1、透明背景**，并已清除生成工具写入的 `AIGC` 元数据。如对素材有异议，请通过仓库 Issue 联系维护者处理。
+> 当前 120 个 PNG 已统一为 **256×256、1:1、透明背景**，并已清除生成工具写入的 `AIGC` 元数据。如对素材有异议，请通过仓库 Issue 联系维护者处理。
 
 建议：
 
@@ -133,6 +133,15 @@
 | 文件名 | 中文名 |
 |---|---|
 | `Placeholder.png` | 未知物品占位图标 |
+
+### 预置（15）
+
+以下文件已投放并登记在 `src/content/packs/core/assets.json`，但尚未在 `items.json` 中定义对应内容，暂不参与内容校验。接入内容后请同步更新上表分组与本说明。
+
+| 分组 | 文件 |
+|---|---|
+| 科技包（6） | `Agricultural_pack.png`、`Cryogenic_pack.png`、`Electromagnetic_pack.png`、`Metallurgic_pack.png`、`Promethium_pack.png`、`Space_pack.png` |
+| 模块等级（9） | `Quality_module.png`、`Quality_module_lv2.png`、`Quality_module_lv3.png`、`Speed_module_lv2.png`、`Speed_module_lv3.png`、`Efficiency_module_lv2.png`、`Efficiency_module_lv3.png`、`Productivity_module_lv2.png`、`Productivity_module_lv3.png` |
 
 ### 命名与回退
 

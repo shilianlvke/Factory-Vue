@@ -104,7 +104,7 @@
      world.json     players/*.json   backups/*
 ```
 
-服务端同时托管前端静态资源、WebSocket 游戏协议、`/health`、`/api/info` 与独立后台管理端口。设计原则见 [doc/ARCHITECTURE.md](../doc/ARCHITECTURE.md#L5-L11)。
+服务端同时托管前端静态资源、WebSocket 游戏协议、`/health`、`/api/info` 与独立后台管理端口。设计原则见 [doc/ARCHITECTURE.md](../guides/ARCHITECTURE.md#L5-L11)。
 
 ### 3.2 代码规模
 
@@ -244,7 +244,7 @@ content/loaderBrowser
 内容包与插件包的契约都定义得不错，但存在两个结构性问题：
 
 1. **内容哈希不是密码学哈希**
-   `src/content/runtime.ts` 与 `src/plugins/hash.ts` 都使用同一套 64 位 FNV 变体（两个 32 位累加器拼成 16 位十六进制字符串），见 [runtime.ts](../src/content/runtime.ts#L213-L224) 与 [hash.ts](../src/plugins/hash.ts#L3-L30)。这个值被用于：
+   `src/content/runtime.ts` 与 `src/plugins/hash.ts` 都使用同一套 64 位 FNV 变体（两个 32 位累加器拼成 16 位十六进制字符串），见 [runtime.ts](../../src/content/runtime.ts#L213-L224) 与 [hash.ts](../../src/plugins/hash.ts#L3-L30)。这个值被用于：
    - 联机 `contentHash` 一致性校验；
    - 插件 `codeHash` / `contentHash`；
    - Ed25519 签名 payload；
@@ -252,15 +252,15 @@ content/loaderBrowser
    64 位非密码学哈希的碰撞成本远低于 SHA-256，不适合作为信任锚。对于“官方服务器 + 玩家模组”的场景，这是需要尽快替换的设计。
 
 2. **内容装配会修改模块级 core 对象**
-   `coreBundle` 是模块加载时由 JSON import 生成的对象，`createContentIndex()` 直接把它传给 `buildContentIndex()`；`applyPatches()` 会对 `bundle.items/recipes/buildings/techs/categories` 中的目标对象执行 `Object.assign` 或清空重写，见 [runtime.ts](../src/content/runtime.ts#L136-L145)、[runtime.ts](../src/content/runtime.ts#L306-L346)、[runtime.ts](../src/content/runtime.ts#L813-L815)。浏览器安装内容包时，`installPackFromFile()` 会先调用一次 `createContentIndex([...enabledBundles, bundle])` 做装配校验，见 [loaderBrowser.ts](../src/content/loaderBrowser.ts#L297-L309)。如果这次校验失败或用户随后取消安装，core 对象可能已经被补丁修改，当前会话的 core 内容不再纯净。
+   `coreBundle` 是模块加载时由 JSON import 生成的对象，`createContentIndex()` 直接把它传给 `buildContentIndex()`；`applyPatches()` 会对 `bundle.items/recipes/buildings/techs/categories` 中的目标对象执行 `Object.assign` 或清空重写，见 [runtime.ts](../../src/content/runtime.ts#L136-L145)、[runtime.ts](../../src/content/runtime.ts#L306-L346)、[runtime.ts](../../src/content/runtime.ts#L813-L815)。浏览器安装内容包时，`installPackFromFile()` 会先调用一次 `createContentIndex([...enabledBundles, bundle])` 做装配校验，见 [loaderBrowser.ts](../../src/content/loaderBrowser.ts#L297-L309)。如果这次校验失败或用户随后取消安装，core 对象可能已经被补丁修改，当前会话的 core 内容不再纯净。
    这是一个可复现的“安装失败污染 core”的风险，建议在装配前深拷贝 core bundle，或让 `applyPatches` 只作用于克隆。
 
 3. **内容依赖版本未校验**
-   `ContentPackManifest` 支持 `dependencies: [{ id, version }]` 与 `gameVersion`，见 [schema.ts](../src/content/schema.ts#L10-L21)；但 `validateBundle()` 只检查依赖包 ID 是否存在，见 [runtime.ts](../src/content/runtime.ts#L374-L379)，从未调用版本比较；`gameVersion` 在 `src/content` 中只有 schema 与 core `pack.json` 两处出现。
+   `ContentPackManifest` 支持 `dependencies: [{ id, version }]` 与 `gameVersion`，见 [schema.ts](../../src/content/schema.ts#L10-L21)；但 `validateBundle()` 只检查依赖包 ID 是否存在，见 [runtime.ts](../../src/content/runtime.ts#L374-L379)，从未调用版本比较；`gameVersion` 在 `src/content` 中只有 schema 与 core `pack.json` 两处出现。
    结果：一个声明“需要 core >= 2.1.0”的模组可以在 core 2.0.0 上被接受，直到运行期才可能出现字段缺失或行为异常。
 
 4. **内容包没有签名**
-   插件有 Ed25519 签名与 allowlist；内容包只有 schema 校验与哈希。纯数据包可以修改 core 数值、引用外部 `http(s)` 资源（`lookupAsset` 会直接返回 `http:` / `https:` 引用），见 [runtime.ts](../src/content/runtime.ts#L716-L725)。这意味着“只读数据”的模组仍然可以发起网络请求（图标/资源 URL），带来隐私与供应链风险。
+   插件有 Ed25519 签名与 allowlist；内容包只有 schema 校验与哈希。纯数据包可以修改 core 数值、引用外部 `http(s)` 资源（`lookupAsset` 会直接返回 `http:` / `https:` 引用），见 [runtime.ts](../../src/content/runtime.ts#L716-L725)。这意味着“只读数据”的模组仍然可以发起网络请求（图标/资源 URL），带来隐私与供应链风险。
 
 #### 4.3.3 兼容门面与遗留双栈
 
@@ -281,7 +281,7 @@ export * from '@/config/factory/zoneColors'
 - `config/gameConfig.ts` 1,622 行，是旧 OGame 风格建筑/舰船/科技配置；
 - `src/utils/battleSimulator.ts` 506 行，当前 0 处引用。
 
-更关键的是，`useGameRuntime.ts` 仍然 import `useGameConfig`（[useGameRuntime.ts](../src/composables/useGameRuntime.ts#L14-L39)），而 `useGameConfig` 的数据源是 `config/gameConfig.ts`。但 `queueComplete` 事件在 `src/core` 与 `src/logic` 中 0 次 emit，说明这条通知链路对应的旧队列系统已经不存在。旧的 `achievementConfig.ts` 也只在自身与 `types/game.ts` 中出现。结论：**项目同时维护“工厂玩法栈”和“旧太空策略玩法栈”，后者大部分是死代码，但仍占用编译、阅读与心智成本。**
+更关键的是，`useGameRuntime.ts` 仍然 import `useGameConfig`（[useGameRuntime.ts](../../src/composables/useGameRuntime.ts#L14-L39)），而 `useGameConfig` 的数据源是 `config/gameConfig.ts`。但 `queueComplete` 事件在 `src/core` 与 `src/logic` 中 0 次 emit，说明这条通知链路对应的旧队列系统已经不存在。旧的 `achievementConfig.ts` 也只在自身与 `types/game.ts` 中出现。结论：**项目同时维护“工厂玩法栈”和“旧太空策略玩法栈”，后者大部分是死代码，但仍占用编译、阅读与心智成本。**
 
 ### 4.4 复用性
 
@@ -480,26 +480,26 @@ main.ts
 
 | ID | 级别 | 风险 | 关键证据 | 影响 | 建议 |
 | --- | --- | --- | --- | --- | --- |
-| R1 | P0 | 畸形 URL 触发未捕获 `URIError`，Node 进程退出 | [http.ts](../server/http.ts#L35-L37)；最小复现验证 | 远程 DoS，整服不可用 | 包裹 URL 解析/解码；增加 `uncaughtException`/`unhandledRejection` 兜底与优雅退出 |
-| R2 | P0 | 后台默认 `0.0.0.0` + 默认密码 `123456` + XFF 可伪造 | [adminAuth.ts](../server/admin/adminAuth.ts#L31-L32)、[adminAuth.ts](../server/admin/adminAuth.ts#L72-L90)、[adminServer.ts](../server/admin/adminServer.ts#L115-L119)、[main.ts](../server/main.ts#L190)、[docker-compose.yml](../docker-compose.yml#L20-L30) | 后台被接管，可删号/删档/改配置 | 默认只监听 127.0.0.1；生产强制非默认密码；只信任已知代理的 XFF；按 socket 地址限流；增加 2FA |
-| R3 | P0 | 令牌不绑定设备、`deviceSecret` 可选、无过期时间、明文存储 | [accounts.ts](../server/accounts.ts#L182-L190)、[accounts.ts](../server/accounts.ts#L241-L270)、[accounts.ts](../server/accounts.ts#L407-L461)、[netStore.ts](../src/stores/netStore.ts#L39)、[netStore.ts](../src/stores/netStore.ts#L458-L468) | 令牌泄露即可在新设备登录并顶掉旧设备 | 令牌绑定 `deviceId`；新设备必须密码/设备密钥；服务端存哈希；增加 TTL 与“全部下线” |
-| R4 | P0 | 64 位非密码学哈希被用作内容/代码信任锚 | [hash.ts](../src/plugins/hash.ts#L3-L30)、[runtime.ts](../src/content/runtime.ts#L213-L224)、[runtime.ts](../src/content/runtime.ts#L727-L735) | 碰撞可绕过内容一致性/allowlist/签名语义 | 改用 SHA-256（Web Crypto / node:crypto）；哈希算法版本化；更新 allowlist 与签名测试向量 |
-| R5 | P1 | `Room` 上帝类 | [room.ts](../server/room.ts#L134-L169)、[room.ts](../server/room.ts#L840-L1049)、[room.ts](../server/room.ts#L1112-L1176) | 跨域改动易回归，难以单测 | 拆为 SessionRegistry、CommandQueue、TickLoop、SaveAdminFacade、BroadcastService |
-| R6 | P1 | 遗留双栈与死代码 | [gameConfig.ts](../src/config/gameConfig.ts#L1-L5)、[useGameConfig.ts](../src/composables/useGameConfig.ts#L3-L9)、[battleSimulator.ts](../src/utils/battleSimulator.ts#L1-L3)；`queueComplete` 0 次 emit | 认知负担、构建体积、误改风险 | 删除旧 `gameConfig`/`achievementConfig`/`battleSimulator` 与旧类型；用 `knip`/`ts-prune` 建门禁 |
-| R7 | P1 | 内容包版本/游戏版本未校验；装配修改 core；内容包无签名；资源可外链 | [schema.ts](../src/content/schema.ts#L10-L21)、[runtime.ts](../src/content/runtime.ts#L374-L379)、[runtime.ts](../src/content/runtime.ts#L306-L346)、[runtime.ts](../src/content/runtime.ts#L716-L725)、[loaderBrowser.ts](../src/content/loaderBrowser.ts#L297-L309) | 模组在错误版本上运行；安装失败污染 core；隐私/供应链风险 | 深拷贝 core；复用 `satisfiesVersion` 校验 content deps/gameVersion；内容包签名或哈希 allowlist；限制资源为包内路径 |
-| R8 | P1 | 无模组分发/同步/更新；服务端模组只能手工放文件 | [adminServer.ts](../server/admin/adminServer.ts#L724-L758) 只读模组列表；[app.ts](../server/app.ts#L245-L275) 只校验哈希不下载模组 | 联机服装模组需手工同步；生态无法规模化 | 设计 `/api/mods/manifest` + 签名包下载；客户端加入前同步；管理端上传/审核 |
-| R9 | P1 | 插件 tick 串行、Worker 数量无全局预算 | [supervisor.ts](../src/plugins/supervisor.ts#L739-L790)、[supervisor.ts](../src/plugins/supervisor.ts#L793-L819) | N 个插件可拖慢 tick；内存随插件数线性增长 | 并行 `Promise.allSettled` + 全局 tick 预算；插件数量/总内存上限；慢插件熔断 |
-| R10 | P1 | JSON 快照持久化无事务/fsync/进程锁 | [persist.ts](../server/persist.ts#L34-L40)、[persist.ts](../server/persist.ts#L105-L134)、[ACCOUNT_ADMIN.md](../doc/ACCOUNT_ADMIN.md#L512-L517) | 崩溃/双进程导致数据不一致 | SQLite/WAL 或追加日志；启动锁文件；事务写入；备份保留策略 |
+| R1 | P0 | 畸形 URL 触发未捕获 `URIError`，Node 进程退出 | [http.ts](../../server/http.ts#L35-L37)；最小复现验证 | 远程 DoS，整服不可用 | 包裹 URL 解析/解码；增加 `uncaughtException`/`unhandledRejection` 兜底与优雅退出 |
+| R2 | P0 | 后台默认 `0.0.0.0` + 默认密码 `123456` + XFF 可伪造 | [adminAuth.ts](../../server/admin/adminAuth.ts#L31-L32)、[adminAuth.ts](../../server/admin/adminAuth.ts#L72-L90)、[adminServer.ts](../../server/admin/adminServer.ts#L115-L119)、[main.ts](../../server/main.ts#L190)、[docker-compose.yml](../../docker-compose.yml#L20-L30) | 后台被接管，可删号/删档/改配置 | 默认只监听 127.0.0.1；生产强制非默认密码；只信任已知代理的 XFF；按 socket 地址限流；增加 2FA |
+| R3 | P0 | 令牌不绑定设备、`deviceSecret` 可选、无过期时间、明文存储 | [accounts.ts](../../server/accounts.ts#L182-L190)、[accounts.ts](../../server/accounts.ts#L241-L270)、[accounts.ts](../../server/accounts.ts#L407-L461)、[netStore.ts](../../src/stores/netStore.ts#L39)、[netStore.ts](../../src/stores/netStore.ts#L458-L468) | 令牌泄露即可在新设备登录并顶掉旧设备 | 令牌绑定 `deviceId`；新设备必须密码/设备密钥；服务端存哈希；增加 TTL 与“全部下线” |
+| R4 | P0 | 64 位非密码学哈希被用作内容/代码信任锚 | [hash.ts](../../src/plugins/hash.ts#L3-L30)、[runtime.ts](../../src/content/runtime.ts#L213-L224)、[runtime.ts](../../src/content/runtime.ts#L727-L735) | 碰撞可绕过内容一致性/allowlist/签名语义 | 改用 SHA-256（Web Crypto / node:crypto）；哈希算法版本化；更新 allowlist 与签名测试向量 |
+| R5 | P1 | `Room` 上帝类 | [room.ts](../../server/room.ts#L134-L169)、[room.ts](../../server/room.ts#L840-L1049)、[room.ts](../../server/room.ts#L1112-L1176) | 跨域改动易回归，难以单测 | 拆为 SessionRegistry、CommandQueue、TickLoop、SaveAdminFacade、BroadcastService |
+| R6 | P1 | 遗留双栈与死代码 | `src/config/gameConfig.ts`、`src/composables/useGameConfig.ts`、`src/utils/battleSimulator.ts`；`queueComplete` 0 次 emit | 认知负担、构建体积、误改风险 | 删除旧 `gameConfig`/`achievementConfig`/`battleSimulator` 与旧类型；用 `knip`/`ts-prune` 建门禁 |
+| R7 | P1 | 内容包版本/游戏版本未校验；装配修改 core；内容包无签名；资源可外链 | [schema.ts](../../src/content/schema.ts#L10-L21)、[runtime.ts](../../src/content/runtime.ts#L374-L379)、[runtime.ts](../../src/content/runtime.ts#L306-L346)、[runtime.ts](../../src/content/runtime.ts#L716-L725)、[loaderBrowser.ts](../../src/content/loaderBrowser.ts#L297-L309) | 模组在错误版本上运行；安装失败污染 core；隐私/供应链风险 | 深拷贝 core；复用 `satisfiesVersion` 校验 content deps/gameVersion；内容包签名或哈希 allowlist；限制资源为包内路径 |
+| R8 | P1 | 无模组分发/同步/更新；服务端模组只能手工放文件 | [adminServer.ts](../../server/admin/adminServer.ts#L724-L758) 只读模组列表；[app.ts](../../server/app.ts#L245-L275) 只校验哈希不下载模组 | 联机服装模组需手工同步；生态无法规模化 | 设计 `/api/mods/manifest` + 签名包下载；客户端加入前同步；管理端上传/审核 |
+| R9 | P1 | 插件 tick 串行、Worker 数量无全局预算 | [supervisor.ts](../../src/plugins/supervisor.ts#L739-L790)、[supervisor.ts](../../src/plugins/supervisor.ts#L793-L819) | N 个插件可拖慢 tick；内存随插件数线性增长 | 并行 `Promise.allSettled` + 全局 tick 预算；插件数量/总内存上限；慢插件熔断 |
+| R10 | P1 | JSON 快照持久化无事务/fsync/进程锁 | [persist.ts](../../server/persist.ts#L34-L40)、[persist.ts](../../server/persist.ts#L105-L134)、[ACCOUNT_ADMIN.md](../ops/ACCOUNT_ADMIN.md#L512-L517) | 崩溃/双进程导致数据不一致 | SQLite/WAL 或追加日志；启动锁文件；事务写入；备份保留策略 |
 | R11 | P1 | 无 lint/format、无单测、无 CI | `package.json` scripts；`.github` 仅 Issue 模板 | 回归依赖人工；PR 质量不稳定 | 引入 ESLint/Biome + Vitest + GitHub Actions；覆盖率门槛 |
 | R12 | P1 | 无观测性 | 仅 `/health` 与控制台日志 | 慢 tick、存档失败、插件错误不可追踪 | 结构化日志、`/metrics`、tick/存档/插件指标、告警 |
-| R13 | P1 | Docker 以 root 运行；生产默认开后台/允许未签名插件 | [Dockerfile](../Dockerfile#L28-L63)、[docker-compose.yml](../docker-compose.yml#L20-L41) | 攻击面扩大；误配置即高危 | 非 root 用户；运行时移除 pnpm；默认不暴露后台；生产禁用 `FACTORY_ALLOW_UNSIGNED` |
-| R14 | P1 | 账号策略弱：密码最短 4 位、无邮箱/2FA/找回、账号可枚举 | [accounts.ts](../server/accounts.ts#L17-L25)、[accounts.ts](../server/accounts.ts#L275-L302) | 暴力破解、账号枚举、客服成本 | 最短 8–12 位；TOTP；恢复码；统一错误文案；IP+账号双限流 |
-| R15 | P1 | 单语言、单区域 | [locales/index.ts](../src/locales/index.ts#L1-L11)、[config.ts](../server/config.ts#L90-L101) | 海外发行/商业化受阻 | 抽离 locale 注册表；增加 en-US；服务端 locale 配置 |
-| R16 | P2 | 无正式 protocol/save 迁移框架 | [state.ts](../server/state.ts#L180-L211)、[protocol.ts](../src/core/protocol.ts) | 版本升级靠手写分支 | 迁移注册表 + golden fixtures + 兼容矩阵 |
+| R13 | P1 | Docker 以 root 运行；生产默认开后台/允许未签名插件 | [Dockerfile](../../Dockerfile#L28-L63)、[docker-compose.yml](../../docker-compose.yml#L20-L41) | 攻击面扩大；误配置即高危 | 非 root 用户；运行时移除 pnpm；默认不暴露后台；生产禁用 `FACTORY_ALLOW_UNSIGNED` |
+| R14 | P1 | 账号策略弱：密码最短 4 位、无邮箱/2FA/找回、账号可枚举 | [accounts.ts](../../server/accounts.ts#L17-L25)、[accounts.ts](../../server/accounts.ts#L275-L302) | 暴力破解、账号枚举、客服成本 | 最短 8–12 位；TOTP；恢复码；统一错误文案；IP+账号双限流 |
+| R15 | P1 | 单语言、单区域 | [locales/index.ts](../../src/locales/index.ts#L1-L11)、[config.ts](../../server/config.ts#L90-L101) | 海外发行/商业化受阻 | 抽离 locale 注册表；增加 en-US；服务端 locale 配置 |
+| R16 | P2 | 无正式 protocol/save 迁移框架 | [state.ts](../../server/state.ts#L180-L211)、[protocol.ts](../../src/core/protocol.ts) | 版本升级靠手写分支 | 迁移注册表 + golden fixtures + 兼容矩阵 |
 | R17 | P2 | 无负载测试与容量基线 | 仅 `scripts/perf-audit.ts` | 不知道扩展上限 | k6/artillery 场景：100/500 CCU、20 插件、10 年存档 |
 | R18 | P2 | 大文件与样式单体 | `OverviewView`、`FactoryRecipeCatalog`、`GalaxyView`、`adminUi` | 审阅/复用/主题化困难 | 拆组件、抽 composable、拆分样式文件、设置行数阈值 |
 | R19 | P2 | 文档漂移 | README 与 core JSON/战役数量不一致 | 验收口径不一致 | 用脚本从 JSON 生成数量表；文档 CI 校验 |
-| R20 | P2 | 前端无 CSP/安全头 | [http.ts](../server/http.ts#L64-L76) 未设置 CSP | XSS 后令牌可被读取 | 增加 CSP、`X-Content-Type-Options`、`Referrer-Policy`；令牌改 HttpOnly |
+| R20 | P2 | 前端无 CSP/安全头 | [http.ts](../../server/http.ts#L64-L76) 未设置 CSP | XSS 后令牌可被读取 | 增加 CSP、`X-Content-Type-Options`、`Referrer-Policy`；令牌改 HttpOnly |
 
 ### 6.3 最需要先处理的三组问题
 
@@ -574,24 +574,24 @@ main.ts
 
 | 主题 | 证据 |
 | --- | --- |
-| 架构原则 | [ARCHITECTURE.md](../doc/ARCHITECTURE.md#L5-L11)、[ARCHITECTURE.md](../doc/ARCHITECTURE.md#L43-L59) |
-| 命令层 | [commands.ts](../src/core/commands.ts#L1-L29)、[commands.ts](../src/core/commands.ts#L44-L119) |
-| 单机运行时 | [useGameRuntime.ts](../src/composables/useGameRuntime.ts#L1-L39)、[useGameRuntime.ts](../src/composables/useGameRuntime.ts#L269-L359) |
-| 全局单例 | [runtime.ts](../src/core/runtime.ts#L25-L45)、[active.ts](../src/content/active.ts#L1-L27)、[active.ts](../src/plugins/active.ts) |
-| 内容装配 | [runtime.ts](../src/content/runtime.ts#L136-L145)、[runtime.ts](../src/content/runtime.ts#L306-L346)、[runtime.ts](../src/content/runtime.ts#L490-L522)、[runtime.ts](../src/content/runtime.ts#L813-L815) |
-| 内容校验 | [schema.ts](../src/content/schema.ts#L10-L21)、[runtime.ts](../src/content/runtime.ts#L348-L484) |
-| 内容导入 | [loaderBrowser.ts](../src/content/loaderBrowser.ts#L171-L251)、[loaderBrowser.ts](../src/content/loaderBrowser.ts#L270-L329) |
-| 内容兼容门面 | [gameContent.ts](../src/content/gameContent.ts#L1-L10)、[config/factory/index.ts](../src/config/factory/index.ts#L1-L17) |
-| 插件信任 | [trust.ts](../src/plugins/trust.ts#L75-L91)、[trust.ts](../src/plugins/trust.ts#L120-L206) |
-| 插件调度 | [supervisor.ts](../src/plugins/supervisor.ts#L739-L819)、[schema.ts](../src/plugins/schema.ts#L9-L44) |
-| 插件沙箱 | [sandbox/client.ts](../src/plugins/sandbox/client.ts#L51-L80)、[PLUGIN_SDK.md](../doc/PLUGIN_SDK.md#L302-L310) |
-| 联机握手 | [app.ts](../server/app.ts#L219-L318)、[MULTIPLAYER.md](../doc/MULTIPLAYER.md#L113-L122) |
-| 账号服务 | [accounts.ts](../server/accounts.ts#L182-L270)、[accounts.ts](../server/accounts.ts#L407-L490) |
-| 后台安全 | [adminAuth.ts](../server/admin/adminAuth.ts#L31-L110)、[adminServer.ts](../server/admin/adminServer.ts#L115-L243) |
-| 存档 | [persist.ts](../server/persist.ts#L34-L134)、[state.ts](../server/state.ts#L170-L211) |
-| 后台 UI | [adminUi.ts](../server/admin/adminUi.ts) |
-| 部署 | [Dockerfile](../Dockerfile#L28-L63)、[docker-compose.yml](../docker-compose.yml#L20-L41) |
-| 已知边界 | [ACCOUNT_ADMIN.md](../doc/ACCOUNT_ADMIN.md#L512-L517)、[MULTIPLAYER.md](../doc/MULTIPLAYER.md#L219-L226) |
+| 架构原则 | [ARCHITECTURE.md](../guides/ARCHITECTURE.md#L5-L11)、[ARCHITECTURE.md](../guides/ARCHITECTURE.md#L43-L59) |
+| 命令层 | [commands.ts](../../src/core/commands.ts#L1-L29)、[commands.ts](../../src/core/commands.ts#L44-L119) |
+| 单机运行时 | [useGameRuntime.ts](../../src/composables/useGameRuntime.ts#L1-L39)、[useGameRuntime.ts](../../src/composables/useGameRuntime.ts#L269-L359) |
+| 全局单例 | [runtime.ts](../../src/core/runtime.ts#L25-L45)、[active.ts](../../src/content/active.ts#L1-L27)、[active.ts](../../src/plugins/active.ts) |
+| 内容装配 | [runtime.ts](../../src/content/runtime.ts#L136-L145)、[runtime.ts](../../src/content/runtime.ts#L306-L346)、[runtime.ts](../../src/content/runtime.ts#L490-L522)、[runtime.ts](../../src/content/runtime.ts#L813-L815) |
+| 内容校验 | [schema.ts](../../src/content/schema.ts#L10-L21)、[runtime.ts](../../src/content/runtime.ts#L348-L484) |
+| 内容导入 | [loaderBrowser.ts](../../src/content/loaderBrowser.ts#L171-L251)、[loaderBrowser.ts](../../src/content/loaderBrowser.ts#L270-L329) |
+| 内容兼容门面 | `src/content/gameContent.ts`、[config/factory/index.ts](../../src/config/factory/index.ts#L1-L17) |
+| 插件信任 | [trust.ts](../../src/plugins/trust.ts#L75-L91)、[trust.ts](../../src/plugins/trust.ts#L120-L206) |
+| 插件调度 | [supervisor.ts](../../src/plugins/supervisor.ts#L739-L819)、[schema.ts](../../src/plugins/schema.ts#L9-L44) |
+| 插件沙箱 | [sandbox/client.ts](../../src/plugins/sandbox/client.ts#L51-L80)、[PLUGIN_SDK.md](../modding/PLUGIN_SDK.md#L302-L310) |
+| 联机握手 | [app.ts](../../server/app.ts#L219-L318)、[MULTIPLAYER.md](../ops/MULTIPLAYER.md#L113-L122) |
+| 账号服务 | [accounts.ts](../../server/accounts.ts#L182-L270)、[accounts.ts](../../server/accounts.ts#L407-L490) |
+| 后台安全 | [adminAuth.ts](../../server/admin/adminAuth.ts#L31-L110)、[adminServer.ts](../../server/admin/adminServer.ts#L115-L243) |
+| 存档 | [persist.ts](../../server/persist.ts#L34-L134)、[state.ts](../../server/state.ts#L170-L211) |
+| 后台 UI | [adminUi.ts](../../server/admin/adminUi.ts) |
+| 部署 | [Dockerfile](../../Dockerfile#L28-L63)、[docker-compose.yml](../../docker-compose.yml#L20-L41) |
+| 已知边界 | [ACCOUNT_ADMIN.md](../ops/ACCOUNT_ADMIN.md#L512-L517)、[MULTIPLAYER.md](../ops/MULTIPLAYER.md#L219-L226) |
 
 ### 9.2 评分明细
 

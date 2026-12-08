@@ -1,19 +1,19 @@
 # 星系系统改造方案（无人深空风格）
 
-> **状态：设计背景**：本文是星图改造的总体方案，部分细节已由 [GALAXY_MAP_DESIGN.md](./GALAXY_MAP_DESIGN.md)、[GALAXY_CYCLES.md](./GALAXY_CYCLES.md) 与 [GALAXY_SYSTEMS_DETAIL.md](./GALAXY_SYSTEMS_DETAIL.md) 细化；当前实现以 `src/config/galaxyConfig.ts`、`src/logic/galaxyGen.ts` 和 [《星火》规划书](./DESIGN_FACTORY.md) 为准。
+> **状态：设计背景**：本文是星图改造的总体方案，部分细节已由 [GALAXY_MAP_DESIGN.md](../design/galaxy/GALAXY_MAP_DESIGN.md)、[GALAXY_CYCLES.md](../design/galaxy/GALAXY_CYCLES.md) 与 [GALAXY_SYSTEMS_DETAIL.md](../design/galaxy/GALAXY_SYSTEMS_DETAIL.md) 细化；当前实现以 `src/config/galaxyConfig.ts`、`src/logic/galaxyGen.ts` 和 [《星火》规划书](../design/DESIGN_FACTORY.md) 为准。
 
 > 目标：把当前「9×10×10 的网格坐标 + 随机 NPC 占位」改造成
 > 「程序化星区 → 恒星系 → 多行星」的可探索宇宙，借用《无人深空》的核心体验，
 > 同时**不推翻**现有的建造、研究、舰队、战斗、联机服务端。
 >
-> 📐 **空间化星图与航道的详细设计见 [GALAXY_MAP_DESIGN.md](./GALAXY_MAP_DESIGN.md)**：
+> 📐 **空间化星图与航道的详细设计见 [GALAXY_MAP_DESIGN.md](../design/galaxy/GALAXY_MAP_DESIGN.md)**：
 > 自由布局坐标、跨区星门航道、多段曲速航行、迷雾与星图交互都在那份文档里。
 >
-> ⚙️ **玩法结算细节见 [GALAXY_SYSTEMS_DETAIL.md](./GALAXY_SYSTEMS_DETAIL.md)**：
+> ⚙️ **玩法结算细节见 [GALAXY_SYSTEMS_DETAIL.md](../design/galaxy/GALAXY_SYSTEMS_DETAIL.md)**：
 > 多段任务状态机、自由曲速代价、星门争夺、扫描分级、派系经济、世界事件、配置与验收标准。
 >
-> 📊 **具体数值与可直接粘贴的 config 见 [GALAXY_BALANCE.md](./GALAXY_BALANCE.md)**；
-> 🖼️ **界面与交互见 [GALAXY_UI_SPEC.md](./GALAXY_UI_SPEC.md)**。
+> 📊 **具体数值与可直接粘贴的 config 见 [GALAXY_BALANCE.md](../design/galaxy/GALAXY_BALANCE.md)**；
+> 🖼️ **界面与交互见 [GALAXY_UI_SPEC.md](../design/galaxy/GALAXY_UI_SPEC.md)**。
 
 ---
 
@@ -259,7 +259,7 @@ return 2700 + d * DISTANCE_SCALE              // DISTANCE_SCALE 需重新标定
 
 **核心 P0~P4 ≈ 16~22 人日（3~4 周）**；加 P5 约 5~6 周；加 P6 约 7~9 周。
 
-> 多周目的完整设计见 [GALAXY_CYCLES.md](./GALAXY_CYCLES.md)：
+> 多周目的完整设计见 [GALAXY_CYCLES.md](../design/galaxy/GALAXY_CYCLES.md)：
 > 每层一张独立星图、按层拆存档、冻结层不 tick、跃迁保留科技但失去基地。
 
 ### 建议的最小可玩切片（MVP）

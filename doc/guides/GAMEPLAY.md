@@ -53,7 +53,7 @@
 - 12 周目循环，发射火箭推进周目；
 - 工厂排行榜：产能 / 发射 / 最高波次 / 前哨数量。
 
-详细数值、配方表与建筑参数见 [《星火》规划书](DESIGN_FACTORY.md) 和 [配方清单](../配方清单.md)。
+详细数值、配方表与建筑参数见 [《星火》规划书](../design/DESIGN_FACTORY.md) 和 [配方清单](../../配方清单.md)。
 
 ## 星门与商队
 
@@ -82,7 +82,7 @@ NPC 自主行为、外交关系与 NPC 商店已下线，星图地点改为静�
 - 宇宙规模：12 周目 × 16 星区 × 64 恒星系，每个恒星系 10 条轨道；
 - 周目是全服共享的高阶宇宙层，玩家可以自行决定何时进入下一周目。
 
-星图布局与周目设计见 [GALAXY_MAP_DESIGN.md](GALAXY_MAP_DESIGN.md) 与 [GALAXY_CYCLES.md](GALAXY_CYCLES.md)。
+星图布局与周目设计见 [GALAXY_MAP_DESIGN.md](../design/galaxy/GALAXY_MAP_DESIGN.md) 与 [GALAXY_CYCLES.md](../design/galaxy/GALAXY_CYCLES.md)。
 
 ## 联机与长期运营
 
@@ -92,7 +92,7 @@ NPC 自主行为、外交关系与 NPC 商店已下线，星图地点改为静�
 - 公共聊天、私聊、在线状态与工厂排行榜；
 - 服务端 JSON 存档（含全局市场订单簿）、自动保存与 Docker 数据卷持久化。
 
-联机实现细节见 [联机架构](MULTIPLAYER.md)。
+联机实现细节见 [联机架构](../ops/MULTIPLAYER.md)。
 
 ## 界面与可维护性
 
@@ -103,7 +103,7 @@ NPC 自主行为、外交关系与 NPC 商店已下线，星图地点改为静�
 - 内容包与 WASM 插件体系，支持数据型模组和行为插件；
 - 飞牛 fnOS Docker 一键部署与镜像导出。
 
-图标素材目录与命名见 [public/icons/README.md](../public/icons/README.md)。
+图标素材目录与命名见 [public/icons/README.md](../../public/icons/README.md)。
 
 ## 已下线玩法
 
@@ -118,6 +118,6 @@ NPC 自主行为、外交关系与 NPC 商店已下线，星图地点改为静�
 
 - [项目架构](ARCHITECTURE.md)
 - [开发与测试](DEVELOPMENT.md)
-- [联机架构](MULTIPLAYER.md)
-- [内容包与插件](MODDING.md)
-- [《星火》规划书](DESIGN_FACTORY.md)
+- [联机架构](../ops/MULTIPLAYER.md)
+- [内容包与插件](../modding/MODDING.md)
+- [《星火》规划书](../design/DESIGN_FACTORY.md)

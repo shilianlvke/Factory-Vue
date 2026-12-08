@@ -1,6 +1,6 @@
 # 星图与航线系统设计稿（空间化版本）
 
-> 本文是 [GALAXY_REDESIGN.md](./GALAXY_REDESIGN.md) 的深化：把「网格坐标」升级为
+> 本文是 [GALAXY_REDESIGN.md](../../history/GALAXY_REDESIGN.md) 的深化：把「网格坐标」升级为
 > **自由布局的空间星图 + 跨区航道网络**，更接近《无人深空》的星图体验。
 >
 > 核心约束（不可破坏）：

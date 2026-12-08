@@ -1,6 +1,6 @@
 # 星系系统细节设计稿（玩法与结算）
 
-> 本文承接 [GALAXY_REDESIGN.md](./GALAXY_REDESIGN.md)（总体方案）与
+> 本文承接 [GALAXY_REDESIGN.md](../../history/GALAXY_REDESIGN.md)（总体方案）与
 > [GALAXY_MAP_DESIGN.md](./GALAXY_MAP_DESIGN.md)（星图与航道几何），
 > 聚焦**玩法结算**：多段航行、自由曲速、星门争夺、扫描发现、派系经济、世界事件。
 > 界面与交互见 [GALAXY_UI_SPEC.md](./GALAXY_UI_SPEC.md)，

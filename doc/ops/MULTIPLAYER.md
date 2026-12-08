@@ -1,6 +1,6 @@
 # 联机架构
 
-> 适用于当前 `v2.0.0` 代码库。本文描述服务端权威世界的运行方式、协议与持久化；单机与联机的分层见 [项目架构](ARCHITECTURE.md)。
+> 适用于当前 `v2.0.0` 代码库。本文描述服务端权威世界的运行方式、协议与持久化；单机与联机的分层见 [项目架构](../guides/ARCHITECTURE.md)。
 
 ## 1. 总体模型
 
@@ -165,7 +165,7 @@ data/
 
 ## 9. 运行配置
 
-启动方式与环境变量见 [开发与测试](DEVELOPMENT.md)；Docker 部署见 [飞牛 fnOS Docker 部署](DEPLOY_DOCKER.md)。
+启动方式与环境变量见 [开发与测试](../guides/DEVELOPMENT.md)；Docker 部署见 [飞牛 fnOS Docker 部署](DEPLOY_DOCKER.md)。
 
 服务端常用变量：
 

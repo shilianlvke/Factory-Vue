@@ -666,21 +666,21 @@ src/
 
 **Factory-Vue**
 
-- 壳层：[src/App.vue](../src/App.vue)
-- 路由：[src/router/index.ts](../src/router/index.ts)
-- 登录页：[src/views/HomeView.vue](../src/views/HomeView.vue)
-- 基地页签：[src/views/BaseView.vue](../src/views/BaseView.vue)
-- 总览：[src/views/OverviewView.vue](../src/views/OverviewView.vue)
-- 工厂：[src/views/FactoryView.vue](../src/views/FactoryView.vue)
-- 科技：[src/views/FactoryTechView.vue](../src/views/FactoryTechView.vue)
-- 星图：[src/views/GalaxyView.vue](../src/views/GalaxyView.vue)
-- 设置：[src/views/SettingsView.vue](../src/views/SettingsView.vue)
-- 页头：[src/components/factory/FactoryPageHeader.vue](../src/components/factory/FactoryPageHeader.vue)
-- 浮窗：[src/components/factory/FloatingPanel.vue](../src/components/factory/FloatingPanel.vue)
-- 聊天：[src/components/chat/ChatPanel.vue](../src/components/chat/ChatPanel.vue)
-- 引导：[src/config/guide.ts](../src/config/guide.ts)
-- 主题样式：[src/style.css](../src/style.css)
-- 主题切换：[src/composables/useTheme.ts](../src/composables/useTheme.ts)
+- 壳层：[src/App.vue](../../src/App.vue)
+- 路由：[src/router/index.ts](../../src/router/index.ts)
+- 登录页：[src/views/HomeView.vue](../../src/views/HomeView.vue)
+- 基地页签：[src/views/BaseView.vue](../../src/views/BaseView.vue)
+- 总览：[src/views/OverviewView.vue](../../src/views/OverviewView.vue)
+- 工厂：[src/views/FactoryView.vue](../../src/views/FactoryView.vue)
+- 科技：[src/views/FactoryTechView.vue](../../src/views/FactoryTechView.vue)
+- 星图：[src/views/GalaxyView.vue](../../src/views/GalaxyView.vue)
+- 设置：[src/views/SettingsView.vue](../../src/views/SettingsView.vue)
+- 页头：[src/components/factory/FactoryPageHeader.vue](../../src/components/factory/FactoryPageHeader.vue)
+- 浮窗：[src/components/factory/FloatingPanel.vue](../../src/components/factory/FloatingPanel.vue)
+- 聊天：[src/components/chat/ChatPanel.vue](../../src/components/chat/ChatPanel.vue)
+- 引导：[src/config/guide.ts](../../src/config/guide.ts)
+- 主题样式：[src/style.css](../../src/style.css)
+- 主题切换：[src/composables/useTheme.ts](../../src/composables/useTheme.ts)
 
 **AnyGui 壳层（外部参考仓库，不在本仓库内）**
 

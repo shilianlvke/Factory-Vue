@@ -34,16 +34,16 @@ pnpm smoke:plugin-content
 
 - 游戏写操作必须进入 `src/core/commands.ts`，不要把状态修改散落在视图层；
 - 内容数值放在 `src/content/packs/core/*.json`，`src/config/factory/*` 只做适配；
-- 新文档放在 `doc/`，使用 `#` 标题 + `##` 章节的层级，并在 [文档索引](README.md) 中登记；
+- 新文档放在 `doc/`，使用 `#` 标题 + `##` 章节的层级，并在 [文档索引](../README.md) 中登记；
 - 相对链接必须指向真实存在的文件或锚点；
 - 不提交 `docs/`、`server-dist/`、`data/`、`scripts/.smoke-out/`、`plugins-src/*/target/` 等构建或测试产物。
 
 ## Issue 与 Pull Request
 
-- Bug 反馈：[bug-report.md](../.github/ISSUE_TEMPLATE/bug-report.md)
-- 功能建议：[feature-request.md](../.github/ISSUE_TEMPLATE/feature-request.md)
-- 文档改进：[documentation-improvement.md](../.github/ISSUE_TEMPLATE/documentation-improvement.md)
-- 其他反馈：[feedback-suggestion.md](../.github/ISSUE_TEMPLATE/feedback-suggestion.md)
+- Bug 反馈：[bug-report.md](../../.github/ISSUE_TEMPLATE/bug-report.md)
+- 功能建议：[feature-request.md](../../.github/ISSUE_TEMPLATE/feature-request.md)
+- 文档改进：[documentation-improvement.md](../../.github/ISSUE_TEMPLATE/documentation-improvement.md)
+- 其他反馈：[feedback-suggestion.md](../../.github/ISSUE_TEMPLATE/feedback-suggestion.md)
 
 PR 请尽量保持单一主题，说明改动范围、验证命令与存档 / 联机兼容性影响。
 

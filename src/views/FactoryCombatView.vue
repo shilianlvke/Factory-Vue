@@ -6,8 +6,8 @@
       :icon="Swords"
     >
       <template #badges>
-        <Badge variant="outline" class="text-[10px]">最高可挑战第 {{ cap }} 波</Badge>
-        <Badge :variant="battle ? 'default' : 'secondary'" class="text-[10px]">{{ battle ? '战斗中' : '待命' }}</Badge>
+        <Badge variant="outline" class="text-3xs">最高可挑战第 {{ cap }} 波</Badge>
+        <Badge :variant="battle ? 'default' : 'secondary'" class="text-3xs">{{ battle ? '战斗中' : '待命' }}</Badge>
       </template>
     </FactoryPageHeader>
 
@@ -16,7 +16,7 @@
         <CardHeader class="pb-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <CardTitle class="flex items-center gap-2 text-sm"><ListOrdered class="h-4 w-4 text-primary" />波次列表</CardTitle>
-            <span class="text-[10px] text-muted-foreground">清波越多，锈群强度越高</span>
+            <span class="text-3xs text-muted-foreground">清波越多，锈群强度越高</span>
           </div>
         </CardHeader>
         <CardContent>
@@ -29,20 +29,20 @@
             >
               <div class="flex items-center justify-between gap-1">
                 <span class="text-xs font-semibold">第 {{ n }} 波</span>
-                <Badge variant="outline" class="text-[10px]">{{ waveKind(n) }}</Badge>
+                <Badge variant="outline" class="text-3xs">{{ waveKind(n) }}</Badge>
               </div>
-              <div class="mt-1 flex items-center justify-between text-[10px] text-muted-foreground">
+              <div class="mt-1 flex items-center justify-between text-3xs text-muted-foreground">
                 <span>HP {{ formatNumber(waveHpAt(n)) }}</span>
                 <span v-if="clearCounts[n]">已过 {{ clearCounts[n] }}</span>
                 <span v-else>未通过</span>
               </div>
-              <div v-if="cooldownLeft(n) > 0" class="mt-0.5 text-[10px] text-destructive">
+              <div v-if="cooldownLeft(n) > 0" class="mt-0.5 text-3xs text-destructive">
                 冷却 {{ Math.ceil(cooldownLeft(n) / 60000) }} 分
               </div>
               <div class="mt-1.5 flex gap-1">
                 <Button
                   size="sm"
-                  class="h-6 flex-1 px-1 text-[10px]"
+                  class="h-6 flex-1 px-1 text-3xs"
                   :disabled="n > cap || !!battle || cooldownLeft(n) > 0"
                   @click="start(n)"
                 >
@@ -51,7 +51,7 @@
                 <Button
                   size="sm"
                   variant="outline"
-                  class="h-6 px-1.5 text-[10px]"
+                  class="h-6 px-1.5 text-3xs"
                   title="立即出结果，奖励 80%"
                   :disabled="n > cap || !!battle || cooldownLeft(n) > 0"
                   @click="auto(n)"
@@ -69,21 +69,21 @@
           <CardHeader class="pb-2">
             <CardTitle class="flex items-center justify-between text-sm">
               <span class="flex items-center gap-2"><span class="h-2 w-2 animate-pulse rounded-full bg-primary" />第 {{ battle.wave }} 波进行中</span>
-              <Badge variant="outline" class="text-[10px]">{{ waveKind(battle.wave) }}</Badge>
+              <Badge variant="outline" class="text-3xs">{{ waveKind(battle.wave) }}</Badge>
             </CardTitle>
           </CardHeader>
           <CardContent class="space-y-3">
             <div>
-              <div class="mb-1 flex justify-between text-[10px] text-muted-foreground"><span>锈群 HP</span><span class="tabular-nums">{{ formatNumber(battle.hp) }}</span></div>
+              <div class="mb-1 flex justify-between text-3xs text-muted-foreground"><span>锈群 HP</span><span class="tabular-nums">{{ formatNumber(battle.hp) }}</span></div>
               <Progress :model-value="hpPercent" class="h-2" />
             </div>
             <div>
-              <div class="mb-1 flex justify-between text-[10px] text-muted-foreground"><span>推进进度</span><span class="tabular-nums">{{ (battle.progress * 100).toFixed(0) }}%</span></div>
+              <div class="mb-1 flex justify-between text-3xs text-muted-foreground"><span>推进进度</span><span class="tabular-nums">{{ (battle.progress * 100).toFixed(0) }}%</span></div>
               <Progress :model-value="battle.progress * 100" class="h-2" />
             </div>
-            <div class="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
+            <div class="flex flex-wrap items-center gap-2 text-3xs text-muted-foreground">
               <span v-for="(n, id) in battle.ammoUsed" :key="id"><MaterialToken :id="id as MaterialId" :amount="n" size="xs" /></span>
-              <Badge v-if="battle.overload" variant="secondary" class="text-[10px]">过载</Badge>
+              <Badge v-if="battle.overload" variant="secondary" class="text-3xs">过载</Badge>
             </div>
             <Button variant="outline" size="sm" class="w-full text-destructive hover:text-destructive" @click="store.abandonWave()">放弃（按失败结算）</Button>
           </CardContent>
@@ -93,17 +93,17 @@
           <CardContent class="flex flex-col items-center gap-2 p-5 text-center">
             <div class="rounded-full bg-primary/10 p-3 text-primary"><Shield class="h-6 w-6" /></div>
             <div class="text-sm font-medium">防线待命</div>
-            <p class="text-[11px] leading-relaxed text-muted-foreground">选择左侧波次发起挑战。精英波每 5 波出现，洪泛波每 20 波出现。</p>
+            <p class="text-2xs leading-relaxed text-muted-foreground">选择左侧波次发起挑战。精英波每 5 波出现，洪泛波每 20 波出现。</p>
           </CardContent>
         </Card>
 
         <Card v-if="lastResult">
           <CardHeader class="pb-2"><CardTitle class="text-sm">上局结果</CardTitle></CardHeader>
           <CardContent class="space-y-2">
-            <Badge :variant="lastResult.won ? 'default' : 'destructive'" class="text-[10px]">
+            <Badge :variant="lastResult.won ? 'default' : 'destructive'" class="text-3xs">
               第 {{ lastResult.wave }} 波 · {{ lastResult.won ? '胜利' : '失败' }}
             </Badge>
-            <div v-if="lastResult.drops" class="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+            <div v-if="lastResult.drops" class="flex flex-wrap items-center gap-1.5 text-3xs text-muted-foreground">
               <span>掉落</span>
               <MaterialToken v-for="(n, id) in nonZero(lastResult.drops)" :key="id" :id="id as MaterialId" :amount="n" size="xs" />
             </div>
@@ -112,7 +112,7 @@
 
         <Card>
           <CardHeader class="pb-2"><CardTitle class="text-sm">作战提示</CardTitle></CardHeader>
-          <CardContent class="space-y-1.5 text-[11px] leading-relaxed text-muted-foreground">
+          <CardContent class="space-y-1.5 text-2xs leading-relaxed text-muted-foreground">
             <p>· 自动结算只获得 80% 奖励，但立即出结果。</p>
             <p>· 通过后进入冷却；首次通过当天有额外奖励。</p>
             <p>· 精英波和洪泛波 HP 更高，残骸也更多。</p>

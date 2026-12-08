@@ -71,7 +71,7 @@
     max-width: calc(100vw - 5rem);
   }
 
-  @media (max-width: 680px) {
+  @media (max-width: 640px) {
     .factory-float-panel {
       right: 8px;
       bottom: calc(56px + var(--status-h) + 8px);

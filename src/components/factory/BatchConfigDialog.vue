@@ -4,9 +4,9 @@
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           <Settings2 class="h-4 w-4 text-primary" />批量配置
-          <Badge variant="secondary" class="text-[10px]">{{ buildings.length }} 座已选</Badge>
+          <Badge variant="secondary" class="text-3xs">{{ buildings.length }} 座已选</Badge>
         </DialogTitle>
-        <DialogDescription class="text-[11px]">
+        <DialogDescription class="text-2xs">
           对选中建筑批量设置配方、矿种、模块，或把第一座建筑的槽位配置复制到同类型建筑。
         </DialogDescription>
       </DialogHeader>
@@ -16,20 +16,20 @@
         <section class="rounded-lg border p-2.5">
           <div class="mb-1.5 flex items-center justify-between">
             <span class="text-xs font-medium">批量配方</span>
-            <span class="text-[10px] text-muted-foreground">{{ compatibleRecipes.length }} 种可用</span>
+            <span class="text-3xs text-muted-foreground">{{ compatibleRecipes.length }} 种可用</span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <select v-model="recipeId" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" :disabled="compatibleRecipes.length === 0">
               <option value="">{{ compatibleRecipes.length ? '选择配方…' : '选中建筑没有可用配方' }}</option>
               <option v-for="recipe in compatibleRecipes" :key="recipe.id" :value="recipe.id">{{ recipe.name }} · {{ recipe.category }}</option>
             </select>
-            <select v-model="slotMode" class="h-8 rounded-md border bg-background px-2 text-[11px]">
+            <select v-model="slotMode" class="h-8 rounded-md border bg-background px-2 text-2xs">
               <option value="all">全部槽位</option>
               <option value="empty">只填空槽</option>
             </select>
-            <Button size="sm" class="h-8 text-[11px]" :disabled="!recipeId" @click="applyRecipe">应用</Button>
+            <Button size="sm" class="h-8 text-2xs" :disabled="!recipeId" @click="applyRecipe">应用</Button>
           </div>
-          <p class="mt-1 text-[10px] text-muted-foreground">只对配方类别兼容且已解锁的槽位生效，不消耗材料。</p>
+          <p class="mt-1 text-3xs text-muted-foreground">只对配方类别兼容且已解锁的槽位生效，不消耗材料。</p>
         </section>
 
         <!-- 矿种 -->
@@ -40,7 +40,7 @@
               <option value="">选择矿种/流体…</option>
               <option v-for="item in oreOptions" :key="item" :value="item">{{ MATERIALS[item].name }}</option>
             </select>
-            <Button size="sm" class="h-8 text-[11px]" :disabled="!ore" @click="applyOre">应用到采掘槽</Button>
+            <Button size="sm" class="h-8 text-2xs" :disabled="!ore" @click="applyOre">应用到采掘槽</Button>
           </div>
         </section>
 
@@ -48,7 +48,7 @@
         <section class="rounded-lg border p-2.5">
           <div class="mb-1.5 flex items-center justify-between">
             <span class="text-xs font-medium">批量模块</span>
-            <span class="text-[10px] text-muted-foreground">会消耗仓库模块</span>
+            <span class="text-3xs text-muted-foreground">会消耗仓库模块</span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <select v-model="moduleType" class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs">
@@ -57,7 +57,7 @@
               <option value="efficiency">节能模块</option>
             </select>
             <Input v-model.number="moduleCount" type="number" min="0" max="8" class="h-8 w-16 text-xs" />
-            <Button size="sm" class="h-8 text-[11px]" @click="applyModule">应用</Button>
+            <Button size="sm" class="h-8 text-2xs" @click="applyModule">应用</Button>
           </div>
         </section>
 
@@ -65,18 +65,18 @@
         <section class="grid gap-2 rounded-lg border p-2.5 sm:grid-cols-2">
           <div>
             <div class="text-xs font-medium">复制首个配置</div>
-            <div class="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+            <div class="mt-1 flex items-center gap-1.5 text-3xs text-muted-foreground">
               <FactoryIcon v-if="source" :id="source.type" size="sm" />
               <span class="truncate">{{ source ? BUILDINGS[source.type].name : '未选择' }} → 同类型 {{ sameTypeCount }} 座</span>
             </div>
-            <Button size="sm" variant="outline" class="mt-1.5 h-7 text-[10px]" :disabled="sameTypeCount === 0" @click="emit('copy')">
+            <Button size="sm" variant="outline" class="mt-1.5 h-7 text-3xs" :disabled="sameTypeCount === 0" @click="emit('copy')">
               <Copy class="h-3 w-3" />复制配置
             </Button>
           </div>
           <div>
             <div class="text-xs font-medium">批量升级</div>
-            <div class="mt-1 text-[10px] text-muted-foreground">逐座升级选中建筑，材料不足时停止。</div>
-            <Button size="sm" variant="outline" class="mt-1.5 h-7 text-[10px]" @click="emit('upgrade')">
+            <div class="mt-1 text-3xs text-muted-foreground">逐座升级选中建筑，材料不足时停止。</div>
+            <Button size="sm" variant="outline" class="mt-1.5 h-7 text-3xs" @click="emit('upgrade')">
               <ArrowUpCircle class="h-3 w-3" />批量升级
             </Button>
           </div>

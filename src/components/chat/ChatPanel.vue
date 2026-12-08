@@ -35,7 +35,7 @@
               <Gamepad2 class="h-3 w-3" />
             </span>
             <span class="truncate text-xs font-semibold text-foreground">{{ t('chat.stationTitle') }}</span>
-            <span class="hidden min-w-0 items-center gap-1 text-[10px] text-muted-foreground sm:flex">
+            <span class="hidden min-w-0 items-center gap-1 text-3xs text-muted-foreground sm:flex">
               <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="netStore.isOnline ? 'bg-[var(--success)]' : 'bg-muted-foreground/50'" />
               <span class="truncate">{{ gameStore.player.name }}</span>
             </span>
@@ -131,7 +131,7 @@
                     @click="openConversation(conversation.id)"
                   >
                     <span
-                      class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
+                      class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-3xs font-semibold"
                       :class="conversation.kind === 'group' ? 'bg-primary/10 text-primary' : ''"
                     >
                       <UsersRound v-if="conversation.kind === 'group'" class="h-5 w-5" />
@@ -150,17 +150,17 @@
                     </span>
                     <span class="min-w-0 flex-1">
                       <span class="flex items-center justify-between gap-2">
-                        <span class="truncate text-[13px] font-medium text-foreground">
+                        <span class="truncate text-[var(--fs-13)] font-medium text-foreground">
                           {{ conversation.name }}
                         </span>
-                        <span class="shrink-0 text-[10px] text-muted-foreground">{{ conversation.timeLabel }}</span>
+                        <span class="shrink-0 text-3xs text-muted-foreground">{{ conversation.timeLabel }}</span>
                       </span>
-                      <span class="mt-0.5 flex text-[10px] text-muted-foreground">
+                      <span class="mt-0.5 flex text-3xs text-muted-foreground">
                         <span class="truncate">{{ conversation.preview }}</span>
                       </span>
                     </span>
                   </button>
-                  <p v-if="filteredConversations.length === 0" class="px-2 py-8 text-center text-[11px] text-muted-foreground">
+                  <p v-if="filteredConversations.length === 0" class="px-2 py-8 text-center text-2xs text-muted-foreground">
                     {{ t('chat.noConversations') }}
                   </p>
                 </div>
@@ -169,7 +169,7 @@
 
             <!-- 通讯录 -->
             <template v-else>
-              <div class="mx-2 mb-1 grid shrink-0 grid-cols-2 gap-1 rounded-md bg-card p-0.5 text-[11px]">
+              <div class="mx-2 mb-1 grid shrink-0 grid-cols-2 gap-1 rounded-md bg-card p-0.5 text-2xs">
                 <button
                   type="button"
                   class="rounded px-2 py-1 transition-colors"
@@ -177,7 +177,7 @@
                   @click="selectContactSection('friends')"
                 >
                   {{ t('nav.players') }}
-                  <span class="ml-0.5 text-[10px] text-muted-foreground">{{ players.length }}</span>
+                  <span class="ml-0.5 text-3xs text-muted-foreground">{{ players.length }}</span>
                 </button>
                 <button
                   type="button"
@@ -186,7 +186,7 @@
                   @click="selectContactSection('groups')"
                 >
                   {{ t('chat.groups') }}
-                  <span class="ml-0.5 text-[10px] text-muted-foreground">1</span>
+                  <span class="ml-0.5 text-3xs text-muted-foreground">1</span>
                 </button>
               </div>
 
@@ -212,12 +212,12 @@
                     </span>
                     <span class="min-w-0 flex-1">
                       <span class="flex items-center justify-between gap-2">
-                        <span class="truncate text-[13px] font-medium text-foreground">{{ t('chat.title') }}</span>
-                        <span class="shrink-0 text-[10px] text-muted-foreground">
+                        <span class="truncate text-[var(--fs-13)] font-medium text-foreground">{{ t('chat.title') }}</span>
+                        <span class="shrink-0 text-3xs text-muted-foreground">
                           {{ players.length }} {{ t('chat.members') }}
                         </span>
                       </span>
-                      <span class="mt-0.5 flex text-[10px] text-muted-foreground">
+                      <span class="mt-0.5 flex text-3xs text-muted-foreground">
                         <span class="truncate">{{ onlineCount }} {{ t('players.online') }} · {{ t('chat.groupHint') }}</span>
                       </span>
                     </span>
@@ -261,13 +261,13 @@
                     <div class="mt-3 flex items-center gap-2">
                       <h2 class="max-w-[220px] truncate text-lg font-semibold text-foreground">{{ detailPlayer.name }}</h2>
                       <span
-                        class="rounded px-1.5 py-0.5 text-[10px]"
+                        class="rounded px-1.5 py-0.5 text-3xs"
                         :class="detailPlayer.online ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'"
                       >
                         {{ detailPlayer.online ? t('players.online') : t('players.offline') }}
                       </span>
                     </div>
-                    <p class="mt-1 max-w-full truncate text-[11px] text-muted-foreground">ID: {{ detailPlayer.id }}</p>
+                    <p class="mt-1 max-w-full truncate text-2xs text-muted-foreground">ID: {{ detailPlayer.id }}</p>
 
                     <div class="mt-8 w-full max-w-sm space-y-1 text-sm">
                       <div class="flex items-center gap-3 border-b border-border py-3">
@@ -326,7 +326,7 @@
                       </div>
                     </div>
                     <h2 class="mt-3 text-lg font-semibold text-foreground">{{ t('chat.title') }}</h2>
-                    <p class="mt-1 text-[11px] text-muted-foreground">{{ t('chat.groupHint') }}</p>
+                    <p class="mt-1 text-2xs text-muted-foreground">{{ t('chat.groupHint') }}</p>
 
                     <div class="mt-6 flex items-center gap-6 text-sm">
                       <span class="flex items-center gap-1.5 text-foreground">
@@ -351,12 +351,12 @@
                             :id="member.id"
                             :name="member.name"
                             :avatar-url="member.avatarUrl"
-                            class="h-7 w-7 text-[10px]"
+                            class="h-7 w-7 text-3xs"
                           />
                           <span class="min-w-0 flex-1">
                             <span class="block truncate text-xs text-foreground">{{ member.name }}</span>
                             <span
-                              class="text-[10px]"
+                              class="text-3xs"
                               :class="member.online ? 'text-[var(--success)]' : 'text-muted-foreground'"
                             >
                               {{ member.online ? t('players.online') : t('players.offline') }}
@@ -365,7 +365,7 @@
                         </div>
                         <div
                           v-if="players.length > 12"
-                          class="col-span-2 text-center text-[10px] text-muted-foreground"
+                          class="col-span-2 text-center text-3xs text-muted-foreground"
                         >
                           +{{ players.length - 12 }}
                         </div>
@@ -398,7 +398,7 @@
                   </button>
                   <button type="button" class="flex min-w-0 items-center gap-2 text-left" :title="activeConversation.name" @click="openActiveDetail">
                     <span
-                      class="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
+                      class="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-3xs font-semibold"
                       :class="activeConversation.kind === 'group' ? 'bg-primary/10 text-primary' : ''"
                     >
                       <UsersRound v-if="activeConversation.kind === 'group'" class="h-4 w-4" />
@@ -421,7 +421,7 @@
                           ({{ players.length }})
                         </span>
                       </span>
-                      <span class="block truncate text-[10px] text-muted-foreground">
+                      <span class="block truncate text-3xs text-muted-foreground">
                         <template v-if="activeConversation.kind === 'group'">
                           {{ onlineCount }} {{ t('players.online') }} · {{ t('chat.groupHint') }}
                         </template>
@@ -459,7 +459,7 @@
                 <div class="space-y-4 px-4 py-4">
                   <template v-for="item in activeTimeline" :key="item.key">
                     <div v-if="item.message.fromId === 'system'" class="flex justify-center">
-                      <span class="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
+                      <span class="rounded-full bg-muted px-2 py-0.5 text-3xs text-muted-foreground">
                         {{ item.message.text }}
                       </span>
                     </div>
@@ -468,11 +468,11 @@
                         :id="item.message.fromId"
                         :name="item.message.fromName"
                         :avatar-url="avatarUrlFor(item.message.fromId)"
-                        class="mt-0.5 h-8 w-8 text-[10px]"
+                        class="mt-0.5 h-8 w-8 text-3xs"
                       />
                       <div class="min-w-0 max-w-[75%]">
                         <div
-                          class="mb-1 flex items-center gap-2 text-[10px] text-muted-foreground"
+                          class="mb-1 flex items-center gap-2 text-3xs text-muted-foreground"
                           :class="item.message.fromId === myId ? 'justify-end' : ''"
                         >
                           <span class="text-muted-foreground">{{ item.message.fromName }}</span>
@@ -502,7 +502,7 @@
                   <button type="button" class="tool-btn" disabled :title="t('common.soon')"><ImageIcon class="h-4 w-4" /></button>
                   <button type="button" class="tool-btn" disabled :title="t('common.soon')"><Mic class="h-4 w-4" /></button>
                   <button type="button" class="tool-btn" disabled :title="t('common.soon')"><MessageSquare class="h-4 w-4" /></button>
-                  <span v-if="!netStore.isOnline" class="ml-auto text-[10px] text-[var(--warn)]">
+                  <span v-if="!netStore.isOnline" class="ml-auto text-3xs text-[var(--warn)]">
                     {{ t('chat.offline') }}
                   </span>
                 </div>
@@ -511,7 +511,7 @@
                     v-model="draft"
                     :maxlength="MAX_CHAT_LENGTH"
                     :placeholder="t('chat.placeholder')"
-                    class="h-9 border-0 bg-muted text-sm text-foreground placeholder:text-muted-foreground"
+                    class="border-0 bg-muted text-sm text-foreground placeholder:text-muted-foreground"
                     @keydown.enter.prevent="send"
                   />
                   <button type="button" class="chat-send-btn" :disabled="!canSend" @click="send">
@@ -612,7 +612,7 @@
   const netStore = useNetStore()
   const profile = useProfileStore()
   const { t } = useI18n()
-  const isMobile = useMediaQuery('(max-width: 639px)')
+  const isMobile = useMediaQuery('(max-width: 640px)')
 
   const stationUnlocked = computed(() => true)
   const stationRequirementText = computed(() => '')
@@ -1059,23 +1059,22 @@
     max-width: calc(100vw - 5rem);
   }
 
-  @media (max-width: 680px) {
+  /* 与壳层移动断点一致：≤640 视为移动，桌面分支用 min-width: 641 补齐。 */
+  @media (max-width: 640px) {
     .chat-float {
       right: 8px;
       bottom: calc(56px + var(--status-h) + 8px);
       width: calc(100vw - 16px) !important;
       height: min(560px, calc(100svh - 140px)) !important;
     }
-  }
 
-  @media (min-width: 640px) {
-    .qq-mobile-only {
+    .qq-desktop-only {
       display: none !important;
     }
   }
 
-  @media (max-width: 639px) {
-    .qq-desktop-only {
+  @media (min-width: 641px) {
+    .qq-mobile-only {
       display: none !important;
     }
   }

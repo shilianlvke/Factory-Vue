@@ -17,16 +17,16 @@
             :id="player.id"
             :name="player.name"
             :avatar-url="player.avatarUrl"
-            class="h-9 w-9 text-[10px]"
+            class="h-9 w-9 text-3xs"
           />
           <span class="min-w-0 flex-1">
             <span class="flex items-center gap-1">
-              <span class="truncate text-[13px] font-medium text-foreground">{{ player.name }}</span>
-              <span v-if="player.id === myId" class="shrink-0 rounded border border-border px-1 text-[10px] text-muted-foreground">
+              <span class="truncate text-[var(--fs-13)] font-medium text-foreground">{{ player.name }}</span>
+              <span v-if="player.id === myId" class="shrink-0 rounded border border-border px-1 text-3xs text-muted-foreground">
                 {{ t('players.me') }}
               </span>
             </span>
-            <span class="mt-0.5 flex items-center gap-1 text-[10px]">
+            <span class="mt-0.5 flex items-center gap-1 text-3xs">
               <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="player.online ? 'bg-[var(--success)]' : 'bg-muted-foreground/50'" />
               <span class="shrink-0" :class="player.online ? 'text-[var(--success)]' : 'text-muted-foreground'">
                 {{ player.online ? t('players.online') : t('players.offline') }}
@@ -37,7 +37,7 @@
             </span>
           </span>
         </button>
-        <p v-if="players.length === 0" class="px-2 py-8 text-center text-[11px] text-muted-foreground">
+        <p v-if="players.length === 0" class="px-2 py-8 text-center text-2xs text-muted-foreground">
           {{ t(emptyKey) }}
         </p>
       </div>

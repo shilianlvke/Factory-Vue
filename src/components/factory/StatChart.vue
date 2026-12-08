@@ -23,12 +23,12 @@
       <polyline v-if="secondary && secondary.length" :points="linePoints(secondary)" fill="none" :stroke="secondaryColor" stroke-width="2" stroke-dasharray="5 4" />
       <circle v-if="lastPoint" :cx="lastPoint.x" :cy="lastPoint.y" r="3" fill="currentColor" />
     </svg>
-    <div v-if="!points.length" class="absolute inset-0 flex items-center justify-center text-[11px] text-muted-foreground">{{ emptyText }}</div>
-    <div class="pointer-events-none absolute inset-x-3 top-0 flex justify-between text-[10px] tabular-nums text-muted-foreground">
+    <div v-if="!points.length" class="absolute inset-0 flex items-center justify-center text-2xs text-muted-foreground">{{ emptyText }}</div>
+    <div class="pointer-events-none absolute inset-x-3 top-0 flex justify-between text-3xs tabular-nums text-muted-foreground">
       <span>{{ max.toFixed(1) }} kW</span>
       <span>{{ rangeLabel }}</span>
     </div>
-    <div class="mt-0.5 flex justify-between text-[10px] text-muted-foreground">
+    <div class="mt-0.5 flex justify-between text-3xs text-muted-foreground">
       <span>{{ rangeLabel }}前</span>
       <span>现在</span>
     </div>

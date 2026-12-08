@@ -349,7 +349,7 @@
     top: 26%;
   }
 
-  @media (min-width: 640px) {
+  @media (min-width: 641px) {
     .hero-core {
       width: 88px;
       height: 88px;
@@ -361,7 +361,7 @@
     }
   }
 
-  @media (max-width: 639px) {
+  @media (max-width: 640px) {
     .hero-satellite--right-top,
     .hero-satellite--left-top {
       display: none;

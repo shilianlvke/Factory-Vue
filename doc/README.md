@@ -248,7 +248,7 @@ console.log('断链 '+bad+' 条');"
 | [新手聚焦引导](design/DESIGN_ONBOARDING.md) | 设计（已实现） | 7 屏 Spotlight 引导的交互、文案与触发规则 |
 | [图标设计规范 v2](design/icons/DESIGN_ICON_SYSTEM_V2.md) | 设计 | 图标风格、分类、绘制规则与总览图（含 [可视化总览页](design/icons/DESIGN_ICON_SYSTEM_V2.html)） |
 | [图标投放说明](../public/icons/README.md) | 现行 | 图标格式、尺寸、命名与 120 个文件清单 |
-| [界面视觉体系规范](design/DESIGN_UI_SYSTEM.md) | 现行 + 推导 | 三层视觉模型、色彩 / 字号 / 间距 / 圆角 / 阴影 / 图标 / 栅格 / 响应式 / 状态令牌表，13 项偏差与落地约定 |
+| [界面视觉体系规范](design/DESIGN_UI_SYSTEM.md) | 现行 | 三层视觉模型、色彩 / 字号 / 间距 / 圆角 / 阴影 / 图标 / 栅格 / 响应式 / 状态令牌表，偏差关闭记录与落地约定 |
 
 ### 星系设计（`design/galaxy/`）
 

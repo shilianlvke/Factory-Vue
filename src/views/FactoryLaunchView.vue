@@ -7,8 +7,8 @@
       :icon="Rocket"
     >
       <template #badges>
-        <Badge variant="outline" class="text-[10px]">当前第 {{ store.cycle.cycle }} 周目 / 12</Badge>
-        <Badge :variant="canLaunch ? 'default' : 'secondary'" class="text-[10px]">{{ canLaunch ? '可以发射' : '准备中' }}</Badge>
+        <Badge variant="outline" class="text-3xs">当前第 {{ store.cycle.cycle }} 周目 / 12</Badge>
+        <Badge :variant="canLaunch ? 'default' : 'secondary'" class="text-3xs">{{ canLaunch ? '可以发射' : '准备中' }}</Badge>
       </template>
       <template #stats>
         <FactoryMetric label="当前周目" :value="`第 ${store.cycle.cycle} 周目`" :icon="RotateCcw" tone="primary" />
@@ -24,7 +24,7 @@
           <CardHeader class="pb-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <CardTitle class="flex items-center gap-2 text-sm"><FactoryIcon id="rocketSilo" size="md" class="text-foreground" />发射井装配</CardTitle>
-              <Badge variant="outline" class="text-[10px]">{{ siloSlots }} 个并行槽位</Badge>
+              <Badge variant="outline" class="text-3xs">{{ siloSlots }} 个并行槽位</Badge>
             </div>
             <CardDescription class="text-xs">每枚火箭 = 火箭部件 ×{{ ROCKET_PARTS }} · 单槽装配 {{ ROCKET_ASSEMBLY_SECONDS }} 秒</CardDescription>
           </CardHeader>
@@ -36,7 +36,7 @@
             </div>
             <div v-if="silos.length" class="grid gap-2 sm:grid-cols-2">
               <div v-for="silo in silos" :key="silo.id" class="rounded-md border bg-muted/20 p-2">
-                <div class="mb-1 flex items-center justify-between text-[10px]">
+                <div class="mb-1 flex items-center justify-between text-3xs">
                   <span class="font-medium">发射井 Lv{{ silo.level }} · {{ silo.slots.length }} 槽</span>
                   <span class="text-muted-foreground">{{ rocketParts >= ROCKET_PARTS ? '装配中' : '缺火箭部件' }}</span>
                 </div>
@@ -53,7 +53,7 @@
         <div>
           <div class="mb-2 flex items-center justify-between">
             <h3 class="text-sm font-semibold">载荷配置</h3>
-            <span class="text-[10px] text-muted-foreground">持有载荷会自动携带</span>
+            <span class="text-3xs text-muted-foreground">持有载荷会自动携带</span>
           </div>
           <div class="grid gap-2 sm:grid-cols-2 2xl:grid-cols-3">
             <Card v-for="p in payloads" :key="p.id" class="h-[176px]" :class="owned(p.id) < 1 ? 'border-dashed bg-muted/20' : 'border-primary/25'">
@@ -63,12 +63,12 @@
                     <div class="rounded-md bg-primary/10 p-1.5 text-primary"><component :is="p.icon" class="h-4 w-4" /></div>
                     <div class="min-w-0">
                       <div class="truncate text-sm font-medium">{{ p.name }}</div>
-                      <div class="text-[10px] text-muted-foreground">{{ p.desc }}</div>
+                      <div class="text-3xs text-muted-foreground">{{ p.desc }}</div>
                     </div>
                   </div>
-                  <Badge variant="outline" class="shrink-0 text-[10px]">持有 {{ owned(p.id) }}</Badge>
+                  <Badge variant="outline" class="shrink-0 text-3xs">持有 {{ owned(p.id) }}</Badge>
                 </div>
-                <div class="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+                <div class="flex flex-wrap items-center gap-1.5 text-3xs text-muted-foreground">
                   <MaterialToken v-for="(n, id) in p.cost" :key="id" :id="id as MaterialId" :amount="n" size="xs" />
                 </div>
                 <template v-if="p.id === 'dataCore'">
@@ -100,10 +100,10 @@
           </CardHeader>
           <CardContent class="space-y-3">
             <div class="rounded-lg border bg-muted/20 p-2 text-center">
-              <div class="text-[10px] text-muted-foreground">下一周目</div>
+              <div class="text-3xs text-muted-foreground">下一周目</div>
               <div class="text-xl font-semibold tabular-nums">第 {{ nextCycleLabel }} 周目</div>
             </div>
-            <div class="space-y-1.5 text-[11px]">
+            <div class="space-y-1.5 text-2xs">
               <div class="flex items-center justify-between rounded-md border px-2 py-1.5">
                 <span class="flex items-center gap-1.5"><Rocket class="h-3.5 w-3.5 text-primary" />火箭</span>
                 <span :class="(store.factory.rockets ?? 0) > 0 ? 'text-[var(--success)]' : 'text-destructive'">
@@ -124,7 +124,7 @@
             <Button class="w-full" :disabled="!canLaunch" @click="launch">
               <Rocket class="mr-1 h-4 w-4" />发射进入第 {{ nextCycleLabel }} 周目
             </Button>
-            <p v-if="!canLaunch" class="text-center text-[10px] text-muted-foreground">
+            <p v-if="!canLaunch" class="text-center text-3xs text-muted-foreground">
               {{ (store.factory.rockets ?? 0) < 1 ? '缺少火箭' : '缺少种子舱' }}
             </p>
           </CardContent>
@@ -132,7 +132,7 @@
 
         <Card>
           <CardHeader class="pb-2"><CardTitle class="text-sm">周目重置说明</CardTitle></CardHeader>
-          <CardContent class="space-y-2 text-[11px] leading-5 text-muted-foreground">
+          <CardContent class="space-y-2 text-2xs leading-5 text-muted-foreground">
             <div class="rounded-md border border-primary/20 bg-primary/5 p-2">
               <div class="mb-0.5 font-medium text-primary">保留</div>
               装备、工程服、无限研究、循环残片、暗物质、星图、成就、矿石方案。

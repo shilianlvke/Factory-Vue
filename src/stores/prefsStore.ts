@@ -86,7 +86,7 @@ function defaultPrefs(): Prefs {
     material: true,
     opacity: 94,
     blur: 22,
-    motionDuration: 220,
+    motionDuration: 150,
     'background.enabled': BACKGROUND_DEFAULTS.enabled,
     'background.mode': BACKGROUND_DEFAULTS.mode,
     'background.image': BACKGROUND_DEFAULTS.image,

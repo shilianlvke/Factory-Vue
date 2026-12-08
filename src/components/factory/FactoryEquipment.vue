@@ -6,7 +6,7 @@
           <FactoryIcon :id="SUIT_ICON[store.factory.suit ?? 'basic']" size="md" />
           <Backpack class="h-4 w-4 text-primary" />工程服装备
         </span>
-        <span class="text-[11px] font-normal text-muted-foreground">
+        <span class="text-2xs font-normal text-muted-foreground">
           {{ suitLabel }} · 网格 {{ grid.width }}×{{ grid.height }} · 个人电网
           <span :class="effects.powerRatio < 1 ? 'text-destructive' : 'text-foreground'">
             {{ effects.supply }} / {{ effects.demand }} kW
@@ -19,7 +19,7 @@
       </CardDescription>
     </CardHeader>
     <CardContent :class="bare ? 'space-y-4 p-0' : 'grid gap-4 p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'">
-      <div v-if="bare" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground lg:col-span-2">
+      <div v-if="bare" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted-foreground lg:col-span-2">
         <span class="flex items-center gap-1"><FactoryIcon :id="SUIT_ICON[store.factory.suit ?? 'basic']" size="md" />{{ suitLabel }}</span>
         <span>网格 {{ grid.width }}×{{ grid.height }}</span>
         <span :class="effects.powerRatio < 1 ? 'text-destructive' : 'text-foreground'">
@@ -40,7 +40,7 @@
           <div
             v-for="item in equipped"
             :key="item.id"
-            class="z-10 flex cursor-pointer items-center justify-center rounded-md border border-primary/50 bg-primary/15 p-1 text-center text-[10px] leading-tight text-foreground transition-colors hover:bg-primary/25"
+            class="z-10 flex cursor-pointer items-center justify-center rounded-md border border-primary/50 bg-primary/15 p-1 text-center text-3xs leading-tight text-foreground transition-colors hover:bg-primary/25"
             :style="{
               gridColumn: `${item.x + 1} / span ${metaOf(item.equipmentId).width}`,
               gridRow: `${item.y + 1} / span ${metaOf(item.equipmentId).height}`,
@@ -68,7 +68,7 @@
             <FactoryIcon :id="EQUIPMENT_ICON[item.id]" size="lg" />
             <div class="min-w-0">
               <div class="truncate text-xs font-medium">{{ item.meta.name }} ×{{ item.count }}</div>
-              <div class="truncate text-[10px] text-muted-foreground">{{ item.meta.description }}</div>
+              <div class="truncate text-3xs text-muted-foreground">{{ item.meta.description }}</div>
             </div>
           </div>
           <Button size="sm" variant="outline" :disabled="!item.canEquip" @click="equip(item.id)">
@@ -76,7 +76,7 @@
           </Button>
         </div>
 
-        <div class="rounded-md bg-muted/40 p-2 text-[11px] text-muted-foreground">
+        <div class="rounded-md bg-muted/40 p-2 text-2xs text-muted-foreground">
           <div>外骨骼：速度 +{{ Math.round(effects.speedBonus * 100) }}%</div>
           <div>个人机器人：模块槽 +{{ effects.moduleSlots }}</div>
           <div v-if="effects.powerRatio < 1" class="text-destructive">

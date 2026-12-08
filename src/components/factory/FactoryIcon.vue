@@ -13,7 +13,7 @@
   />
   <span
     v-else
-    :class="[sizeClass, 'inline-flex shrink-0 items-center justify-center rounded bg-muted text-[9px] font-medium text-muted-foreground']"
+    :class="[sizeClass, 'inline-flex shrink-0 items-center justify-center rounded bg-muted text-4xs font-medium text-muted-foreground']"
     :style="sizeStyle"
     aria-hidden="true"
   >

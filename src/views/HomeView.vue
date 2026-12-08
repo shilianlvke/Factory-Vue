@@ -21,7 +21,7 @@
       <!-- 品牌 / 状态区 -->
       <section class="reveal min-w-0 text-center sm:text-left">
         <div
-          class="mb-4 flex items-center justify-center gap-3 text-[10px] font-medium uppercase tracking-[0.28em] text-muted-foreground sm:mb-5 sm:justify-start"
+          class="mb-4 flex items-center justify-center gap-3 text-3xs font-medium uppercase tracking-[0.28em] text-muted-foreground sm:mb-5 sm:justify-start"
         >
           <span class="relative flex h-2 w-2">
             <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/40" />
@@ -29,14 +29,14 @@
           </span>
           <span>FACTORY / ORBITAL COMMAND</span>
           <span class="hidden h-px w-10 bg-border sm:block" />
-          <span class="hidden font-mono text-[10px] tracking-[0.2em] text-muted-foreground sm:inline">SECTOR 7G</span>
+          <span class="hidden font-mono text-3xs tracking-[0.2em] text-muted-foreground sm:inline">SECTOR 7G</span>
         </div>
 
         <div class="flex items-center gap-4 sm:gap-5">
           <HeroOrbitScene />
 
           <div class="hero-copy min-w-0">
-            <p class="mb-0.5 font-mono text-[10px] uppercase tracking-[0.32em] text-primary sm:mb-1">
+            <p class="mb-0.5 font-mono text-3xs uppercase tracking-[0.32em] text-primary sm:mb-1">
               {{ t('home.terminal') }}
             </p>
             <h1 class="text-balance text-3xl font-black leading-[0.95] tracking-[-0.04em] sm:text-5xl xl:text-6xl">
@@ -48,13 +48,13 @@
           </div>
         </div>
 
-        <p class="mx-auto mt-5 hidden max-w-xl text-sm leading-relaxed text-muted-foreground lg:mx-0 lg:block lg:text-[15px]">
+        <p class="mx-auto mt-5 hidden max-w-xl text-sm leading-relaxed text-muted-foreground lg:mx-0 lg:block lg:text-[var(--fs-14)]">
           {{ t('home.brandTagline') }}
         </p>
 
         <dl class="mt-5 hidden max-w-xl grid-cols-3 gap-2 lg:grid">
           <div class="telemetry-card">
-            <dt class="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+            <dt class="flex items-center gap-1.5 text-3xs uppercase tracking-[0.16em] text-muted-foreground">
               <HardDrive class="h-3 w-3" />
               {{ t('home.localArchive') }}
             </dt>
@@ -63,7 +63,7 @@
             </dd>
           </div>
           <div class="telemetry-card">
-            <dt class="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+            <dt class="flex items-center gap-1.5 text-3xs uppercase tracking-[0.16em] text-muted-foreground">
               <Wifi class="h-3 w-3" />
               {{ t('home.networkNode') }}
             </dt>
@@ -72,7 +72,7 @@
             </dd>
           </div>
           <div class="telemetry-card">
-            <dt class="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+            <dt class="flex items-center gap-1.5 text-3xs uppercase tracking-[0.16em] text-muted-foreground">
               <ShieldCheck class="h-3 w-3" />
               {{ t('home.protocol') }}
             </dt>
@@ -82,7 +82,7 @@
           </div>
         </dl>
 
-        <div class="mt-4 flex flex-wrap items-center justify-center gap-2 text-[10px] text-muted-foreground sm:justify-start">
+        <div class="mt-4 flex flex-wrap items-center justify-center gap-2 text-3xs text-muted-foreground sm:justify-start">
           <span class="status-chip">
             <span
               class="h-1.5 w-1.5 rounded-full"
@@ -118,7 +118,7 @@
             <div class="login-card-inner relative z-10 p-4 sm:p-5">
             <div class="flex items-center justify-between gap-3">
               <div
-                class="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.24em] text-muted-foreground"
+                class="flex items-center gap-2 font-mono text-3xs uppercase tracking-[0.24em] text-muted-foreground"
               >
                 <span
                   class="h-1.5 w-1.5 rounded-full"
@@ -126,7 +126,7 @@
                 />
                 ACCESS TERMINAL
               </div>
-              <Badge variant="outline" class="gap-1.5 px-2 text-[10px]" :class="statusBadgeClass">
+              <Badge variant="outline" class="gap-1.5 px-2 text-3xs" :class="statusBadgeClass">
                 <span
                   class="h-1.5 w-1.5 rounded-full"
                   :class="netStore.isOnline ? 'bg-[var(--success)]' : netStore.isBusy ? 'animate-pulse bg-[var(--warn)]' : netStore.status === 'error' ? 'bg-destructive' : 'bg-muted-foreground/40'"
@@ -185,21 +185,21 @@
                       <HardDrive class="h-4 w-4" />
                     </span>
                     <div class="min-w-0 flex-1">
-                      <div class="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+                      <div class="font-mono text-3xs uppercase tracking-[0.18em] text-muted-foreground">
                         {{ t('home.localArchive') }}
                       </div>
                       <div class="mt-0.5 truncate text-sm font-medium">
                         {{ hasLocalSave ? t('home.archiveDetected') : t('home.archiveNew') }}
                       </div>
                     </div>
-                    <span class="rounded border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                    <span class="rounded border px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">
                       {{ hasLocalSave ? 'SAVE' : 'NEW' }}
                     </span>
                   </div>
 
                   <div
                     v-if="netStore.enabled"
-                    class="mt-3 flex items-start gap-2 rounded-lg border border-[var(--warn)]/30 bg-[var(--warn)]/10 px-3 py-2 text-[11px] leading-relaxed text-[var(--warn)]"
+                    class="mt-3 flex items-start gap-2 rounded-lg border border-[var(--warn)]/30 bg-[var(--warn)]/10 px-3 py-2 text-2xs leading-relaxed text-[var(--warn)]"
                   >
                     <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>{{ t('home.modeSingleLocked') }}</span>
@@ -238,10 +238,10 @@
                       <!-- 服务器 -->
                       <div class="space-y-1.5">
                         <div class="flex items-center justify-between gap-2">
-                          <Label for="home-server" class="text-[11px]">{{ t('online.server') }}</Label>
+                          <Label for="home-server" class="text-2xs">{{ t('online.server') }}</Label>
                           <button
                             type="button"
-                            class="rounded text-[10px] font-medium text-primary transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                            class="rounded text-3xs font-medium text-primary transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                             @click="netStore.serverUrl = defaultUrl"
                           >
                             {{ t('online.useCurrentAddress') }}
@@ -252,7 +252,7 @@
                           <Input
                             id="home-server"
                             v-model="netStore.serverUrl"
-                            class="h-9 pl-9 font-mono text-xs"
+                            class="pl-9 font-mono text-xs"
                             :aria-invalid="serverInvalid"
                             :aria-describedby="serverInvalid ? 'home-server-hint' : undefined"
                             placeholder="ws://localhost:25122/ws"
@@ -261,7 +261,7 @@
                             autocapitalize="off"
                           />
                         </div>
-                        <p v-if="serverInvalid" id="home-server-hint" class="text-[10px] text-destructive">
+                        <p v-if="serverInvalid" id="home-server-hint" class="text-3xs text-destructive">
                           {{ t('online.serverFormat') }}
                         </p>
                       </div>
@@ -269,13 +269,13 @@
                       <!-- 呼号 / 密码 -->
                       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div class="space-y-1.5">
-                          <Label for="home-name" class="text-[11px]">{{ t('online.name') }}</Label>
+                          <Label for="home-name" class="text-2xs">{{ t('online.name') }}</Label>
                           <div class="relative">
                             <UserRound class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                             <Input
                               id="home-name"
                               v-model="netStore.name"
-                              class="h-9 pl-9"
+                              class="pl-9"
                               :aria-invalid="nameInvalid"
                               maxlength="24"
                               autocomplete="username"
@@ -284,14 +284,14 @@
                           </div>
                         </div>
                         <div class="space-y-1.5">
-                          <Label for="home-password" class="text-[11px]">{{ t('online.password') }}</Label>
+                          <Label for="home-password" class="text-2xs">{{ t('online.password') }}</Label>
                           <div class="relative">
                             <KeyRound class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                             <Input
                               id="home-password"
                               v-model="netStore.password"
                               :type="showPassword ? 'text' : 'password'"
-                              class="h-9 pl-9 pr-9"
+                              class="pl-9 pr-9"
                               :aria-invalid="passwordInvalid"
                               aria-describedby="home-password-hint"
                               autocomplete="current-password"
@@ -314,7 +314,7 @@
                       <!-- 密码提示 -->
                       <p
                         id="home-password-hint"
-                        class="flex items-start gap-1.5 text-[10px] leading-relaxed"
+                        class="flex items-start gap-1.5 text-3xs leading-relaxed"
                         :class="passwordInvalid ? 'text-destructive' : 'text-muted-foreground'"
                       >
                         <ShieldCheck
@@ -337,7 +337,7 @@
 
                       <div
                         v-if="netStore.serverInfo"
-                        class="rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-[10px] leading-relaxed text-muted-foreground"
+                        class="rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-3xs leading-relaxed text-muted-foreground"
                       >
                         <div v-if="netStore.serverInfo.motd" class="mb-1.5 text-foreground">
                           “{{ netStore.serverInfo.motd }}”
@@ -361,7 +361,7 @@
                         v-if="errorText"
                         :key="errorText"
                         role="alert"
-                        class="error-banner flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] leading-relaxed text-destructive"
+                        class="error-banner flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-2xs leading-relaxed text-destructive"
                       >
                         <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span class="min-w-0 break-words">{{ errorText }}</span>
@@ -417,11 +417,11 @@
                       </div>
                       <div v-if="netStore.accountId" class="flex items-center justify-between gap-3">
                         <span class="text-muted-foreground">{{ t('online.account.accountId') }}</span>
-                        <span class="truncate font-mono text-[10px]">{{ netStore.accountId }}</span>
+                        <span class="truncate font-mono text-3xs">{{ netStore.accountId }}</span>
                       </div>
                       <div class="flex items-center justify-between gap-3">
                         <span class="text-muted-foreground">{{ t('online.server') }}</span>
-                        <span class="truncate font-mono text-[10px]">{{ netStore.serverUrl }}</span>
+                        <span class="truncate font-mono text-3xs">{{ netStore.serverUrl }}</span>
                       </div>
                       <div v-if="netStore.account" class="flex items-center justify-between gap-3">
                         <span class="text-muted-foreground">{{ t('online.account.devices') }}</span>
@@ -433,7 +433,7 @@
                       </div>
                     </div>
 
-                    <div v-if="netStore.deviceReplaced" class="mt-3 rounded-lg border border-[var(--warn)]/40 bg-[var(--warn)]/10 px-3 py-2 text-[11px] leading-relaxed text-[var(--warn)]">
+                    <div v-if="netStore.deviceReplaced" class="mt-3 rounded-lg border border-[var(--warn)]/40 bg-[var(--warn)]/10 px-3 py-2 text-2xs leading-relaxed text-[var(--warn)]">
                       设备上限已满，旧设备「{{ netStore.deviceReplaced.label }}」已被自动解绑。
                     </div>
 
@@ -441,7 +441,7 @@
                       v-if="errorText"
                       :key="errorText"
                       role="alert"
-                      class="error-banner mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11px] leading-relaxed text-destructive"
+                      class="error-banner mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-2xs leading-relaxed text-destructive"
                     >
                       <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       <span class="min-w-0 break-words">{{ errorText }}</span>
@@ -501,7 +501,7 @@
                 <Shield class="h-3.5 w-3.5 text-primary" />
                 {{ t('settings.privacyPolicy') }}
               </Button>
-              <span class="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+              <span class="font-mono text-3xs uppercase tracking-[0.2em] text-muted-foreground">
                 LOCAL-FIRST / NO TELEMETRY
               </span>
             </div>
@@ -1122,8 +1122,8 @@
   .console-panel-enter-active,
   .console-panel-leave-active {
     transition:
-      opacity 0.18s ease,
-      transform 0.18s ease;
+      opacity var(--dur) var(--ease),
+      transform var(--dur) var(--ease);
   }
 
   .console-panel-enter-from {
@@ -1186,7 +1186,7 @@
     }
   }
 
-  @media (max-width: 639px) {
+  @media (max-width: 640px) {
     .home-aurora {
       filter: blur(48px);
       opacity: 0.42;

@@ -28,9 +28,9 @@
     stroke-linejoin: round;
     opacity: var(--tech-edge-opacity, 0.68);
     transition:
-      stroke 0.2s ease,
-      opacity 0.2s ease,
-      stroke-width 0.2s ease;
+      stroke var(--dur) var(--ease),
+      opacity var(--dur) var(--ease),
+      stroke-width var(--dur) var(--ease);
   }
 
   .tech-edge--secondary {

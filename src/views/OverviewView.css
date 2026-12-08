@@ -1,4 +1,4 @@
-﻿  .overview-deck {
+  .overview-deck {
     --panel-border: color-mix(in srgb, var(--planet-accent) 24%, var(--line));
     --star-ink: #d3e3ff;
     position: relative;
@@ -83,27 +83,27 @@
       radial-gradient(760px 620px at 92% 92%, color-mix(in srgb, var(--planet-secondary) 16%, transparent), transparent 62%),
       linear-gradient(
         180deg,
-        color-mix(in srgb, #e8f1fc 72%, transparent),
-        color-mix(in srgb, #f3f7fc 46%, transparent) 48%,
-        color-mix(in srgb, #e7eef8 78%, transparent)
+        color-mix(in srgb, var(--ambient-cool) 72%, transparent),
+        color-mix(in srgb, var(--ambient-cool) 46%, transparent) 48%,
+        color-mix(in srgb, var(--ambient-cool) 78%, transparent)
       );
   }
 
   html[data-theme='light'] .overview-deck {
-    --star-ink: #3f5878;
+    --star-ink: color-mix(in srgb, var(--text-3) 78%, var(--info));
     --panel-border: color-mix(in srgb, var(--planet-accent) 26%, rgba(35, 63, 92, 0.3));
   }
 
   html[data-theme='light'] .deck-kicker,
   html[data-theme='light'] .deck-sub {
-    color: #566a82;
+    color: var(--text-3);
   }
 
   html[data-theme='light'] .deck-chip,
   html[data-theme='light'] .deck-fullscreen {
     border-color: rgba(35, 63, 92, 0.18);
     background: rgba(255, 255, 255, 0.68);
-    color: #3f536b;
+    color: var(--text-2);
   }
 
   .deck-nebula {
@@ -200,7 +200,7 @@
   }
 
   html[data-theme='light'] .deck-vignette {
-    background: radial-gradient(ellipse at 50% 46%, transparent 42%, rgba(207, 222, 240, 0.55) 100%);
+    background: radial-gradient(ellipse at 50% 46%, transparent 42%, color-mix(in srgb, var(--ambient-cool) 55%, transparent) 100%);
   }
 
   /* ===== 顶部 ===== */
@@ -257,7 +257,7 @@
     overflow: hidden;
     color: var(--text-1);
     font-size: clamp(23px, 2.4vw, 34px);
-    font-weight: 680;
+    font-weight: 650;
     letter-spacing: -0.02em;
     line-height: 1.08;
     text-overflow: ellipsis;
@@ -344,9 +344,9 @@
     -webkit-backdrop-filter: blur(14px) saturate(1.08);
     backdrop-filter: blur(14px) saturate(1.08);
     transition:
-      border-color 160ms ease,
-      background 160ms ease,
-      color 160ms ease;
+      border-color var(--dur) ease,
+      background var(--dur) ease,
+      color var(--dur) ease;
   }
 
   .deck-fullscreen:hover {
@@ -731,7 +731,7 @@
     gap: 1px;
     padding: 4px 12px 5px;
     border: 1px solid color-mix(in srgb, var(--planet-accent) 22%, var(--line));
-    border-radius: 10px;
+    border-radius: 12px;
     background: color-mix(in srgb, var(--surface-solid) 52%, transparent);
     box-shadow: 0 16px 38px -30px rgba(0, 0, 0, 0.8);
     text-align: center;
@@ -753,7 +753,7 @@
   .caption-name {
     color: var(--text-1);
     font-size: 17px;
-    font-weight: 680;
+    font-weight: 650;
     letter-spacing: 0.01em;
     line-height: 1.2;
   }
@@ -800,6 +800,7 @@
         color-mix(in srgb, var(--surface-solid) 72%, transparent),
         color-mix(in srgb, var(--surface-solid) 46%, transparent)
       );
+    /* 大负扩散是刻意的景深感（L3 专属），不走 --shadow-pop 的浮层语义。 */
     box-shadow:
       0 26px 64px -40px rgba(0, 0, 0, 0.85),
       inset 0 1px 0 color-mix(in srgb, var(--planet-accent) 16%, transparent);
@@ -807,7 +808,7 @@
     backdrop-filter: blur(18px) saturate(1.1);
     isolation: isolate;
     animation: pod-breathe 10s ease-in-out infinite alternate;
-    transition: border-color 200ms var(--ease), box-shadow 200ms var(--ease), transform 200ms var(--ease);
+    transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), transform var(--dur) var(--ease);
   }
 
   .pod--registry {
@@ -861,6 +862,7 @@
 
   .pod:hover {
     border-color: color-mix(in srgb, var(--planet-accent) 40%, var(--line));
+    /* 悬停时加深同一景深阴影，不使用浮层阴影。 */
     box-shadow:
       0 30px 70px -40px rgba(0, 0, 0, 0.9),
       inset 0 1px 0 color-mix(in srgb, var(--planet-accent) 24%, transparent),
@@ -972,7 +974,7 @@
     overflow: hidden;
     color: var(--text-1);
     font-size: clamp(19px, 1.65vw, 24px);
-    font-weight: 680;
+    font-weight: 650;
     letter-spacing: -0.01em;
     line-height: 1.16;
     text-overflow: ellipsis;
@@ -1058,7 +1060,7 @@
   }
 
   .pod-rows dd b {
-    font-weight: 680;
+    font-weight: 650;
   }
 
   .pod-rows--tight {
@@ -1182,7 +1184,7 @@
   .pod-big strong {
     color: var(--text-1);
     font-size: clamp(25px, 2.25vw, 32px);
-    font-weight: 680;
+    font-weight: 650;
     letter-spacing: -0.02em;
     line-height: 1;
   }
@@ -1228,7 +1230,7 @@
       var(--planet-accent)
     );
     box-shadow: 0 0 10px color-mix(in srgb, var(--planet-accent) 55%, transparent);
-    transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: width 400ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .pod-track--storage i {
@@ -1369,8 +1371,8 @@
     white-space: nowrap;
     cursor: pointer;
     transition:
-      background 160ms var(--ease),
-      border-color 160ms var(--ease),
+      background var(--dur) var(--ease),
+      border-color var(--dur) var(--ease),
       transform 120ms var(--ease);
   }
 
@@ -1452,7 +1454,7 @@
     border-radius: inherit;
     background: linear-gradient(90deg, var(--planet-accent), color-mix(in srgb, var(--planet-secondary) 82%, #fff));
     box-shadow: 0 0 10px color-mix(in srgb, var(--planet-accent) 55%, transparent);
-    transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: width 400ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .directive-foot {
@@ -1535,7 +1537,7 @@
   html[data-theme='light'] .directive-goal,
   html[data-theme='light'] .directive-foot,
   html[data-theme='light'] .telemetry-item span {
-    color: #52657d;
+    color: var(--text-3);
   }
 
   html[data-theme='light'] .pod-grid > div,
@@ -1718,27 +1720,7 @@
   }
 
   /* ===== 响应式 ===== */
-  @media (max-width: 1180px) {
-    .pod {
-      width: clamp(168px, 19vw, 218px);
-    }
-
-    .pod-flavor {
-      -webkit-line-clamp: 1;
-    }
-
-    .telemetry-item:nth-child(n + 5) {
-      display: none;
-    }
-  }
-
-  @media (max-width: 1180px) {
-    .telemetry-item:nth-child(n + 4) {
-      display: none;
-    }
-  }
-
-  @media (max-width: 980px) {
+  @media (max-width: 1024px) {
     .overview-deck {
       padding: 12px 16px;
     }
@@ -1762,7 +1744,7 @@
     }
   }
 
-  @media (max-width: 820px) {
+  @media (max-width: 768px) {
     .deck-kicker {
       display: none;
     }
@@ -1855,7 +1837,8 @@
       width: clamp(126px, 22vw, 152px);
       gap: 6px;
       padding: 9px 10px;
-      border-radius: 11px;
+      /* L3 掌宽容差：半径随 pod 尺寸收紧，仍落在浮层 12px 档。 */
+      border-radius: 12px;
     }
 
     .pod-kicker {
@@ -1924,7 +1907,7 @@
     }
   }
 
-  @media (max-width: 480px) {
+  @media (max-width: 640px) {
     .deck-copy h1 {
       font-size: 18px;
     }

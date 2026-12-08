@@ -25,7 +25,7 @@
   const def = computed(() => MATERIALS[props.id])
   const name = computed(() => (props.hideName ? '' : def.value.name))
 
-  const sizeClass = computed(() => (props.size === 'xs' ? 'text-[11px]' : props.size === 'md' ? 'text-sm' : 'text-xs'))
+  const sizeClass = computed(() => (props.size === 'xs' ? 'text-2xs' : props.size === 'md' ? 'text-sm' : 'text-xs'))
 
   function format(n: number): string {
     if (Math.abs(n) >= 10000) return `${(n / 10000).toFixed(1)}万`

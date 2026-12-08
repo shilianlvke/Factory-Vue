@@ -30,20 +30,20 @@
         />
         <div class="min-w-0 flex-1">
           <div class="truncate font-semibold">{{ hover.title }}</div>
-          <div v-if="hover.subtitle" class="truncate text-[10px] text-muted-foreground">{{ hover.subtitle }}</div>
+          <div v-if="hover.subtitle" class="truncate text-2xs text-muted-foreground">{{ hover.subtitle }}</div>
         </div>
       </div>
       <div v-if="hover.tags?.length" class="mt-1.5 flex flex-wrap gap-1">
         <span
           v-for="tag in hover.tags"
           :key="tag"
-          class="rounded-full border px-1.5 py-0.5 text-[9px]"
+          class="rounded-full border px-1.5 py-0.5 text-3xs"
           :style="{ borderColor: hover.accent, color: hover.accent }"
         >
           {{ tag }}
         </span>
       </div>
-      <div v-for="line in hover.lines" :key="line" class="mt-0.5 text-[10px] text-muted-foreground">{{ line }}</div>
+      <div v-for="line in hover.lines" :key="line" class="mt-0.5 text-2xs text-muted-foreground">{{ line }}</div>
     </div>
   </div>
 </template>
@@ -275,8 +275,8 @@
     label: '#e2e8f0',
     labelMuted: '#a9b7c9',
     current: '#fbbf24',
-    selected: '#67e8f9',
-    own: '#60a5fa',
+    selected: 'var(--info)',
+    own: 'var(--accent)',
     npc: '#f59e0b',
     hostile: '#fb7185',
     friendly: '#34d399',
@@ -322,8 +322,8 @@
     label: '#0f2744',
     labelMuted: '#3f5570',
     current: '#b45309',
-    selected: '#0e7490',
-    own: '#1d4ed8',
+    selected: 'var(--info)',
+    own: 'var(--accent)',
     npc: '#b45309',
     hostile: '#be123c',
     friendly: '#047857',
@@ -346,9 +346,18 @@
     labelShadow: 'rgba(255,255,255,0.75)'
   }
 
+  /** 品牌/语义识别色直接读令牌，强调色或主题切换后重算。 */
+  const tokenColor = (name: string, fallback: string): string => {
+    if (typeof window === 'undefined') return fallback
+    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+    return value || fallback
+  }
+
   const COLORS: MapPalette = { ...DARK_COLORS }
   const applyThemeColors = (): void => {
     Object.assign(COLORS, isDark.value ? DARK_COLORS : LIGHT_COLORS)
+    COLORS.own = tokenColor('--accent', DARK_COLORS.own)
+    COLORS.selected = tokenColor('--info', DARK_COLORS.selected)
   }
   applyThemeColors()
 
@@ -1289,6 +1298,15 @@
     applyThemeColors()
     requestDraw()
   })
+
+  // 强调色是独立设置轴，切换后己方节点色必须跟着图例一起更新。
+  watch(
+    () => prefsStore.saved.accent,
+    () => {
+      applyThemeColors()
+      requestDraw()
+    }
+  )
 
   watch(
     () => props.view,

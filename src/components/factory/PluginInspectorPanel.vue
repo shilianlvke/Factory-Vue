@@ -2,12 +2,12 @@
   <div v-if="panels.length" class="mt-4 space-y-3">
     <div class="flex items-center justify-between">
       <div class="text-sm font-medium">插件面板</div>
-      <Badge variant="outline" class="text-[10px] font-normal">声明式 / 沙箱</Badge>
+      <Badge variant="outline" class="text-3xs font-normal">声明式 / 沙箱</Badge>
     </div>
     <section v-for="panel in panels" :key="panel.id" class="rounded-lg border bg-muted/20 p-3">
       <div class="mb-2">
-        <div class="text-[12px] font-medium">{{ panel.title }}</div>
-        <div v-if="panel.description" class="mt-0.5 text-[10px] text-muted-foreground">{{ panel.description }}</div>
+        <div class="text-xs font-medium">{{ panel.title }}</div>
+        <div v-if="panel.description" class="mt-0.5 text-3xs text-muted-foreground">{{ panel.description }}</div>
       </div>
       <iframe
         v-if="panel.iframe"
@@ -20,21 +20,21 @@
       />
       <div v-else-if="panel.elements" class="space-y-2">
         <template v-for="(element, index) in panel.elements" :key="`${panel.id}-${index}`">
-          <p v-if="element.type === 'text'" class="text-[11px]" :class="textTone(element.tone)">{{ element.text }}</p>
+          <p v-if="element.type === 'text'" class="text-2xs" :class="textTone(element.tone)">{{ element.text }}</p>
           <div v-else-if="element.type === 'divider'" class="border-t" />
-          <div v-else-if="element.type === 'status'" class="flex items-center justify-between gap-2 text-[11px]">
+          <div v-else-if="element.type === 'status'" class="flex items-center justify-between gap-2 text-2xs">
             <span class="text-muted-foreground">{{ element.label }}</span>
-            <Badge variant="outline" class="text-[10px]" :class="toneClass(element.tone)">{{ display(panel.id, element.value) }}</Badge>
+            <Badge variant="outline" class="text-3xs" :class="toneClass(element.tone)">{{ display(panel.id, element.value) }}</Badge>
           </div>
           <div v-else-if="element.type === 'progress'" class="space-y-1">
-            <div class="flex items-center justify-between text-[11px]">
+            <div class="flex items-center justify-between text-2xs">
               <span class="text-muted-foreground">{{ element.label }}</span>
               <span class="font-medium tabular-nums">{{ progressLabel(panel.id, element) }}</span>
             </div>
             <Progress :model-value="progressPercent(panel.id, element)" class="h-1.5" />
           </div>
           <div v-else-if="element.type === 'kv'" class="grid gap-1.5 sm:grid-cols-2">
-            <div v-for="item in element.items" :key="`${panel.id}-${item.label}`" class="flex items-center justify-between gap-2 rounded-md border bg-background/40 px-2 py-1 text-[10px]">
+            <div v-for="item in element.items" :key="`${panel.id}-${item.label}`" class="flex items-center justify-between gap-2 rounded-md border bg-background/40 px-2 py-1 text-3xs">
               <span class="text-muted-foreground">{{ item.label }}</span>
               <span class="font-medium tabular-nums" :class="toneClass(item.tone)">{{ display(panel.id, item.value) }}</span>
             </div>
@@ -43,14 +43,14 @@
             v-else-if="element.type === 'button'"
             :variant="element.variant === 'danger' ? 'destructive' : element.variant === 'outline' ? 'outline' : 'default'"
             size="sm"
-            class="h-7 px-2 text-[10px]"
+            class="h-7 px-2 text-3xs"
             @click="runCommand(panel.id, element.command, element.args)"
           >
             {{ element.label }}
           </Button>
         </template>
       </div>
-      <p v-else class="text-[10px] text-muted-foreground">该面板没有可渲染内容。</p>
+      <p v-else class="text-3xs text-muted-foreground">该面板没有可渲染内容。</p>
     </section>
   </div>
 </template>

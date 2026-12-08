@@ -3,12 +3,12 @@
     <CardHeader v-if="!bare" class="pb-2">
       <CardTitle class="flex flex-wrap items-center justify-between gap-2 text-sm">
         <span class="flex items-center gap-1.5"><Trophy class="h-4 w-4 text-primary" />工厂排行榜</span>
-        <span class="text-[11px] font-normal text-muted-foreground">第 {{ store.cycle.cycle }} 周目 · 每小时刷新</span>
+        <span class="text-2xs font-normal text-muted-foreground">第 {{ store.cycle.cycle }} 周目 · 每小时刷新</span>
       </CardTitle>
       <CardDescription class="text-xs">产能按最近 60 秒平均秒产 × 基础价折算；联机模式并入其他玩家。</CardDescription>
     </CardHeader>
     <CardContent class="space-y-3" :class="bare ? 'p-0' : ''">
-      <div v-if="bare" class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+      <div v-if="bare" class="flex items-center justify-between gap-2 text-2xs text-muted-foreground">
         <span>第 {{ store.cycle.cycle }} 周目 · 每小时刷新</span>
         <span>产能按最近 60 秒平均秒产折算</span>
       </div>
@@ -34,14 +34,14 @@
           <span class="w-6 shrink-0 text-center tabular-nums text-muted-foreground">{{ index + 1 }}</span>
           <span class="min-w-0 flex-1 truncate font-medium">{{ entry.name }}</span>
           <span class="tabular-nums">{{ formatValue(entry.value) }}</span>
-          <Badge v-if="entry.isSelf" variant="secondary" class="text-[10px]">我</Badge>
+          <Badge v-if="entry.isSelf" variant="secondary" class="text-3xs">我</Badge>
         </div>
         <div v-if="visible.length === 0" class="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
           暂无排行数据
         </div>
       </div>
 
-      <div v-if="selfRank > visible.length" class="text-[11px] text-muted-foreground">
+      <div v-if="selfRank > visible.length" class="text-2xs text-muted-foreground">
         我的排名：第 {{ selfRank }} 名 · {{ formatValue(selfEntry.value) }}
       </div>
     </CardContent>

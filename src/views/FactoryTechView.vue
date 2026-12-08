@@ -79,8 +79,8 @@
             <FlaskConical class="h-4 w-4" />
           </span>
           <div class="min-w-0">
-            <h1 class="text-[13px] font-semibold leading-tight tracking-wide text-[var(--tech-text-strong)]">科技研发</h1>
-            <p class="mt-0.5 text-[10px] leading-none text-[var(--tech-text-muted)]">
+            <h1 class="text-[var(--fs-13)] font-semibold leading-tight tracking-wide text-[var(--tech-text-strong)]">科技研发</h1>
+            <p class="mt-0.5 text-3xs leading-none text-[var(--tech-text-muted)]">
               完成 <span class="font-medium text-[var(--tech-text)]">{{ doneCount }}</span> / {{ TECHS.length }}
               <span class="mx-1 text-[var(--tech-text-faint)] opacity-40">·</span>
               实验槽 {{ boundSlots }} / {{ totalLabSlots }}
@@ -91,7 +91,7 @@
         <button
           v-if="totalLabSlots === 0"
           type="button"
-          class="mt-2 inline-flex items-center gap-1 rounded-full border border-[var(--tech-warning-border)] bg-[var(--tech-warning-bg)] px-2 py-0.5 text-[10px] text-[var(--tech-warning-text)] transition-colors hover:bg-[var(--tech-warning-hover)]"
+          class="mt-2 inline-flex items-center gap-1 rounded-full border border-[var(--tech-warning-border)] bg-[var(--tech-warning-bg)] px-2 py-0.5 text-3xs text-[var(--tech-warning-text)] transition-colors hover:bg-[var(--tech-warning-hover)]"
           @click="goFactory"
         >
           <FlaskConical class="h-3 w-3" />
@@ -99,12 +99,12 @@
           <ArrowUpRight class="h-2.5 w-2.5" />
         </button>
 
-        <p class="mt-1.5 text-[10px] text-[var(--tech-text-muted)] md:hidden">双指缩放 · 拖动浏览 · 点击节点查看详情</p>
+        <p class="mt-1.5 text-3xs text-[var(--tech-text-muted)] md:hidden">双指缩放 · 拖动浏览 · 点击节点查看详情</p>
       </div>
 
       <div class="pointer-events-auto absolute right-3 top-3 flex max-w-[46%] flex-col items-end gap-1.5 sm:right-4 sm:top-4">
         <div v-if="activeResearch.length" class="flex flex-wrap items-center justify-end gap-1">
-          <span class="mr-0.5 hidden items-center gap-1 text-[10px] text-[var(--tech-text-muted)] sm:flex">
+          <span class="mr-0.5 hidden items-center gap-1 text-3xs text-[var(--tech-text-muted)] sm:flex">
             <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
             研究中
           </span>
@@ -112,7 +112,7 @@
             v-for="row in visibleResearch"
             :key="row.techId"
             type="button"
-            class="flex items-center gap-1 rounded-full border border-primary/20 bg-primary/[0.07] px-2 py-0.5 text-[10px] text-[var(--tech-text)] transition-colors hover:border-primary/40 hover:bg-primary/[0.12]"
+            class="flex items-center gap-1 rounded-full border border-primary/20 bg-primary/[0.07] px-2 py-0.5 text-3xs text-[var(--tech-text)] transition-colors hover:border-primary/40 hover:bg-primary/[0.12]"
             @click="focusTech(row.techId)"
           >
             <span class="hidden max-w-[82px] truncate sm:inline">{{ row.name }}</span>
@@ -121,36 +121,36 @@
           <button
             v-if="activeResearch.length > visibleResearch.length"
             type="button"
-            class="rounded-full border border-[var(--tech-border)] px-1.5 py-0.5 text-[10px] text-[var(--tech-text-muted)] transition-colors hover:text-[var(--tech-text)]"
+            class="rounded-full border border-[var(--tech-border)] px-1.5 py-0.5 text-3xs text-[var(--tech-text-muted)] transition-colors hover:text-[var(--tech-text)]"
             :title="activeResearch.slice(visibleResearch.length).map(row => row.name).join('、')"
             @click="focusNextResearch"
           >
             +{{ activeResearch.length - visibleResearch.length }}
           </button>
         </div>
-        <div v-else class="text-[10px] text-[var(--tech-text-faint)]">暂无进行中的研究</div>
+        <div v-else class="text-3xs text-[var(--tech-text-faint)]">暂无进行中的研究</div>
       </div>
 
       <div class="pointer-events-auto absolute bottom-3 left-3 hidden max-w-[350px] flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[var(--tech-hud-border)] bg-[var(--tech-hud-bg)] px-2.5 py-1.5 backdrop-blur-md md:flex sm:bottom-4 sm:left-4">
-        <span v-for="branch in branches" :key="branch.id" class="flex items-center gap-1 text-[10px] text-[var(--tech-text-muted)]">
+        <span v-for="branch in branches" :key="branch.id" class="flex items-center gap-1 text-3xs text-[var(--tech-text-muted)]">
           <span class="h-1.5 w-1.5 rounded-full" :style="{ background: branch.color }" />
           {{ branch.label }}
           <span class="tabular-nums text-[var(--tech-text-faint)]">{{ branch.count }}</span>
         </span>
-        <span class="flex items-center gap-1 text-[10px] text-[var(--tech-text-muted)]">
+        <span class="flex items-center gap-1 text-3xs text-[var(--tech-text-muted)]">
           <GitBranch class="h-3 w-3" />
           实线主线 · 选中查看支线
         </span>
       </div>
 
-      <div class="pointer-events-auto absolute bottom-3 left-1/2 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-lg border border-[var(--tech-hud-border)] bg-[var(--tech-hud-bg)] px-2.5 py-1.5 text-[10px] backdrop-blur-md sm:bottom-4">
+      <div class="pointer-events-auto absolute bottom-3 left-1/2 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-lg border border-[var(--tech-hud-border)] bg-[var(--tech-hud-bg)] px-2.5 py-1.5 text-3xs backdrop-blur-md sm:bottom-4">
         <span class="flex items-center gap-1.5">
           <Search class="h-3 w-3 shrink-0 text-[var(--tech-text-faint)]" />
           <input
             v-model="search"
             aria-label="搜索科技或解锁内容"
             placeholder="搜索科技"
-            class="h-6 w-24 border-b border-[var(--tech-border)] bg-transparent text-[11px] text-[var(--tech-text)] placeholder:text-[var(--tech-text-faint)] focus:border-primary/55 focus:outline-none sm:w-36"
+            class="h-6 w-24 border-b border-[var(--tech-border)] bg-transparent text-2xs text-[var(--tech-text)] placeholder:text-[var(--tech-text-faint)] focus:border-primary/55 focus:outline-none sm:w-36"
           />
         </span>
         <span class="hidden h-3 w-px bg-[var(--tech-border)] sm:block" />
@@ -183,7 +183,7 @@
         >
           <Minus class="h-3.5 w-3.5" />
         </button>
-        <button type="button" class="min-w-8 rounded px-0.5 text-[10px] tabular-nums transition-colors hover:text-[var(--tech-text)]" title="复位到 100%" @click="resetZoom">
+        <button type="button" class="min-w-8 rounded px-0.5 text-3xs tabular-nums transition-colors hover:text-[var(--tech-text)]" title="复位到 100%" @click="resetZoom">
           {{ zoomPercent }}%
         </button>
         <button type="button" class="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-[var(--tech-hover-bg)] hover:text-[var(--tech-text)]" title="放大" @click="zoomStep(1)">
@@ -198,7 +198,7 @@
 
     <div
       v-if="matchedNodeCount === 0"
-      class="pointer-events-none absolute left-1/2 top-16 z-20 -translate-x-1/2 rounded-full border border-[var(--tech-border)] bg-[var(--tech-tooltip-bg)] px-3 py-1 text-[11px] text-[var(--tech-text-muted)] backdrop-blur"
+      class="pointer-events-none absolute left-1/2 top-16 z-20 -translate-x-1/2 rounded-full border border-[var(--tech-border)] bg-[var(--tech-tooltip-bg)] px-3 py-1 text-2xs text-[var(--tech-text-muted)] backdrop-blur"
     >
       没有匹配的科技，节点已淡化显示
     </div>

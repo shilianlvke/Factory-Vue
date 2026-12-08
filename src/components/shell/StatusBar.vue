@@ -1,23 +1,23 @@
-﻿<template>
+<template>
   <footer class="app-statusbar" :inert="ui.rightOpen && ui.mqState.right">
     <span class="app-sb-item" title="游戏引擎状态">
       <span class="app-sb-dot" :class="{ off: gameStore.isPaused }" />
       {{ gameStore.isPaused ? '已暂停' : netStore.isOnline ? '联机运行中' : '基座运行中' }}
     </span>
-    <span class="app-sb-item app-hide-680">
+    <span class="app-sb-item app-hide-mobile">
       <StatusIcon name="clock" /> 第 {{ gameDay }} 天 {{ gameClock }} · {{ isNight ? '夜' : '昼' }}
     </span>
     <span class="app-sb-item app-hide-1100">速度 x{{ gameStore.gameSpeed }}</span>
     <span class="app-sb-spacer" />
-    <span class="app-sb-item app-hide-1360 rounded hover:bg-accent/60" title="实际供电 / 装机容量"><StatusIcon class="!text-amber-500" name="power" /> {{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</span>
-    <span class="app-sb-item app-hide-1360 rounded hover:bg-accent/60" title="仓储容量"><StatusIcon class="!text-cyan-500" name="box" /> {{ formatNumber(storage) }}</span>
-    <span class="app-sb-item app-hide-1100 rounded hover:bg-accent/60" title="建筑数量"><StatusIcon class="!text-blue-500" name="factory" /> {{ buildingCount }}</span>
-    <span class="app-sb-item app-hide-1100 rounded hover:bg-accent/60" title="科技进度"><StatusIcon class="!text-purple-500" name="flask" /> {{ techCount }} / {{ techTotal }}</span>
-    <span class="app-sb-item app-hide-680 rounded hover:bg-accent/60" title="联机状态">
-      <StatusIcon :class="netStore.isOnline ? '!text-emerald-500' : ''" :name="netStore.isOnline ? 'wifi' : 'wifi-off'" />
+    <span class="app-sb-item app-sb-metric app-hide-1360" title="实际供电 / 装机容量"><StatusIcon class="text-[var(--warn)]" name="power" /> {{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</span>
+    <span class="app-sb-item app-sb-metric app-hide-1360" title="仓储容量"><StatusIcon class="text-[var(--info)]" name="box" /> {{ formatNumber(storage) }}</span>
+    <span class="app-sb-item app-sb-metric app-hide-1100" title="建筑数量"><StatusIcon class="text-[var(--text-2)]" name="factory" /> {{ buildingCount }}</span>
+    <span class="app-sb-item app-sb-metric app-hide-1100" title="科技进度"><StatusIcon class="text-[var(--accent-ink)]" name="flask" /> {{ techCount }} / {{ techTotal }}</span>
+    <span class="app-sb-item app-sb-metric app-hide-mobile" title="联机状态">
+      <StatusIcon :class="netStore.isOnline ? 'text-[var(--success)]' : 'text-[var(--danger)]'" :name="netStore.isOnline ? 'wifi' : 'wifi-off'" />
       {{ netLabel }}
     </span>
-    <span class="app-sb-item app-hide-1360 rounded hover:bg-accent/60" title="存档模式"><StatusIcon class="!text-teal-500" name="drive" /> {{ saveLabel }}</span>
+    <span class="app-sb-item app-sb-metric app-hide-1360" title="存档模式"><StatusIcon class="text-[var(--text-2)]" name="drive" /> {{ saveLabel }}</span>
     <button
       type="button"
       class="app-sb-btn"
@@ -26,12 +26,12 @@
       title="活动日志"
       @click="ui.toggleBottom()"
     >
-      <StatusIcon class="!text-indigo-500" name="terminal" />
+      <StatusIcon class="text-[var(--text-2)]" name="terminal" />
       活动
       <span class="app-cnt">{{ logStore.logs.length }}</span>
     </button>
     <ToolDock />
-    <span class="app-sb-item version app-hide-680">v{{ version }}</span>
+    <span class="app-sb-item version app-hide-mobile">v{{ version }}</span>
   </footer>
 </template>
 

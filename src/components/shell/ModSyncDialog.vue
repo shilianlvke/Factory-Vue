@@ -11,7 +11,7 @@
         <div class="flex items-start justify-between gap-3">
           <div>
             <h2 id="mod-sync-title" class="text-base font-semibold">服务器模组同步</h2>
-            <p class="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            <p class="mt-1 text-2xs leading-relaxed text-muted-foreground">
               服务器内容或插件与本地不一致。同步只会在你确认后下载，并校验每个包的 SHA-256。
             </p>
           </div>

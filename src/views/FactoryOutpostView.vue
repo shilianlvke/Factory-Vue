@@ -6,7 +6,7 @@
       :icon="Globe2"
     >
       <template #badges>
-        <Badge variant="outline" class="text-[10px]">前哨 {{ store.outposts.length }} / {{ MAX_OUTPOSTS }}</Badge>
+        <Badge variant="outline" class="text-3xs">前哨 {{ store.outposts.length }} / {{ MAX_OUTPOSTS }}</Badge>
       </template>
     </FactoryPageHeader>
 
@@ -17,17 +17,17 @@
       </CardHeader>
       <CardContent>
         <div class="grid gap-2 md:grid-cols-[1fr_12rem_auto]">
-          <Input v-model="newName" class="h-9" placeholder="前哨名称" />
+          <Input v-model="newName" placeholder="前哨名称" />
           <Select v-model="newOre">
-            <SelectTrigger class="h-9 w-full"><SelectValue /></SelectTrigger>
+            <SelectTrigger class="w-full"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem v-for="ore in OUTPOST_ORES" :key="ore" :value="ore">{{ MATERIALS[ore].name }}</SelectItem>
             </SelectContent>
           </Select>
-          <Button class="h-9 gap-1" :disabled="!canColonize" @click="onColonize"><Plus class="h-4 w-4" />建立前哨</Button>
+          <Button class="gap-1" :disabled="!canColonize" @click="onColonize"><Plus class="h-4 w-4" />建立前哨</Button>
         </div>
-        <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-          <Badge :variant="colonyShips > 0 ? 'secondary' : 'destructive'" class="text-[10px]">殖民船 ×{{ colonyShips }}</Badge>
+        <div class="mt-2 flex flex-wrap items-center gap-2 text-2xs text-muted-foreground">
+          <Badge :variant="colonyShips > 0 ? 'secondary' : 'destructive'" class="text-3xs">殖民船 ×{{ colonyShips }}</Badge>
           <span>前哨上限 {{ store.outposts.length }} / {{ MAX_OUTPOSTS }}</span>
           <span v-if="colonyShips <= 0" class="text-destructive">需要先在下方建造一艘殖民船</span>
         </div>
@@ -36,7 +36,7 @@
 
     <div>
       <h3 class="text-sm font-semibold">采矿前哨</h3>
-      <p class="text-[11px] text-muted-foreground">升级矿井、仓库和太阳能，让矿区稳定供电并高效运回。</p>
+      <p class="text-2xs text-muted-foreground">升级矿井、仓库和太阳能，让矿区稳定供电并高效运回。</p>
     </div>
 
     <div v-if="!store.outposts.length" class="rounded-lg border border-dashed p-8 text-center text-xs text-muted-foreground">
@@ -49,67 +49,67 @@
           <CardTitle class="flex items-center justify-between gap-2 text-sm">
             <span class="flex min-w-0 items-center gap-1.5"><FactoryIcon :id="op.ore" size="md" class="text-foreground" /><span class="truncate">{{ op.name }}</span></span>
             <div class="flex shrink-0 items-center gap-1">
-              <Badge variant="outline" class="text-[10px]">{{ MATERIALS[op.ore].name }}</Badge>
+              <Badge variant="outline" class="text-3xs">{{ MATERIALS[op.ore].name }}</Badge>
               <Button variant="ghost" size="icon" class="h-6 w-6 text-muted-foreground hover:text-destructive" title="拆除前哨" @click="deleteTarget = op">
                 <Trash2 class="h-3.5 w-3.5" />
               </Button>
             </div>
           </CardTitle>
-          <CardDescription class="flex items-center justify-between gap-2 text-[11px]">
+          <CardDescription class="flex items-center justify-between gap-2 text-2xs">
             <span>矿脉 {{ formatNumber(op.reserve) }} / {{ formatNumber(op.reserveMax) }}</span>
             <span class="tabular-nums">{{ reservePercent(op).toFixed(0) }}%</span>
           </CardDescription>
           <Progress :model-value="reservePercent(op)" class="mt-1 h-1.5" />
         </CardHeader>
         <CardContent class="space-y-3">
-          <div class="grid grid-cols-3 gap-1.5 text-center text-[10px]">
+          <div class="grid grid-cols-3 gap-1.5 text-center text-3xs">
             <div class="rounded-md border bg-muted/20 p-1.5"><div class="text-muted-foreground">产出</div><div class="font-semibold tabular-nums">{{ outpostYieldRate(op).toFixed(1) }}/s</div></div>
             <div class="rounded-md border bg-muted/20 p-1.5"><div class="text-muted-foreground">待运</div><div class="font-semibold tabular-nums">{{ formatNumber(op.stock) }}</div></div>
             <div class="rounded-md border bg-muted/20 p-1.5"><div class="text-muted-foreground">运回</div><div class="font-semibold tabular-nums">{{ (transportRatePerMinute(op) / 60).toFixed(1) }}/s</div></div>
           </div>
 
           <div class="rounded-md border p-2">
-            <div class="mb-1 flex items-center justify-between text-[10px]">
+            <div class="mb-1 flex items-center justify-between text-3xs">
               <span class="flex items-center gap-1 font-medium"><Zap class="h-3 w-3 text-[var(--warn)]" />前哨供电</span>
               <span :class="outpostPowerRatio(op) < 1 ? 'text-[var(--warn)]' : 'text-muted-foreground'">
                 {{ Math.round(outpostPowerRatio(op) * 100) }}% · {{ formatNumber(outpostPower(op)) }}/{{ formatNumber(outpostPowerDemand(op)) }} kW
               </span>
             </div>
             <Progress :model-value="outpostPowerRatio(op) * 100" class="h-1.5" />
-            <div class="mt-1 text-[10px] text-muted-foreground">矿井 {{ op.mineSlots }} 槽 · 仓库 Lv{{ op.warehouseLevel }} · 太阳能 Lv{{ op.solarLevel }}</div>
+            <div class="mt-1 text-3xs text-muted-foreground">矿井 {{ op.mineSlots }} 槽 · 仓库 Lv{{ op.warehouseLevel }} · 太阳能 Lv{{ op.solarLevel }}</div>
           </div>
 
           <div class="space-y-1.5">
             <div class="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5">
-              <div class="min-w-0"><div class="text-[11px] font-medium">矿井 +1</div><div class="text-[10px] text-muted-foreground">增加 1 个采矿槽 · 需要 100kW</div></div>
+              <div class="min-w-0"><div class="text-2xs font-medium">矿井 +1</div><div class="text-3xs text-muted-foreground">增加 1 个采矿槽 · 需要 100kW</div></div>
               <div class="flex shrink-0 items-center gap-1.5">
                 <MaterialToken id="ironPlate" :amount="20" size="xs" /><MaterialToken id="stone" :amount="10" size="xs" />
-                <Button size="sm" class="h-7 px-2 text-[10px]" :disabled="!canAfford({ ironPlate: 20, stone: 10 })" @click="upgradeMine(op)">升级</Button>
+                <Button size="sm" class="h-7 px-2 text-3xs" :disabled="!canAfford({ ironPlate: 20, stone: 10 })" @click="upgradeMine(op)">升级</Button>
               </div>
             </div>
             <div class="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5">
-              <div class="min-w-0"><div class="text-[11px] font-medium">仓库 +1</div><div class="text-[10px] text-muted-foreground">容量 +5,000 · 当前 {{ formatNumber(outpostStockCap(op)) }}</div></div>
+              <div class="min-w-0"><div class="text-2xs font-medium">仓库 +1</div><div class="text-3xs text-muted-foreground">容量 +5,000 · 当前 {{ formatNumber(outpostStockCap(op)) }}</div></div>
               <div class="flex shrink-0 items-center gap-1.5">
                 <MaterialToken id="ironPlate" :amount="50" size="xs" /><MaterialToken id="stoneBrick" :amount="20" size="xs" />
-                <Button size="sm" class="h-7 px-2 text-[10px]" :disabled="!canAfford({ ironPlate: 50, stoneBrick: 20 })" @click="upgradeWarehouse(op)">升级</Button>
+                <Button size="sm" class="h-7 px-2 text-3xs" :disabled="!canAfford({ ironPlate: 50, stoneBrick: 20 })" @click="upgradeWarehouse(op)">升级</Button>
               </div>
             </div>
             <div class="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5">
-              <div class="min-w-0"><div class="text-[11px] font-medium">太阳能 +1</div><div class="text-[10px] text-muted-foreground">前哨供电 +200kW</div></div>
+              <div class="min-w-0"><div class="text-2xs font-medium">太阳能 +1</div><div class="text-3xs text-muted-foreground">前哨供电 +200kW</div></div>
               <div class="flex shrink-0 items-center gap-1.5">
                 <MaterialToken id="solarPanel" :amount="10" size="xs" />
-                <Button size="sm" class="h-7 px-2 text-[10px]" :disabled="!canAfford({ solarPanel: 10 })" @click="upgradeSolar(op)">升级</Button>
+                <Button size="sm" class="h-7 px-2 text-3xs" :disabled="!canAfford({ solarPanel: 10 })" @click="upgradeSolar(op)">升级</Button>
               </div>
             </div>
           </div>
 
           <div class="rounded-md border p-2">
-            <div class="mb-1 flex items-center justify-between text-[10px]"><span class="font-medium">运输运力分配</span><span class="text-muted-foreground">可用 {{ formatNumber(availableCargo(op)) }}</span></div>
+            <div class="mb-1 flex items-center justify-between text-3xs"><span class="font-medium">运输运力分配</span><span class="text-muted-foreground">可用 {{ formatNumber(availableCargo(op)) }}</span></div>
             <div class="flex items-center gap-1.5">
               <Input :model-value="String(op.cargo)" type="number" min="0" :max="availableCargo(op) + op.cargo" class="h-8 text-xs" @change="onCargoInput(op.id, $event)" />
-              <Button variant="outline" size="sm" class="h-8 shrink-0 text-[10px]" @click="maxCargo(op)">最大</Button>
+              <Button variant="outline" size="sm" class="h-8 shrink-0 text-3xs" @click="maxCargo(op)">最大</Button>
             </div>
-            <div class="mt-1 text-[10px] text-muted-foreground">单程 {{ formatNumber(op.distance) }} · 运回 {{ transportRatePerMinute(op).toFixed(1) }}/分</div>
+            <div class="mt-1 text-3xs text-muted-foreground">单程 {{ formatNumber(op.distance) }} · 运回 {{ transportRatePerMinute(op).toFixed(1) }}/分</div>
           </div>
         </CardContent>
       </Card>
@@ -118,17 +118,17 @@
     <div class="flex flex-wrap items-end justify-between gap-2 pt-1">
       <div>
         <h3 class="text-sm font-semibold">舰船船坞</h3>
-        <p class="text-[11px] text-muted-foreground">所有舰船都有实际用途：战斗、运输、殖民或特种支援。</p>
+        <p class="text-2xs text-muted-foreground">所有舰船都有实际用途：战斗、运输、殖民或特种支援。</p>
       </div>
       <div class="flex flex-wrap gap-1">
-        <Button v-for="filter in shipFilters" :key="filter.id" size="sm" :variant="shipFilter === filter.id ? 'secondary' : 'ghost'" class="h-7 gap-1 px-2 text-[10px]" @click="shipFilter = filter.id">
+        <Button v-for="filter in shipFilters" :key="filter.id" size="sm" :variant="shipFilter === filter.id ? 'secondary' : 'ghost'" class="h-7 gap-1 px-2 text-3xs" @click="shipFilter = filter.id">
           <component :is="filter.icon" class="h-3 w-3" />{{ filter.label }}
         </Button>
       </div>
     </div>
 
     <div class="rounded-lg border bg-muted/20 p-3">
-      <div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+      <div class="flex flex-wrap gap-x-4 gap-y-1 text-2xs">
         <span class="flex items-center gap-1"><Package class="h-3.5 w-3.5 text-primary" />运力 {{ formatNumber(totalCargo) }}</span>
         <span class="flex items-center gap-1"><Sun class="h-3.5 w-3.5 text-[var(--warn)]" />光电 +{{ formatPower(solarPower) }} <span class="text-muted-foreground">×{{ solarMultiplier.toFixed(2) }}</span></span>
         <span class="flex items-center gap-1"><Sparkles class="h-3.5 w-3.5 text-[var(--info)]" />暗物质 +{{ darkMatterRate.toFixed(2) }}/小时</span>
@@ -143,22 +143,22 @@
           <div class="flex items-start justify-between gap-2">
             <div class="flex min-w-0 items-center gap-2">
               <div class="rounded-md bg-primary/10 p-1.5 text-primary"><component :is="ship.icon" class="h-4 w-4" /></div>
-              <div class="min-w-0"><div class="truncate text-sm font-semibold">{{ ship.name }}</div><div class="text-[10px] text-muted-foreground">{{ ship.meta.roleLabel }}</div></div>
+              <div class="min-w-0"><div class="truncate text-sm font-semibold">{{ ship.name }}</div><div class="text-3xs text-muted-foreground">{{ ship.meta.roleLabel }}</div></div>
             </div>
-            <Badge variant="secondary" class="shrink-0 text-[10px]">×{{ shipCount(ship.name) }}</Badge>
+            <Badge variant="secondary" class="shrink-0 text-3xs">×{{ shipCount(ship.name) }}</Badge>
           </div>
-          <p class="text-[11px] leading-snug text-muted-foreground">{{ ship.meta.description }}</p>
-          <div class="rounded-md bg-primary/5 px-2 py-1 text-[10px] font-medium text-primary">{{ ship.meta.effect }}</div>
+          <p class="text-2xs leading-snug text-muted-foreground">{{ ship.meta.description }}</p>
+          <div class="rounded-md bg-primary/5 px-2 py-1 text-3xs font-medium text-primary">{{ ship.meta.effect }}</div>
           <div class="flex flex-wrap gap-1">
-            <Badge v-if="ship.def.weapon" variant="outline" class="text-[10px]">武器 {{ ship.def.weapon }}</Badge>
-            <Badge v-if="ship.def.shield" variant="outline" class="text-[10px]">护盾 {{ ship.def.shield }}</Badge>
-            <Badge v-if="ship.def.hull" variant="outline" class="text-[10px]">船体 {{ ship.def.hull }}</Badge>
-            <Badge v-if="ship.def.thruster" variant="outline" class="text-[10px]">推进 {{ ship.def.thruster }}</Badge>
-            <Badge v-if="ship.def.cargo" variant="outline" class="text-[10px] text-primary">货舱 {{ ship.def.cargo }}</Badge>
+            <Badge v-if="ship.def.weapon" variant="outline" class="text-3xs">武器 {{ ship.def.weapon }}</Badge>
+            <Badge v-if="ship.def.shield" variant="outline" class="text-3xs">护盾 {{ ship.def.shield }}</Badge>
+            <Badge v-if="ship.def.hull" variant="outline" class="text-3xs">船体 {{ ship.def.hull }}</Badge>
+            <Badge v-if="ship.def.thruster" variant="outline" class="text-3xs">推进 {{ ship.def.thruster }}</Badge>
+            <Badge v-if="ship.def.cargo" variant="outline" class="text-3xs text-primary">货舱 {{ ship.def.cargo }}</Badge>
           </div>
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1 border-t pt-2">
             <MaterialToken v-for="part in shipCosts(ship.def)" :key="part.id" :id="part.id" :amount="part.amount" size="xs" />
-            <span v-if="!shipCosts(ship.def).length" class="text-[10px] text-muted-foreground">无组件成本</span>
+            <span v-if="!shipCosts(ship.def).length" class="text-3xs text-muted-foreground">无组件成本</span>
           </div>
           <div class="grid grid-cols-4 gap-1">
             <Button
@@ -166,7 +166,7 @@
               :key="amount"
               size="sm"
               variant="outline"
-              class="h-7 px-1 text-[10px]"
+              class="h-7 px-1 text-3xs"
               :disabled="!affordShipCount(ship.name, ship.def, amount)"
               @click="onBuildShip(ship.name, amount)"
             >
@@ -176,7 +176,7 @@
           <Button
             size="sm"
             variant="outline"
-            class="h-7 w-full text-[10px] text-destructive hover:text-destructive"
+            class="h-7 w-full text-3xs text-destructive hover:text-destructive"
             :disabled="shipCount(ship.name) < 1"
             @click="onDismantleShip(ship.name)"
           >

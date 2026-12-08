@@ -1,6 +1,6 @@
 # 界面视觉体系规范（UI System）
 
-> **状态：现行 + 推导建议**：第一至十三章描述**代码中已经落地**的视觉规则，第十四章为**偏差清单**，第十五章为**推导约定**。
+> **状态：现行**：第一至十三章描述**代码中已经落地**的视觉规则，第十四章记录 13 项偏差的关闭状态与修复记录，第十五章为**推导约定**。
 > 基线版本：`v2.0.0` · 核对日期：2026-12-08 · 核对范围：`src/views`、`src/components`、`src/styles`、`src/style.css`
 > 前序审计：[AnyGui 视觉规范一致性审计](../reviews/REVIEW_UI_2026-12-05.md)（2026-12-05，结论只对当时代码有效）
 > 相关文档：[图标设计规范 v2](icons/DESIGN_ICON_SYSTEM_V2.md) · [项目架构](../guides/GUIDE_ARCHITECTURE.md) · [功能与代码地图](../guides/GUIDE_FEATURE_MAP.md)
@@ -96,7 +96,7 @@
 
 ### 3.1 层间边界规则
 
-- **L1 不进 L2**：内容页不要用 `.app-panel`、`.app-stat` 这类壳层内容皮肤（它们实际已无人使用，见 [D-10](#d-10-壳层内容皮肤整层失效)）。
+- **L1 不进 L2**：内容页不要用 `.app-panel`、`.app-stat` 这类壳层内容皮肤——这批零引用类已删除（原 D-10），L2 一律用 shadcn 原语。
 - **L2 不改 L1**：内容组件不得覆盖 `.app-rail`、`.app-titlebar` 等结构类。
 - **L3 必须自证**：沉浸页允许自建字体阶梯与阴影，但**颜色仍须来自令牌**，且必须提供浅色分支。
 - **跨层收敛点**：`shell.css` 的 `.app-main-card [data-slot="card"]` 一段是 L1 收敛 L2 的唯一合法入口——它把 shadcn Card 的 24px 内边距、12px 圆角、`shadow-sm` 压成壳层几何。
@@ -223,34 +223,33 @@
 
 ### 5.2 令牌字号
 
-**【现行】** 7 档，定义在 `tokens.css`：
+**【现行】** 8 档，定义在 `tokens.css`；`@theme` 里把内容区字号工具类映射到同一批令牌：
 
-| 令牌 | 值 | 用途 | 实际引用次数 |
+| 令牌 | 值 | 用途 | Tailwind 工具类 |
 | --- | --- | --- | --- |
-| `--fs-11` | 11px | 辅助说明、徽标、状态栏、键帽 | 41 |
-| `--fs-12` | 12px | 壳层正文、控件文字、表格 | 41 |
-| `--fs-13` | 13px | 应用根字号、页面标题栏文字 | 7 |
-| `--fs-14` | 14px | 抽屉标题、卡片标题 | 2 |
-| `--fs-16` | 16px | 页面主标题 | 3 |
-| `--fs-20` | 20px | 统计大数值 | 2 |
-| `--fs-28` | 28px | 预留 | **0（未使用）** |
+| `--fs-9` | 9px | 密集画布：建筑格、科技节点 | `text-4xs` |
+| `--fs-10` | 10px | 微标签：单位、计数、时间、图例、徽标 | `text-3xs` |
+| `--fs-11` | 11px | 辅助说明、卡片描述、状态栏、键帽 | `text-2xs` |
+| `--fs-12` | 12px | 壳层正文、控件文字、表格 | `text-xs` |
+| `--fs-13` | 13px | 应用根字号、页面标题栏文字 | `text-[var(--fs-13)]` |
+| `--fs-14` | 14px | 抽屉标题、卡片标题 | —— |
+| `--fs-16` | 16px | 页面主标题 | —— |
+| `--fs-20` | 20px | 统计大数值 | —— |
 
-### 5.3 实际字号普查（关键偏差）
+### 5.3 字号落地现状
 
-**【偏差】** 内容区几乎不使用令牌字号，而是写死像素。全仓库 `text-[Npx]` 共 452 处：
+**【现行】** 内容区已不再写死像素：全仓库 `text-[Npx]` 为 **0 处**，`text-[9px]`/`text-[10px]`/`text-[11px]`/`text-[12px]` 全部替换为令牌工具类。
 
-| 写法 | 次数 | 实际语义 |
+| 工具类 | 令牌 | 剩余 `text-[Npx]` |
 | --- | --- | --- |
-| `text-[10px]` | **307** | 微标签：单位、计数、时间、图例、徽标 |
-| `text-[11px]` | 133 | 辅助说明、卡片描述 |
-| `text-[9px]` | 5 | 密集画布（`BuildingTile`、`TechTreeNode`） |
-| `text-[13px]` | 4 | 列表主标题（聊天会话名） |
-| `text-[12px]` | 2 | 偶发 |
-| `text-[15px]` | 1 | 首页品牌标语 |
+| `text-4xs` | `--fs-9` | 0 |
+| `text-3xs` | `--fs-10` | 0 |
+| `text-2xs` | `--fs-11` | 0 |
+| `text-xs` | `--fs-12` | 0 |
 
-L3 页面另有一套更细的阶梯（`8 / 8.5 / 9 / 9.5 / 10 / 10.5 / 11 / 11.5 / 12 / 13 / 14 / 15 / 17 / 18+` + `clamp()`），集中在 `OverviewView.css` 与 `GalaxyView.css`。
+L3 页面仍保留更细的阶梯（`8 / 8.5 / 9 / 9.5 / 10 / 10.5 / 11 / 11.5 / 12 / 13 / 14 / 15 / 17 / 18+` + `clamp()`），集中在 `OverviewView.css` 与 `GalaxyView.css`；这是沉浸页的展示级例外，不进入内容区阶梯。
 
-**结论**：项目事实上的字号阶梯是 **9 / 10 / 11 / 12 / 13 / 14 / 16 / 20**，而令牌只承认 7 档且缺 10px 这一最常用档位。这是 [D-01](#d-01-字号令牌缺-10px-档)。
+**结论**：项目字号阶梯为 **9 / 10 / 11 / 12 / 13 / 14 / 16 / 20**，令牌与工具类已一一对应（原 D-01 已关闭）。
 
 ### 5.4 层级用法（现行惯例）
 
@@ -266,9 +265,9 @@ L3 页面另有一套更细的阶梯（`8 / 8.5 / 9 / 9.5 / 10 / 10.5 / 11 / 11.
 
 ### 5.5 字重与数字
 
-**【偏差】** 字重使用了非标准值：`650`（最常用）、`680`（L3 标题）、`550`（`.app-mini-info b`）。CSS 允许 1–1000 任意整数，可变字体下有效，但 `system-ui` 在部分 Windows 版本会回落到 700。
+**【现行】** 字重收敛到 **400 / 500 / 600 / 650 / 700** 五档：`680` 已统一为 `650`，`550` 已统一为 `500`，全仓库不再出现这两档非标准值。
 
-- 【建议】统一到 **400 / 500 / 600 / 650 / 700** 五档；`680` 收敛为 `650`，`550` 收敛为 `500`。
+- 五档语义：400 正文 / 500 次级强调 / 600 区块标题 / 650 主标题与数值 / 700 极少数强调。
 - **【现行】** 所有数值必须加 `font-variant-numeric: tabular-nums`（或 Tailwind `tabular-nums`），否则资源跳动时列会抖。
 
 ---
@@ -291,7 +290,7 @@ L3 页面另有一套更细的阶梯（`8 / 8.5 / 9 / 9.5 / 10 / 10.5 / 11 / 11.
 | 窗口外边距（轨道 / 抽屉 / 主区） | 8px | `.app-rail`、`.app-drawer`、`.app-main` 的 `margin` / `padding` |
 | 壳层模块间距 | 8px | `.app-main { gap: 8px }`、`.app-content { gap: 8px }` |
 | 页面内容内边距 | `22px 24px 26px` | `.app-page-scroll` |
-| 移动端页面内边距 | `16px 14px 24px` | `@media (max-width: 680px)` |
+| 移动端页面内边距 | `16px 14px 24px` | `@media (max-width: 640px)` |
 | 统计卡内边距 | `10px 12px` | `.app-stat` |
 | 面板头 / 面板体 | `9px 12px` / `10px 12px` | `.app-panel-hd` / `.app-panel-bd` |
 | 抽屉条目 | `7px 10px`，最小高 36px | `.app-drawer-item` |
@@ -326,39 +325,29 @@ Tailwind 侧通过 `@theme` 派生：`--radius-sm: calc(--radius - 4px)` → 4px
 
 ### 7.2 实际分布
 
-**【偏差】** 全仓库出现 **14 种**圆角值：
+**【现行】** 非语义圆角已收敛：7px、9px、10px、11px 已分别归入 6px（控件）、8px（容器）与 12px（浮层）。剩余的固定数值都属于下列合法档位：
 
-| 值 | 出现次数 | 典型位置 | 判定 |
-| --- | --- | --- | --- |
-| 4px | 36（`rounded` / `rounded-sm`） | 徽标、键帽、小标签 | 可归入 `--r-sm` |
-| 5px | 令牌 | 壳层控件 | 规范值 |
-| 6px | 128（`rounded-md`） | 内容区按钮、输入、内嵌块 | 应映射 `--r-ctl` |
-| 7px | 少量 | 星图紧凑按钮 | 应归入 6 或 8 |
-| 8px | 79（`rounded-lg`） | 卡片、面板 | 规范值 `--r-card` |
-| 9px | 4 | 设置页按钮 | 应归入 8 |
-| 10px | 少量 | 抽屉条目、星图条目 | mac 的 `--r-nav`，win 下越界 |
-| 11px | 2 | `.app-mark`、总览 pod 移动端 | 应归入 12 |
-| 12px | 22（`rounded-xl`） | shadcn Card 默认、浮层 | 浮层规范值 |
-| 14px | 多处 | 总览 pod / 页脚 / 星图图例 | L3 专属 |
-| 15px | 1 | 星图名单面板 | L3 专属 |
-| 16px | 3（`rounded-2xl`） | 移动端星图面板 | L3 专属 |
-| 18px | 1 | 星图详情面板 | L3 专属 |
-| 22px | 1 | pod 光晕 | 装饰 |
+| 值 | 典型位置 | 判定 |
+| --- | --- | --- |
+| 4px | 徽标、键帽、小标签（`rounded` / `rounded-sm`） | 微 |
+| 5px | 壳层控件（令牌） | 规范值 |
+| 6px | 内容区按钮、输入、内嵌块（`rounded-md` → `--r-ctl`） | 控件 |
+| 8px | 卡片、面板（`rounded-lg` → `--r-card`） | 容器 |
+| 12px | 对话框、气泡、浮层面板（`rounded-xl`） | 浮层 |
+| 14 / 15 / 16 / 18 / 22px | 总览 pod、页脚、星图面板、pod 光晕 | L3 专属，文件内需注释 |
 
-### 7.3 【偏差】卡片双几何
+### 7.3 【现行】卡片单一几何
 
-同一个 `Card` 组件在两种祖先下渲染出不同几何：
+同一个 `Card` 组件在所有 L2 祖先下渲染出同一几何（原「双几何」已合并）：
 
 | 上下文 | 圆角 | 内边距 | 阴影 | 依据 |
 | --- | --- | --- | --- | --- |
-| `.app-main-card` 内 | 8px | `11px 13px 8px`（头）/ `0 13px 13px`（体） | 无 | `shell.css` 收敛段 |
-| 对话框 / 登录页内 | 12px | 24px（`py-6` + 默认） | `shadow-sm` | `Card.vue` 原始类 |
+| `.app-main-card` 内 | `--r-card` | `11px 13px 8px`（头）/ `0 13px 13px`（体） | 无 | `shell.css` 收敛段 |
+| 对话框 / 抽屉内 | `--r-card` | 同上 | 无 | `shell.css` 收敛段（同一选择器组） |
 
-**影响范围**：所有在 Dialog 里放 Card 的组件（`BatchConfigDialog`、`FactoryStatsDialog`、`ZoneDialog`、`BuildLibraryDialog`）与登录页的卡片，视觉比页面内卡片"更松、更圆"。
+收敛选择器覆盖 `[data-slot="dialog-content"]`、`[data-slot="scrollable-dialog-content"]`、`[data-slot="alert-dialog-content"]`、`[data-slot="sheet-content"]` 四种浮层祖先，登录页走 `.app-main-card.is-login` 的沉浸例外。原 D-02 已关闭。
 
-**统一方向**：Dialog 内也应视为 L2，建议把收敛选择器从 `.app-main-card [data-slot="card"]` 扩展为 `:where(.app-main-card, [data-slot="dialog-content"]) [data-slot="card"]`，或在 Dialog 内改用 `app-panel` 语义（需先解决 D-10）。
-
-### 7.4 【建议】圆角语义表
+### 7.4 【现行】圆角语义表
 
 | 语义 | 值 | 用于 |
 | --- | --- | --- |
@@ -375,16 +364,18 @@ Tailwind 侧通过 `@theme` 派生：`--radius-sm: calc(--radius - 4px)` → 4px
 
 ### 8.1 阴影
 
-**【现行】** 只有**一个**阴影令牌：
+**【现行】** 两个阴影令牌，按「浮层 / 窗口」分工：
 
 ```css
---shadow-pop: 0 14px 38px rgba(22,31,44,.22), 0 2px 8px rgba(22,31,44,.10);  /* 浅色 */
---shadow-pop: 0 16px 44px rgba(0,0,0,.50),   0 2px 8px rgba(0,0,0,.35);     /* 深色 */
+--shadow-pop:    0 14px 38px rgba(22,31,44,.22), 0 2px 8px rgba(22,31,44,.10);   /* 浅色 · 浮层 */
+--shadow-window: 0 24px 70px rgba(22,31,44,.25), 0 3px 14px rgba(22,31,44,.12);  /* 浅色 · 窗口 */
+--shadow-pop:    0 16px 44px rgba(0,0,0,.50),    0 2px 8px rgba(0,0,0,.35);      /* 深色 · 浮层 */
+--shadow-window: 0 26px 80px rgba(0,0,0,.52),    0 3px 16px rgba(0,0,0,.35);     /* 深色 · 窗口 */
 ```
 
-使用点：`.app-right-card`（窄屏浮层化）、`[data-slot="dialog-content"]`、`[data-slot="popover-content"]`、`[data-slot="select-content"]`、`[data-slot="tooltip-content"]`。
+使用点：`--shadow-pop` 用于 `.app-right-card`（窄屏浮层化）、`[data-slot="dialog-content"]`、`[data-slot="popover-content"]`、`[data-slot="select-content"]`、`[data-slot="tooltip-content"]`；`--shadow-window` 用于设置窗口 `.sw-window`、`.sw-dlg` 及其内部叠加的 `[data-slot="dialog-content"]`。
 
-**规则**：内容区卡片**不加阴影**（`box-shadow: none`），层级靠 `--surface-2` 底 + `--line` 边框表达。阴影只用于"脱离文档流"的浮层。
+**规则**：内容区卡片**不加阴影**（`box-shadow: none`），层级靠 `--surface-2` 底 + `--line` 边框表达。阴影只用于"脱离文档流"的浮层。L3 的 `-34px ~ -40px` 大负扩散是刻意的景深感，保留固定值并在使用点注释，不并入令牌。
 
 ### 8.2 材质系统
 
@@ -425,15 +416,15 @@ Tailwind 侧通过 `@theme` 派生：`--radius-sm: calc(--radius - 4px)` → 4px
 
 新增浮层必须加入该列表，否则材质开启时会是一块不透明色板。
 
-### 8.4 【偏差】非令牌阴影
+### 8.4 【现行】阴影取值分布
 
-| 位置 | 值 | 问题 |
+| 位置 | 值 | 判定 |
 | --- | --- | --- |
-| `settings.css`（6 处） | `0 24px 70px rgba(22,31,44,.25)` / `0 26px 80px rgba(0,0,0,.52)` | 设置窗口用独立阴影对，与 `--shadow-pop` 并行 |
-| `OverviewView.css` | `0 26px 64px -40px`、`0 30px 70px -40px` | L3 大负扩散，可接受但未标注 |
-| `GalaxyView.css` | `0 24px 60px -34px`、`0 32px 90px -34px` | 同上 |
+| `settings.css` | `var(--shadow-window)`（原 6 处字面值已收敛） | 窗口级令牌 |
+| `OverviewView.css` | `0 26px 64px -40px`、`0 30px 70px -40px`（使用点已注释） | L3 景深，刻意 |
+| `GalaxyView.css` | `0 24px 60px -34px`、`0 32px 90px -34px`（使用点已注释） | L3 景深，刻意 |
 
-**统一方向**：`settings.css` 的两对阴影提升为 `--shadow-window`（窗口级）与 `--shadow-pop` 并列，纳入令牌；L3 阴影保留但需在每个使用点加注释说明"大负扩散是刻意的景深感"。
+**规则**：窗口级浮层只允许 `--shadow-window`，普通浮层只允许 `--shadow-pop`；L3 的 `-34px ~ -40px` 大负扩散是刻意的景深感，保留固定值但必须在 `.css` 中使用点上方加一行注释说明。
 
 ---
 
@@ -447,32 +438,30 @@ Tailwind 侧通过 `@theme` 派生：`--radius-sm: calc(--radius - 4px)` → 4px
 
 ### 9.2 尺寸阶梯
 
-**【偏差】** 实测尺寸：`11 / 12 / 13 / 14 / 15 / 16 / 17 / 21`（壳层 CSS 硬编码）+ `w-3 / w-3.5 / w-4 / size-4`（内容区 Tailwind）。
+**【现行】** 壳层硬编码已收敛到 `12 / 14 / 16 / 21` 四档，15px 与 17px 已并入 16px：
 
 | 上下文 | 现行尺寸 | 依据 |
 | --- | --- | --- |
 | 轨道主图标 | 21px | `.app-rail-btn svg` |
-| 标题栏图标 | 15px | `.app-tb-btn svg` |
+| 标题栏图标 | 16px | `.app-tb-btn svg` |
 | 抽屉条目图标 | 16px | `.app-drawer-item svg` |
 | 页面头图标 | 16px（容器 30×30） | `.app-page-head .ph-ic svg` |
-| 区块标题图标 | 15px | `.app-sec-tt svg` |
-| 面板头 / 键值 / 台账 | 14px | `.app-panel-hd svg`、`.app-kv`、`.app-ledger-row .k svg` |
+| 标题徽标 | 16px（容器 16×16） | `.app-title .app-ic` |
 | 状态栏 / 工具坞 | 14px | `.app-tool-btn svg` |
-| 统计标签 | 13px | `.app-stat .lb svg` |
 | 徽标内图标 | 12px | `.app-badge svg` |
-| 内容区通用 | 16px（`w-4 h-4`） | 105 处 |
-| 内容区紧凑 | 14px（`w-3.5 h-3.5`） | 75 处 |
-| 内容区最小 | 12px（`w-3 h-3`） | 64 处 |
+| 内容区通用 | 16px（`w-4 h-4` / `size-4`） | 按钮、列表项、区块标题 |
+| 内容区紧凑 | 14px（`w-3.5 h-3.5`） | 表格行、紧凑按钮、状态栏 |
+| 内容区最小 | 12px（`w-3 h-3`） | 徽标内、行内提示、计数旁 |
 
-### 9.3 【建议】三级图标尺寸
+### 9.3 【现行】三级图标尺寸
 
 | 级别 | 尺寸 | 用于 |
 | --- | --- | --- |
-| 主 | 16px | 按钮内、列表项、区块标题、页面头 |
+| 主 | 16px | 按钮内、列表项、区块标题、页面头、标题栏 |
 | 辅 | 14px | 徽标旁、表格行、紧凑按钮、状态栏 |
 | 微 | 12px | 徽标内、行内提示、计数旁 |
 
-21px 只用于轨道（图标是唯一视觉标识，需要更大触达面积），15px 与 17px 收敛到 16px。
+21px 只用于轨道（图标是唯一视觉标识，需要更大触达面积）。
 
 ### 9.4 图标与文字的配对
 
@@ -589,34 +578,30 @@ Tailwind 侧通过 `@theme` 派生：`--radius-sm: calc(--radius - 4px)` → 4px
 | --- | --- | --- |
 | `≤1360px` | 右抽屉从"常驻栏"变为"浮层"，`--shadow-pop` + 绝对定位 | `RIGHT_MQ` |
 | `≤1100px` | 抽屉变为浮层，`.app-hide-1100` 隐藏次要元素 | `DRAWER_MQ` |
-| `≤680px` | 轨道转底部横条、标题栏加高、卡片去圆角、内边距收紧 | `MOBILE_MQ` |
+| `≤640px` | 轨道转底部横条、标题栏加高、卡片去圆角、内边距收紧 | `MOBILE_MQ` |
 | `≤380px` | 隐藏启动台图标 | —— |
 | `≤340px` | 轨道按钮 44→38px | —— |
 
 ### 11.2 页面级断点
 
-**【偏差】** 全仓库共 **15 个**不同媒体查询断点，页面皮肤各自为政：
+**【现行】** 页面皮肤已向 Tailwind 标准档位靠拢，全仓库只剩 `640 / 768 / 1024` 三个页面断点（外加壳层专属的 `1360 / 1100 / 380 / 340`）：
 
 | 来源 | 断点 |
 | --- | --- |
-| 壳层 `shell.css` | 1360 / 1100 / 680 / 380 / 340 |
-| 总览甲板 `OverviewView.css` | 1180 / 980 / 820 / 640 / 480 |
-| 星图 `GalaxyView.css` | 1180 / 900 / 720 / 460 |
-| 设置窗口 `settings.css` | 760 / 720 / 680 |
-| 首页与聊天（`HomeView`、`HomeBriefing`、`HeroOrbitScene`、`ChatPanel`） | 639 |
+| 壳层 `shell.css` | 1360 / 1100 / 640 / 380 / 340 |
+| 总览甲板 `OverviewView.css` | 1024 / 768 / 640 |
+| 星图 `GalaxyView.css` | 1024 / 768 / 640 |
+| 设置窗口 `settings.css` | 768 / 640 |
+| 首页与聊天（`HomeView`、`HomeBriefing`、`HeroOrbitScene`、`ChatPanel`） | 640（桌面分支用 `min-width: 641px`） |
 | Tailwind 默认 | 640 / 768 / 1024 / 1280 / 1536 |
 
-注意 `639` 与 `640` 同时存在：首页系用 639，总览用 640，相差 1px 却分属两套写法。
+页面皮肤的 640 与 Tailwind 的 `sm:` 现在同值，641–680px 区间的「底部导航 + 双列卡片」错位已消除。
 
-### 11.3 【偏差】680 与 640 错位
+### 11.3 【现行】移动断点统一为 640
 
-壳层在 **680px** 切换到移动布局（底部导航、卡片去圆角），但 Tailwind 的 `sm:` 在 **640px** 生效。在 641–680px 区间，页面已经按桌面排版（`sm:grid-cols-2` 生效），壳层却仍是移动态，会出现"底部导航 + 双列卡片"的挤压组合。
+壳层的 `MOBILE_MQ`、`shell.css` 的移动段、`settings.css`、首页系与聊天浮层全部落在 **640px**；桌面分支统一写 `min-width: 641px`。`uiStore.ts` 的 `matchMedia` 与 CSS 同值，JS 侧浮层行为不会再与布局错拍。原 `680` / `639` 两套写法及 D-04 一并关闭。
 
-**影响范围**：所有使用 `sm:` 前缀的内容页（123 处），在 641–680px 的窄窗口/分屏下最明显。
-
-**统一方向**：把 `MOBILE_MQ` 与壳层断点统一到 **640px**（与 Tailwind 对齐，改动面最小），或反向在 `@theme` 里把 `--breakpoint-sm` 覆写为 680px。**推荐前者**：壳层只需改 3 处 `@media`，而 Tailwind 侧 123 处不用动。
-
-### 11.4 【建议】断点约定
+### 11.4 【现行】断点约定
 
 | 名称 | 值 | 语义 |
 | --- | --- | --- |
@@ -626,7 +611,7 @@ Tailwind 侧通过 `@theme` 派生：`--radius-sm: calc(--radius - 4px)` → 4px
 | `xl` | 1280px | 完整三栏 |
 | `2xl` | 1536px | 宽屏增强 |
 
-页面皮肤如需额外断点，只允许取上表值，并在文件头注释说明用途。`1180`、`980`、`820`、`720`、`460` 等存量值逐步向最近的档位迁移。
+页面皮肤如需额外断点，只允许取上表值，并在文件头注释说明用途。存量值已迁移完毕：`1180 / 980` → `1024`，`900 / 820 / 760 / 720` → `768`，`480 / 460` → `640`。
 
 ---
 
@@ -745,7 +730,7 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 | 层 | 组件 | 高度 | 圆角 | 字号 |
 | --- | --- | --- | --- | --- |
 | L1 | `.app-btn` | 30px（`.sm` 26px） | `--r-ctl` | 12px（`.sm` 11px） |
-| L2 | `<Button>` | 36px（`default`）/ 32px（`sm`）/ 40px（`lg`） | `rounded-md` → 6px | 14px（`text-sm`） |
+| L2 | `<Button>` | 32px（`default`）/ 28px（`sm`）/ 36px（`lg`） | `rounded-md` → 6px | 12px（`text-xs`） |
 
 **变体语义**（两套一致）：
 
@@ -757,9 +742,7 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 | 危险 | `.danger` | `destructive` | 删除、拆除、重置 |
 | 纯文字 | —— | `link` | 跳转 |
 
-**尺寸实测问题**：`size="sm"` 用了 159 次，`h-6`（24px）覆盖 28 次、`h-7`（28px）21 次、`h-8` 5 次。即内容区实际有 **24 / 28 / 32 / 36** 四档按钮高度。
-
-**【建议】** 收敛为三档：**24px（行内）/ 28px（紧凑）/ 32px（默认）**，去掉 36px 默认档（内容区几乎无人使用），与壳层 26/30px 保持"同一节奏、不同基准"的观感。
+**【现行】** 内容区三档：**24px（行内，`h-6` 显式覆盖）/ 28px（紧凑，`size="sm"`）/ 32px（默认）**。36px 默认档已移除，与壳层 26/30px 保持"同一节奏、不同基准"的观感；`lg` 只剩 36px，仅供登录页等展示级场景。原 D-03 已关闭。
 
 **规则**：
 - 图标按钮必须带 `aria-label` 与 `title`。
@@ -772,8 +755,8 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 
 | 控件 | 高度 | 圆角 | 字号 | 焦点 |
 | --- | --- | --- | --- | --- |
-| `Input` | 36px（`h-9`） | 6px | 16px（移动）/ 14px（`md:`） | 无外环，`aria-invalid` 变红边 |
-| `SelectTrigger` | 36px / 32px（`sm`） | 6px | 14px | 无外环 |
+| `Input` | 32px（`h-8`） | 6px | 12px（全断点一致） | 无外环，`aria-invalid` 变红边 |
+| `SelectTrigger` | 32px / 28px（`sm`） | 6px | 12px | 无外环 |
 | `.app-field` | 30px | 5px | 12px | 无外环 |
 | `Checkbox` | 16px | 4px | —— | 保留外环 |
 | `Switch` | 24×44 | 999px | —— | 保留外环 |
@@ -784,7 +767,7 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 - 输入框内不要放图标按钮，需要时用右侧独立按钮。
 - 数字输入统一右对齐 + `tabular-nums`。
 
-**【偏差】** Input 默认 `text-base`（16px）只在移动端生效（`md:text-sm`），导致桌面 14px / 移动 16px 的跳变；而壳层 `.app-field` 恒为 12px。同一个表单里混用两种控件会出现明显字号差。
+**【现行】** Input 与 SelectTrigger 全断点统一 12px（`text-xs`），高度 32px，与壳层 `.app-field`（30px / 12px）同节奏。原先"桌面 14px / 移动 16px"的跳变随 `text-base md:text-sm` 一起移除。
 
 ### 13.3 卡片
 
@@ -866,138 +849,43 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 
 ## 十四、偏差总表
 
-**【偏差】** 以下 13 项为本次核对确认的现存冲突，按影响面排序。ID 供后续提交引用（如 `fix(ui): 收敛 D-01 字号令牌`）。
+**【现行】** 原 13 项偏差已全部关闭（2026-12-08 修复，基线 `v2.0.0`）。下表保留 ID 供历史提交与文档交叉引用，状态列即当前代码事实。
 
-### D-01 字号令牌缺 10px 档
+| ID | 标题 | 状态 | 落地方式 |
+| --- | --- | --- | --- |
+| D-01 | 字号令牌缺 10px 档 | ✅ 已关闭 | `tokens.css` 增 `--fs-9` / `--fs-10`；`@theme` 映射 `text-4xs` / `text-3xs` / `text-2xs`；`text-[Npx]` 归零 |
+| D-02 | 卡片双几何 | ✅ 已关闭 | 收敛选择器扩到 dialog / alert-dialog / sheet / scrollable-dialog 四类浮层 |
+| D-03 | 控件高度 8 档 | ✅ 已关闭 | L2 收敛 24 / 28 / 32；Input/SelectTrigger 32；`lg` 36；轨道 44 保留 |
+| D-04 | 断点三套并存 | ✅ 已关闭 | `MOBILE_MQ` 与全部移动 `@media` 统一 640；页面断点归到 640 / 768 / 1024 |
+| D-05 | 状态栏使用 Tailwind 调色板 | ✅ 已关闭 | 7 个指标改语义令牌，`!` 强制覆盖一并移除 |
+| D-06 | 告警文字硬编码 amber | ✅ 已关闭 | 4 处改 `text-[var(--warn)]` |
+| D-07 | 星图图例色脱离语义 | ✅ 已关闭 | 新增 `--galaxy-own` / `--galaxy-scanned`；画布调色板运行期读令牌，强调色切换同步 |
+| D-08 | 总览浅色主题硬编码 | ✅ 已关闭 | 新增 `--ambient-cool` 令牌，页面内浅色值全部改 `color-mix` / `--text-3` |
+| D-09 | 阴影非令牌 | ✅ 已关闭 | 新增 `--shadow-window`，`settings.css` 6 处改令牌；L3 大负扩散加注释保留 |
+| D-10 | 壳层内容皮肤整层失效 | ✅ 已关闭 | 删除 15 个零引用类与 `--fs-28`，内容页统一走 L2（采纳方案 ①） |
+| D-11 | 页面切换过渡未定义 | ✅ 已关闭 | 补 `.page-enter/leave-*`，150ms 走 `--dur`，reduced-motion 双通道禁用 |
+| D-12 | 动效偏好只在设置页生效 | ✅ 已关闭 | `--dur = var(--motion-duration, 150ms)`；`@theme --default-transition-duration` 同步；默认值改 150ms |
+| D-13 | 悬停色两套语义 | ✅ 已关闭 | `--color-accent` 指向 `--hover`；品牌浅底改用 `bg-accent-soft`（采纳方案 ①） |
 
-| 项 | 内容 |
+### 修复记录
+
+| ID | 关键改动文件 |
 | --- | --- |
-| 现状 | `--fs-*` 最小档为 11px，但内容区 `text-[10px]` 用了 **307 处**，另有 `text-[9px]` 5 处 |
-| 冲突对象 | `tokens.css` 的 7 档字号阶梯 |
-| 影响范围 | 全部内容页与工厂组件（`FactoryView` 42、`InstancePanel` 31、`FactoryOutpostView` 27、`TechDetailPanel` 22、`FactoryDiagnostics` 22…） |
-| 统一方向 | 在 `tokens.css` 增加 `--fs-10: 10px`（密集画布再增 `--fs-9: 9px` 并注明仅限画布），Tailwind 侧补 `text-2xs` / `text-3xs` 工具类，逐步替换 `text-[Npx]` |
-| 优先级 | P1（改动面最大，收益最直接） |
+| D-01 | `tokens.css`、`style.css`、全部使用 `text-[Npx]` 的 42 个 `.vue` |
+| D-02 | `shell.css`（卡片收敛段） |
+| D-03 | `ui/button/index.ts`、`ui/input/Input.vue`、`ui/select/SelectTrigger.vue` |
+| D-04 | `uiStore.ts`、`shell.css`、`settings.css`、`OverviewView.css`、`GalaxyView.css`、`ChatPanel.vue`、首页系组件 |
+| D-05 | `StatusBar.vue`、`shell.css` |
+| D-06 | `InstancePanel.vue`、`FactoryView.vue` |
+| D-07 | `GalaxyView.css`、`Galaxy25DMap.vue` |
+| D-08 | `tokens.css`、`OverviewView.css`、`GalaxyView.css`、`shell.css` |
+| D-09 | `tokens.css`、`settings.css`、`OverviewView.css`、`GalaxyView.css` |
+| D-10 | `shell.css` |
+| D-11 | `shell.css` |
+| D-12 | `tokens.css`、`style.css`、`prefsStore.ts` |
+| D-13 | `style.css`、`tailwind-bridge.css` |
 
-### D-02 卡片双几何
-
-| 项 | 内容 |
-| --- | --- |
-| 现状 | `Card` 在 `.app-main-card` 内为 8px/13px 内边距/无阴影；在 Dialog 与登录页内为 12px/24px 内边距/`shadow-sm` |
-| 冲突对象 | 第七章圆角、第八章阴影 |
-| 影响范围 | `BatchConfigDialog`、`FactoryStatsDialog`、`ZoneDialog`、`BuildLibraryDialog`、`HomeView` 内的所有 Card |
-| 统一方向 | 扩展收敛选择器到 `[data-slot="dialog-content"]`，或在 Dialog 内改用内嵌块语义 |
-| 优先级 | P1（对话框是最常打开的表面） |
-
-### D-03 控件高度 8 档
-
-| 项 | 内容 |
-| --- | --- |
-| 现状 | 24（`h-6`）/ 26（`.app-btn.sm`）/ 28（`h-7`）/ 30（`.app-btn`）/ 32（`sm`）/ 36（`default`）/ 40（`lg`）/ 44（轨道） |
-| 冲突对象 | 6.3 间距阶梯、13.1 按钮尺寸 |
-| 影响范围 | 全部表单与操作区；同一行出现 24 与 32 并排时基线不齐 |
-| 统一方向 | L2 收敛为 24/28/32 三档；L1 保留 26/30；轨道 44 视为触达面积例外 |
-| 优先级 | P1 |
-
-### D-04 断点三套并存
-
-| 项 | 内容 |
-| --- | --- |
-| 现状 | 全仓库 15 个媒体查询断点：壳层 1360/1100/680/380/340、总览 1180/980/820/640/480、星图 1180/900/720/460、设置 760/720/680、首页系 639、Tailwind 640/768/1024/1280/1536 |
-| 冲突对象 | 第十一章 |
-| 影响范围 | 所有页面；641–680px 区间壳层与内容布局错位 |
-| 统一方向 | 壳层 `MOBILE_MQ` 与 `@media` 从 680 改为 640；页面断点向 640/768/1024/1280 靠拢 |
-| 优先级 | P1 |
-
-### D-05 状态栏使用 Tailwind 调色板
-
-| 项 | 内容 |
-| --- | --- |
-| 现状 | `StatusBar.vue` 用 `!text-amber-500`、`!text-cyan-500`、`!text-blue-500`、`!text-purple-500`、`!text-teal-500`、`!text-indigo-500`、`!text-emerald-500` 为 7 个指标着色，并用 `!` 强制覆盖 |
-| 冲突对象 | P1 单一令牌源、4.6 色彩使用规则 |
-| 影响范围 | 全局常驻状态栏；切换强调色/主题时颜色不变，且浅色下 `-500` 对比度偏低 |
-| 统一方向 | 改为语义令牌：电力 `--warn`、仓储 `--info`、建筑 `--text-2`、科技 `--accent-ink`、联机 `--success`/`--danger`、存档 `--text-2`、终端 `--text-2` |
-| 优先级 | P2（可见但非阻断） |
-
-### D-06 告警文字硬编码 amber
-
-| 项 | 内容 |
-| --- | --- |
-| 现状 | `InstancePanel.vue`（3 处）、`FactoryView.vue`（1 处）使用 `text-amber-600 dark:text-amber-400` |
-| 冲突对象 | 4.3 状态色 |
-| 影响范围 | 工厂实例面板的槽位告警、悬浮提示的产能问题 |
-| 统一方向 | 改 `text-[var(--warn)]`，深色由令牌自动提亮 |
-| 优先级 | P2 |
-
-### D-07 星图图例色脱离语义
-
-| 项 | 内容 |
-| --- | --- |
-| 现状 | `GalaxyView.css` 的 `.galaxy-legend-dot--own` 用 `#60a5fa`、`--scanned` 用 `#67e8f9`，与 `--success`/`--warn`/`--accent` 体系并行；`.galaxy-tab.is-active` 用 `--accent` 实心 |
-| 冲突对象 | 4.6、12.4 |
-| 影响范围 | 星图底部图例；切换强调色后图例与地图节点色不一致 |
-| 统一方向 | 己方 `--accent`、信号 `--warn`、已扫描 `--info`；如需固定识别色，提取为 `--galaxy-own` / `--galaxy-scanned` 并纳入令牌 |
-| 优先级 | P2 |
-
-### D-08 总览浅色主题硬编码
-
-| 项 | 内容 |
-| --- | --- |
-| 现状 | `OverviewView.css` 在 `html[data-theme='light']` 下写死 `#52657d`、`#3f5368`、`#566a82`、`#e8f1fc`、`#f3f7fc`、`#e7eef8`、`rgba(207,222,240,.55)` |
-| 冲突对象 | P1、4.2 |
-| 影响范围 | 总览页浅色模式；与 `--text-3`、`--window-solid` 的浅色取值形成两套灰阶，切换主题时色温跳变 |
-| 统一方向 | 换成 `--text-3` / `--window-solid` 的 `color-mix` 表达；若确需更冷的灰，新增 `--text-3-cool` 令牌而非页面内写死 |
-| 优先级 | P2 |
-
-### D-09 阴影非令牌
-
-| 项 | 内容 |
-| --- | --- |
-| 现状 | `settings.css` 6 处使用 `0 24px 70px rgba(22,31,44,.25)` / `0 26px 80px rgba(0,0,0,.52)` 两对窗口级阴影；L3 页面多处 `-40px` 大负扩散 |
-| 冲突对象 | 8.1 |
-| 影响范围 | 设置窗口、总览 pod、星图面板；与对话框的 `--shadow-pop` 观感不一致 |
-| 统一方向 | 新增 `--shadow-window` 令牌承载设置窗口；L3 阴影保留但在使用点加注释 |
-| 优先级 | P3 |
-
-### D-10 壳层内容皮肤整层失效
-
-| 项 | 内容 |
-| --- | --- |
-| 现状 | `shell.css` 定义了 `.app-stat`、`.app-stat-grid`、`.app-panel`、`.app-panel-hd/bd`、`.app-ledger`、`.app-kv-grid`、`.app-kv`、`.app-quick-grid`、`.app-quick-tile`、`.app-note`、`.app-progress`、`.app-section`、`.app-sec-tt`，**全部 0 引用**；`--fs-28` 亦 0 引用 |
-| 冲突对象 | 3.1 层间边界 |
-| 影响范围 | 维护成本与阅读误导：新人会以为内容页应该用这些类，实际页面用的是 shadcn Card |
-| 统一方向 | 二选一：① 删除这批类，内容页统一走 L2；② 反向把内容页迁到这批类。**推荐 ①**，改动小且符合现有 90% 页面的写法 |
-| 优先级 | P2（无功能影响，但影响可维护性） |
-
-### D-11 页面切换过渡未定义
-
-| 项 | 内容 |
-| --- | --- |
-| 现状 | `AppShell.vue` 使用 `<Transition name="page" mode="out-in">`，但全仓库无 `.page-enter-*` / `.page-leave-*` 定义 |
-| 冲突对象 | 12.5 |
-| 影响范围 | 所有路由切换；`mode="out-in"` 会让旧页面先卸载、再挂载新页面，中间有一帧空白 |
-| 统一方向 | 补 150ms 淡入（`opacity 0→1` + `translateY(4px)→0`），并在 `prefers-reduced-motion` 下禁用；或移除 `Transition` 避免误导 |
-| 优先级 | P2 |
-
-### D-12 动效偏好只在设置页生效
-
-| 项 | 内容 |
-| --- | --- |
-| 现状 | `--motion-duration` 由 `prefsStore` 写入，全仓库 42 处 `var(--motion-duration)` **全部集中在 `settings.css`**；`shell.css`（10 处 `var(--dur)`）与内容区 Tailwind `transition-*`（默认 150ms）均忽略该偏好 |
-| 冲突对象 | P7、12.5 |
-| 影响范围 | 用户把"动效时长"调到 0 或 500ms 时，只有设置窗口响应，其余界面不变——设置项失效 |
-| 统一方向 | 把 `--dur` 改为 `var(--motion-duration, 150ms)`，让壳层与内容区共享同一偏好；或明确该设置仅作用于设置窗口并改文案 |
-| 优先级 | P2（属"设置不生效"，用户可感知） |
-
-### D-13 悬停色两套语义
-
-| 项 | 内容 |
-| --- | --- |
-| 现状 | 壳层用中性底 `var(--hover)`（`--text-1` 6.5%），内容区用 `hover:bg-accent`（**30 处**，即 `--accent-soft`，强调色 13%）。同一个"悬停"在轨道上是灰、在卡片里是淡蓝 |
-| 冲突对象 | 12.1 状态全集 |
-| 影响范围 | 所有 shadcn `ghost` / `outline` 变体（按钮、下拉项、标签页、命令面板条目）；切换强调色时内容区悬停色跟着变，壳层不变 |
-| 成因 | `hover:bg-accent` 是 shadcn 默认配方，`tailwind-bridge.css` 把 `--color-accent` 指向 `--accent-soft` 后，它变成了品牌色淡底 |
-| 统一方向 | 二选一并写进规范：① 把桥接层的 `--color-accent` 改为 `var(--hover)`，让内容区悬停回归中性（改动 1 行，影响 30 处）；② 承认"内容区悬停带品牌色"是有意设计，在 12.1 补一行例外说明。**推荐 ①**，与 P3「中性优先」一致 |
-| 优先级 | P2 |
+> 新增偏差按同样格式登记：现状、冲突对象、影响范围、统一方向、优先级，并在修复后把状态改为「✅ 已关闭」并补一行落地方式。
 
 ---
 
@@ -1008,7 +896,7 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 - [ ] 路由在 `AppShell.vue` 的 `pageClass` 中登记（标准 / flush / contain）
 - [ ] 页头用 `FactoryPageHeader`，全页只有一个 `h1`
 - [ ] 颜色只用语义令牌或 `bg-card` / `text-muted-foreground` 等桥接类
-- [ ] 字号从 5.3 的阶梯取值，不新增 8.5 / 10.5 / 11.5 这类半档
+- [ ] 字号用 5.2 的令牌工具类（`text-4xs`/`text-3xs`/`text-2xs`/`text-xs`），不新增 8.5 / 10.5 / 11.5 这类半档
 - [ ] 间距落在 4px 网格
 - [ ] 圆角取 7.4 的五档语义值
 - [ ] 交互元素具备 12.1 的十个状态
@@ -1023,7 +911,7 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 | 对象 | 约定 | 示例 |
 | --- | --- | --- |
 | 壳层结构类 | `app-` 前缀 + 短名 | `.app-rail`、`.app-titlebar` |
-| 壳层子元素 | `app-` 前缀 + 语义后缀 | `.app-drawer-head`、`.app-panel-hd` |
+| 壳层子元素 | `app-` 前缀 + 语义后缀 | `.app-drawer-head`、`.app-page-head .ph-tt` |
 | L3 页面皮肤 | 页面名 + 短名，BEM 风格修饰 | `.overview-deck`、`.pod--registry`、`.galaxy-panel` |
 | 设置窗口 | `sw-` 前缀 | `.sw-nav-item`、`.sw-theme-preview` |
 | 状态修饰 | `is-` 前缀 | `.is-active`、`.is-open`、`.is-locked` |
@@ -1057,8 +945,9 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 --rail-w: 64px   --drawer-w: 248px   --right-w: 292px
 --status-h: 30px --tb-h: 40px
 --r-card: 8px    --r-ctl: 5px        --r-nav: 5px
---fs-11 … --fs-28
---ease: cubic-bezier(.2,.75,.25,1)   --dur: 150ms   --motion-duration: 220ms
+--fs-9  --fs-10  --fs-11 … --fs-20
+--ease: cubic-bezier(.2,.75,.25,1)
+--motion-duration: 150ms   --dur: var(--motion-duration, 150ms)
 
 /* 表面 */
 --window-solid  --surface-solid  --surface  --surface-2  --surface-3
@@ -1086,7 +975,10 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 --ctl-danger-bg  --ctl-danger-ink  --ctl-danger-hover  --ctl-danger-border
 
 /* 浮层 */
---pop-bg  --pop-blur  --shadow-pop  --scrim  --focus
+--pop-bg  --pop-blur  --shadow-pop  --shadow-window  --scrim  --focus
+
+/* L3 氛围 */
+--ambient-cool  --galaxy-own  --galaxy-scanned（页面私有，见 GalaxyView.css）
 ```
 
 ### B. 文件索引
@@ -1111,3 +1003,4 @@ L3 页面另需单独关闭装饰动画（`.galaxy-aurora`、`.galaxy-scanlines`
 | 日期 | 变更 |
 | --- | --- |
 | 2026-12-08 | 首版：基于 `v2.0.0` 代码普查，建立三层视觉模型、令牌表、偏差清单（D-01–D-13）与落地约定 |
+| 2026-12-08 | D-01–D-13 全部修复：补 `--fs-9/--fs-10`、`--shadow-window`、`--ambient-cool`；卡片收敛到浮层；断点统一 640；状态栏/告警/星图改语义色；删除零引用壳层皮肤；补页面过渡；`--dur` 接入动效偏好；`--color-accent` 回归中性悬停 |

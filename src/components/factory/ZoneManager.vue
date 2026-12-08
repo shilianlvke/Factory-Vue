@@ -8,7 +8,7 @@
       <div class="flex flex-wrap items-end justify-between gap-3 rounded-xl border bg-muted/30 p-3">
         <label v-if="zones.length" class="grid min-w-44 flex-1 gap-1 text-xs font-medium text-muted-foreground">
           当前区域
-          <select v-model="zoneId" class="h-9 rounded-md border bg-background px-2 text-sm text-foreground">
+          <select v-model="zoneId" class="h-8 rounded-md border bg-background px-2 text-xs text-foreground">
             <option v-for="zone in zones" :key="zone.id" :value="zone.id">{{ zone.name }}（{{ zone.cells.length }} 格）</option>
           </select>
         </label>
@@ -25,7 +25,7 @@
           </div>
           <div class="grid grid-cols-[1fr_auto] gap-3">
             <label class="grid gap-1 text-xs text-muted-foreground">
-              名称<input v-model="name" maxlength="24" class="h-9 rounded-md border bg-background px-2 text-sm text-foreground" />
+              名称<input v-model="name" maxlength="24" class="h-8 rounded-md border bg-background px-2 text-xs text-foreground" />
             </label>
           </div>
           <div class="space-y-1 text-xs text-muted-foreground">

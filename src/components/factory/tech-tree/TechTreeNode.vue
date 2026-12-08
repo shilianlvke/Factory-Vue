@@ -15,7 +15,7 @@
       :style="{ background: branchColor, opacity: state === 'locked' || state === 'infinite-locked' ? 0.45 : 0.95 }"
     />
 
-    <span class="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-[9px] font-semibold tabular-nums" :style="iconStyle">
+    <span class="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-4xs font-semibold tabular-nums" :style="iconStyle">
       <Check v-if="state === 'done'" class="h-3.5 w-3.5" />
       <Lock v-else-if="state === 'locked' || state === 'infinite-locked'" class="h-3 w-3" />
       <InfinityIcon v-else-if="variant === 'infinite'" class="h-3.5 w-3.5" />
@@ -25,17 +25,17 @@
     <span class="min-w-0 flex-1">
       <span class="flex items-center gap-1">
         <span
-          class="truncate text-[12px] font-medium leading-none"
+          class="truncate text-xs font-medium leading-none"
           :class="state === 'locked' || state === 'infinite-locked' ? 'text-[var(--tech-node-title-muted)]' : 'text-[var(--tech-node-title)]'"
         >{{ title }}</span>
         <span v-if="researching" class="ml-auto h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary" />
       </span>
-      <span class="mt-[4px] block truncate text-[10px] leading-none text-[var(--tech-node-subtitle)]">{{ subtitle }}</span>
+      <span class="mt-[4px] block truncate text-3xs leading-none text-[var(--tech-node-subtitle)]">{{ subtitle }}</span>
     </span>
 
     <span
       v-if="extraPrereqs"
-      class="absolute right-1.5 top-1.5 rounded-full border border-[var(--tech-node-border)] bg-[var(--tech-node-badge-bg)] px-1 text-[9px] font-medium leading-[13px] text-[var(--tech-node-badge-text)]"
+      class="absolute right-1.5 top-1.5 rounded-full border border-[var(--tech-node-border)] bg-[var(--tech-node-badge-bg)] px-1 text-4xs font-medium leading-[13px] text-[var(--tech-node-badge-text)]"
       :title="`另有 ${extraPrereqs} 项前置科技`"
     >
       +{{ extraPrereqs }}

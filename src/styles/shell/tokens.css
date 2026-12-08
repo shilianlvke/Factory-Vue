@@ -6,6 +6,9 @@
   --accent-hover: #274fa6;
   --accent-ink: #2955b3;
   --on-accent: #ffffff;
+  /* 悬停/按下兜底：与浅色主题取值一致，避免首屏尚未写入 data-theme 时 accent 语义失效。 */
+  --hover: rgba(32, 42, 54, 0.065);
+  --active: rgba(32, 42, 54, 0.11);
   --rail-w: 64px;
   --drawer-w: 248px;
   --right-w: 292px;
@@ -14,16 +17,19 @@
   --r-card: 8px;
   --r-ctl: 5px;
   --r-nav: 5px;
+  /* 字号阶梯：10px 是内容区最常用档，9px 仅限密集画布（建筑格、科技节点）。 */
+  --fs-9: 9px;
+  --fs-10: 10px;
   --fs-11: 11px;
   --fs-12: 12px;
   --fs-13: 13px;
   --fs-14: 14px;
   --fs-16: 16px;
   --fs-20: 20px;
-  --fs-28: 28px;
   --ease: cubic-bezier(0.2, 0.75, 0.25, 1);
-  --dur: 150ms;
-  --motion-duration: 220ms;
+  /* 默认动效时长与用户偏好同源：设置窗口里的“动效时长”对全站生效。 */
+  --motion-duration: 150ms;
+  --dur: var(--motion-duration, 150ms);
   /* 材质浓度：浅色底需要更低的白色覆盖率，才能和深色玻璃保持相近的透视感。 */
   --material-main-mix: 0.84%;
   --material-chrome-mix: 0.84%;
@@ -78,7 +84,10 @@ html[data-theme="light"] {
   --glass-nav: #f1f5fa;
   --chrome-solid: #fcfdff;
   --shadow-pop: 0 14px 38px rgba(22, 31, 44, 0.22), 0 2px 8px rgba(22, 31, 44, 0.1);
+  --shadow-window: 0 24px 70px rgba(22, 31, 44, 0.25), 0 3px 14px rgba(22, 31, 44, 0.12);
   --scrim: rgba(18, 25, 34, 0.3);
+  /* L3 氛围层的冷灰底：由窗口底色向 info 偏移，避免页面内写死浅蓝色值。 */
+  --ambient-cool: color-mix(in srgb, var(--window-solid) 91%, var(--info));
   /* 浅色主题下白色面板会放大“实心”观感，材质强度需低于深色主题。 */
   --material-main-mix: 0.70%;
 }
@@ -114,7 +123,9 @@ html[data-theme="dark"] {
   --glass-nav: #171e27;
   --chrome-solid: #151b24;
   --shadow-pop: 0 16px 44px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-window: 0 26px 80px rgba(0, 0, 0, 0.52), 0 3px 16px rgba(0, 0, 0, 0.35);
   --scrim: rgba(0, 0, 0, 0.52);
+  --ambient-cool: var(--window-solid);
 }
 
 html[data-accent="blue"] {

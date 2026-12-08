@@ -5,9 +5,9 @@
         <div class="pr-8">
           <DialogTitle class="flex flex-wrap items-center gap-2 text-base">
             <ChartSpline class="h-4 w-4 text-primary" />生产统计
-            <Badge variant="outline" class="text-[10px]">本次会话</Badge>
+            <Badge variant="outline" class="text-3xs">本次会话</Badge>
           </DialogTitle>
-          <DialogDescription class="mt-0.5 text-[11px]">
+          <DialogDescription class="mt-0.5 text-2xs">
             物品和流体按当前速度显示每小时预计增减，电力以 kW 显示最近一小时的需求和可供功率。
           </DialogDescription>
         </div>
@@ -20,7 +20,7 @@
           :key="item.id"
           size="sm"
           :variant="category === item.id ? 'secondary' : 'ghost'"
-          class="h-7 gap-1 px-2 text-[11px]"
+          class="h-7 gap-1 px-2 text-2xs"
           @click="selectCategory(item.id)"
         >
           <component :is="item.icon" class="h-3.5 w-3.5" />{{ item.label }}
@@ -28,7 +28,7 @@
         <div v-if="category === 'items' || category === 'fluids'" class="ml-auto flex items-center gap-1.5">
           <div class="relative w-40">
             <Search class="absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
-            <Input v-model="search" placeholder="搜索物品…" class="h-7 pl-7 text-[11px]" />
+            <Input v-model="search" placeholder="搜索物品…" class="h-7 pl-7 text-2xs" />
           </div>
         </div>
       </div>
@@ -37,7 +37,7 @@
         <div v-if="category === 'items' || category === 'fluids'" class="space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-[var(--success-soft)] px-3 py-2">
             <span class="flex items-center gap-1.5 text-xs font-medium"><TrendingUp class="h-3.5 w-3.5 text-[var(--success)]" />生产</span>
-            <span class="text-[10px] text-muted-foreground">
+            <span class="text-3xs text-muted-foreground">
               现有量 · 预计净增减
             </span>
           </div>
@@ -53,12 +53,12 @@
               @click="selectedMaterial = row.id"
             >
               <FactoryIcon :id="row.id" size="lg" />
-              <div class="flex max-w-full items-center gap-1 text-[10px] leading-none tabular-nums">
+              <div class="flex max-w-full items-center gap-1 text-3xs leading-none tabular-nums">
                 <span class="truncate text-muted-foreground">{{ formatNumber(row.stock) }}</span>
                 <span v-if="formatChange(row.change)" class="shrink-0 font-medium" :class="rateClass(row.change ?? 0)">{{ formatChange(row.change) }}</span>
               </div>
             </button>
-            <div v-if="productionRows.length === 0" class="col-span-full p-6 text-center text-[11px] text-muted-foreground">当前时间范围暂无生产或库存记录</div>
+            <div v-if="productionRows.length === 0" class="col-span-full p-6 text-center text-2xs text-muted-foreground">当前时间范围暂无生产或库存记录</div>
           </div>
         </div>
 
@@ -76,14 +76,14 @@
               <span class="mt-1 block text-xl font-semibold tabular-nums">{{ formatPower(powerTotals[metric.key]) }}</span>
             </button>
             <div class="rounded-lg border p-2">
-              <div class="text-[10px] text-muted-foreground">全网满足率</div>
+              <div class="text-3xs text-muted-foreground">全网满足率</div>
               <div class="text-lg font-semibold tabular-nums">{{ powerSatisfaction.toFixed(0) }}%</div>
             </div>
           </div>
           <div class="rounded-lg border p-2">
-            <div class="mb-1 flex items-center justify-between text-[11px]">
+            <div class="mb-1 flex items-center justify-between text-2xs">
               <span class="flex items-center gap-1.5 font-medium"><Zap class="h-3.5 w-3.5 text-[var(--warn)]" />全网电力曲线</span>
-              <span class="flex items-center gap-3 text-[10px] text-muted-foreground">
+              <span class="flex items-center gap-3 text-3xs text-muted-foreground">
                 <span class="flex items-center gap-1"><i class="h-0.5 w-4 bg-[var(--chart-amber)]" />需求</span>
                 <span class="flex items-center gap-1"><i class="w-4 border-t-2 border-dashed border-[var(--chart-emerald)]" />可供功率</span>
               </span>
@@ -102,7 +102,7 @@
               :aria-disabled="selectedSources.length === 1 && selectedSources.includes(source.key)"
               @click="handlePowerSourceToggle(source.key)"
             >
-              <div class="flex items-center justify-between text-[11px]">
+              <div class="flex items-center justify-between text-2xs">
                 <span class="flex items-center gap-1.5"><Zap class="h-3 w-3" :class="source.color" />{{ source.label }}</span>
                 <span class="tabular-nums">{{ formatPower(source.used) }} / {{ formatPower(source.installed) }}</span>
               </div>
@@ -116,35 +116,35 @@
         <!-- 建筑 -->
         <div v-else-if="category === 'buildings'" class="space-y-2">
           <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">建筑实体</div><div class="text-lg font-semibold tabular-nums">{{ buildings.length }}</div></div>
-            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">运行中</div><div class="text-lg font-semibold tabular-nums text-[var(--success)]">{{ enabledBuildings }}</div></div>
-            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">断料</div><div class="text-lg font-semibold tabular-nums text-[var(--warn)]">{{ buildingStatus.counts.starved }}</div></div>
-            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">欠压</div><div class="text-lg font-semibold tabular-nums text-destructive">{{ buildingStatus.counts.undervolt }}</div></div>
+            <div class="rounded-lg border p-2"><div class="text-3xs text-muted-foreground">建筑实体</div><div class="text-lg font-semibold tabular-nums">{{ buildings.length }}</div></div>
+            <div class="rounded-lg border p-2"><div class="text-3xs text-muted-foreground">运行中</div><div class="text-lg font-semibold tabular-nums text-[var(--success)]">{{ enabledBuildings }}</div></div>
+            <div class="rounded-lg border p-2"><div class="text-3xs text-muted-foreground">断料</div><div class="text-lg font-semibold tabular-nums text-[var(--warn)]">{{ buildingStatus.counts.starved }}</div></div>
+            <div class="rounded-lg border p-2"><div class="text-3xs text-muted-foreground">欠压</div><div class="text-lg font-semibold tabular-nums text-destructive">{{ buildingStatus.counts.undervolt }}</div></div>
           </div>
           <div class="overflow-hidden rounded-lg border">
-            <div class="grid grid-cols-[minmax(8rem,1fr)_4rem_4rem_4rem] gap-2 border-b bg-muted/50 px-2 py-1 text-[10px] text-muted-foreground">
+            <div class="grid grid-cols-[minmax(8rem,1fr)_4rem_4rem_4rem] gap-2 border-b bg-muted/50 px-2 py-1 text-3xs text-muted-foreground">
               <span>建筑</span><span class="text-right">数量</span><span class="text-right">运行</span><span class="text-right">异常</span>
             </div>
-            <div v-for="row in buildingRows" :key="row.id" class="grid grid-cols-[minmax(8rem,1fr)_4rem_4rem_4rem] items-center gap-2 border-b px-2 py-1 text-[11px] last:border-b-0">
+            <div v-for="row in buildingRows" :key="row.id" class="grid grid-cols-[minmax(8rem,1fr)_4rem_4rem_4rem] items-center gap-2 border-b px-2 py-1 text-2xs last:border-b-0">
               <span class="flex min-w-0 items-center gap-1.5"><FactoryIcon :id="row.id" size="sm" /><span class="truncate">{{ row.name }}</span></span>
               <span class="text-right tabular-nums">{{ row.count }}</span>
               <span class="text-right tabular-nums text-[var(--success)]">{{ row.running }}</span>
               <span class="text-right tabular-nums" :class="row.abnormal > 0 ? 'text-[var(--warn)]' : 'text-muted-foreground'">{{ row.abnormal }}</span>
             </div>
-            <div v-if="buildingRows.length === 0" class="p-4 text-center text-[11px] text-muted-foreground">还没有建筑</div>
+            <div v-if="buildingRows.length === 0" class="p-4 text-center text-2xs text-muted-foreground">还没有建筑</div>
           </div>
         </div>
 
         <!-- 战斗 -->
         <div v-else class="space-y-3">
           <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">总清剿波次</div><div class="text-lg font-semibold tabular-nums">{{ totalClears }}</div></div>
-            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">最高波次</div><div class="text-lg font-semibold tabular-nums">{{ maxClearedWave }}</div></div>
-            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">最近结果</div><div class="text-sm font-semibold" :class="lastWaveResult?.won ? 'text-[var(--success)]' : 'text-muted-foreground'">{{ lastWaveResult ? (lastWaveResult.won ? '胜利' : '失败') : '—' }}</div></div>
-            <div class="rounded-lg border p-2"><div class="text-[10px] text-muted-foreground">最近波次</div><div class="text-lg font-semibold tabular-nums">{{ lastWaveResult?.wave ?? '—' }}</div></div>
+            <div class="rounded-lg border p-2"><div class="text-3xs text-muted-foreground">总清剿波次</div><div class="text-lg font-semibold tabular-nums">{{ totalClears }}</div></div>
+            <div class="rounded-lg border p-2"><div class="text-3xs text-muted-foreground">最高波次</div><div class="text-lg font-semibold tabular-nums">{{ maxClearedWave }}</div></div>
+            <div class="rounded-lg border p-2"><div class="text-3xs text-muted-foreground">最近结果</div><div class="text-sm font-semibold" :class="lastWaveResult?.won ? 'text-[var(--success)]' : 'text-muted-foreground'">{{ lastWaveResult ? (lastWaveResult.won ? '胜利' : '失败') : '—' }}</div></div>
+            <div class="rounded-lg border p-2"><div class="text-3xs text-muted-foreground">最近波次</div><div class="text-lg font-semibold tabular-nums">{{ lastWaveResult?.wave ?? '—' }}</div></div>
           </div>
           <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:grid-cols-6">
-            <div v-for="row in clearRows" :key="row.wave" class="rounded-md border bg-muted/20 px-2 py-1 text-[11px]">
+            <div v-for="row in clearRows" :key="row.wave" class="rounded-md border bg-muted/20 px-2 py-1 text-2xs">
               <span class="text-muted-foreground">第 {{ row.wave }} 波</span>
               <span class="ml-1 font-medium tabular-nums">×{{ row.count }}</span>
             </div>

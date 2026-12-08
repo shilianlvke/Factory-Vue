@@ -20,7 +20,7 @@
           <span class="flex items-center gap-1.5 text-xs font-medium">
             <MaterialToken :id="material.id" :amount="0" size="xs" />{{ MATERIALS[material.id].name }}
           </span>
-          <span class="text-[10px] text-muted-foreground">{{ material.recipes.length }} 个配方</span>
+          <span class="text-3xs text-muted-foreground">{{ material.recipes.length }} 个配方</span>
         </div>
         <div class="space-y-1">
           <div

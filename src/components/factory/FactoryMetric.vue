@@ -4,10 +4,10 @@
       <component :is="icon" class="h-3.5 w-3.5" />
     </div>
     <div class="min-w-0">
-      <div class="truncate text-[10px] uppercase tracking-wide text-muted-foreground">{{ label }}</div>
+      <div class="truncate text-3xs uppercase tracking-wide text-muted-foreground">{{ label }}</div>
       <div class="flex items-baseline gap-1">
         <span class="truncate text-xs font-semibold tabular-nums sm:text-sm">{{ value }}</span>
-        <span v-if="hint" class="truncate text-[10px] text-muted-foreground">{{ hint }}</span>
+        <span v-if="hint" class="truncate text-3xs text-muted-foreground">{{ hint }}</span>
       </div>
     </div>
   </div>

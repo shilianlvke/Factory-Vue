@@ -19,7 +19,7 @@
             <span class="text-xs tabular-nums text-muted-foreground">{{ store.repOf(f.id) }} / 1000</span>
           </div>
           <Progress :model-value="(store.repOf(f.id) / 1000) * 100" class="mt-1.5 h-1.5" />
-          <div class="mt-1 text-[11px] text-muted-foreground">{{ f.effect }}</div>
+          <div class="mt-1 text-2xs text-muted-foreground">{{ f.effect }}</div>
         </div>
       </div>
 
@@ -58,9 +58,9 @@
           <div v-for="t in eventTypes" :key="t" class="rounded-md border p-2">
             <div class="flex items-center justify-between">
               <span class="text-sm font-medium">{{ eventMeta(t).name }}</span>
-              <Badge :variant="eventMeta(t).rep >= 0 ? 'outline' : 'destructive'" class="text-[10px]">声望 {{ eventMeta(t).rep > 0 ? '+' : '' }}{{ eventMeta(t).rep }}</Badge>
+              <Badge :variant="eventMeta(t).rep >= 0 ? 'outline' : 'destructive'" class="text-3xs">声望 {{ eventMeta(t).rep > 0 ? '+' : '' }}{{ eventMeta(t).rep }}</Badge>
             </div>
-            <div class="mt-0.5 text-[11px] text-muted-foreground">{{ eventMeta(t).desc }}</div>
+            <div class="mt-0.5 text-2xs text-muted-foreground">{{ eventMeta(t).desc }}</div>
             <Button size="sm" class="mt-1.5 w-full" :disabled="cooldownLeft > 0 || store.freeFleetEvents.length >= EVENT_MAX_ACTIVE || ((t === 'caravan' || t === 'raid') && !hasCombat)" @click="start(t)">
               领取
             </Button>
@@ -75,7 +75,7 @@
             <span class="ml-auto text-muted-foreground">
               <MaterialToken v-for="(n, id) in ev.reward" :key="id" :id="id as MaterialId" :amount="n" size="xs" />
             </span>
-            <Button size="sm" class="h-6 px-2 text-[11px]" :disabled="ev.doneAt > store.lastTickAt" @click="claim(ev.id)">领取</Button>
+            <Button size="sm" class="h-6 px-2 text-2xs" :disabled="ev.doneAt > store.lastTickAt" @click="claim(ev.id)">领取</Button>
           </div>
         </div>
       </div>

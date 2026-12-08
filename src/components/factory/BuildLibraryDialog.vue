@@ -4,8 +4,8 @@
       <DialogHeader class="border-b px-4 py-3">
         <DialogTitle class="flex flex-wrap items-center gap-2 text-base">
           <LayoutGrid class="h-4 w-4 text-primary" />建筑库
-          <Badge variant="secondary" class="text-[10px]">{{ cells.length }} 个空格</Badge>
-          <span class="text-[10px] font-normal text-muted-foreground">选择建筑后将直接建造；已有建筑会跳过</span>
+          <Badge variant="secondary" class="text-3xs">{{ cells.length }} 个空格</Badge>
+          <span class="text-3xs font-normal text-muted-foreground">选择建筑后将直接建造；已有建筑会跳过</span>
         </DialogTitle>
         <DialogDescription class="sr-only">选择建筑分类与建筑图标进行建造</DialogDescription>
       </DialogHeader>
@@ -22,7 +22,7 @@
           @click="activeGroup = group.name"
         >
           <FactoryIcon :id="group.icon" size="md" />
-          <span class="text-[10px] leading-none">{{ group.name }}</span>
+          <span class="text-3xs leading-none">{{ group.name }}</span>
         </button>
       </div>
 
@@ -49,7 +49,7 @@
           >
             <FactoryIcon :id="building.id" size="lg" />
             <Lock v-if="isLocked(building.id)" class="absolute right-0.5 top-0.5 h-3 w-3 text-[var(--text-2)]" />
-            <span v-else-if="missingCost(building.id).length > 0" class="absolute right-0.5 top-0.5 rounded bg-[var(--warn)]/15 px-1 text-[10px] font-medium leading-tight text-[var(--warn)]">缺料</span>
+            <span v-else-if="missingCost(building.id).length > 0" class="absolute right-0.5 top-0.5 rounded bg-[var(--warn)]/15 px-1 text-3xs font-medium leading-tight text-[var(--warn)]">缺料</span>
           </button>
         </div>
         <div v-if="activeBuildings.length === 0" class="py-8 text-center text-xs text-muted-foreground">该分类暂无建筑</div>
@@ -57,7 +57,7 @@
 
       <!-- 悬停预览 -->
       <div class="border-t px-3 py-2">
-        <div v-if="hoveredDef" class="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+        <div v-if="hoveredDef" class="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 text-2xs">
           <span class="flex items-center gap-1.5 font-medium"><FactoryIcon :id="hoveredDef.id" size="sm" />{{ hoveredDef.name }}</span>
           <span class="text-muted-foreground">{{ hoveredDef.description }}</span>
           <span class="flex flex-wrap items-center gap-1">
@@ -67,7 +67,7 @@
           <span v-else-if="missingCost(hoveredDef.id).length" class="text-[var(--warn)]">缺料：{{ missingCost(hoveredDef.id).join('、') }}</span>
           <span v-else class="text-[var(--success)]">可建 {{ affordableCount(hoveredDef.id) }} 座</span>
         </div>
-        <div v-else class="min-h-10 text-[11px] text-muted-foreground">悬停建筑查看名称、成本与解锁条件；点击图标直接建造。</div>
+        <div v-else class="min-h-10 text-2xs text-muted-foreground">悬停建筑查看名称、成本与解锁条件；点击图标直接建造。</div>
       </div>
     </DialogContent>
   </Dialog>

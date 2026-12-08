@@ -397,7 +397,7 @@
     height: 26px;
     flex: none;
     margin-top: 1px;
-    border-radius: 7px;
+    border-radius: var(--r-ctl);
     display: grid;
     place-items: center;
     background: var(--accent-soft);
@@ -537,7 +537,7 @@
     margin: 0 7px 8px 10px;
     padding: 8px 9px;
     border: 1px solid var(--line);
-    border-radius: 7px;
+    border-radius: var(--r-ctl);
     background: var(--surface-3);
     color: var(--text-2);
     font-size: var(--fs-11);

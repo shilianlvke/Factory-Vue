@@ -46,6 +46,13 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  /* 内容区字号阶梯：与 tokens.css 的 --fs-* 同源，避免 text-[Npx] 写死。
+     2xs=11 3xs=10 4xs=9（4xs 仅限密集画布：建筑格、科技节点）。 */
+  --text-2xs: var(--fs-11);
+  --text-3xs: var(--fs-10);
+  --text-4xs: var(--fs-9);
+  /* 让 Tailwind 的 transition-* 也跟随“动效时长”偏好（D-12）。 */
+  --default-transition-duration: var(--dur);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -58,7 +65,10 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent-soft);
+  /* accent 在 Tailwind 里代表“中性悬停底”，与壳层 --hover 同义；品牌色请用 accent-soft / accent-ink。 */
+  --color-accent: var(--hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
@@ -158,7 +168,7 @@
 
 /* 侧边栏导航按钮悬停效�?*/
 aside nav a {
-  transition: all 0.2s ease;
+  transition: all var(--dur) var(--ease);
 }
 
 aside nav a:hover button {

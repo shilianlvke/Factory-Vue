@@ -1,6 +1,9 @@
-﻿  .galaxy-view {
+  .galaxy-view {
     --galaxy-panel-bg: color-mix(in srgb, var(--surface-solid) 74%, transparent);
     --galaxy-panel-border: color-mix(in srgb, var(--line) 82%, transparent);
+    /* 星图节点识别色：己方跟随品牌色，已扫描跟随信息色，避免图例与地图各自为政。 */
+    --galaxy-own: var(--accent);
+    --galaxy-scanned: var(--info);
     isolation: isolate;
     color: var(--text-1);
   }
@@ -27,9 +30,9 @@
       radial-gradient(900px 660px at 88% 94%, color-mix(in oklab, #f7bb83 16%, transparent), transparent 62%),
       linear-gradient(
         180deg,
-        color-mix(in srgb, #e8f1fc 72%, transparent),
-        color-mix(in srgb, #f3f7fc 46%, transparent) 48%,
-        color-mix(in srgb, #e7eef8 78%, transparent)
+        color-mix(in srgb, var(--ambient-cool) 72%, transparent),
+        color-mix(in srgb, var(--ambient-cool) 46%, transparent) 48%,
+        color-mix(in srgb, var(--ambient-cool) 78%, transparent)
       );
   }
 
@@ -157,7 +160,7 @@
     align-items: center;
     justify-content: center;
     border: 1px solid var(--galaxy-panel-border);
-    border-radius: 9px;
+    border-radius: 8px;
     background: color-mix(in srgb, var(--surface-solid) 58%, transparent);
     color: var(--text-2);
     box-shadow: 0 8px 24px -18px rgba(0, 0, 0, 0.65);
@@ -175,7 +178,7 @@
   .galaxy-icon-btn--compact {
     width: 26px;
     height: 26px;
-    border-radius: 7px;
+    border-radius: 6px;
   }
 
   .galaxy-switch {
@@ -209,6 +212,7 @@
     color: var(--text-1);
   }
 
+  /* 分段控件当前项：按 12.4 用强调实心 + on-accent 文字，不借用导航项的中性底。 */
   .galaxy-tab.is-active {
     background: var(--accent);
     color: var(--on-accent);
@@ -242,6 +246,7 @@
     border: 1px solid var(--galaxy-panel-border);
     border-radius: 15px;
     background: color-mix(in srgb, var(--surface-solid) 54%, transparent);
+    /* 大负扩散是刻意的景深感（L3 专属），不走 --shadow-pop 的浮层语义。 */
     box-shadow: 0 24px 60px -34px rgba(0, 0, 0, 0.72);
     -webkit-backdrop-filter: blur(20px) saturate(1.12);
     backdrop-filter: blur(20px) saturate(1.12);
@@ -295,7 +300,7 @@
     align-items: center;
     gap: 8px;
     border: 1px solid transparent;
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 5px 6px;
     color: var(--text-2);
     text-align: left;
@@ -423,8 +428,9 @@
     border-radius: 999px;
   }
 
+  /* 己方与地图节点共用同一识别色，切换强调色时同步。 */
   .galaxy-legend-dot--own {
-    background: #60a5fa;
+    background: var(--galaxy-own);
   }
 
   .galaxy-legend-dot--signal {
@@ -432,7 +438,7 @@
   }
 
   .galaxy-legend-dot--scanned {
-    background: #67e8f9;
+    background: var(--galaxy-scanned);
   }
 
   .galaxy-panel {
@@ -448,6 +454,7 @@
     border: 1px solid var(--galaxy-panel-border);
     border-radius: 18px;
     background: var(--galaxy-panel-bg);
+    /* 大负扩散是刻意的景深感（L3 专属），不走 --shadow-pop 的浮层语义。 */
     box-shadow:
       0 32px 90px -34px rgba(0, 0, 0, 0.78),
       inset 0 1px 0 color-mix(in srgb, var(--text-inverse, #fff) 8%, transparent);
@@ -623,7 +630,7 @@
     overflow: hidden;
     color: var(--text-1);
     font-size: 17px;
-    font-weight: 680;
+    font-weight: 650;
     letter-spacing: -0.01em;
     line-height: 1.2;
     text-overflow: ellipsis;
@@ -766,7 +773,7 @@
     border-radius: inherit;
     box-shadow: 0 0 10px currentColor;
     opacity: 0.92;
-    transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: width 400ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .galaxy-resource-value {
@@ -856,7 +863,7 @@
     flex-direction: column;
     gap: 8px;
     border: 1px solid var(--galaxy-panel-border);
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 10px;
     background: color-mix(in srgb, var(--surface-2) 42%, transparent);
   }
@@ -898,8 +905,8 @@
   .galaxy-panel-enter-active,
   .galaxy-panel-leave-active {
     transition:
-      opacity 0.36s ease,
-      transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+      opacity 400ms ease,
+      transform 400ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .galaxy-panel-enter-from,
@@ -932,20 +939,20 @@
     }
   }
 
-  @media (max-width: 1180px) {
+  @media (max-width: 1024px) {
     .galaxy-roster {
       display: none;
     }
   }
 
-  @media (max-width: 900px) {
+  @media (max-width: 768px) {
     .galaxy-legend-resources,
     .galaxy-legend-divider {
       display: none;
     }
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 768px) {
     .galaxy-topbar {
       grid-template-columns: minmax(0, 1fr) auto;
       gap: 8px;
@@ -1013,7 +1020,7 @@
     }
   }
 
-  @media (max-width: 460px) {
+  @media (max-width: 640px) {
     .galaxy-tab {
       padding: 7px 9px;
     }

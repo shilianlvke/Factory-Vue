@@ -5,7 +5,7 @@
       <div class="flex items-start justify-between gap-2 pr-6">
         <div class="flex min-w-0 items-center gap-2">
           <span
-            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border text-[10px] font-semibold tabular-nums"
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border text-3xs font-semibold tabular-nums"
             :style="{
               borderColor: `color-mix(in oklab, ${branchColor || 'var(--tech-branch-space)'} 35%, transparent)`,
               background: `color-mix(in oklab, ${branchColor || 'var(--tech-branch-space)'} 12%, transparent)`,
@@ -16,16 +16,16 @@
           </span>
           <div class="min-w-0">
             <h3 class="truncate text-sm font-semibold">{{ tech.name }}</h3>
-            <p class="text-[10px] text-muted-foreground">{{ branchLabel || '科技' }}分支 · 研究需求 {{ tech.cost }} 单位</p>
+            <p class="text-3xs text-muted-foreground">{{ branchLabel || '科技' }}分支 · 研究需求 {{ tech.cost }} 单位</p>
           </div>
         </div>
-        <Badge variant="outline" class="shrink-0 text-[10px]" :class="badgeMeta.class">{{ badgeMeta.label }}</Badge>
+        <Badge variant="outline" class="shrink-0 text-3xs" :class="badgeMeta.class">{{ badgeMeta.label }}</Badge>
       </div>
 
       <!-- 状态 / 进度 -->
       <div class="rounded-lg border bg-muted/20 p-2">
         <template v-if="status.researching">
-          <div class="mb-1 flex items-center justify-between gap-2 text-[10px]">
+          <div class="mb-1 flex items-center justify-between gap-2 text-3xs">
             <span class="flex min-w-0 items-center gap-1.5 text-muted-foreground">
               <span class="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-primary" />
               <span class="truncate">{{ status.stateLabel }}</span>
@@ -33,20 +33,20 @@
             <span class="shrink-0 tabular-nums text-muted-foreground">{{ Math.floor(status.progress) }} / {{ tech.cost }}</span>
           </div>
           <Progress :model-value="status.percent" class="h-1.5" />
-          <div class="mt-1 flex items-center justify-between text-[10px] text-muted-foreground">
+          <div class="mt-1 flex items-center justify-between text-3xs text-muted-foreground">
             <span>{{ slotCount }} 个实验室槽位</span>
             <span class="tabular-nums">{{ Math.floor(status.percent) }}%</span>
           </div>
         </template>
-        <div v-else-if="status.done" class="flex items-center gap-2 text-[11px] text-[var(--success)]">
+        <div v-else-if="status.done" class="flex items-center gap-2 text-2xs text-[var(--success)]">
           <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
           研究已完成，效果已生效
         </div>
-        <div v-else-if="status.available" class="flex items-center gap-2 text-[11px] text-primary">
+        <div v-else-if="status.available" class="flex items-center gap-2 text-2xs text-primary">
           <Sparkles class="h-3.5 w-3.5 shrink-0" />
           前置条件已满足，可以开始研究
         </div>
-        <div v-else class="flex items-center gap-2 text-[11px] text-muted-foreground">
+        <div v-else class="flex items-center gap-2 text-2xs text-muted-foreground">
           <Lock class="h-3.5 w-3.5 shrink-0" />
           完成全部前置科技后解锁
         </div>
@@ -54,9 +54,9 @@
 
       <!-- 科技包消耗 -->
       <div>
-        <div class="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">科技包消耗</div>
+        <div class="mb-1.5 text-3xs font-medium uppercase tracking-wide text-muted-foreground">科技包消耗</div>
         <div class="grid gap-1">
-          <div v-for="pack in packs" :key="pack.id" class="rounded-md bg-muted/40 px-1.5 py-1 text-[10px]">
+          <div v-for="pack in packs" :key="pack.id" class="rounded-md bg-muted/40 px-1.5 py-1 text-3xs">
             <div class="flex items-center gap-1.5">
               <FactoryIcon :id="pack.id" size="xs" />
               <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ pack.name }}</span>
@@ -69,13 +69,13 @@
 
       <!-- 前置科技 -->
       <div v-if="prerequisites.length">
-        <div class="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">前置科技</div>
+        <div class="mb-1.5 text-3xs font-medium uppercase tracking-wide text-muted-foreground">前置科技</div>
         <div class="flex flex-wrap gap-1">
           <Badge
             v-for="req in prerequisites"
             :key="req.id"
             variant="outline"
-            class="gap-0.5 text-[10px]"
+            class="gap-0.5 text-3xs"
             :class="req.done ? 'border-primary/35 text-primary' : 'text-muted-foreground'"
           >
             <Check v-if="req.done" class="h-2.5 w-2.5" />
@@ -86,7 +86,7 @@
 
       <!-- 解锁内容 -->
       <div>
-        <div class="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">解锁内容</div>
+        <div class="mb-1.5 text-3xs font-medium uppercase tracking-wide text-muted-foreground">解锁内容</div>
         <p class="text-xs leading-relaxed text-muted-foreground">
           <span class="text-foreground">{{ tech.unlocks.join('、') }}</span>
         </p>
@@ -100,12 +100,12 @@
         </Button>
         <template v-else-if="status.available">
           <Button size="sm" class="w-full" @click="emit('start', tech.id)">开始研究</Button>
-          <p v-if="labTotal === 0" class="text-center text-[10px] text-muted-foreground">需要先建造实验室</p>
-          <p v-else-if="labBound >= labTotal" class="text-center text-[10px] text-muted-foreground">
+          <p v-if="labTotal === 0" class="text-center text-3xs text-muted-foreground">需要先建造实验室</p>
+          <p v-else-if="labBound >= labTotal" class="text-center text-3xs text-muted-foreground">
             实验室槽位已满（{{ labBound }} / {{ labTotal }}）
           </p>
         </template>
-        <p v-else class="rounded-md border border-dashed px-2 py-1.5 text-center text-[10px] text-muted-foreground">
+        <p v-else class="rounded-md border border-dashed px-2 py-1.5 text-center text-3xs text-muted-foreground">
           完成前置科技后解锁
         </p>
       </div>
@@ -120,12 +120,12 @@
           </span>
           <div class="min-w-0">
             <h3 class="truncate text-sm font-semibold">{{ infinite.name }}</h3>
-            <p class="text-[10px] text-muted-foreground">{{ infinite.effect }}</p>
+            <p class="text-3xs text-muted-foreground">{{ infinite.effect }}</p>
           </div>
         </div>
         <Badge
           variant="outline"
-          class="shrink-0 text-[10px]"
+          class="shrink-0 text-3xs"
           :class="infiniteUnlocked ? 'border-[var(--info)]/40 bg-[var(--info)]/10 text-[var(--info)]' : 'text-muted-foreground'"
         >
           {{ infiniteUnlocked ? '已解锁' : '未解锁' }}
@@ -134,18 +134,18 @@
 
       <div class="grid grid-cols-2 gap-2">
         <div class="rounded-lg border bg-muted/20 p-2">
-          <div class="text-[10px] text-muted-foreground">当前等级</div>
+          <div class="text-3xs text-muted-foreground">当前等级</div>
           <div class="text-lg font-semibold tabular-nums">Lv.{{ infiniteLevel }}</div>
         </div>
         <div class="rounded-lg border bg-muted/20 p-2">
-          <div class="text-[10px] text-muted-foreground">本次成本</div>
+          <div class="text-3xs text-muted-foreground">本次成本</div>
           <div class="text-lg font-semibold tabular-nums">{{ infiniteCost }}</div>
         </div>
       </div>
 
       <div>
-        <div class="mb-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">科技包消耗</div>
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/40 px-2 py-1.5 text-[10px] text-muted-foreground">
+        <div class="mb-1.5 text-3xs font-medium uppercase tracking-wide text-muted-foreground">科技包消耗</div>
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/40 px-2 py-1.5 text-3xs text-muted-foreground">
           <span v-for="pack in infinitePacks" :key="pack" class="inline-flex items-center gap-0.5">
             <FactoryIcon :id="pack" size="xs" />
             {{ MATERIALS[pack]?.name ?? pack }} ×{{ infiniteCost }}
@@ -153,7 +153,7 @@
         </div>
       </div>
 
-      <p class="text-[10px] leading-relaxed text-muted-foreground">
+      <p class="text-3xs leading-relaxed text-muted-foreground">
         每种科技包各消耗 {{ infiniteCost }} 个；升级后效果累加，等级跨周目保留。
       </p>
 
@@ -170,17 +170,17 @@
         </span>
         <div class="min-w-0">
           <h3 class="text-sm font-semibold">科技树</h3>
-          <p class="text-[10px] text-muted-foreground">点击节点查看研究需求与解锁内容</p>
+          <p class="text-3xs text-muted-foreground">点击节点查看研究需求与解锁内容</p>
         </div>
       </div>
       <p class="text-xs leading-relaxed text-muted-foreground">
         连线表示前置关系；点击节点查看研究需求与解锁内容。
       </p>
       <div class="space-y-1.5">
-        <div v-for="item in legend" :key="item.label" class="flex items-center gap-2 text-[11px]">
+        <div v-for="item in legend" :key="item.label" class="flex items-center gap-2 text-2xs">
           <span class="h-2 w-2 shrink-0 rounded-full" :class="item.dot" />
           <span>{{ item.label }}</span>
-          <span class="ml-auto text-[10px] text-muted-foreground">{{ item.desc }}</span>
+          <span class="ml-auto text-3xs text-muted-foreground">{{ item.desc }}</span>
         </div>
       </div>
     </template>

@@ -10,18 +10,18 @@
       </div>
     </CardHeader>
     <CardContent v-if="open" class="space-y-2" :class="bare ? 'p-0' : ''">
-      <div v-if="bare" class="text-[11px] text-muted-foreground">已解锁 {{ store.achievements.length }} / {{ ACHIEVEMENTS.length }}</div>
+      <div v-if="bare" class="text-2xs text-muted-foreground">已解锁 {{ store.achievements.length }} / {{ ACHIEVEMENTS.length }}</div>
       <div :class="bare ? 'grid grid-cols-1 gap-2 sm:grid-cols-2' : 'grid gap-2 sm:grid-cols-2 xl:grid-cols-3'">
         <div v-for="a in ACHIEVEMENTS" :key="a.id" class="rounded-md border p-2" :class="unlocked.has(a.id) ? '' : 'border-dashed bg-muted/20'">
           <div class="flex items-center justify-between gap-2">
             <span class="text-sm font-medium">{{ a.name }}</span>
-            <Badge :variant="unlocked.has(a.id) ? 'secondary' : 'outline'" class="text-[10px]">{{ unlocked.has(a.id) ? '已解锁' : '未解锁' }}</Badge>
+            <Badge :variant="unlocked.has(a.id) ? 'secondary' : 'outline'" class="text-3xs">{{ unlocked.has(a.id) ? '已解锁' : '未解锁' }}</Badge>
           </div>
-          <div class="mt-0.5 text-[11px] text-muted-foreground">{{ a.desc }}</div>
-          <div class="mt-1 text-[10px] text-primary">奖励：{{ rewardText(a.reward) }}</div>
+          <div class="mt-0.5 text-2xs text-muted-foreground">{{ a.desc }}</div>
+          <div class="mt-1 text-3xs text-primary">奖励：{{ rewardText(a.reward) }}</div>
           <div v-if="progressOf(a.id)" class="mt-1.5">
             <Progress :model-value="progressOf(a.id)!.percent" class="h-1" />
-            <div class="mt-0.5 text-right text-[10px] tabular-nums text-muted-foreground">{{ progressOf(a.id)!.text }}</div>
+            <div class="mt-0.5 text-right text-3xs tabular-nums text-muted-foreground">{{ progressOf(a.id)!.text }}</div>
           </div>
         </div>
       </div>

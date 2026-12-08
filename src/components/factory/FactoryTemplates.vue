@@ -21,7 +21,7 @@
       <div v-for="template in templates" :key="template.id" class="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2">
         <div class="min-w-0">
           <div class="truncate text-xs font-medium">{{ template.name }}</div>
-          <div class="text-[10px] text-muted-foreground">
+          <div class="text-3xs text-muted-foreground">
             {{ template.entries.length }} 座建筑 · {{ slotCount(template) }} 个槽位
           </div>
         </div>

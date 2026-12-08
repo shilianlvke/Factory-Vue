@@ -7,25 +7,25 @@
             <FactoryIcon :id="instance.type" size="md" class="text-foreground" />
             {{ def.name }}
             <Badge variant="secondary">Lv {{ instance.level }}</Badge>
-            <Badge variant="outline" class="text-[10px] font-normal">格 ({{ instance.x }}, {{ instance.y }})</Badge>
-            <Badge v-if="instance.type === 'lab'" variant="outline" class="text-[10px] font-normal">
+            <Badge variant="outline" class="text-3xs font-normal">格 ({{ instance.x }}, {{ instance.y }})</Badge>
+            <Badge v-if="instance.type === 'lab'" variant="outline" class="text-3xs font-normal">
               研究速度 ×{{ labSpeed.toFixed(2) }}
             </Badge>
-            <Badge v-else-if="def.categories.length || def.yieldPerSlot || instance.type === 'rocketSilo'" variant="outline" class="text-[10px] font-normal">
+            <Badge v-else-if="def.categories.length || def.yieldPerSlot || instance.type === 'rocketSilo'" variant="outline" class="text-3xs font-normal">
               产能 ×{{ levelSpeed.toFixed(2) }}
             </Badge>
-            <Badge v-if="instance.type === 'turret'" variant="outline" class="text-[10px] font-normal">
+            <Badge v-if="instance.type === 'turret'" variant="outline" class="text-3xs font-normal">
               伤害 ×{{ turretDamageMultiplier.toFixed(2) }}
             </Badge>
-            <Badge v-if="instance.level < MAX_LEVEL" variant="outline" class="gap-1 py-1 text-[10px] font-normal">
+            <Badge v-if="instance.level < MAX_LEVEL" variant="outline" class="gap-1 py-1 text-3xs font-normal">
               <span>升级所需:</span>
               <span v-for="(n, id) in upgradeTargetCost" :key="id" class="inline-flex items-center gap-0.5">
                 <FactoryIcon :id="String(id)" size="xs" />
                 <span>{{ n }}</span>
               </span>
             </Badge>
-            <Badge v-else variant="outline" class="text-[10px] font-normal">已满级</Badge>
-            <Badge variant="outline" class="gap-1 text-[10px] font-normal tabular-nums" :class="powerToneClass" title="实际消耗 / 预期需求">
+            <Badge v-else variant="outline" class="text-3xs font-normal">已满级</Badge>
+            <Badge variant="outline" class="gap-1 text-3xs font-normal tabular-nums" :class="powerToneClass" title="实际消耗 / 预期需求">
               <Zap class="h-3 w-3" />
               {{ formatPower(actualPower) }}/{{ formatPower(powerDemand) }}
             </Badge>
@@ -86,10 +86,10 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="text-sm font-medium">{{ powerMachineLabel }}槽位</div>
           <div class="flex items-center gap-1">
-            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-[10px]" @click="installAllPowerMachines">
+            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-3xs" @click="installAllPowerMachines">
               <Wand2 class="h-3 w-3" />全部安装
             </Button>
-            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-[10px]" @click="clearAllPowerMachines">
+            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-3xs" @click="clearAllPowerMachines">
               <Eraser class="h-3 w-3" />全部清空
             </Button>
             <span class="ml-1 text-xs text-muted-foreground">{{ installedPowerMachines }} / {{ instance.slots.length }} 槽</span>
@@ -99,31 +99,31 @@
         <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <div v-for="(slot, index) in instance.slots" :key="index" class="rounded-lg border bg-muted/20 p-2">
             <div class="mb-1 flex items-center justify-between">
-              <span class="text-[11px] text-muted-foreground">槽 {{ index + 1 }}</span>
-              <Badge variant="outline" class="text-[10px]">{{ STATUS_LABEL[slot.status] }}</Badge>
+              <span class="text-2xs text-muted-foreground">槽 {{ index + 1 }}</span>
+              <Badge variant="outline" class="text-3xs">{{ STATUS_LABEL[slot.status] }}</Badge>
             </div>
-            <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-amber-600 dark:text-amber-400">{{ slotIssue(slot) }}</p>
+            <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-[var(--warn)]">{{ slotIssue(slot) }}</p>
             <div v-if="slot.powerMachine" class="flex flex-col items-center gap-1 py-1">
               <FactoryIcon :id="slot.powerMachine" size="lg" />
-              <span class="text-[11px] font-medium">{{ powerMachineLabel }}</span>
-              <span class="text-[10px] text-muted-foreground">{{ formatPower(powerPerMachine) }}</span>
-              <Button variant="ghost" size="sm" class="h-6 px-2 text-[10px] text-destructive" @click="setPowerMachine(index, false)">移除</Button>
+              <span class="text-2xs font-medium">{{ powerMachineLabel }}</span>
+              <span class="text-3xs text-muted-foreground">{{ formatPower(powerPerMachine) }}</span>
+              <Button variant="ghost" size="sm" class="h-6 px-2 text-3xs text-destructive" @click="setPowerMachine(index, false)">移除</Button>
             </div>
             <Button v-else variant="outline" class="h-20 w-full flex-col gap-1" @click="setPowerMachine(index, true)">
               <FactoryIcon :id="powerMachineIcon" size="lg" />
-              <span class="text-[11px]">安装{{ powerMachineLabel }}</span>
+              <span class="text-2xs">安装{{ powerMachineLabel }}</span>
             </Button>
           </div>
         </div>
 
         <div v-if="instance.type === 'boiler'" class="rounded-md border bg-muted/20 p-2">
-          <div class="mb-1.5 text-[11px] font-medium">燃料类型</div>
+          <div class="mb-1.5 text-2xs font-medium">燃料类型</div>
           <div class="flex flex-wrap gap-1.5">
             <button
               v-for="fuel in powerFuelOptions"
               :key="fuel.id"
               type="button"
-              class="flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors hover:bg-muted/70"
+              class="flex items-center gap-1.5 rounded-md border px-2 py-1 text-2xs transition-colors hover:bg-muted/70"
               :class="fuel.id === currentFuel ? 'border-primary/50 bg-primary/10' : ''"
               @click="chooseFuel(fuel.id)"
             >
@@ -131,25 +131,25 @@
               {{ fuel.label }}
             </button>
           </div>
-          <div class="mt-1 text-[10px]" :class="currentFuelStock <= 0 ? 'text-destructive' : 'text-muted-foreground'">
+          <div class="mt-1 text-3xs" :class="currentFuelStock <= 0 ? 'text-destructive' : 'text-muted-foreground'">
             当前燃料：{{ currentFuelLabel }} · 库存 {{ formatNumber(currentFuelStock) }}
             <span v-if="currentFuelStock <= 0"> — 请先补充燃料</span>
           </div>
-          <div v-if="def.powerSlots === 'steamTurbine'" class="mt-1 text-[10px] text-muted-foreground">
+          <div v-if="def.powerSlots === 'steamTurbine'" class="mt-1 text-3xs text-muted-foreground">
             乏燃料：{{ formatNumber(depletedFuelStock) }} 根 · 可在离心机中回收铀-238
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-2 text-[11px]">
+        <div class="grid grid-cols-2 gap-2 text-2xs">
           <div class="rounded-md border bg-muted/20 p-2">
             <div class="text-muted-foreground">冷却水</div>
             <div class="font-medium tabular-nums">{{ (store.factory.fluids.water ?? 0).toFixed(0) }} 单位</div>
-            <div class="text-[10px] text-muted-foreground">每台 {{ waterPerMachine.toFixed(0) }}/秒</div>
+            <div class="text-3xs text-muted-foreground">每台 {{ waterPerMachine.toFixed(0) }}/秒</div>
           </div>
           <div class="rounded-md border bg-muted/20 p-2">
             <div class="text-muted-foreground">燃料消耗</div>
             <div class="font-medium">{{ currentFuelLabel }}</div>
-            <div class="text-[10px] text-muted-foreground">{{ fuelRateText }}</div>
+            <div class="text-3xs text-muted-foreground">{{ fuelRateText }}</div>
           </div>
         </div>
       </div>
@@ -159,19 +159,19 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="text-sm font-medium">{{ isVent ? '排空流体' : def.id === 'waterPump' ? '产出选择' : '矿种分配' }}</div>
           <div class="flex flex-wrap items-center gap-1">
-            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-[10px]" title="清空本建筑全部槽位" @click="quickClear">
+            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-3xs" title="清空本建筑全部槽位" @click="quickClear">
               <Eraser class="h-3 w-3" />清空
             </Button>
-            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-[10px]" title="把所有槽位同步为先配置的槽位" @click="quickSync">
+            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-3xs" title="把所有槽位同步为先配置的槽位" @click="quickSync">
               <Copy class="h-3 w-3" />同步首槽
             </Button>
-            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-[10px]" title="用已配置槽位补齐空槽" @click="quickFill">
+            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-3xs" title="用已配置槽位补齐空槽" @click="quickFill">
               <PaintBucket class="h-3 w-3" />补齐空槽
             </Button>
             <Button
               variant="outline"
               size="sm"
-              class="h-7 gap-1 px-2 text-[10px]"
+              class="h-7 gap-1 px-2 text-3xs"
               :disabled="!lastPick"
               title="把上次选择应用到全部槽位"
               @click="quickApplyLast"
@@ -184,22 +184,22 @@
         <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <div v-for="(slot, index) in instance.slots" :key="index" class="rounded-lg border bg-muted/20 p-2">
             <div class="mb-1 flex items-center justify-between">
-              <span class="text-[11px] text-muted-foreground">槽 {{ index + 1 }}</span>
-              <Badge variant="outline" class="text-[10px]">{{ STATUS_LABEL[slot.status] }}</Badge>
+              <span class="text-2xs text-muted-foreground">槽 {{ index + 1 }}</span>
+              <Badge variant="outline" class="text-3xs">{{ STATUS_LABEL[slot.status] }}</Badge>
             </div>
-            <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-amber-600 dark:text-amber-400">{{ slotIssue(slot) }}</p>
+            <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-[var(--warn)]">{{ slotIssue(slot) }}</p>
 
             <Popover>
               <PopoverTrigger as-child>
                 <Button variant="outline" class="h-16 w-full flex-col gap-1 px-1" :data-recipe-material="slot.recipeId" :data-recipe-instance="instance.id" title="R 查看来源 · U 查看用途">
                   <FactoryIcon v-if="slot.recipeId" :id="slot.recipeId" size="lg" />
-                  <span class="max-w-full truncate text-[11px]">
+                  <span class="max-w-full truncate text-2xs">
                     {{ slot.recipeId ? MATERIALS[slot.recipeId as MaterialId].name : (isVent ? '选择流体' : '选择产出') }}
                   </span>
                 </Button>
               </PopoverTrigger>
               <PopoverContent class="w-72 p-2" side="bottom" align="start">
-                <div class="mb-2 text-[11px] text-muted-foreground">{{ isVent ? '选择要排空的流体' : '选择本槽产出' }}</div>
+                <div class="mb-2 text-2xs text-muted-foreground">{{ isVent ? '选择要排空的流体' : '选择本槽产出' }}</div>
                 <div class="grid max-h-64 grid-cols-2 gap-1 overflow-y-auto">
                   <button
                     v-for="ore in slotOptions"
@@ -214,7 +214,7 @@
                     @click="onOre(index, ore)"
                   >
                     <FactoryIcon :id="ore" size="md" />
-                    <span class="min-w-0 flex-1 truncate text-[11px]">{{ MATERIALS[ore].name }}</span>
+                    <span class="min-w-0 flex-1 truncate text-2xs">{{ MATERIALS[ore].name }}</span>
                     <Lock v-if="isOreLocked(ore)" class="h-3 w-3 shrink-0" />
                   </button>
                 </div>
@@ -222,12 +222,12 @@
               </PopoverContent>
             </Popover>
 
-            <div v-if="isVent" class="mt-2 text-[10px] text-muted-foreground">
+            <div v-if="isVent" class="mt-2 text-3xs text-muted-foreground">
               排空 {{ ((def.ventPerSlot ?? 5) * instance.level).toFixed(0) }} 单位/秒 · 当前库存 {{ (store.factory.fluids[slot.recipeId as MaterialId] ?? 0).toFixed(0) }}
             </div>
             <template v-else>
               <Progress :model-value="progressOf(slot)" class="mt-2 h-1.5" />
-              <div class="mt-0.5 flex items-center justify-between text-[10px] text-muted-foreground">
+              <div class="mt-0.5 flex items-center justify-between text-3xs text-muted-foreground">
                 <span>产出进度</span>
                 <span class="tabular-nums">{{ progressOf(slot).toFixed(0) }}%</span>
               </div>
@@ -241,19 +241,19 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="text-sm font-medium">生产槽位</div>
           <div class="flex flex-wrap items-center gap-1">
-            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-[10px]" title="清空本建筑全部槽位" @click="quickClear">
+            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-3xs" title="清空本建筑全部槽位" @click="quickClear">
               <Eraser class="h-3 w-3" />清空
             </Button>
-            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-[10px]" title="把所有槽位同步为先配置的槽位" @click="quickSync">
+            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-3xs" title="把所有槽位同步为先配置的槽位" @click="quickSync">
               <Copy class="h-3 w-3" />同步首槽
             </Button>
-            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-[10px]" title="用已配置槽位补齐空槽" @click="quickFill">
+            <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-3xs" title="用已配置槽位补齐空槽" @click="quickFill">
               <PaintBucket class="h-3 w-3" />补齐空槽
             </Button>
             <Button
               variant="outline"
               size="sm"
-              class="h-7 gap-1 px-2 text-[10px]"
+              class="h-7 gap-1 px-2 text-3xs"
               :disabled="!lastPick"
               title="把上次选择的配方应用到全部槽位"
               @click="quickApplyLast"
@@ -266,10 +266,10 @@
         <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <div v-for="(slot, index) in instance.slots" :key="index" class="rounded-lg border bg-muted/20 p-2">
             <div class="mb-1 flex items-center justify-between">
-              <span class="text-[11px] text-muted-foreground">槽 {{ index + 1 }}</span>
-              <Badge variant="outline" class="text-[10px]">{{ STATUS_LABEL[slot.status] }}</Badge>
+              <span class="text-2xs text-muted-foreground">槽 {{ index + 1 }}</span>
+              <Badge variant="outline" class="text-3xs">{{ STATUS_LABEL[slot.status] }}</Badge>
             </div>
-            <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-amber-600 dark:text-amber-400">{{ slotIssue(slot) }}</p>
+            <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-[var(--warn)]">{{ slotIssue(slot) }}</p>
 
             <Popover>
               <PopoverTrigger as-child>
@@ -278,16 +278,16 @@
                   :data-recipe-instance="instance.id"
                 >
                   <FactoryIcon v-if="slot.recipeId" :id="outputOf(slot.recipeId)" size="lg" />
-                  <span class="max-w-full truncate text-[11px]">
+                  <span class="max-w-full truncate text-2xs">
                     {{ slot.recipeId ? recipeName(slot.recipeId) : '选择配方' }}
                   </span>
-                  <span v-if="slot.recipeId" class="max-w-full truncate text-[10px] text-muted-foreground">
+                  <span v-if="slot.recipeId" class="max-w-full truncate text-3xs text-muted-foreground">
                     产出 {{ outputName(slot.recipeId) }}
                   </span>
                 </Button>
               </PopoverTrigger>
               <PopoverContent class="w-80 p-2" side="bottom" align="start">
-                <div class="mb-2 text-[11px] text-muted-foreground">选择本槽配方</div>
+                <div class="mb-2 text-2xs text-muted-foreground">选择本槽配方</div>
                 <div class="grid max-h-72 grid-cols-2 gap-1 overflow-y-auto">
                   <button
                     v-for="recipe in recipeOptions"
@@ -299,8 +299,8 @@
                   >
                     <FactoryIcon :id="outputOf(recipe.id)" size="md" />
                     <span class="min-w-0 flex-1">
-                      <span class="block truncate text-[11px]">{{ recipe.name }}</span>
-                      <span class="block truncate text-[10px] text-muted-foreground">{{ CATEGORY_LABEL[recipe.category] }}</span>
+                      <span class="block truncate text-2xs">{{ recipe.name }}</span>
+                      <span class="block truncate text-3xs text-muted-foreground">{{ CATEGORY_LABEL[recipe.category] }}</span>
                     </span>
                   </button>
                 </div>
@@ -309,7 +309,7 @@
             </Popover>
 
             <Progress :model-value="progressOf(slot)" class="mt-2 h-1.5" />
-            <div class="mt-0.5 flex items-center justify-between text-[10px] text-muted-foreground">
+            <div class="mt-0.5 flex items-center justify-between text-3xs text-muted-foreground">
               <span>产出进度</span>
               <span class="tabular-nums">{{ progressOf(slot).toFixed(0) }}%</span>
             </div>

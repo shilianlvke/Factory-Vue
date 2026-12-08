@@ -7,11 +7,11 @@
   >
     <div class="briefing-head flex flex-wrap items-end gap-3 sm:gap-4">
       <div class="min-w-0">
-        <p class="font-mono text-[10px] uppercase tracking-[0.28em] text-muted-foreground">SYSTEM BRIEF / 02</p>
+        <p class="font-mono text-3xs uppercase tracking-[0.28em] text-muted-foreground">SYSTEM BRIEF / 02</p>
         <h2 class="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{{ t('home.briefTitle') }}</h2>
       </div>
       <span class="hidden h-px flex-1 bg-border/70 sm:block" />
-      <Button variant="ghost" size="sm" class="h-8 px-2 text-[10px] text-muted-foreground hover:text-foreground" @click="backToTop">
+      <Button variant="ghost" size="sm" class="h-8 px-2 text-3xs text-muted-foreground hover:text-foreground" @click="backToTop">
         <ArrowUp class="mr-1.5 h-3.5 w-3.5" />
         {{ t('home.backToTop') }}
       </Button>
@@ -28,8 +28,8 @@
           <FactoryIcon :id="panel.icon" :size-px="132" />
         </div>
         <div class="relative flex items-center justify-between">
-          <span class="font-mono text-[10px] tracking-[0.22em] text-muted-foreground">{{ panel.index }}</span>
-          <span class="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">{{ panel.tag }}</span>
+          <span class="font-mono text-3xs tracking-[0.22em] text-muted-foreground">{{ panel.index }}</span>
+          <span class="font-mono text-3xs uppercase tracking-[0.18em] text-muted-foreground">{{ panel.tag }}</span>
         </div>
         <div class="relative mt-8 flex items-center gap-3">
           <span class="brief-panel__badge">
@@ -42,7 +42,7 @@
     </div>
 
     <div
-      class="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-4 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground"
+      class="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-4 font-mono text-3xs uppercase tracking-[0.18em] text-muted-foreground"
     >
       <span>{{ APP_TITLE }} / SECTOR 7G</span>
       <span>LOCAL-FIRST / NO TELEMETRY</span>
@@ -203,7 +203,7 @@
     color: var(--primary);
   }
 
-  @media (max-width: 639px) {
+  @media (max-width: 640px) {
     .brief-panel__watermark {
       right: -2rem;
       opacity: 0.1;

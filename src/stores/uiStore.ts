@@ -11,7 +11,8 @@ interface MqState {
 
 const DRAWER_MQ = '(max-width: 1100px)'
 const RIGHT_MQ = '(max-width: 1360px)'
-const MOBILE_MQ = '(max-width: 680px)'
+// 与 shell.css / Tailwind 的 sm 断点保持一致（640px），避免 641–680 区间壳层移动态与内容区桌面排版错位。
+const MOBILE_MQ = '(max-width: 640px)'
 
 export const useUiStore = defineStore('ui', {
   state: () => ({

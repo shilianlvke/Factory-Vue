@@ -317,7 +317,7 @@
     max-height: calc(100vh - 16px);
     padding: 5px;
     border: 1px solid var(--line-strong);
-    border-radius: 9px;
+    border-radius: var(--r-card);
     background: var(--pop-bg);
     color: var(--text-1);
     box-shadow: var(--shadow-pop);
@@ -513,7 +513,7 @@
     background: var(--line);
   }
 
-  @media (max-width: 680px) {
+  @media (max-width: 640px) {
     .app-account-menu {
       width: min(300px, calc(100vw - 16px));
     }

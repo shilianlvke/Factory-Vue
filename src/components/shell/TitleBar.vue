@@ -31,7 +31,7 @@
 
       <button
         type="button"
-        class="app-tb-btn app-hide-680"
+        class="app-tb-btn app-hide-mobile"
         :aria-label="'切换主题'"
         :title="themeTip"
         @click="prefs.cycleTheme()"
@@ -43,7 +43,7 @@
 
       <button
         type="button"
-        class="app-tb-btn app-hide-680"
+        class="app-tb-btn app-hide-mobile"
         aria-label="快捷操作"
         title="快捷操作"
         :aria-expanded="ui.topOpen"

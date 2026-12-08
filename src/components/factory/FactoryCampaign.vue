@@ -4,7 +4,7 @@
       <div class="flex items-center justify-between gap-2">
         <CardTitle class="flex flex-wrap items-center gap-2 text-sm">
           <Flag class="h-4 w-4 text-primary" />战役任务
-          <Badge variant="secondary" class="text-[10px]">第 {{ currentChapter }} 章 · {{ chapterName }}</Badge>
+          <Badge variant="secondary" class="text-3xs">第 {{ currentChapter }} 章 · {{ chapterName }}</Badge>
           <span class="text-xs font-normal text-muted-foreground">{{ completedCount }} / {{ campaignTotal }} 已完成</span>
         </CardTitle>
         <Button variant="ghost" size="sm" class="h-7 gap-1 px-2 text-xs" @click="open = !open">
@@ -14,9 +14,9 @@
       </div>
     </CardHeader>
 
-    <div v-if="bare" class="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+    <div v-if="bare" class="mb-2 flex flex-wrap items-center justify-between gap-2 text-2xs text-muted-foreground">
       <span>第 {{ currentChapter }} 章 · {{ chapterName }} · {{ completedCount }} / {{ campaignTotal }} 已完成</span>
-      <Button variant="ghost" size="sm" class="h-6 gap-1 px-2 text-[11px]" @click="open = !open">
+      <Button variant="ghost" size="sm" class="h-6 gap-1 px-2 text-2xs" @click="open = !open">
         {{ open ? '收起全图' : '查看全图' }}
         <ChevronDown class="h-3 w-3 transition-transform" :class="open ? 'rotate-180' : ''" />
       </Button>
@@ -31,32 +31,32 @@
         </div>
         <Button size="sm" :disabled="!readyQuests.length" @click="claimAll">一键领取</Button>
       </div>
-      <div v-if="guidance" class="flex items-center gap-2 rounded-md border border-[var(--warn)]/30 bg-[var(--warn)]/5 px-2 py-1.5 text-[11px] text-[var(--warn)]">
+      <div v-if="guidance" class="flex items-center gap-2 rounded-md border border-[var(--warn)]/30 bg-[var(--warn)]/5 px-2 py-1.5 text-2xs text-[var(--warn)]">
         <Lock class="h-3.5 w-3.5 shrink-0" />
         <span class="min-w-0 flex-1">{{ guidance.text }}</span>
-        <Button variant="outline" size="sm" class="h-6 shrink-0 px-2 text-[10px]" @click="router.push({ path: '/base', query: { tab: 'tech' } })">去科技</Button>
+        <Button variant="outline" size="sm" class="h-6 shrink-0 px-2 text-3xs" @click="router.push({ path: '/base', query: { tab: 'tech' } })">去科技</Button>
       </div>
-      <div v-if="current.id === '1-4'" class="rounded-md border border-primary/20 bg-primary/5 px-2 py-1.5 text-[11px] text-muted-foreground">
+      <div v-if="current.id === '1-4'" class="rounded-md border border-primary/20 bg-primary/5 px-2 py-1.5 text-2xs text-muted-foreground">
         红色科技包就是自动化包：用装配机消耗铁齿轮 + 铜板生产，研究电力系统前需要先备好。
       </div>
       <div class="space-y-1.5">
         <div>
-          <div class="mb-0.5 flex justify-between text-[11px] text-muted-foreground">
+          <div class="mb-0.5 flex justify-between text-2xs text-muted-foreground">
             <span>主目标：{{ goalLabel(current.main) }}</span>
             <span class="tabular-nums">{{ statusOf(current) === 'ready' ? '已完成' : progressText(current.main) }}</span>
           </div>
           <Progress :model-value="statusOf(current) === 'ready' ? 100 : percentOf(current.main)" class="h-1.5" />
         </div>
-        <div v-for="(g, i) in current.sub" :key="i" class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" :class="statusOf(current) === 'ready' || met(g) ? 'text-muted-foreground line-through' : 'text-foreground'">
+        <div v-for="(g, i) in current.sub" :key="i" class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-2xs" :class="statusOf(current) === 'ready' || met(g) ? 'text-muted-foreground line-through' : 'text-foreground'">
           <CheckCircle2 v-if="statusOf(current) === 'ready' || met(g)" class="h-3.5 w-3.5 text-primary" />
           <Circle v-else class="h-3.5 w-3.5 text-muted-foreground" />
           <span>子目标：{{ goalLabel(g) }} <span class="text-muted-foreground">· {{ goalProgressText(g) }}</span></span>
         </div>
       </div>
-      <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+      <div class="flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
         <span class="shrink-0">奖励</span>
         <template v-for="(r, i) in rewardLabels(current.reward)" :key="i">
-          <Badge variant="outline" class="text-[10px]">{{ r }}</Badge>
+          <Badge variant="outline" class="text-3xs">{{ r }}</Badge>
         </template>
       </div>
     </CardContent>
@@ -69,7 +69,7 @@
       <div v-for="ch in chapters" :key="ch.number">
         <button type="button" class="mb-1 flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-accent" :aria-expanded="chapterOpen(ch.number)" @click="toggleChapter(ch.number)">
           <h4 class="text-sm font-medium">第 {{ ch.number }} 章 · {{ ch.name }}</h4>
-          <span class="text-[11px] text-muted-foreground">{{ completedIn(ch.number) }} / {{ ch.quests.length }}</span>
+          <span class="text-2xs text-muted-foreground">{{ completedIn(ch.number) }} / {{ ch.quests.length }}</span>
           <ChevronDown class="ml-auto size-4" :class="chapterOpen(ch.number) ? 'rotate-180' : ''" />
         </button>
         <div v-if="chapterOpen(ch.number)" class="space-y-1">
@@ -77,8 +77,8 @@
             <span class="w-8 shrink-0 tabular-nums text-primary">{{ quest.id }}</span>
             <span class="min-w-0 flex-1 truncate font-medium" :class="statusOf(quest) === 'locked' ? 'text-muted-foreground' : ''">{{ quest.name }}</span>
             <span class="hidden truncate text-muted-foreground sm:inline">{{ goalLabel(quest.main) }}</span>
-            <Badge :variant="statusVariant(statusOf(quest))" class="shrink-0 text-[10px]">{{ statusLabel(statusOf(quest)) }}</Badge>
-            <Button v-if="statusOf(quest) === 'ready'" size="sm" class="h-6 px-2 text-[11px]" @click="claim(quest.id)">领取</Button>
+            <Badge :variant="statusVariant(statusOf(quest))" class="shrink-0 text-3xs">{{ statusLabel(statusOf(quest)) }}</Badge>
+            <Button v-if="statusOf(quest) === 'ready'" size="sm" class="h-6 px-2 text-2xs" @click="claim(quest.id)">领取</Button>
           </div>
         </div>
       </div>

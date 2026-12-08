@@ -322,7 +322,7 @@
                     <Button
                       size="sm"
                       variant="outline"
-                      class="h-6 px-2 text-[10px]"
+                      class="h-6 px-2 text-3xs"
                       :disabled="isTradeSold(index)"
                       @click="handleTrade(index)"
                     >

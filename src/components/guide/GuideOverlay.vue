@@ -72,7 +72,7 @@
             <Compass class="h-4 w-4" />
           </div>
           <div class="min-w-0 flex-1">
-            <div class="text-[10px] uppercase tracking-wider text-muted-foreground">{{ progressText }}</div>
+            <div class="text-3xs uppercase tracking-wider text-muted-foreground">{{ progressText }}</div>
             <h3 :id="titleId" class="mt-0.5 text-sm font-semibold leading-snug">
               {{ t(stepTitleKey) }}
             </h3>
@@ -91,7 +91,7 @@
         <p class="mt-2 text-xs leading-relaxed text-muted-foreground">
           {{ t(stepContentKey) }}
         </p>
-        <p v-if="stepTipKey" class="mt-1.5 text-[11px] leading-snug text-[var(--text-2)]">
+        <p v-if="stepTipKey" class="mt-1.5 text-2xs leading-snug text-[var(--text-2)]">
           {{ t(stepTipKey) }}
         </p>
 
@@ -103,7 +103,7 @@
           <Button
             variant="ghost"
             size="sm"
-            class="h-7 px-2 text-[11px] text-muted-foreground"
+            class="h-7 px-2 text-2xs text-muted-foreground"
             @click="skipGuide"
           >
             {{ t('guide.skip') }}
@@ -113,20 +113,20 @@
               v-if="stepIndex > 0"
               variant="outline"
               size="sm"
-              class="h-7 px-2 text-[11px]"
+              class="h-7 px-2 text-2xs"
               @click="prevStep"
             >
               {{ t('guide.prev') }}
             </Button>
             <template v-if="isLastStep">
-              <Button variant="outline" size="sm" class="h-7 px-2 text-[11px]" @click="completeGuide">
+              <Button variant="outline" size="sm" class="h-7 px-2 text-2xs" @click="completeGuide">
                 {{ t('guide.complete') }}
               </Button>
-              <Button size="sm" class="h-7 px-3 text-[11px]" @click="finishPrimary">
+              <Button size="sm" class="h-7 px-3 text-2xs" @click="finishPrimary">
                 {{ t(primaryLabelKey) }}
               </Button>
             </template>
-            <Button v-else size="sm" class="h-7 px-3 text-[11px]" @click="nextStep">
+            <Button v-else size="sm" class="h-7 px-3 text-2xs" @click="nextStep">
               {{ nextLabel }}
             </Button>
           </div>
@@ -705,8 +705,8 @@
 <style scoped>
   .guide-card {
     transition:
-      left 0.2s ease,
-      top 0.2s ease,
+      left var(--dur) var(--ease),
+      top var(--dur) var(--ease),
       opacity 0.15s ease;
   }
 

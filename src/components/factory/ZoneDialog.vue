@@ -4,35 +4,35 @@
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           <Map class="h-4 w-4 text-primary" />{{ mergeInto ? '合并到区域' : '新建区域' }}
-          <Badge variant="secondary" class="text-[10px]">{{ cells.length }} 格</Badge>
+          <Badge variant="secondary" class="text-3xs">{{ cells.length }} 格</Badge>
         </DialogTitle>
-        <DialogDescription class="text-[11px]">
+        <DialogDescription class="text-2xs">
           支持异形区域；一个格子只归属一个区域，选择合并时会扩充已有区域。
         </DialogDescription>
       </DialogHeader>
 
       <div class="space-y-3">
         <div>
-          <label class="mb-1 block text-[11px] text-muted-foreground">区域名称</label>
+          <label class="mb-1 block text-2xs text-muted-foreground">区域名称</label>
           <Input v-model="name" maxlength="24" placeholder="例如：采掘区、冶炼区、制作区" class="h-8 text-xs" :disabled="Boolean(mergeInto)" />
         </div>
 
         <div v-if="!mergeInto">
-          <div class="mb-1 text-[11px] text-muted-foreground">区域颜色</div>
+          <div class="mb-1 text-2xs text-muted-foreground">区域颜色</div>
           <ZoneColorPicker v-model="color" />
         </div>
 
         <div v-if="!mergeInto" class="space-y-2">
           <div class="flex items-center gap-2">
-            <span class="text-[11px] text-muted-foreground">名称形式</span>
-            <button type="button" class="rounded-md border px-2 py-1 text-[10px]" :class="!useIcon ? 'border-primary bg-primary/10 text-primary' : 'border-border'" @click="useIcon = false">文字</button>
-            <button type="button" class="rounded-md border px-2 py-1 text-[10px]" :class="useIcon ? 'border-primary bg-primary/10 text-primary' : 'border-border'" @click="enableIconMode">游戏图标</button>
-            <span v-if="useIcon" class="ml-auto text-[10px] text-muted-foreground">图标为文字 4 倍大小</span>
+            <span class="text-2xs text-muted-foreground">名称形式</span>
+            <button type="button" class="rounded-md border px-2 py-1 text-3xs" :class="!useIcon ? 'border-primary bg-primary/10 text-primary' : 'border-border'" @click="useIcon = false">文字</button>
+            <button type="button" class="rounded-md border px-2 py-1 text-3xs" :class="useIcon ? 'border-primary bg-primary/10 text-primary' : 'border-border'" @click="enableIconMode">游戏图标</button>
+            <span v-if="useIcon" class="ml-auto text-3xs text-muted-foreground">图标为文字 4 倍大小</span>
           </div>
           <div v-if="useIcon" class="space-y-1.5">
             <div class="relative">
               <Search class="absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
-              <Input v-model="iconSearch" placeholder="搜索材料或建筑图标…" class="h-7 pl-7 text-[11px]" />
+              <Input v-model="iconSearch" placeholder="搜索材料或建筑图标…" class="h-7 pl-7 text-2xs" />
             </div>
             <div class="grid max-h-36 grid-cols-8 gap-1 overflow-y-auto rounded-md border p-1">
               <button
@@ -47,7 +47,7 @@
                 <FactoryIcon :id="item.id" size="md" />
               </button>
             </div>
-            <div v-if="selectedIconLabel" class="flex items-center gap-2 text-[10px] text-muted-foreground">
+            <div v-if="selectedIconLabel" class="flex items-center gap-2 text-3xs text-muted-foreground">
               <FactoryIcon :id="icon" size="2xl" class="rounded border bg-background p-0.5" />
               <span>{{ selectedIconLabel }} 将作为区域中心图标</span>
             </div>
@@ -55,13 +55,13 @@
         </div>
 
         <div>
-          <label class="mb-1 block text-[11px] text-muted-foreground">合并到已有区域</label>
+          <label class="mb-1 block text-2xs text-muted-foreground">合并到已有区域</label>
           <select v-model="mergeInto" class="h-8 w-full rounded-md border bg-background px-2 text-xs">
             <option value="">不合并，创建新区域</option>
             <option v-for="zone in zones" :key="zone.id" :value="zone.id">{{ zone.name }}（{{ zone.cells.length }} 格）</option>
           </select>
           <p v-if="impact" class="mt-1 text-xs text-[var(--warn)]">{{ impact }}</p>
-          <p v-if="mergeInto" class="mt-1 text-[10px] text-[var(--warn)]">合并后沿用目标区域的名称与颜色。</p>
+          <p v-if="mergeInto" class="mt-1 text-3xs text-[var(--warn)]">合并后沿用目标区域的名称与颜色。</p>
         </div>
       </div>
 

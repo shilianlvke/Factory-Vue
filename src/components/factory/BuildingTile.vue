@@ -2,7 +2,7 @@
   <button
     type="button"
     tabindex="-1"
-    class="absolute z-10 flex flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border text-[9px] leading-none transition-colors [&_img]:max-h-full [&_img]:max-w-full"
+    class="absolute z-10 flex flex-col items-center justify-center gap-0.5 overflow-hidden rounded-md border text-4xs leading-none transition-colors [&_img]:max-h-full [&_img]:max-w-full"
     :class="tileClass"
     :style="tileStyle"
     :aria-label="label"

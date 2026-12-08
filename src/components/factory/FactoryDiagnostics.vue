@@ -4,13 +4,13 @@
       <div class="flex cursor-pointer flex-wrap items-center justify-between gap-2" @click="open = !open">
         <CardTitle class="flex flex-wrap items-center gap-2 text-sm">
           <Activity class="h-4 w-4 text-primary" />生产诊断
-          <span class="text-[10px] font-normal text-muted-foreground">每 2 秒采样 · 最近 60 秒</span>
+          <span class="text-3xs font-normal text-muted-foreground">每 2 秒采样 · 最近 60 秒</span>
         </CardTitle>
         <div class="flex items-center gap-1.5">
-          <Badge v-if="counts.starved" variant="outline" class="text-[10px] text-[var(--warn)]">断料 {{ counts.starved }}</Badge>
-          <Badge v-if="counts.blocked" variant="destructive" class="text-[10px]">堵塞 {{ counts.blocked }}</Badge>
-          <Badge v-if="counts.undervolt" variant="outline" class="text-[10px] text-[var(--info)]">欠压 {{ counts.undervolt }}</Badge>
-          <Badge v-if="counts.running" variant="secondary" class="text-[10px]">正常 {{ counts.running }}</Badge>
+          <Badge v-if="counts.starved" variant="outline" class="text-3xs text-[var(--warn)]">断料 {{ counts.starved }}</Badge>
+          <Badge v-if="counts.blocked" variant="destructive" class="text-3xs">堵塞 {{ counts.blocked }}</Badge>
+          <Badge v-if="counts.undervolt" variant="outline" class="text-3xs text-[var(--info)]">欠压 {{ counts.undervolt }}</Badge>
+          <Badge v-if="counts.running" variant="secondary" class="text-3xs">正常 {{ counts.running }}</Badge>
           <ChevronDown v-if="!bare" class="h-4 w-4 text-muted-foreground transition-transform" :class="open ? 'rotate-180' : ''" />
         </div>
       </div>
@@ -20,19 +20,19 @@
       <!-- 汇总 -->
       <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div class="rounded-lg border bg-muted/20 p-2">
-          <div class="text-[10px] text-muted-foreground">理论总产能</div>
-          <div class="text-lg font-semibold tabular-nums">{{ totalTheoretical.toFixed(2) }}<span class="ml-1 text-[10px] font-normal text-muted-foreground">/s</span></div>
+          <div class="text-3xs text-muted-foreground">理论总产能</div>
+          <div class="text-lg font-semibold tabular-nums">{{ totalTheoretical.toFixed(2) }}<span class="ml-1 text-3xs font-normal text-muted-foreground">/s</span></div>
         </div>
         <div class="rounded-lg border bg-muted/20 p-2">
-          <div class="text-[10px] text-muted-foreground">实际总产能</div>
-          <div class="text-lg font-semibold tabular-nums" :class="totalActual > 0 ? 'text-[var(--success)]' : 'text-muted-foreground'">{{ totalActual.toFixed(2) }}<span class="ml-1 text-[10px] font-normal text-muted-foreground">/s</span></div>
+          <div class="text-3xs text-muted-foreground">实际总产能</div>
+          <div class="text-lg font-semibold tabular-nums" :class="totalActual > 0 ? 'text-[var(--success)]' : 'text-muted-foreground'">{{ totalActual.toFixed(2) }}<span class="ml-1 text-3xs font-normal text-muted-foreground">/s</span></div>
         </div>
         <div class="rounded-lg border bg-muted/20 p-2">
-          <div class="text-[10px] text-muted-foreground">综合效率</div>
+          <div class="text-3xs text-muted-foreground">综合效率</div>
           <div class="text-lg font-semibold tabular-nums">{{ efficiency.toFixed(0) }}%</div>
         </div>
         <div class="rounded-lg border bg-muted/20 p-2">
-          <div class="text-[10px] text-muted-foreground">活跃配方</div>
+          <div class="text-3xs text-muted-foreground">活跃配方</div>
           <div class="text-lg font-semibold tabular-nums">{{ activeRows.length }}</div>
         </div>
       </div>
@@ -44,7 +44,7 @@
             <div class="flex items-center gap-2 text-xs font-medium">
               <TrendingUp class="h-3.5 w-3.5 text-primary" />产能曲线
             </div>
-            <div class="flex items-center gap-3 text-[10px] text-muted-foreground">
+            <div class="flex items-center gap-3 text-3xs text-muted-foreground">
               <span class="flex items-center gap-1"><span class="h-0.5 w-4 bg-primary" />实际</span>
               <span class="flex items-center gap-1"><span class="h-0.5 w-4 border-t border-dashed border-muted-foreground" />理论</span>
             </div>
@@ -62,7 +62,7 @@
               <polyline :points="linePoints('actual')" fill="none" stroke="currentColor" class="text-primary" stroke-width="2" />
               <circle v-if="lastPoint" :cx="lastPoint.x" :cy="lastPoint.y" r="3" fill="currentColor" class="text-primary" />
             </svg>
-            <div class="pointer-events-none absolute inset-x-5 bottom-0 flex justify-between text-[10px] text-muted-foreground">
+            <div class="pointer-events-none absolute inset-x-5 bottom-0 flex justify-between text-3xs text-muted-foreground">
               <span>60 秒前</span>
               <span>现在</span>
             </div>
@@ -72,22 +72,22 @@
         </div>
 
         <div class="space-y-2 rounded-lg border p-2">
-          <div class="text-[10px] text-muted-foreground">选择配方</div>
-          <select v-model="selectedId" class="h-7 w-full rounded-md border bg-background px-2 text-[11px]">
+          <div class="text-3xs text-muted-foreground">选择配方</div>
+          <select v-model="selectedId" class="h-7 w-full rounded-md border bg-background px-2 text-2xs">
             <option v-for="row in activeRows" :key="row.recipeId" :value="row.recipeId">{{ row.name }}</option>
           </select>
           <div class="grid grid-cols-2 gap-2">
             <div class="rounded-md bg-muted/40 p-2">
-              <div class="text-[10px] text-muted-foreground">实际 /s</div>
+              <div class="text-3xs text-muted-foreground">实际 /s</div>
               <div class="text-sm font-semibold tabular-nums">{{ (selectedRow?.actual ?? 0).toFixed(2) }}</div>
             </div>
             <div class="rounded-md bg-muted/40 p-2">
-              <div class="text-[10px] text-muted-foreground">理论 /s</div>
+              <div class="text-3xs text-muted-foreground">理论 /s</div>
               <div class="text-sm font-semibold tabular-nums">{{ (selectedRow?.theoretical ?? 0).toFixed(2) }}</div>
             </div>
           </div>
           <div class="rounded-md bg-muted/40 p-2">
-            <div class="flex items-center justify-between text-[10px]">
+            <div class="flex items-center justify-between text-3xs">
               <span class="text-muted-foreground">效率</span>
               <span class="font-medium tabular-nums">{{ selectedEfficiency.toFixed(0) }}%</span>
             </div>
@@ -96,8 +96,8 @@
             </div>
           </div>
           <div class="flex flex-wrap gap-1">
-            <Badge variant="outline" class="text-[10px]">{{ selectedRow?.slots ?? 0 }} 槽</Badge>
-            <Badge v-if="selectedRow" :variant="statusVariant(selectedRow.status)" class="text-[10px]">{{ STATUS_LABEL[selectedRow.status] }}</Badge>
+            <Badge variant="outline" class="text-3xs">{{ selectedRow?.slots ?? 0 }} 槽</Badge>
+            <Badge v-if="selectedRow" :variant="statusVariant(selectedRow.status)" class="text-3xs">{{ STATUS_LABEL[selectedRow.status] }}</Badge>
           </div>
         </div>
       </div>
@@ -107,7 +107,7 @@
         <div class="text-xs font-medium">配方明细</div>
         <div class="flex items-center gap-2">
           <Select v-model="filter">
-            <SelectTrigger class="h-7 w-28 text-[11px]"><SelectValue /></SelectTrigger>
+            <SelectTrigger class="h-7 w-28 text-2xs"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">全部状态</SelectItem>
               <SelectItem v-for="(label, key) in STATUS_LABEL" :key="key" :value="key">{{ label }}</SelectItem>
@@ -116,7 +116,7 @@
         </div>
       </div>
       <div class="max-h-[15rem] overflow-y-auto rounded-md border">
-        <div class="sticky top-0 z-10 grid grid-cols-[minmax(7rem,1.4fr)_4.5rem_4.5rem_3.5rem_minmax(5rem,1fr)] items-center gap-2 border-b bg-muted/80 px-2 py-1 text-[10px] text-muted-foreground backdrop-blur">
+        <div class="sticky top-0 z-10 grid grid-cols-[minmax(7rem,1.4fr)_4.5rem_4.5rem_3.5rem_minmax(5rem,1fr)] items-center gap-2 border-b bg-muted/80 px-2 py-1 text-3xs text-muted-foreground backdrop-blur">
           <span>配方</span>
           <span class="text-right">理论/s</span>
           <span class="text-right">实际/s</span>
@@ -133,11 +133,11 @@
           <span class="flex min-w-0 items-center gap-1.5">
             <FactoryIcon v-if="row.icon" :id="row.icon" size="sm" class="shrink-0" />
             <span class="truncate font-medium">{{ row.name }}</span>
-            <span class="shrink-0 text-[10px] text-muted-foreground">{{ row.slots }} 槽</span>
+            <span class="shrink-0 text-3xs text-muted-foreground">{{ row.slots }} 槽</span>
           </span>
           <span class="text-right tabular-nums">{{ row.theoretical.toFixed(2) }}</span>
           <span class="text-right tabular-nums" :class="row.actual > 0 ? 'text-[var(--success)]' : 'text-muted-foreground'">{{ row.actual.toFixed(2) }}</span>
-          <Badge :variant="statusVariant(row.status)" class="justify-self-center text-[10px]">{{ STATUS_LABEL[row.status] }}</Badge>
+          <Badge :variant="statusVariant(row.status)" class="justify-self-center text-3xs">{{ STATUS_LABEL[row.status] }}</Badge>
           <span class="truncate text-muted-foreground" :title="row.missing.join('、')">{{ row.missing.join('、') || '—' }}</span>
         </div>
         <div v-if="!visible.length" class="p-4 text-center text-xs text-muted-foreground">没有符合筛选的配方</div>

@@ -30,9 +30,13 @@ html:root {
   --sidebar-accent-foreground: var(--text-1);
   --sidebar-border: var(--line);
   --sidebar-ring: var(--focus);
-  /* Tailwind v4 的非 inline 颜色工具类读取 --color-*；accent 单独使用柔和底。 */
-  --color-accent: var(--accent-soft);
+  /* Tailwind v4 的非 inline 颜色工具类读取 --color-*；
+     accent 悬停底走中性 --hover，与壳层保持同一“悬停=灰”的语义（P3 中性优先）。
+     品牌色浅底请显式写 bg-accent-soft，避免 hover:bg-accent 又变回淡蓝。 */
+  --color-accent: var(--hover);
   --color-accent-foreground: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
   --color-destructive-foreground: var(--on-danger);
 }
 

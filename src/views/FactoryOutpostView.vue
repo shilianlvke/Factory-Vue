@@ -160,18 +160,26 @@
             <MaterialToken v-for="part in shipCosts(ship.def)" :key="part.id" :id="part.id" :amount="part.amount" size="xs" />
             <span v-if="!shipCosts(ship.def).length" class="text-3xs text-muted-foreground">无组件成本</span>
           </div>
+          <p v-if="ship.missingParts" class="text-xs text-[var(--warn)]">缺料：{{ ship.missingParts }}</p>
           <div class="grid grid-cols-4 gap-1">
-            <Button
-              v-for="amount in [1, 10, 50, 100]"
-              :key="amount"
-              size="sm"
-              variant="outline"
-              class="h-7 px-1 text-3xs"
-              :disabled="!affordShipCount(ship.name, ship.def, amount)"
-              @click="onBuildShip(ship.name, amount)"
+            <div
+              v-for="option in ship.buildOptions"
+              :key="option.amount"
+              class="group min-w-0"
+              :class="{ 'cursor-not-allowed': option.missingParts }"
+              :title="option.missingParts ? `材料不足：还缺${option.missingParts}` : undefined"
             >
-              +{{ amount }}
-            </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                class="h-7 w-full px-1 text-3xs"
+                :class="option.missingParts ? 'group-hover:disabled:border-[var(--danger)] group-hover:disabled:bg-[var(--danger)]/10 group-hover:disabled:text-[var(--danger)]' : undefined"
+                :disabled="Boolean(option.missingParts) || exceedsShipLimit(ship.name, option.amount)"
+                @click="onBuildShip(ship.name, option.amount)"
+              >
+                +{{ option.amount }}
+              </Button>
+            </div>
           </div>
           <Button
             size="sm"
@@ -251,7 +259,14 @@
   const combatPower = computed(() => fleetCombatPower(store.ships))
 
   const ships = computed(() => SHIP_NAMES.map(name => ({ name, def: SHIP_COSTS[name]!, meta: shipMeta(name), icon: shipIcon(name) })))
-  const filteredShips = computed(() => shipFilter.value === 'all' ? ships.value : ships.value.filter(ship => ship.meta.role === shipFilter.value))
+  const filteredShips = computed(() =>
+    ships.value
+      .filter(ship => shipFilter.value === 'all' || ship.meta.role === shipFilter.value)
+      .map(ship => {
+        const buildOptions = [1, 10, 50, 100].map(amount => ({ amount, missingParts: missingShipParts(ship.def, amount) }))
+        return { ...ship, buildOptions, missingParts: buildOptions[0]?.missingParts }
+      })
+  )
 
   function shipIcon(name: string): Component {
     if (name === '殖民船') return Flag
@@ -324,13 +339,20 @@
     return parts
   }
 
-  function affordShipCount(name: string, def: ShipCostDef, count: number): boolean {
-    if (name === '太阳能卫星' && shipCount(name) + count > SOLAR_SATELLITE_MAX_COUNT) return false
-    return shipCosts(def).every(part => (store.factory.stock[part.id] ?? 0) >= part.amount * count)
+  function missingShipParts(def: ShipCostDef, count: number) {
+    return shipCosts(def)
+      .map(part => ({ id: part.id, amount: part.amount * count - (store.factory.stock[part.id] ?? 0) }))
+      .filter(part => part.amount > 0)
+      .map(part => `${MATERIALS[part.id].name} ×${part.amount}`)
+      .join('、')
+  }
+
+  function exceedsShipLimit(name: string, count: number): boolean {
+    return name === '太阳能卫星' && shipCount(name) + count > SOLAR_SATELLITE_MAX_COUNT
   }
 
   function onBuildShip(name: string, count: number): void {
-    if (name === '太阳能卫星' && shipCount(name) + count > SOLAR_SATELLITE_MAX_COUNT) {
+    if (exceedsShipLimit(name, count)) {
       toast.error(`太阳能卫星最多 ${SOLAR_SATELLITE_MAX_COUNT} 颗`)
       return
     }

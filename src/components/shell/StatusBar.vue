@@ -2,12 +2,15 @@
   <footer class="app-statusbar" :inert="ui.rightOpen && ui.mqState.right">
     <span class="app-sb-item" title="游戏引擎状态">
       <span class="app-sb-dot" :class="{ off: gameStore.isPaused }" />
-      {{ gameStore.isPaused ? '已暂停' : netStore.isOnline ? '联机运行中' : '基座运行中' }}
+      <span :class="gameStore.isPaused ? 'text-[var(--danger)]' : 'text-[var(--success)]'">
+        {{ gameStore.isPaused ? '已暂停' : netStore.isOnline ? '联机运行中' : '基座运行中' }}
+      </span>
     </span>
     <span class="app-sb-item app-hide-mobile">
-      <StatusIcon name="clock" /> 第 {{ gameDay }} 天 {{ gameClock }} · {{ isNight ? '夜' : '昼' }}
+      <StatusIcon name="clock" :class="isNight ? 'text-[var(--info)]' : 'text-[var(--warn)]'" />
+      <span :class="isNight ? 'text-[var(--info)]' : 'text-[var(--warn)]'">第 {{ gameDay }} 天 {{ gameClock }} · {{ isNight ? '夜' : '昼' }}</span>
     </span>
-    <span class="app-sb-item app-hide-1100">速度 x{{ gameStore.gameSpeed }}</span>
+    <span class="app-sb-item app-hide-1100">速度 <span class="text-[var(--accent-ink)]">x{{ gameStore.gameSpeed }}</span></span>
     <span class="app-sb-spacer" />
     <span class="app-sb-item app-sb-metric app-hide-1360" title="实际供电 / 装机容量"><StatusIcon class="text-[var(--warn)]" name="power" /> {{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</span>
     <span class="app-sb-item app-sb-metric app-hide-1360" title="仓储容量"><StatusIcon class="text-[var(--info)]" name="box" /> {{ formatNumber(storage) }}</span>
@@ -17,7 +20,10 @@
       <StatusIcon :class="netStore.isOnline ? 'text-[var(--success)]' : 'text-[var(--danger)]'" :name="netStore.isOnline ? 'wifi' : 'wifi-off'" />
       {{ netLabel }}
     </span>
-    <span class="app-sb-item app-sb-metric app-hide-1360" title="存档模式"><StatusIcon class="text-[var(--text-2)]" name="drive" /> {{ saveLabel }}</span>
+    <span class="app-sb-item app-sb-metric app-hide-1360" title="存档模式">
+      <StatusIcon class="text-[var(--info)]" name="drive" />
+      <span class="text-[var(--info)]">{{ saveLabel }}</span>
+    </span>
     <button
       type="button"
       class="app-sb-btn"
@@ -26,12 +32,12 @@
       title="活动日志"
       @click="ui.toggleBottom()"
     >
-      <StatusIcon class="text-[var(--text-2)]" name="terminal" />
-      活动
-      <span class="app-cnt">{{ logStore.logs.length }}</span>
+      <StatusIcon class="text-[var(--accent-ink)]" name="terminal" />
+      <span class="text-[var(--accent-ink)]">活动</span>
+      <span class="app-cnt"><span :class="{ 'text-[var(--info)]': logStore.logs.length > 0 }">{{ logStore.logs.length }}</span></span>
     </button>
     <ToolDock />
-    <span class="app-sb-item version app-hide-mobile">v{{ version }}</span>
+    <span class="app-sb-item version app-hide-mobile"><span class="text-[var(--accent-ink)]">v{{ version }}</span></span>
   </footer>
 </template>
 

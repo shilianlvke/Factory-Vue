@@ -4,6 +4,7 @@
  * 视图只保留模板与薄绑定；本文件可被单独导入测试。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useStorage } from '@vueuse/core'
 import { MATERIALS } from '@/config/legacyGameConfig'
 import { RECIPES, RECIPE_MAP } from '@/config/legacyGameConfig'
 import { TECH_MAP } from '@/config/legacyGameConfig'
@@ -23,14 +24,65 @@ import {
   recipesConsuming,
   recipesProducing,
   RECIPE_CATEGORY_NAME,
-  RECIPE_CATEGORY_ORDER,
   RECIPE_CATEGORY_PROCESS,
   stockOf,
   totalRawOf
 } from '@/logic/factory/recipeCodex'
 import type { CodexProduct } from '@/logic/factory/recipeCodex'
 import { useFactoryStore } from '@/stores/factoryStore'
-import type { BuildingId, MaterialId, RecipeCategory, RecipeDef, TechId } from '@/types/factory'
+import type { BuildingId, MaterialId, RecipeDef, TechId } from '@/types/factory'
+
+const RECIPE_GROUPS = {
+  materials: '材料与零件',
+  energy: '能源与化工',
+  science: '科研与模块',
+  combat: '军事与装备',
+  space: '舰船与航天',
+  rust: '锈群',
+  extra: '扩展配方'
+} as const
+
+type RecipeGroup = keyof typeof RECIPE_GROUPS
+type RecipeRow = { group: RecipeGroup; label: string }
+
+const CATEGORY_ROWS: Partial<Record<string, RecipeRow>> = {
+  smelt: { group: 'materials', label: '冶炼' },
+  craft: { group: 'materials', label: '机械零件' },
+  chem: { group: 'energy', label: '化工' },
+  oil: { group: 'energy', label: '炼油' },
+  centrifuge: { group: 'energy', label: '离心与核燃料' },
+  science: { group: 'science', label: '科技包' },
+  military: { group: 'combat', label: '弹药与防御' },
+  equipment: { group: 'combat', label: '个人装备' },
+  payload: { group: 'space', label: '发射载荷' },
+  salvage: { group: 'rust', label: '残骸拆解' }
+}
+
+const CRAFT_ROWS: Record<string, RecipeRow> = {
+  circuit: { group: 'materials', label: '电路与线材' },
+  advancedCircuit: { group: 'materials', label: '电路与线材' },
+  processingUnit: { group: 'materials', label: '电路与线材' },
+  copperCable: { group: 'materials', label: '电路与线材' },
+  solarPanel: { group: 'energy', label: '发电与储能' },
+  accumulator: { group: 'energy', label: '发电与储能' },
+  nuclearFuelCell: { group: 'energy', label: '离心与核燃料' },
+  speedModule: { group: 'science', label: '生产模块' },
+  efficiencyModule: { group: 'science', label: '生产模块' },
+  productivityModule: { group: 'science', label: '生产模块' },
+  hullFrame: { group: 'space', label: '舰船组件' },
+  thrusterAssembly: { group: 'space', label: '舰船组件' },
+  weaponAssembly: { group: 'space', label: '舰船组件' },
+  shieldAssembly: { group: 'space', label: '舰船组件' },
+  rocketFuel: { group: 'space', label: '火箭组件' },
+  rocketControlUnit: { group: 'space', label: '火箭组件' },
+  rocketPart: { group: 'space', label: '火箭组件' }
+}
+
+function recipeRow(recipe: RecipeDef): RecipeRow {
+  return (recipe.category === 'craft' ? CRAFT_ROWS[recipe.id] : undefined)
+    ?? CATEGORY_ROWS[recipe.category]
+    ?? { group: 'extra', label: RECIPE_CATEGORY_NAME[recipe.category] ?? recipe.category }
+}
 
 export function useFactoryRecipeCatalog() {
   const RAW_LIMIT = 6
@@ -85,7 +137,7 @@ export function useFactoryRecipeCatalog() {
   const ui = useUiStore()
 
   const search = ref('')
-  const activeCategory = ref<RecipeCategory | 'all'>('all')
+  const activeCategory = ref<RecipeGroup | 'all'>('all')
   const unlockFilter = ref<'all' | 'unlocked' | 'locked'>('all')
   const sortMode = ref<'codex' | 'name' | 'time'>('codex')
   const timeDesc = ref(false)
@@ -171,26 +223,17 @@ export function useFactoryRecipeCatalog() {
     })
   })
 
-  const categoryCounts = computed(() => {
-    const counts: Record<string, number> = { all: filteredBase.value.length }
-    for (const category of RECIPE_CATEGORY_ORDER) counts[category] = 0
-    for (const recipe of filteredBase.value) counts[recipe.category] = (counts[recipe.category] ?? 0) + 1
-    return counts
-  })
-
   const categoryTabs = computed(() => [
-    { value: 'all' as const, label: '全部', count: categoryCounts.value.all ?? 0 },
-    ...RECIPE_CATEGORY_ORDER.map(category => ({
-      value: category,
-      label: RECIPE_CATEGORY_NAME[category],
-      count: categoryCounts.value[category] ?? 0
-    }))
+    { value: 'all' as const, label: '全部' },
+    ...(Object.keys(RECIPE_GROUPS) as RecipeGroup[])
+      .filter(group => group !== 'extra' || RECIPES.some(recipe => recipeRow(recipe).group === group))
+      .map(group => ({ value: group, label: RECIPE_GROUPS[group] }))
   ])
 
   const visibleRecipes = computed(() => {
     if (lookup.value) return lookupRecipes.value
     const list = filteredBase.value.filter(
-      recipe => activeCategory.value === 'all' || recipe.category === activeCategory.value
+      recipe => activeCategory.value === 'all' || recipeRow(recipe).group === activeCategory.value
     )
     if (sortMode.value === 'codex' && !search.value.trim()) return list
     return [...list].sort(compareRecipes)
@@ -218,6 +261,51 @@ export function useFactoryRecipeCatalog() {
       }
     })
   )
+
+  const rowOrder = useStorage<Record<string, string[]>>('recipe-catalog-order-v1', {})
+
+  function reorderRow(sourceId: string, targetId: string): void {
+    if (sourceId === targetId) return
+    const row = visibleRows.value.find(candidate => candidate.label &&
+      candidate.tips.some(tip => tip.recipe.id === sourceId) &&
+      candidate.tips.some(tip => tip.recipe.id === targetId))
+    if (!row) return
+
+    const order = RECIPES.filter(recipe => {
+      const { group, label } = recipeRow(recipe)
+      return `${group}:${label}` === row.key
+    }).map(recipe => recipe.id)
+    const savedOrder = rowOrder.value[row.key] ?? []
+    const ids = [...savedOrder.filter(id => order.includes(id)), ...order.filter(id => !savedOrder.includes(id))]
+    const sourceIndex = ids.indexOf(sourceId)
+    const targetIndex = ids.indexOf(targetId)
+    ids.splice(sourceIndex, 1)
+    ids.splice(targetIndex, 0, sourceId)
+    rowOrder.value[row.key] = ids
+  }
+
+  const visibleRows = computed(() => {
+    if (lookup.value || search.value.trim() || sortMode.value !== 'codex') {
+      return visibleTips.value.length ? [{ key: 'results', label: '', tips: visibleTips.value }] : []
+    }
+    const rows = new Map<string, { key: string; group: RecipeGroup; label: string; tips: typeof visibleTips.value }>()
+    for (const tip of visibleTips.value) {
+      const { group, label } = recipeRow(tip.recipe)
+      const key = `${group}:${label}`
+      const row = rows.get(key)
+      if (row) row.tips.push(tip)
+      else rows.set(key, { key, group, label, tips: [tip] })
+    }
+    return Object.keys(RECIPE_GROUPS).flatMap(group =>
+      [...rows.values()].filter(row => row.group === group).map(row => {
+        const order = rowOrder.value[row.key] ?? []
+        if (!order.length) return row
+        const rank = new Map(order.map((id, index) => [id, index]))
+        row.tips.sort((a, b) => (rank.get(a.recipe.id) ?? order.length) - (rank.get(b.recipe.id) ?? order.length))
+        return row
+      })
+    )
+  })
 
   const selectedRecipe = computed(() => RECIPES.find(recipe => recipe.id === selectedId.value) ?? null)
 
@@ -398,7 +486,7 @@ export function useFactoryRecipeCatalog() {
     sortMode.value = mode
   }
 
-  function setCategory(category: RecipeCategory | 'all'): void {
+  function setCategory(category: RecipeGroup | 'all'): void {
     activeCategory.value = category
   }
 
@@ -429,7 +517,7 @@ export function useFactoryRecipeCatalog() {
   }
 
   function moveSelection(delta: number): void {
-    const list = visibleRecipes.value
+    const list = visibleRows.value.flatMap(row => row.tips.map(tip => tip.recipe))
     if (!list.length) return
     const current = list.findIndex(recipe => recipe.id === selectedId.value)
     const nextIndex =
@@ -555,10 +643,11 @@ export function useFactoryRecipeCatalog() {
     unlockedMap,
     craftRoundsMap,
     filteredBase,
-    categoryCounts,
     categoryTabs,
     visibleRecipes,
     visibleTips,
+    visibleRows,
+    reorderRow,
     selectedRecipe,
     selectedRounds,
     detail,

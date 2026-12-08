@@ -31,8 +31,8 @@
     id="recipes"
     title="配方图鉴"
     :icon="BookOpen"
-    width="min(920px, calc(100vw - 6rem))"
-    height="min(700px, calc(100svh - 6rem))"
+    width="min(1060px, calc(100vw - 2rem))"
+    height="min(720px, calc(100svh - 2rem))"
     :body-scroll="false"
     flush
   >

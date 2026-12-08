@@ -187,34 +187,30 @@
     font-weight: 600;
   }
 
+  .codex-browse-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+  }
+
   .codex-cats {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px;
-    row-gap: 2px;
-    padding-bottom: 0;
-    overflow: visible;
+    gap: 4px;
   }
 
   .codex-cat {
-    display: inline-flex;
+    display: grid;
     flex: 0 0 auto;
-    align-items: center;
-    gap: 3px;
-    height: 24px;
-    padding: 0 7px;
-    border: 1px solid transparent;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--line);
     border-radius: 6px;
     color: var(--text-2);
-    font-size: 10px;
-    white-space: nowrap;
     transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
-  }
-
-  .codex-cat span {
-    color: var(--text-3);
-    font-size: 9px;
-    font-variant-numeric: tabular-nums;
   }
 
   .codex-cat:hover {
@@ -226,12 +222,6 @@
     border-color: color-mix(in oklab, var(--accent) 38%, transparent);
     background: var(--accent-soft);
     color: var(--accent-ink);
-    font-weight: 600;
-  }
-
-  .codex-cat.active span {
-    color: var(--accent-ink);
-    opacity: 0.7;
   }
 
   /* --------------------------------- 图标墙 --------------------------------- */
@@ -252,28 +242,31 @@
     overflow: hidden;
   }
 
-  .codex-grid {
-    --tile-size: 70px;
+  .codex-rows {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--tile-size), var(--tile-size)));
-    grid-auto-rows: var(--tile-size);
-    justify-content: center;
     align-content: start;
-    gap: 4px;
+    gap: 5px;
     min-height: 0;
     overflow-y: auto;
   }
 
-  @container (max-width: 760px) {
-    .codex-grid {
-      --tile-size: 56px;
+  @container (min-width: 780px) {
+    .codex-rows {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 12px;
+    }
+
+    .codex-row:only-child {
+      grid-column: 1 / -1;
     }
   }
 
-  @container (max-width: 620px) {
-    .codex-grid {
-      --tile-size: 48px;
-    }
+  .codex-grid {
+    --tile-size: 44px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--tile-size), var(--tile-size)));
+    grid-auto-rows: var(--tile-size);
+    gap: 4px;
   }
 
   @container (max-width: 480px) {
@@ -282,7 +275,7 @@
     }
 
     .codex-grid {
-      --tile-size: 44px;
+      --tile-size: 36px;
       gap: 3px;
     }
   }
@@ -300,9 +293,9 @@
     place-items: center;
     width: 100%;
     height: 100%;
-    padding: 4px;
+    padding: 3px;
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: 5px;
     background: color-mix(in srgb, var(--surface-solid) 62%, transparent);
     transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease),
       transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
@@ -313,6 +306,20 @@
     background: var(--surface-2);
     transform: translateY(-1px);
     box-shadow: 0 4px 10px rgba(0, 0, 0, 0.16);
+  }
+
+  .codex-tile.is-reorderable {
+    cursor: grab;
+  }
+
+  .codex-tile.is-dragging {
+    cursor: grabbing;
+    border-style: dashed;
+  }
+
+  .codex-tile.is-drop-target {
+    border-color: var(--accent);
+    background: var(--accent-soft);
   }
 
   .codex-tile.is-selected {
@@ -332,8 +339,8 @@
   }
 
   .codex-tile-icon :deep(.codex-tile-img) {
-    width: 66%;
-    height: 66%;
+    width: 90%;
+    height: 90%;
     object-fit: contain;
   }
 

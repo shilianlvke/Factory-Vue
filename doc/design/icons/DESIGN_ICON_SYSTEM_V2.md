@@ -5,7 +5,7 @@
 
 > **目录现状（2026-12-08）**：`public/icons/factory/` 共 120 枚 PNG。本文给出完整造型规范的是其中 105 枚；另有 15 枚预置素材已投放但尚未接入内容，见文末「预置图标」。
 
-![105 图标总览](ICON_SYSTEM_V2_overview.png)
+![105 图标总览](DESIGN_ICON_SYSTEM_V2_OVERVIEW.png)
 
 ## 共同规则
 

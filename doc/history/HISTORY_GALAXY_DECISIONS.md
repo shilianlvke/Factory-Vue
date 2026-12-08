@@ -1,6 +1,6 @@
 # 星系改造 · 四个前置决策
 
-> **状态：历史决策记录**：P0 已开工，本文保留当时的决策选项与结论；当前星系设计见 [GALAXY_MAP_DESIGN.md](../design/galaxy/GALAXY_MAP_DESIGN.md) 与 [GALAXY_CYCLES.md](../design/galaxy/GALAXY_CYCLES.md)。
+> **状态：历史决策记录**：P0 已开工，本文保留当时的决策选项与结论；当前星系设计见 [DESIGN_GALAXY_MAP.md](../design/galaxy/DESIGN_GALAXY_MAP.md) 与 [DESIGN_GALAXY_CYCLES.md](../design/galaxy/DESIGN_GALAXY_CYCLES.md)。
 
 > 对应缺口复核中列出的四个阻塞项。
 > 每个决策给出可选项、影响面、默认推荐与验收方式。

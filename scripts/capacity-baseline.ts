@@ -4,7 +4,7 @@
  * 2. 10 年存档：500 名成熟玩家（各 200 建筑）的全量存档/读档/单分片存档耗时；
  * 3. 100 / 500 CCU：真实 WebSocket 登录 + 持续广播，记录 tick 延迟、加入耗时、ping RTT、内存。
  *
- * 结果以 `[capacity] {json}` 输出，供 doc/ops/CAPACITY_BASELINE.md 对照与回归。
+ * 结果以 `[capacity] {json}` 输出，供 doc/ops/OPS_CAPACITY_BASELINE.md 对照与回归。
  *
  * 环境变量：
  * - CAPACITY_CCU=100,500   并发连接档位

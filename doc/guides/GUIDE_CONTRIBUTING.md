@@ -28,7 +28,7 @@ pnpm smoke:plugin-trust
 pnpm smoke:plugin-content
 ```
 
-详细环境、脚本与测试说明见 [开发与测试](DEVELOPMENT.md)。
+详细环境、脚本与测试说明见 [开发与测试](GUIDE_DEVELOPMENT.md)。
 
 ## 代码与文档要求
 
@@ -49,7 +49,7 @@ PR 请尽量保持单一主题，说明改动范围、验证命令与存档 / �
 
 ## 许可
 
-提交代码即表示你同意以本项目的 **CC BY-NC 4.0** 许可发布该贡献。完整条款见 [来源、许可与法律声明](LEGAL.md)。
+提交代码即表示你同意以本项目的 **CC BY-NC 4.0** 许可发布该贡献。完整条款见 [来源、许可与法律声明](GUIDE_LEGAL.md)。
 
 ## 反馈渠道
 

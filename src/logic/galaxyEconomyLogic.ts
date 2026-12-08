@@ -5,7 +5,7 @@
  * - 矿脉储量（生成时一次性生效）
  * - 建造 / 研究 / 舰船 的成本与时间（P2 接入）
  *
- * 数值见 doc/design/galaxy/GALAXY_BALANCE.md §6，所有乘区硬性截断在 ±20%。
+ * 数值见 doc/design/galaxy/DESIGN_GALAXY_BALANCE.md §6，所有乘区硬性截断在 ±20%。
  */
 import type { PlanetProfile, StarSystem } from '@/types/galaxy'
 

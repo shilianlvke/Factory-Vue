@@ -169,7 +169,7 @@ docker compose logs noskyman | grep '后台初始密码'
 | `FACTORY_CONTENT_ALLOWED_ASSETS` | 空 | 允许的外部资源前缀（逗号分隔）；默认拒绝全部 `http(s)` 资源 |
 | `FACTORY_SAFE_MODE` | 空 | `1` 时只加载纯数据插件，禁用所有 WASM |
 
-> `docker-compose.yml` 中仍保留 `NPC_COUNT`、`NEWBIE_PROTECTION_HOURS` 等旧变量；当前服务端已不使用它们。`MAX_ACCOUNT` 已接入联机配置。插件信任与内容策略的完整说明见 [插件 SDK](../modding/PLUGIN_SDK.md) 第 7 节。
+> `docker-compose.yml` 中仍保留 `NPC_COUNT`、`NEWBIE_PROTECTION_HOURS` 等旧变量；当前服务端已不使用它们。`MAX_ACCOUNT` 已接入联机配置。插件信任与内容策略的完整说明见 [插件 SDK](../modding/MOD_PLUGIN_SDK.md) 第 7 节。
 
 ## 观测与排障
 

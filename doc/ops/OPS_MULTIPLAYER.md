@@ -1,6 +1,6 @@
 # 联机架构
 
-> 适用于当前 `v2.0.0` 代码库。本文描述服务端权威世界的运行方式、协议与持久化；单机与联机的分层见 [项目架构](../guides/ARCHITECTURE.md)。
+> 适用于当前 `v2.0.0` 代码库。本文描述服务端权威世界的运行方式、协议与持久化；单机与联机的分层见 [项目架构](../guides/GUIDE_ARCHITECTURE.md)。
 
 ## 1. 总体模型
 
@@ -79,7 +79,7 @@ server/
 - 玩家档案中的 `online` / `lastSeenAt` 由服务端会话实时维护，并通过补丁同步给其他玩家；
 - 账号资料（昵称/头像/简介）以服务端为权威，登录后同步到 `Player.profile` 与本机资料缓存。
 
-完整设计见 [联机账号、设备绑定与后台管理](ACCOUNT_ADMIN.md)。
+完整设计见 [联机账号、设备绑定与后台管理](OPS_ACCOUNT_ADMIN.md)。
 
 ## 5. 协议
 
@@ -124,7 +124,7 @@ server/
 客户端在发起 `hello` 前会先请求 `GET /api/mods/manifest`，比较本地内容包/插件与服务端的版本与哈希。
 存在差异时弹出确认框，用户同意后才下载 `/api/mods/download` 返回的 zip；客户端会复核
 `X-Mod-Sha256` 再安装并刷新页面。旧服务端没有该接口时保持原来的直连行为。
-上传、审核、启用、回滚与版本 pin 见 [模组分发、同步与上传](MOD_DISTRIBUTION.md)。
+上传、审核、启用、回滚与版本 pin 见 [模组分发、同步与上传](OPS_MOD_DISTRIBUTION.md)。
 
 `uiHash` 仅用于 UI-only 插件，不阻塞进入服务器。运行期插件失败导致 `simHash` 变化时，服务端会断开旧客户端，让它们重新握手。
 
@@ -165,7 +165,7 @@ data/
 
 ## 9. 运行配置
 
-启动方式与环境变量见 [开发与测试](../guides/DEVELOPMENT.md)；Docker 部署见 [飞牛 fnOS Docker 部署](DEPLOY_DOCKER.md)。
+启动方式与环境变量见 [开发与测试](../guides/GUIDE_DEVELOPMENT.md)；Docker 部署见 [飞牛 fnOS Docker 部署](OPS_DEPLOY_DOCKER.md)。
 
 服务端常用变量：
 
@@ -192,7 +192,7 @@ data/
 | `FACTORY_PLUGIN_CONTENT_POLICY` | `strict` | `strict` / `compat` 内容策略 |
 | `FACTORY_SAFE_MODE` | 空 | `1` 时只加载纯数据插件 |
 
-后台可改的 `data/server-config.json` 字段、热更新 / 重启边界见 [联机账号、设备绑定与后台管理](ACCOUNT_ADMIN.md) 第 9 节。
+后台可改的 `data/server-config.json` 字段、热更新 / 重启边界见 [联机账号、设备绑定与后台管理](OPS_ACCOUNT_ADMIN.md) 第 9 节。
 
 ## 10. 反向代理
 

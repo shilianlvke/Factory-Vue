@@ -1,6 +1,6 @@
 # 《星火》规划书
 
-> **实现口径（2026-12-06）**：本文是玩法与数值设计说明，部分系统在实现中已调整；当前可玩内容、数量与联机行为以 [玩法概览](../guides/GAMEPLAY.md)、[项目架构](../guides/ARCHITECTURE.md) 和代码为准。
+> **实现口径（2026-12-06）**：本文是玩法与数值设计说明，部分系统在实现中已调整；当前可玩内容、数量与联机行为以 [玩法概览](../guides/GUIDE_GAMEPLAY.md)、[项目架构](../guides/GUIDE_ARCHITECTURE.md) 和代码为准。
 >
 > **数据口径（2026-12-05）**：本文中的材料、配方、建筑、科技与分类表为设计说明；实际运行数值以
 > `src/content/packs/core/*.json` 为准，运行时由 `ContentIndex` 编译并通过 `pnpm content:validate` 校验。

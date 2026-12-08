@@ -1,6 +1,6 @@
 # 工厂后期性能审计（900+ 实体）
 
-> **状态：审计快照**：测量结果反映当时代码；后续优化与改动请以当前代码和 [项目架构](../guides/ARCHITECTURE.md) 为准。
+> **状态：审计快照**：测量结果反映当时代码；后续优化与改动请以当前代码和 [项目架构](../guides/GUIDE_ARCHITECTURE.md) 为准。
 
 > 审计范围：`src/logic/factory/*`、`src/core/protocol.ts`、`src/core/factoryDelta.ts`、`src/stores/gameStore.ts`、`src/views/FactoryView.vue`、`server/room.ts`。
 > 测量环境：Node 22（与浏览器共用同一套 `@vue/reactivity`），900 实体、2412 个槽位（理论上限 23 类 × 128 = 2944；合成基座用于压到接近上限，未严格按每类 128 槽分配，真实后期存档通常在同一量级）。

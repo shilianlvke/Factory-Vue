@@ -41,7 +41,7 @@
 5. **超大模块**：`Room`、`PluginSupervisor`、`adminUi`、`OverviewView`、`FactoryRecipeCatalog`、`logic/factory/engine` 都是 1k–2.5k 行级文件，变更风险高。
 6. **质量门禁缺失**：没有 ESLint/Prettier、没有 Vitest/Jest 单测、没有 GitHub Actions；现有 smoke 覆盖面广但隔离性差、无覆盖率。
 
-> 商业化相关的法务与授权风险单独见 [四方向战略评估](STRATEGY_ASSESSMENT_2026-12-07.md)。本报告聚焦技术架构。
+> 商业化相关的法务与授权风险单独见 [四方向战略评估](REVIEW_STRATEGY_2026-12-07.md)。本报告聚焦技术架构。
 
 ---
 
@@ -104,7 +104,7 @@
      world.json     players/*.json   backups/*
 ```
 
-服务端同时托管前端静态资源、WebSocket 游戏协议、`/health`、`/api/info` 与独立后台管理端口。设计原则见 [doc/ARCHITECTURE.md](../guides/ARCHITECTURE.md#L5-L11)。
+服务端同时托管前端静态资源、WebSocket 游戏协议、`/health`、`/api/info` 与独立后台管理端口。设计原则见 [doc/ARCHITECTURE.md](../guides/GUIDE_ARCHITECTURE.md#L5-L11)。
 
 ### 3.2 代码规模
 
@@ -489,7 +489,7 @@ main.ts
 | R7 | P1 | 内容包版本/游戏版本未校验；装配修改 core；内容包无签名；资源可外链 | [schema.ts](../../src/content/schema.ts#L10-L21)、[runtime.ts](../../src/content/runtime.ts#L374-L379)、[runtime.ts](../../src/content/runtime.ts#L306-L346)、[runtime.ts](../../src/content/runtime.ts#L716-L725)、[loaderBrowser.ts](../../src/content/loaderBrowser.ts#L297-L309) | 模组在错误版本上运行；安装失败污染 core；隐私/供应链风险 | 深拷贝 core；复用 `satisfiesVersion` 校验 content deps/gameVersion；内容包签名或哈希 allowlist；限制资源为包内路径 |
 | R8 | P1 | 无模组分发/同步/更新；服务端模组只能手工放文件 | [adminServer.ts](../../server/admin/adminServer.ts#L724-L758) 只读模组列表；[app.ts](../../server/app.ts#L245-L275) 只校验哈希不下载模组 | 联机服装模组需手工同步；生态无法规模化 | 设计 `/api/mods/manifest` + 签名包下载；客户端加入前同步；管理端上传/审核 |
 | R9 | P1 | 插件 tick 串行、Worker 数量无全局预算 | [supervisor.ts](../../src/plugins/supervisor.ts#L739-L790)、[supervisor.ts](../../src/plugins/supervisor.ts#L793-L819) | N 个插件可拖慢 tick；内存随插件数线性增长 | 并行 `Promise.allSettled` + 全局 tick 预算；插件数量/总内存上限；慢插件熔断 |
-| R10 | P1 | JSON 快照持久化无事务/fsync/进程锁 | [persist.ts](../../server/persist.ts#L34-L40)、[persist.ts](../../server/persist.ts#L105-L134)、[ACCOUNT_ADMIN.md](../ops/ACCOUNT_ADMIN.md#L512-L517) | 崩溃/双进程导致数据不一致 | SQLite/WAL 或追加日志；启动锁文件；事务写入；备份保留策略 |
+| R10 | P1 | JSON 快照持久化无事务/fsync/进程锁 | [persist.ts](../../server/persist.ts#L34-L40)、[persist.ts](../../server/persist.ts#L105-L134)、[OPS_ACCOUNT_ADMIN.md](../ops/OPS_ACCOUNT_ADMIN.md#L512-L517) | 崩溃/双进程导致数据不一致 | SQLite/WAL 或追加日志；启动锁文件；事务写入；备份保留策略 |
 | R11 | P1 | 无 lint/format、无单测、无 CI | `package.json` scripts；`.github` 仅 Issue 模板 | 回归依赖人工；PR 质量不稳定 | 引入 ESLint/Biome + Vitest + GitHub Actions；覆盖率门槛 |
 | R12 | P1 | 无观测性 | 仅 `/health` 与控制台日志 | 慢 tick、存档失败、插件错误不可追踪 | 结构化日志、`/metrics`、tick/存档/插件指标、告警 |
 | R13 | P1 | Docker 以 root 运行；生产默认开后台/允许未签名插件 | [Dockerfile](../../Dockerfile#L28-L63)、[docker-compose.yml](../../docker-compose.yml#L20-L41) | 攻击面扩大；误配置即高危 | 非 root 用户；运行时移除 pnpm；默认不暴露后台；生产禁用 `FACTORY_ALLOW_UNSIGNED` |
@@ -549,7 +549,7 @@ main.ts
 | C3 模组分发 | `/api/mods/manifest`、签名包下载、客户端加入前同步、管理端上传/审核、版本更新 | 玩家加入模组服无需手工拷贝；服务端可禁用/回滚版本 |
 | C4 负载与容量 | k6/artillery 压测；100/500 CCU 场景；tick 延迟、内存、存档耗时基线 | 有公开的容量基线；扩容方案明确 |
 | C5 国际化 | locale 注册表、en-US、内容 locale fallback、服务端 locale 配置 | 至少中英双语可切换；模组可提供多语言 |
-| C6 商业化前置 | 与战略报告联动：集中账号、授权/权益模型、支付与退款、隐私合规 | 见 [四方向战略评估](STRATEGY_ASSESSMENT_2026-12-07.md) |
+| C6 商业化前置 | 与战略报告联动：集中账号、授权/权益模型、支付与退款、隐私合规 | 见 [四方向战略评估](REVIEW_STRATEGY_2026-12-07.md) |
 
 ---
 
@@ -574,7 +574,7 @@ main.ts
 
 | 主题 | 证据 |
 | --- | --- |
-| 架构原则 | [ARCHITECTURE.md](../guides/ARCHITECTURE.md#L5-L11)、[ARCHITECTURE.md](../guides/ARCHITECTURE.md#L43-L59) |
+| 架构原则 | [GUIDE_ARCHITECTURE.md](../guides/GUIDE_ARCHITECTURE.md#L5-L11)、[GUIDE_ARCHITECTURE.md](../guides/GUIDE_ARCHITECTURE.md#L43-L59) |
 | 命令层 | [commands.ts](../../src/core/commands.ts#L1-L29)、[commands.ts](../../src/core/commands.ts#L44-L119) |
 | 单机运行时 | [useGameRuntime.ts](../../src/composables/useGameRuntime.ts#L1-L39)、[useGameRuntime.ts](../../src/composables/useGameRuntime.ts#L269-L359) |
 | 全局单例 | [runtime.ts](../../src/core/runtime.ts#L25-L45)、[active.ts](../../src/content/active.ts#L1-L27)、[active.ts](../../src/plugins/active.ts) |
@@ -584,14 +584,14 @@ main.ts
 | 内容兼容门面 | `src/content/gameContent.ts`、[config/factory/index.ts](../../src/config/factory/index.ts#L1-L17) |
 | 插件信任 | [trust.ts](../../src/plugins/trust.ts#L75-L91)、[trust.ts](../../src/plugins/trust.ts#L120-L206) |
 | 插件调度 | [supervisor.ts](../../src/plugins/supervisor.ts#L739-L819)、[schema.ts](../../src/plugins/schema.ts#L9-L44) |
-| 插件沙箱 | [sandbox/client.ts](../../src/plugins/sandbox/client.ts#L51-L80)、[PLUGIN_SDK.md](../modding/PLUGIN_SDK.md#L302-L310) |
-| 联机握手 | [app.ts](../../server/app.ts#L219-L318)、[MULTIPLAYER.md](../ops/MULTIPLAYER.md#L113-L122) |
+| 插件沙箱 | [sandbox/client.ts](../../src/plugins/sandbox/client.ts#L51-L80)、[MOD_PLUGIN_SDK.md](../modding/MOD_PLUGIN_SDK.md#L302-L310) |
+| 联机握手 | [app.ts](../../server/app.ts#L219-L318)、[OPS_MULTIPLAYER.md](../ops/OPS_MULTIPLAYER.md#L113-L122) |
 | 账号服务 | [accounts.ts](../../server/accounts.ts#L182-L270)、[accounts.ts](../../server/accounts.ts#L407-L490) |
 | 后台安全 | [adminAuth.ts](../../server/admin/adminAuth.ts#L31-L110)、[adminServer.ts](../../server/admin/adminServer.ts#L115-L243) |
 | 存档 | [persist.ts](../../server/persist.ts#L34-L134)、[state.ts](../../server/state.ts#L170-L211) |
 | 后台 UI | [adminUi.ts](../../server/admin/adminUi.ts) |
 | 部署 | [Dockerfile](../../Dockerfile#L28-L63)、[docker-compose.yml](../../docker-compose.yml#L20-L41) |
-| 已知边界 | [ACCOUNT_ADMIN.md](../ops/ACCOUNT_ADMIN.md#L512-L517)、[MULTIPLAYER.md](../ops/MULTIPLAYER.md#L219-L226) |
+| 已知边界 | [OPS_ACCOUNT_ADMIN.md](../ops/OPS_ACCOUNT_ADMIN.md#L512-L517)、[OPS_MULTIPLAYER.md](../ops/OPS_MULTIPLAYER.md#L219-L226) |
 
 ### 9.2 评分明细
 

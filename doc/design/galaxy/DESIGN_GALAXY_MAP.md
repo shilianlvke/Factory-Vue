@@ -1,6 +1,6 @@
 # 星图与航线系统设计稿（空间化版本）
 
-> 本文是 [GALAXY_REDESIGN.md](../../history/GALAXY_REDESIGN.md) 的深化：把「网格坐标」升级为
+> 本文是 [HISTORY_GALAXY_REDESIGN.md](../../history/HISTORY_GALAXY_REDESIGN.md) 的深化：把「网格坐标」升级为
 > **自由布局的空间星图 + 跨区航道网络**，更接近《无人深空》的星图体验。
 >
 > 核心约束（不可破坏）：
@@ -393,14 +393,14 @@ galaxy: {
 
 | 问题 | 结论 | 落地位置 |
 |---|---|---|
-| 多段航行模型 | **单任务多段**（`FleetMission.route[]`） | [GALAXY_SYSTEMS_DETAIL.md §1](./GALAXY_SYSTEMS_DETAIL.md) |
+| 多段航行模型 | **单任务多段**（`FleetMission.route[]`） | [GALAXY_SYSTEMS_DETAIL.md §1](./DESIGN_GALAXY_SYSTEMS.md) |
 | 自由曲速 | **允许，但时间 ×1.6 / 燃料 ×1.5 / 危险 +1** | 同上 §2 |
 | 星门归属 | **可占领、可争夺、可收过路费、可封锁** | 同上 §3 |
 | 迁移时飞行中的舰队 | **按新距离重算到达时间** | 同上 §9 |
-| 周目（多周目宇宙） | **12 层共享层，可上可下，保留科技失去基地** | [GALAXY_CYCLES.md](./GALAXY_CYCLES.md) |
+| 周目（多周目宇宙） | **12 层共享层，可上可下，保留科技失去基地** | [DESIGN_GALAXY_CYCLES.md](./DESIGN_GALAXY_CYCLES.md) |
 
 玩法细节（扫描分级、派系经济、世界事件、配置草案、验收断言）统一放在
-[GALAXY_SYSTEMS_DETAIL.md](./GALAXY_SYSTEMS_DETAIL.md)。
+[DESIGN_GALAXY_SYSTEMS.md](./DESIGN_GALAXY_SYSTEMS.md)。
 
 ---
 

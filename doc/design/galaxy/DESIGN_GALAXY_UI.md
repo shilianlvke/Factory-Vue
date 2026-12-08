@@ -3,8 +3,8 @@
 > **当前实现**：星系页已改为 2.5D 三级星图（当前恒星系 / 本星系 / 银河全景），
 > 旧表格视图和 3D 飞行视图已移除；后文第 14 节及之后的 3D 内容属于历史设计记录。
 
-> 配套：[GALAXY_REDESIGN.md](../../history/GALAXY_REDESIGN.md)（总体）、[GALAXY_MAP_DESIGN.md](./GALAXY_MAP_DESIGN.md)（布局与航道）、
-> [GALAXY_SYSTEMS_DETAIL.md](./GALAXY_SYSTEMS_DETAIL.md)（结算与数值）。
+> 配套：[HISTORY_GALAXY_REDESIGN.md](../../history/HISTORY_GALAXY_REDESIGN.md)（总体）、[DESIGN_GALAXY_MAP.md](./DESIGN_GALAXY_MAP.md)（布局与航道）、
+> [DESIGN_GALAXY_SYSTEMS.md](./DESIGN_GALAXY_SYSTEMS.md)（结算与数值）。
 >
 > 本文只谈**界面与交互**：页面结构、线框、视觉规格、操作流、组件拆分、响应式与验收。
 
@@ -367,7 +367,7 @@ src/components/cycle/      周目相关（详见 §13.9）
 
 ## 13. 周目 UI
 
-> 机制见 [GALAXY_CYCLES.md](./GALAXY_CYCLES.md)。这一节只谈界面。
+> 机制见 [DESIGN_GALAXY_CYCLES.md](./DESIGN_GALAXY_CYCLES.md)。这一节只谈界面。
 
 ### 13.1 周目栏（星图顶栏）
 

@@ -1,7 +1,7 @@
 # 内容包与插件
 
 > 当前基线：内容包（阶段一）+ 数据型 / WASM 插件（阶段三）。
-> 完整规范见 [mods/README.md](../../mods/README.md)、[插件 SDK](PLUGIN_SDK.md) 与 [插件阶段三](MOD_PLUGIN_PHASE3.md)。
+> 完整规范见 [mods/README.md](../../mods/README.md)、[插件 SDK](MOD_PLUGIN_SDK.md) 与 [插件阶段三](MOD_PLUGIN_PHASE3.md)。
 
 ## 两层模组模型
 
@@ -66,7 +66,7 @@ pnpm build:node-server && pnpm smoke:plugin-worker
 - `FACTORY_PLUGIN_CONTENT_POLICY=strict` 会在读档时清理禁用 / 失败 / 未授权插件的内容；`compat` 只禁用代码，保留旧存档内容；
 - 联机握手比较 `contentHash`、`simHash` 与 `uiHash`；模拟插件不一致会拒绝进入，UI-only 插件不阻塞联机。
 
-具体环境变量、签名流程与 ABI 见 [插件 SDK](PLUGIN_SDK.md) 第 7 节。
+具体环境变量、签名流程与 ABI 见 [插件 SDK](MOD_PLUGIN_SDK.md) 第 7 节。
 
 ## 示例
 
@@ -76,8 +76,8 @@ pnpm build:node-server && pnpm smoke:plugin-worker
 ## 延伸阅读
 
 - [内容包工作区说明](../../mods/README.md)
-- [插件 SDK（阶段三）](PLUGIN_SDK.md)
-- [插件迁移指南（阶段一 → 阶段三）](PLUGIN_MIGRATION.md)
+- [插件 SDK（阶段三）](MOD_PLUGIN_SDK.md)
+- [插件迁移指南（阶段一 → 阶段三）](MOD_PLUGIN_MIGRATION.md)
 - [插件阶段三实现记录](MOD_PLUGIN_PHASE3.md)
-- [阶段一：内容包化改造计划](../history/CONTENT_PACK_PHASE1.md)（历史）
-- [阶段二：模组插件化改造计划](../history/MOD_PLUGIN_PHASE2.md)（历史）
+- [阶段一：内容包化改造计划](../history/HISTORY_CONTENT_PACK_PHASE1.md)（历史）
+- [阶段二：模组插件化改造计划](../history/HISTORY_MOD_PLUGIN_PHASE2.md)（历史）

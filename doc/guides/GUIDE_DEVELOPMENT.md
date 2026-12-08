@@ -1,6 +1,6 @@
 # 开发与测试
 
-> 适用于当前 `v2.0.0` 代码库。部署到飞牛 fnOS 请直接看 [Docker 部署](../ops/DEPLOY_DOCKER.md)。
+> 适用于当前 `v2.0.0` 代码库。部署到飞牛 fnOS 请直接看 [Docker 部署](../ops/OPS_DEPLOY_DOCKER.md)。
 
 ## 环境要求
 
@@ -147,13 +147,13 @@ pnpm smoke:plugin-worker
 ## 调试提示
 
 - 页面仍显示旧版本时，访问 `/reset-sw` 清理 Service Worker 缓存；
-- 联机模式必须保证 WebSocket 路径 `/ws` 可访问，反向代理配置见 [联机架构](../ops/MULTIPLAYER.md)；
+- 联机模式必须保证 WebSocket 路径 `/ws` 可访问，反向代理配置见 [联机架构](../ops/OPS_MULTIPLAYER.md)；
 - 内容包或插件改动后，先跑 `pnpm content:validate` 与对应 smoke，再启动服务端；
 - 插件设置页位于「设置 → 内容包」，可查看加载状态、`codeHash`、最近 tick 耗时与日志。
 
 ## 相关文档
 
-- [项目架构](ARCHITECTURE.md)
-- [内容包与插件](../modding/MODDING.md)
-- [插件 SDK](../modding/PLUGIN_SDK.md)
-- [飞牛 fnOS Docker 部署](../ops/DEPLOY_DOCKER.md)
+- [项目架构](GUIDE_ARCHITECTURE.md)
+- [内容包与插件](../modding/MOD_OVERVIEW.md)
+- [插件 SDK](../modding/MOD_PLUGIN_SDK.md)
+- [飞牛 fnOS Docker 部署](../ops/OPS_DEPLOY_DOCKER.md)

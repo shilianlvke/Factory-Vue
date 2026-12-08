@@ -68,7 +68,7 @@ pnpm build:node-server && pnpm smoke:plugin-worker  # 真实 Node Worker、无�
 pnpm smoke:plugin-server   # 服务端握手：/api/info、simHash 拒绝、welcome 清单
 ```
 
-ABI 与 SDK 细节见 [插件 SDK](../doc/modding/PLUGIN_SDK.md)，阶段一→阶段三迁移见 [插件迁移指南](../doc/modding/PLUGIN_MIGRATION.md)，阶段三范围与限制见 [插件阶段三](../doc/modding/MOD_PLUGIN_PHASE3.md)。
+ABI 与 SDK 细节见 [插件 SDK](../doc/modding/MOD_PLUGIN_SDK.md)，阶段一→阶段三迁移见 [插件迁移指南](../doc/modding/MOD_PLUGIN_MIGRATION.md)，阶段三范围与限制见 [插件阶段三](../doc/modding/MOD_PLUGIN_PHASE3.md)。
 
 ## 目录格式
 

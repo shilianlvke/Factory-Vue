@@ -1,6 +1,6 @@
 # 星系数值表（可直接落地为 config）
 
-> 配套：[GALAXY_SYSTEMS_DETAIL.md](./GALAXY_SYSTEMS_DETAIL.md) 的结算规则。
+> 配套：[DESIGN_GALAXY_SYSTEMS.md](./DESIGN_GALAXY_SYSTEMS.md) 的结算规则。
 > 本文给出**具体数值**与标定依据，末尾附可直接粘贴的 `galaxyConfig.ts`。
 >
 > 所有数值以「现有公式」为锚点标定，不是拍脑袋：

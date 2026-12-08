@@ -87,10 +87,10 @@
 | 内容运行时 | 装配、校验、命名空间、补丁、本地化、资源、稳定哈希 | [runtime.ts](../../src/content/runtime.ts#L490-L522) |
 | 浏览器内容导入 | `.zip` / `.json`，IndexedDB 保存，安装前校验 | [loaderBrowser.ts](../../src/content/loaderBrowser.ts#L270-L329) |
 | 服务端内容加载 | `mods/` 目录、路径越界防护、启动装配 | [contentNode.ts](../../server/contentNode.ts#L51-L130) |
-| 插件 ABI | `apiVersion=1`，行为/系统/命令/UI/状态，能力白名单 | [PLUGIN_SDK.md](../modding/PLUGIN_SDK.md#L102-L156)、[schema.ts](../../src/plugins/schema.ts#L9-L44) |
-| 插件隔离 | 浏览器/Node Worker，100 ms 硬超时，16 MiB 内存上限 | [PLUGIN_SDK.md](../modding/PLUGIN_SDK.md#L152-L156)、[sandbox/client.ts](../../src/plugins/sandbox/client.ts#L51-L80) |
+| 插件 ABI | `apiVersion=1`，行为/系统/命令/UI/状态，能力白名单 | [MOD_PLUGIN_SDK.md](../modding/MOD_PLUGIN_SDK.md#L102-L156)、[schema.ts](../../src/plugins/schema.ts#L9-L44) |
+| 插件隔离 | 浏览器/Node Worker，100 ms 硬超时，16 MiB 内存上限 | [MOD_PLUGIN_SDK.md](../modding/MOD_PLUGIN_SDK.md#L152-L156)、[sandbox/client.ts](../../src/plugins/sandbox/client.ts#L51-L80) |
 | 插件信任 | Ed25519 签名、codeHash/contentHash、allowlist、吊销、strict/compat | [trust.ts](../../src/plugins/trust.ts#L120-L206)、[pluginPolicy.ts](../../server/pluginPolicy.ts#L84-L104) |
-| 联机一致性 | `contentHash`、`simHash`、`uiHash` 握手 | [app.ts](../../server/app.ts#L245-L275)、[MULTIPLAYER.md](../ops/MULTIPLAYER.md#L113-L122) |
+| 联机一致性 | `contentHash`、`simHash`、`uiHash` 握手 | [app.ts](../../server/app.ts#L245-L275)、[OPS_MULTIPLAYER.md](../ops/OPS_MULTIPLAYER.md#L113-L122) |
 | 账号 | 注册/登录/设备绑定/多设备/令牌/资料/密码/禁用/注销/合并 | [accounts.ts](../../server/accounts.ts#L147-L736) |
 | 后台 | 登录/CSRF/总览/配置/存档/账号/模组/审计 | [adminServer.ts](../../server/admin/adminServer.ts#L190-L787) |
 | 服务端存档 | 分片、原子写、saveMeta、备份/恢复/迁移 | [persist.ts](../../server/persist.ts#L87-L134) |
@@ -162,7 +162,7 @@
 | 无模组分发/更新 | 浏览器包存 IndexedDB；服务端只读 `mods/`；无市场/更新/回滚 | 联机服装模组需手工拷贝；生态无法规模化 | P1 |
 | 无联机自动同步 | 握手只返回缺失/多出 ID，不下载模组，见 [app.ts](../../server/app.ts#L245-L275) | 玩家加入模组服摩擦大 | P1 |
 | 服务端无上传/审核 | 后台 `/api/mods` 只读 + 启停，见 [adminServer.ts](../../server/admin/adminServer.ts#L724-L758) | 运营需 SSH/文件系统操作，无法自助 | P1 |
-| UI 槽位未落地 | schema 声明 5 个槽位，只有 `building.inspector` 实际渲染，见 [supervisor.ts](../../src/plugins/supervisor.ts#L43)、[PLUGIN_SDK.md](../modding/PLUGIN_SDK.md#L236-L241) | 模组 UI 表现力受限 | P1 |
+| UI 槽位未落地 | schema 声明 5 个槽位，只有 `building.inspector` 实际渲染，见 [supervisor.ts](../../src/plugins/supervisor.ts#L43)、[MOD_PLUGIN_SDK.md](../modding/MOD_PLUGIN_SDK.md#L236-L241) | 模组 UI 表现力受限 | P1 |
 | Host API 不完整 | `sim:fluid`、`sim:power` 预留但无 host import；无运行时内容注册 | 复杂机器/能源模组只能绕路 | P1 |
 | 插件 tick 串行 | `prepareTick`/`commitRecipeEvents` 按插件顺序 await，见 [supervisor.ts](../../src/plugins/supervisor.ts#L739-L819) | N 个插件 × 100 ms 超时，tick 可被拖慢 | P1 |
 | 无作者工具链 | 无脚手架、编辑器、热重载、调试器；Rust/WASM 门槛高 | 创作者漏斗窄 | P1 |
@@ -257,7 +257,7 @@
 | 缺项 | 现状与证据 | 影响 | 优先级 |
 | --- | --- | --- | --- |
 | 官方数值仍是 TS 常量 | `balance.ts` 179 行、`campaign.ts` 200 行/132 任务、`achievements`、`market`、`ships`、`equipment` 仍在 `config/factory` | 官方调平衡需发版；模组无法安全覆盖；DLC 难以拆分 | P0 |
-| 战役/成就不可模组化 | `CONTENT_PACK_PHASE1.md` 明确“不开放战役、成就、市场规则的模组编写”，见 [CONTENT_PACK_PHASE1.md](../history/CONTENT_PACK_PHASE1.md#L23-L29) | 官方扩展与社区扩展边界固化，运营灵活度低 | P1 |
+| 战役/成就不可模组化 | `CONTENT_PACK_PHASE1.md` 明确“不开放战役、成就、市场规则的模组编写”，见 [HISTORY_CONTENT_PACK_PHASE1.md](../history/HISTORY_CONTENT_PACK_PHASE1.md#L23-L29) | 官方扩展与社区扩展边界固化，运营灵活度低 | P1 |
 | 无遥测/分析 | 只有控制台日志与 audit，无玩法指标、留存、经济曲线 | 平衡调整靠感觉；无法发现异常 | P0 |
 | 无平衡回归 | smoke 验证流程，不验证经济/难度/时长目标 | 一次数值改动可能破坏 132 条任务曲线 | P1 |
 | 无热更新/灰度 | 内容包启动装配，无远程配置/分批发布/回滚 | 线上问题只能发版/重启 | P1 |
@@ -266,7 +266,7 @@
 | 单语言 | 仅 `zh-CN`，见 [locales/index.ts](../../src/locales/index.ts#L1-L11) | 海外发行受阻 | P1 |
 | 内容版本/迁移政策弱 | `saveMeta` 有内容哈希与包清单，但无正式兼容矩阵/迁移框架 | 官方更新后旧存档/旧模组风险 | P1 |
 | 文档与数值漂移 | README 写 63 材料/130 任务，实际 76 条目/132 任务 | 验收口径不一致 | P2 |
-| 许可证限制 | CC BY-NC 4.0，禁止商业使用，见 [LEGAL.md](../guides/LEGAL.md#L20-L26) | 官方商业化运营没有法律基础 | P0（法务） |
+| 许可证限制 | CC BY-NC 4.0，禁止商业使用，见 [GUIDE_LEGAL.md](../guides/GUIDE_LEGAL.md#L20-L26) | 官方商业化运营没有法律基础 | P0（法务） |
 
 ### 5.4 影响分析
 
@@ -479,7 +479,7 @@
 | 无会话管理 | 只有设备列表；无“全部下线”、会话列表 | 用户无法主动止损 | P1 |
 | 无反盗版/完整性 | 客户端代码公开；单机存档用固定 `APP_ID` 密钥“加密”，见 [crypto.ts](../../src/utils/crypto.ts#L5-L9) | 买断授权可被绕过 | P1 |
 | 无隐私合规 | `privacyAgreed` 仅本地玩家字段；无服务端同意记录、导出、保留策略 | 公网/海外运营风险 | P1 |
-| 许可禁止商业使用 | CC BY-NC 4.0，见 [LEGAL.md](../guides/LEGAL.md#L20-L26)、[README.md](../../README.md#L159-L161) | **不能合法卖** | P0（法务） |
+| 许可禁止商业使用 | CC BY-NC 4.0，见 [GUIDE_LEGAL.md](../guides/GUIDE_LEGAL.md#L20-L26)、[README.md](../../README.md#L159-L161) | **不能合法卖** | P0（法务） |
 | 商标风险 | 项目名/PWA 使用 “Factorio”，见 [vite.config.ts](../../vite.config.ts#L53-L56)、[README.md](../../README.md#L24-L28) | 商业化商标侵权风险 | P0（法务） |
 | 无服主授权 | 没有“谁可以运营服务器/官方服”的授权模型 | 无法做官方/社区服分层 | P2 |
 | 无客服/退款运营 | 无工单、退款、拒付、发票 | 商业化运营缺失 | P2 |
@@ -684,8 +684,8 @@
 | 内容装配/补丁 | [runtime.ts](../../src/content/runtime.ts#L306-L346)、[runtime.ts](../../src/content/runtime.ts#L490-L522) |
 | 内容导入 | [loaderBrowser.ts](../../src/content/loaderBrowser.ts#L270-L329) |
 | 服务端内容 | [contentNode.ts](../../server/contentNode.ts#L51-L130) |
-| 插件 ABI/能力 | [PLUGIN_SDK.md](../modding/PLUGIN_SDK.md#L102-L156)、[schema.ts](../../src/plugins/schema.ts#L9-L89) |
-| 插件隔离 | [sandbox/client.ts](../../src/plugins/sandbox/client.ts#L51-L80)、[PLUGIN_SDK.md](../modding/PLUGIN_SDK.md#L152-L156) |
+| 插件 ABI/能力 | [MOD_PLUGIN_SDK.md](../modding/MOD_PLUGIN_SDK.md#L102-L156)、[schema.ts](../../src/plugins/schema.ts#L9-L89) |
+| 插件隔离 | [sandbox/client.ts](../../src/plugins/sandbox/client.ts#L51-L80)、[MOD_PLUGIN_SDK.md](../modding/MOD_PLUGIN_SDK.md#L152-L156) |
 | 插件信任 | [trust.ts](../../src/plugins/trust.ts#L120-L206)、[pluginPolicy.ts](../../server/pluginPolicy.ts#L84-L104) |
 | 插件调度 | [supervisor.ts](../../src/plugins/supervisor.ts#L739-L819) |
 | 联机握手 | [app.ts](../../server/app.ts#L245-L275) |
@@ -696,8 +696,8 @@
 | 存档 | [persist.ts](../../server/persist.ts#L87-L134) |
 | 客户端令牌 | [netStore.ts](../../src/stores/netStore.ts#L39-L130)、[netStore.ts](../../src/stores/netStore.ts#L458-L468) |
 | 单机加密 | [crypto.ts](../../src/utils/crypto.ts#L5-L9) |
-| 许可证/商标 | [LEGAL.md](../guides/LEGAL.md#L20-L26)、[LEGAL.md](../guides/LEGAL.md#L47-L52)、[README.md](../../README.md#L22-L28) |
-| 已知边界 | [ACCOUNT_ADMIN.md](../ops/ACCOUNT_ADMIN.md#L512-L517)、[MULTIPLAYER.md](../ops/MULTIPLAYER.md#L219-L226)、[PLUGIN_SDK.md](../modding/PLUGIN_SDK.md#L302-L310) |
+| 许可证/商标 | [GUIDE_LEGAL.md](../guides/GUIDE_LEGAL.md#L20-L26)、[GUIDE_LEGAL.md](../guides/GUIDE_LEGAL.md#L47-L52)、[README.md](../../README.md#L22-L28) |
+| 已知边界 | [OPS_ACCOUNT_ADMIN.md](../ops/OPS_ACCOUNT_ADMIN.md#L512-L517)、[OPS_MULTIPLAYER.md](../ops/OPS_MULTIPLAYER.md#L219-L226)、[MOD_PLUGIN_SDK.md](../modding/MOD_PLUGIN_SDK.md#L302-L310) |
 
 ### 12.2 成熟度评分明细
 

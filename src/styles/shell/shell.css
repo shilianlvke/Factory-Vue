@@ -1087,6 +1087,12 @@ html[data-material="on"] :where(
   backdrop-filter: var(--pop-blur);
 }
 
+/* 通讯站是长文本高频阅读浮层，搜索、会话列表不能隔着星球背景阅读。
+   保留同一套模糊氛围，但把实底比例从 0.84 提到 1.0，避免背景透视干扰。 */
+html[data-material="on"] .chat-float {
+  background: color-mix(in srgb, var(--surface-solid) calc(var(--win-opacity) * 1%), transparent);
+}
+
 html[data-material="on"] .market-sheet .market-sheet-card {
   background: transparent;
 }

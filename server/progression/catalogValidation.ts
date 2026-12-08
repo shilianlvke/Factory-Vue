@@ -204,7 +204,7 @@ const validateQuest = (quest: CampaignQuestDef, index: number, catalog: Progress
     issues.push({ path: `${path}.order`, code: 'quest_order_invalid', message: '章节内顺序必须是正数', level: 'error' })
   }
   if (!text(quest.name, 80)) issues.push({ path: `${path}.name`, code: 'quest_name_invalid', message: '任务名称不能为空且不超过 80 字', level: 'error' })
-  if (quest.desc !== undefined && !text(quest.desc, 300)) {
+  if (quest.desc !== undefined && quest.desc !== '' && !text(quest.desc, 300)) {
     issues.push({ path: `${path}.desc`, code: 'quest_desc_invalid', message: '任务描述不超过 300 字', level: 'error' })
   }
   validateGoal(quest.main, `${path}.main`, issues)

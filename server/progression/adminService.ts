@@ -122,6 +122,9 @@ export class ProgressionAdminService {
 
   private async save(draft: ProgressionCatalog, actor: string, note?: string, expectedVersion?: number): Promise<CatalogSummary> {
     const refreshed = this.store.refreshHashes(draft)
+    // 在进入存储层前校验，保留字段级 issues 给后台展示；存储层只负责落盘。
+    const validation = validateCatalog(refreshed)
+    if (!validation.ok) throw new AdminProgressionError(400, 'catalog_invalid', validation.issues)
     return this.store.saveDraft(refreshed, actor, note, expectedVersion)
   }
 

@@ -105,6 +105,10 @@ export const ADMIN_SCRIPT = String.raw`
     try { payload = await response.json(); } catch (e) { payload = null; }
     if (!response.ok) {
       var message = payload && payload.error ? payload.error : ('HTTP ' + response.status);
+      var issues = payload && payload.issues;
+      if (issues && issues.length) {
+        message += '：' + (issues[0].path ? issues[0].path + ' ' : '') + (issues[0].message || issues[0].code || '');
+      }
       throw new Error(message);
     }
     return payload;

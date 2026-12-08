@@ -214,7 +214,7 @@ export const ADMIN_PROGRESSION_SCRIPT = String.raw`
             chapter: Number($('pq-chapter').value),
             order: Number($('pq-order').value) || undefined,
             name: $('pq-name').value.trim(),
-            desc: $('pq-desc').value.trim(),
+            desc: $('pq-desc').value.trim() || undefined,
             enabled: $('pq-enabled').value === '1',
             main: { type: $('pq-main-type').value, target: targetValue === '' ? undefined : (isFinite(Number(targetValue)) && $('pq-main-type').value === 'wave' ? Number(targetValue) : targetValue), amount: Number($('pq-main-amount').value) },
             sub: JSON.parse($('pq-sub').value || '[]'),

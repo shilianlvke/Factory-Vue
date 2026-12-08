@@ -127,6 +127,14 @@ const main = async (): Promise<void> => {
     const noMaintenance = await api('/api/progression/publish?version=1', { method: 'POST', body: {} })
     assert.equal(noMaintenance.status, 409, '未声明维护窗口的发布应返回 409')
 
+    const builtinDetail = await api<{ ok: true; quest: { version: number } }>('/api/progression/quests/1-1?status=draft')
+    const builtinEdit = await api<{ ok: true; draft: { version: number } }>(
+      `/api/progression/quests/1-1?version=${draftVersion}&itemVersion=${builtinDetail.body.quest.version}`,
+      { method: 'PUT', body: { desc: '' } }
+    )
+    assert.equal(builtinEdit.status, 200, '编辑无描述的内置任务并保存空描述应成功')
+    draftVersion = builtinEdit.body.draft.version
+
     const createQuest = await api<{ ok: true; draft: { version: number } }>(`/api/progression/quests?version=${draftVersion}`, {
       method: 'POST',
       body: {

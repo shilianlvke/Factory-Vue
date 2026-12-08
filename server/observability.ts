@@ -50,9 +50,9 @@ const average = (samples: number[]): number => {
 
 export interface MetricsSnapshot {
   counters: Record<string, number>
-  tick: { count: number; avg: number; p95: number; max: number }
+  tick: { count: number; avg: number; p50: number; p95: number; max: number }
   market: { avg: number }
-  save: { avg: number }
+  save: { avg: number; p50: number; p95: number }
 }
 
 /** 进程内指标注册表 */
@@ -96,11 +96,16 @@ export class MetricsRegistry {
       tick: {
         count: this.tickCount,
         avg: average(this.tickDurations),
+        p50: percentile(this.tickDurations, 0.5),
         p95: percentile(this.tickDurations, 0.95),
         max: this.tickDurations.length ? Math.max(...this.tickDurations) : 0
       },
       market: { avg: average(this.marketDurations) },
-      save: { avg: average(this.saveDurations) }
+      save: {
+        avg: average(this.saveDurations),
+        p50: percentile(this.saveDurations, 0.5),
+        p95: percentile(this.saveDurations, 0.95)
+      }
     }
   }
 }
@@ -137,6 +142,7 @@ export const renderMetrics = (gauges: MetricsGauges): string => {
     line('factory_tick', gauges.tick, 'Monotonic tick counter'),
     line('factory_tick_count', snapshot.tick.count, 'Observed tick samples'),
     line('factory_tick_duration_ms_avg', snapshot.tick.avg, 'Average tick duration (ms)'),
+    line('factory_tick_duration_ms_p50', snapshot.tick.p50, 'P50 tick duration (ms)'),
     line('factory_tick_duration_ms_p95', snapshot.tick.p95, 'P95 tick duration (ms)'),
     line('factory_tick_duration_ms_max', snapshot.tick.max, 'Max tick duration (ms)'),
     line('factory_slow_tick_total', counters.slowTick ?? 0, 'Ticks slower than 200ms'),
@@ -144,6 +150,7 @@ export const renderMetrics = (gauges: MetricsGauges): string => {
     line('factory_saves_total', counters.saves ?? 0, 'Save attempts'),
     line('factory_save_failures_total', counters.saveFailures ?? 0, 'Failed save attempts'),
     line('factory_save_duration_ms_avg', snapshot.save.avg, 'Average save duration (ms)'),
+    line('factory_save_duration_ms_p95', snapshot.save.p95, 'P95 save duration (ms)'),
     line('factory_market_match_duration_ms_avg', snapshot.market.avg, 'Average market match duration (ms)'),
     line('factory_plugin_errors', gauges.pluginErrors, 'Plugins currently in error state'),
     line('factory_plugin_timeouts', gauges.pluginTimeouts, 'Plugins terminated by hard timeout'),

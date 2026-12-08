@@ -155,6 +155,11 @@ export class Room {
     return Object.keys(this.state.players).length
   }
 
+  /** 待结算命令数：后台态势感知读它判断积压 */
+  get commandQueueDepth(): number {
+    return this.services.queue.depth
+  }
+
   get visibility(): VisibilityMode {
     return this.configStore.get().visibility
   }

@@ -3,33 +3,59 @@
  *
  * 与游戏服务同进程、不同端口（默认 25123），提供：
  * - 后台登录（Cookie + CSRF，登录限流）
- * - 联机配置（热配置 + 需重启配置）
- * - 在线存档列表 / 下载 / 备份 / 重置 / 删除 / 恢复
+ * - 态势感知：指标带、告警规则、事件流（SSE）、依赖健康
+ * - 联机配置：分组表单、变更预演、版本历史与回滚
+ * - 在线存档：列表 / 下载 / 备份 / 重置 / 删除 / 恢复 / 体检 / 批量干跑
  * - 账号列表 / 解绑设备 / 禁用 / 重置密码 / 注销
  * - 内容包与插件目录、启用状态、运行时诊断
- * - 审计日志
+ * - 审计检索与导出
  */
-import http from 'node:http'
+
+import { statfsSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import http from 'node:http'
 import type { ContentHandshake } from '@/core/protocol'
 import type { PluginDiagnostic } from '@/plugins/schema'
-import type { ServerConfigStore } from '../config'
-import { HOT_CONFIG_KEYS, RESTART_CONFIG_KEYS } from '../config'
-import type { OnlineConfig } from '../config'
-import type { AdminDomainService } from './adminDomain'
-import { appendAudit, readAudit } from '../audit'
-import { readModDirectoryEntries } from '../modCatalog'
+import { appendAudit, auditToCsv, readAudit, searchAudit } from '../audit'
+import type { OnlineConfig, ServerConfigStore } from '../config'
+import { HOT_CONFIG_KEYS, normalizeConfig, RESTART_CONFIG_KEYS } from '../config'
 import {
+  enableStagedMod,
   listModBackups,
   listStagedMods,
   readModPinsForAdmin,
   rollbackMod,
-  enableStagedMod,
   setModPin,
   stageModUpload
 } from '../modAdmin'
+import { readModDirectoryEntries } from '../modCatalog'
+import { metrics, renderMetrics } from '../observability'
 import { backupPlayerShard, listPlayerBackups, playerShardInfo, readPlayerBackup, removePlayerShard } from '../persist'
-import { AdminAuth, ADMIN_COOKIE } from './adminAuth'
+import type { AlertEvaluation, AlertSample } from './adminAlerts'
+import {
+  ALERT_METRIC_LABEL,
+  ALERT_METRICS,
+  AlertEngine,
+  alertRulesFile,
+  alertText,
+  loadAlertRules,
+  normalizeRules,
+  SEVERITY_LABEL,
+  saveAlertRules
+} from './adminAlerts'
+import { ADMIN_COOKIE, AdminAuth } from './adminAuth'
+import { ConfigHistory } from './adminConfigHistory'
+import { CONFIG_FIELDS, CONFIG_GROUP_ORDER, diffConfig } from './adminConfigMeta'
+import type { BatchAction, SaveAuditRow } from './adminDiagnostics'
+import {
+  auditSaves,
+  BATCH_ACTION_META,
+  buildBatchPlan,
+  buildDependencyHealth,
+  SAVE_ISSUE_META
+} from './adminDiagnostics'
+import type { AdminDomainService } from './adminDomain'
+import { AdminEventBus, HIGH_RISK_LABELS, isHighRiskAuditType, MAX_EVENT_SUBSCRIBERS } from './adminEvents'
 import { ADMIN_HTML } from './adminUi'
 
 export interface AdminContext {
@@ -192,10 +218,132 @@ const accountErrorStatus = (error: string): number => {
   return 400
 }
 
+/** 从请求体里取操作备注；高危操作要求写明原因，最长 160 字 */
+const noteOf = (body: unknown): string => {
+  if (!body || typeof body !== 'object') return ''
+  const raw = (body as { note?: unknown }).note
+  if (typeof raw !== 'string') return ''
+  return raw
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, 160)
+}
+
+const withNote = (detail: string, note: string): string => (note ? `${detail}；原因=${note}` : detail)
+
 export const startAdminServer = async (options: AdminServerOptions): Promise<RunningAdminServer> => {
   const { context } = options
   const auth = new AdminAuth(options.dataDir, { totpSecret: options.totpSecret })
   const init = auth.init(options.adminPassword)
+
+  // 后台自有状态：都落在 data/ 下，与游戏存档、账号库分开
+  const alertEngine = new AlertEngine(loadAlertRules(options.dataDir))
+  const events = new AdminEventBus()
+  const history = new ConfigHistory(options.dataDir)
+
+  /** 数据目录所在分区的余量；取不到时返回 -1，界面按"未知"处理 */
+  const readDisk = (): { freeMb: number; totalMb: number } => {
+    try {
+      const stat = statfsSync(options.dataDir)
+      const blockSize = Number(stat.bsize) || 4096
+      return {
+        freeMb: Math.round((Number(stat.bavail) * blockSize) / (1024 * 1024)),
+        totalMb: Math.round((Number(stat.blocks) * blockSize) / (1024 * 1024))
+      }
+    } catch {
+      return { freeMb: -1, totalMb: -1 }
+    }
+  }
+
+  const sampleMetrics = (): AlertSample => {
+    const snapshot = metrics.snapshot()
+    const stats = context.domain.stats()
+    const plugins = context.plugins() ?? []
+    return {
+      tickP95: Math.round(snapshot.tick.p95),
+      tickAvg: Math.round(snapshot.tick.avg),
+      saveAvg: Math.round(snapshot.save.avg),
+      online: stats.online,
+      queueDepth: stats.queueDepth,
+      pluginErrors: plugins.filter(plugin => plugin.status === 'error').length,
+      heapUsedMb: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
+      diskFreeMb: readDisk().freeMb
+    }
+  }
+
+  let evaluation: AlertEvaluation = alertEngine.evaluate(sampleMetrics())
+
+  /** 评估告警并在触发集合变化时推送事件；返回最新评估结果 */
+  const evaluateAlerts = (): AlertEvaluation => {
+    evaluation = alertEngine.evaluate(sampleMetrics())
+    if (evaluation.changed) {
+      for (const alert of evaluation.fired) {
+        events.publish({
+          kind: 'alert',
+          level: alert.severity === 'crit' ? 'crit' : 'warn',
+          title: `告警触发 · ${ALERT_METRIC_LABEL[alert.metric]}`,
+          detail: `${alertText(alert)}${alert.note ? ` · ${alert.note}` : ''}`
+        })
+      }
+      for (const alert of evaluation.cleared) {
+        events.publish({
+          kind: 'alert',
+          level: 'info',
+          title: `告警恢复 · ${ALERT_METRIC_LABEL[alert.metric]}`,
+          detail: alertText(alert)
+        })
+      }
+    }
+    return evaluation
+  }
+
+  // 后台自己盯着：没有页面打开时告警也要评估，事件流接到下次连接时补发
+  const alertTimer = setInterval(evaluateAlerts, 5000)
+  alertTimer.unref?.()
+
+  /**
+   * 存档行：把账号名、分片体积、内容一致性、重名与缺模组都算好。
+   * 列表、体检、批量、依赖健康四处共用，避免各自算一遍再对不上。
+   */
+  const collectSaves = (): { rows: SaveAuditRow[]; accounts: ReturnType<AdminDomainService['listAccounts']> } => {
+    const accounts = context.domain.listAccounts()
+    const names = new Map(accounts.map(account => [account.id, account.name]))
+    const accountNameCounts = countNames(accounts.map(account => account.name))
+    const saveNameCounts = countNames(context.domain.listPlayers().map(player => player.name))
+    const activeContent = context.content()
+    const activePluginIds = new Set((context.plugins() ?? []).map(plugin => plugin.pluginId))
+    const activePackIds = new Set(activeContent.packs.map(pack => pack.id))
+    const rows = context.domain.listSaveSummaries().map(save => {
+      const info = playerShardInfo(options.dataDir, save.id)
+      const accountName = names.get(save.accountId) ?? save.name
+      const savePlugins = save.saveMeta?.plugins ?? []
+      const savePacks = save.saveMeta?.contentPacks ?? []
+      const missingMods = [
+        ...savePacks.filter(pack => !activePackIds.has(pack.id)).map(pack => pack.id),
+        ...savePlugins.filter(plugin => !activePluginIds.has(plugin.id)).map(plugin => plugin.id)
+      ].filter((id, index, list) => list.indexOf(id) === index)
+      const duplicateCount = Math.max(
+        saveNameCounts.get(nameKey(save.name)) ?? 0,
+        accountNameCounts.get(nameKey(save.name)) ?? 0
+      )
+      return {
+        ...save,
+        accountName,
+        accountExists: names.has(save.accountId),
+        duplicateName: duplicateCount > 1,
+        duplicateCount,
+        sizeBytes: info.sizeBytes,
+        fileExists: info.exists,
+        fileMtime: info.mtime,
+        contentOk: save.saveMeta?.contentHash ? save.saveMeta.contentHash === activeContent.hash : null,
+        currentContentHash: activeContent.hash,
+        mods: [...savePacks, ...savePlugins],
+        missingMods,
+        legacySave: !save.saveMeta
+      }
+    })
+    return { rows, accounts }
+  }
 
   const server = http.createServer(async (req, res) => {
     let url: URL
@@ -215,6 +363,20 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+
+    /** 记审计 + 高危操作同步推事件：页面开着时立刻看到，没开时下次连接补发 */
+    const auditWithEvent = (event: Parameters<typeof appendAudit>[2]) => {
+      const entry = appendAudit(options.dataDir, `admin:${address}`, event)
+      if (isHighRiskAuditType(entry.type)) {
+        events.publish({
+          kind: 'audit',
+          level: entry.type.includes('delete') ? 'crit' : 'warn',
+          title: HIGH_RISK_LABELS[entry.type] ?? entry.type,
+          detail: [entry.accountName, entry.detail].filter(Boolean).join(' · ') || entry.type
+        })
+      }
+      return entry
+    }
 
     if (pathname === '/' && method === 'GET') {
       res.statusCode = 200
@@ -263,7 +425,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       const totp = typeof body.totp === 'string' ? body.totp : ''
       const result = auth.login(password, socketAddress, totp)
       if (!result.ok) {
-        appendAudit(options.dataDir, `admin:${address}`, { type: 'admin.login_failed', detail: result.error })
+        auditWithEvent({ type: 'admin.login_failed', detail: result.error })
         // 固定失败延迟；对外统一错误文案，不泄露密码是否正确 / TOTP 是否匹配
         await sleep(LOGIN_FAILURE_DELAY_MS)
         const tooMany = result.error === 'too_many_attempts'
@@ -279,7 +441,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         'Set-Cookie',
         `${ADMIN_COOKIE}=${encodeURIComponent(result.session.id)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${Math.floor((result.session.expiresAt - now()) / 1000)}${secure}`
       )
-      appendAudit(options.dataDir, `admin:${address}`, { type: 'admin.login' })
+      auditWithEvent({ type: 'admin.login' })
       json(res, 200, { ok: true, csrf: result.session.csrf, expiresAt: result.session.expiresAt })
       return
     }
@@ -287,7 +449,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     if (pathname === '/api/logout' && method === 'POST') {
       if (session) {
         auth.logout(session.id)
-        appendAudit(options.dataDir, `admin:${address}`, { type: 'admin.logout' })
+        auditWithEvent({ type: 'admin.logout' })
       }
       res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`)
       json(res, 200, { ok: true })
@@ -304,11 +466,15 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       return
     }
 
-    // ------------------------------ 总览 ------------------------------
+    // ------------------------------ 态势感知 ------------------------------
     if (pathname === '/api/overview' && method === 'GET') {
       const accounts = context.domain.listAccounts()
       const plugins = context.plugins() ?? []
       const stats = context.domain.stats()
+      const { rows } = collectSaves()
+      const current = evaluateAlerts()
+      const pins = readModPinsForAdmin(options.dataDir)
+      const disk = readDisk()
       json(res, 200, {
         server: {
           port: context.serverPort,
@@ -319,9 +485,37 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           accounts: accounts.length,
           saves: stats.saves,
           tick: stats.tick,
+          queueDepth: stats.queueDepth,
           dataDir: context.dataDir,
-          contentDir: context.contentDir
+          contentDir: context.contentDir,
+          metricsUrl: `http://127.0.0.1:${context.serverPort}/metrics`
         },
+        metrics: {
+          tick: metrics.snapshot().tick,
+          save: metrics.snapshot().save,
+          counters: metrics.snapshot().counters,
+          sample: sampleMetrics(),
+          heapUsedMb: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
+          rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+          disk
+        },
+        alerts: current.active,
+        health: buildDependencyHealth({
+          contentHash: context.content().hash,
+          packs: context.content().packs.map(pack => pack.id),
+          pluginSimHash: context.pluginSimHash(),
+          pluginLoaded: plugins.filter(plugin => plugin.status === 'loaded').length,
+          pluginTotal: plugins.length,
+          pluginErrors: plugins.filter(plugin => plugin.status === 'error').length,
+          pins,
+          modIds: readModDirectoryEntries(context.contentDir).map(item => item.id),
+          diskFreeMb: disk.freeMb,
+          diskTotalMb: disk.totalMb,
+          legacySaves: rows.filter(row => row.legacySave).length,
+          contentDrift: rows.filter(row => row.contentOk === false).length,
+          totalSaves: rows.length
+        }),
+        events: events.recent(8),
         content: context.content(),
         plugins: {
           total: plugins.length,
@@ -330,8 +524,196 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           simHash: context.pluginSimHash()
         },
         config: context.config.get(),
+        configHistory: history.latest(),
         audit: readAudit(options.dataDir, 6)
       })
+      return
+    }
+
+    if (pathname === '/api/metrics' && method === 'GET') {
+      const snapshot = metrics.snapshot()
+      const memory = process.memoryUsage()
+      const plugins = context.plugins() ?? []
+      json(res, 200, {
+        tick: snapshot.tick,
+        save: snapshot.save,
+        market: snapshot.market,
+        counters: snapshot.counters,
+        sample: sampleMetrics(),
+        heapUsedMb: Math.round(memory.heapUsed / 1024 / 1024),
+        heapTotalMb: Math.round(memory.heapTotal / 1024 / 1024),
+        rssMb: Math.round(memory.rss / 1024 / 1024),
+        disk: readDisk(),
+        // Prometheus 抓取地址：游戏端口已开放 /metrics，后台只做展示与复制
+        prometheus: `http://127.0.0.1:${context.serverPort}/metrics`,
+        prometheusSample: renderMetrics({
+          online: context.domain.stats().online,
+          players: context.domain.stats().players,
+          tick: context.domain.stats().tick,
+          uptimeSeconds: Math.floor((now() - context.startedAt) / 1000),
+          pluginErrors: plugins.filter(plugin => plugin.status === 'error').length,
+          pluginTimeouts: plugins.filter(plugin => plugin.terminated).length
+        }),
+        scrapedAt: now()
+      })
+      return
+    }
+
+    if (pathname === '/api/alerts' && method === 'GET') {
+      const current = evaluateAlerts()
+      json(res, 200, {
+        rules: alertEngine.listRules(),
+        active: current.active,
+        evaluatedAt: current.at,
+        metrics: ALERT_METRICS,
+        severityLabels: SEVERITY_LABEL,
+        sample: sampleMetrics(),
+        file: alertRulesFile(options.dataDir)
+      })
+      return
+    }
+
+    if (pathname === '/api/alerts' && method === 'PUT') {
+      let body: unknown
+      try {
+        body = await readBody(req)
+      } catch (error) {
+        json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
+        return
+      }
+      const raw =
+        body && typeof body === 'object' && !Array.isArray(body)
+          ? ((body as { rules?: unknown }).rules ?? [])
+          : Array.isArray(body)
+            ? body
+            : []
+      const { rules, issues } = normalizeRules(raw)
+      if (!rules.length) {
+        json(res, 400, { ok: false, error: 'no_valid_rules', issues })
+        return
+      }
+      alertEngine.setRules(rules)
+      const saved = saveAlertRules(options.dataDir, rules)
+      const current = evaluateAlerts()
+      auditWithEvent({ type: 'admin.alerts_update', detail: `${rules.length} 条规则` })
+      json(res, 200, { ok: true, rules, issues, active: current.active, saved })
+      return
+    }
+
+    // ------------------------------ 事件流 ------------------------------
+    if (pathname === '/api/events' && method === 'GET') {
+      const limit = Number(url.searchParams.get('limit') ?? 60)
+      json(res, 200, {
+        events: events.recent(Number.isFinite(limit) ? limit : 60),
+        subscribers: events.subscriberCount()
+      })
+      return
+    }
+
+    if (pathname === '/api/events/stream' && method === 'GET') {
+      if (events.subscriberCount() >= MAX_EVENT_SUBSCRIBERS) {
+        json(res, 429, { ok: false, error: 'too_many_streams' })
+        return
+      }
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        // 反向代理不缓冲，否则事件会憋到连接关闭才到
+        'X-Accel-Buffering': 'no'
+      })
+      let closed = false
+      const send = (payload: unknown): void => {
+        if (closed || res.writableEnded) return
+        res.write(`data: ${JSON.stringify(payload)}\n\n`)
+      }
+      send({
+        type: 'hello',
+        events: events.recent(20),
+        alerts: evaluation.active,
+        sample: sampleMetrics(),
+        intervalMs: 5000
+      })
+      const unsubscribe = events.subscribe(event => send({ type: 'event', event }))
+      const heartbeat = setInterval(() => {
+        if (closed || res.writableEnded) return
+        res.write(': ping\n\n')
+      }, 25_000)
+      heartbeat.unref?.()
+      const finish = (): void => {
+        if (closed) return
+        closed = true
+        clearInterval(heartbeat)
+        unsubscribe()
+      }
+      req.on('close', finish)
+      res.on('close', finish)
+      return
+    }
+
+    if (pathname === '/api/health/deps' && method === 'GET') {
+      const { rows } = collectSaves()
+      const plugins = context.plugins() ?? []
+      const disk = readDisk()
+      json(
+        res,
+        200,
+        buildDependencyHealth({
+          contentHash: context.content().hash,
+          packs: context.content().packs.map(pack => pack.id),
+          pluginSimHash: context.pluginSimHash(),
+          pluginLoaded: plugins.filter(plugin => plugin.status === 'loaded').length,
+          pluginTotal: plugins.length,
+          pluginErrors: plugins.filter(plugin => plugin.status === 'error').length,
+          pins: readModPinsForAdmin(options.dataDir),
+          modIds: readModDirectoryEntries(context.contentDir).map(item => item.id),
+          diskFreeMb: disk.freeMb,
+          diskTotalMb: disk.totalMb,
+          legacySaves: rows.filter(row => row.legacySave).length,
+          contentDrift: rows.filter(row => row.contentOk === false).length,
+          totalSaves: rows.length
+        })
+      )
+      return
+    }
+
+    // ------------------------------ 全局搜索 ------------------------------
+    if (pathname === '/api/search' && method === 'GET') {
+      const query = (url.searchParams.get('q') ?? '').trim().toLowerCase()
+      if (query.length < 1) {
+        json(res, 200, { q: '', accounts: [], saves: [], mods: [], config: [] })
+        return
+      }
+      const { rows } = collectSaves()
+      const hits = (text: unknown): boolean =>
+        String(text ?? '')
+          .toLowerCase()
+          .includes(query)
+      const accounts = context.domain
+        .listAccounts()
+        .filter(account => hits(account.name) || hits(account.id))
+        .slice(0, 8)
+        .map(account => ({
+          id: account.id,
+          name: account.name,
+          status: account.status,
+          devices: account.devices.length
+        }))
+      const saves = rows
+        .filter(row => hits(row.name) || hits(row.id) || hits(row.accountName))
+        .slice(0, 8)
+        .map(row => ({ id: row.id, name: row.name, online: row.online, sizeBytes: row.sizeBytes }))
+      const mods = readModDirectoryEntries(context.contentDir)
+        .filter(item => hits(item.id) || hits(item.version))
+        .slice(0, 8)
+        .map(item => ({ id: item.id, version: item.version }))
+      const config = CONFIG_FIELDS.filter(field => hits(field.label) || hits(field.key)).map(field => ({
+        key: String(field.key),
+        label: field.label,
+        group: field.group,
+        value: context.config.get()[field.key]
+      }))
+      json(res, 200, { q: url.searchParams.get('q') ?? '', accounts, saves, mods, config })
       return
     }
 
@@ -340,7 +722,95 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       json(res, 200, {
         config: context.config.get(),
         hotKeys: [...HOT_CONFIG_KEYS],
-        restartKeys: [...RESTART_CONFIG_KEYS]
+        restartKeys: [...RESTART_CONFIG_KEYS],
+        fields: CONFIG_FIELDS,
+        groups: CONFIG_GROUP_ORDER,
+        history: history.list(8),
+        historyCount: history.count()
+      })
+      return
+    }
+
+    if (pathname === '/api/config/preview' && method === 'POST') {
+      let body: unknown
+      try {
+        body = await readBody(req)
+      } catch (error) {
+        json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
+        return
+      }
+      const submitted =
+        body && typeof body === 'object' && !Array.isArray(body) ? ((body as { config?: unknown }).config ?? body) : {}
+      const current = context.config.get()
+      // 预演与真实写入共用 normalizeConfig，保证"看到的"就是"会写下去的"
+      const next = normalizeConfig(submitted as Partial<OnlineConfig>, current)
+      const rows = diffConfig(current, next, submitted as Partial<OnlineConfig>)
+      json(res, 200, {
+        ok: true,
+        rows,
+        next,
+        empty: rows.length === 0,
+        restartRequired: rows.filter(row => row.impact === 'restart').map(row => row.key),
+        affectsOnline: rows.some(row => row.affectsOnline)
+      })
+      return
+    }
+
+    if (pathname === '/api/config/history' && method === 'GET') {
+      const limit = Number(url.searchParams.get('limit') ?? 30)
+      json(res, 200, {
+        versions: history.list(Number.isFinite(limit) ? limit : 30),
+        count: history.count(),
+        current: context.config.get()
+      })
+      return
+    }
+
+    const versionMatch = pathname.match(/^\/api\/config\/history\/([^/]+)$/)
+    if (versionMatch && method === 'GET') {
+      const version = history.get(sanitizeId(versionMatch[1]!))
+      if (!version) {
+        json(res, 404, { ok: false, error: 'version_not_found' })
+        return
+      }
+      json(res, 200, { version, diff: diffConfig(version.config, context.config.get()) })
+      return
+    }
+
+    if (pathname === '/api/config/rollback' && method === 'POST') {
+      let body: { id?: unknown; note?: unknown }
+      try {
+        body = (await readBody(req)) as { id?: unknown; note?: unknown }
+      } catch (error) {
+        json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
+        return
+      }
+      const version = history.get(typeof body.id === 'string' ? body.id : '')
+      if (!version) {
+        json(res, 404, { ok: false, error: 'version_not_found' })
+        return
+      }
+      const note = noteOf(body)
+      const change = context.config.update(version.config)
+      if (change.changed.length) {
+        history.record({
+          actor: `admin:${address}`,
+          config: change.config,
+          changed: change.changed.map(String),
+          restartRequired: change.restartRequired.map(String),
+          note: withNote(`回滚到 ${version.id}`, note)
+        })
+      }
+      auditWithEvent({
+        type: 'admin.config_rollback',
+        detail: withNote(`version=${version.id}；changed=${change.changed.join(',')}`, note)
+      })
+      json(res, 200, {
+        ok: true,
+        config: change.config,
+        changed: change.changed,
+        restartRequired: change.restartRequired,
+        version: version.id
       })
       return
     }
@@ -353,63 +823,152 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
         return
       }
+      const note = noteOf(body)
       const patch =
         body && typeof body === 'object' && !Array.isArray(body) ? ((body as { config?: unknown }).config ?? body) : {}
       const change = context.config.update(patch as Partial<OnlineConfig>)
-      appendAudit(options.dataDir, `admin:${address}`, {
-        type: 'admin.config',
-        detail:
-          change.changed.join(',') +
-          (change.restartRequired.length ? `；需重启：${change.restartRequired.join(',')}` : '')
-      })
-      json(res, 200, {
-        ok: true,
-        config: change.config,
-        changed: change.changed,
-        restartRequired: change.restartRequired
-      })
+      if (change.changed.length) {
+        const recorded = history.record({
+          actor: `admin:${address}`,
+          config: change.config,
+          changed: change.changed.map(String),
+          restartRequired: change.restartRequired.map(String),
+          note: note || undefined
+        })
+        auditWithEvent({
+          type: 'admin.config',
+          detail: withNote(
+            change.changed.join(',') +
+              (change.restartRequired.length ? `；需重启：${change.restartRequired.join(',')}` : ''),
+            note
+          )
+        })
+        if (change.restartRequired.length) {
+          events.publish({
+            kind: 'system',
+            level: 'warn',
+            title: '配置已保存但需重启',
+            detail: `${change.restartRequired.join('、')} 只有下次启动才生效`
+          })
+        }
+        json(res, 200, {
+          ok: true,
+          config: change.config,
+          changed: change.changed,
+          restartRequired: change.restartRequired,
+          version: recorded?.id ?? null
+        })
+        return
+      }
+      json(res, 200, { ok: true, config: change.config, changed: [], restartRequired: [], version: null })
       return
     }
 
     // ------------------------------ 在线存档 ------------------------------
     if (pathname === '/api/saves' && method === 'GET') {
-      const accountList = context.domain.listAccounts()
-      const names = new Map(accountList.map(account => [account.id, account.name]))
-      const accountNameCounts = countNames(accountList.map(account => account.name))
-      const saveNameCounts = countNames(context.domain.listPlayers().map(player => player.name))
-      const saves = context.domain.listSaveSummaries().map(save => {
-        const info = playerShardInfo(options.dataDir, save.id)
-        const accountName = names.get(save.accountId) ?? save.name
-        const activeContent = context.content()
-        const savePlugins = save.saveMeta?.plugins ?? []
-        const savePacks = save.saveMeta?.contentPacks ?? []
-        const activePluginIds = new Set((context.plugins() ?? []).map(plugin => plugin.pluginId))
-        const activePackIds = new Set(activeContent.packs.map(pack => pack.id))
-        const missingMods = [
-          ...savePacks.filter(pack => !activePackIds.has(pack.id)).map(pack => pack.id),
-          ...savePlugins.filter(plugin => !activePluginIds.has(plugin.id)).map(plugin => plugin.id)
-        ].filter((id, index, list) => list.indexOf(id) === index)
-        const duplicateCount = Math.max(
-          saveNameCounts.get(nameKey(save.name)) ?? 0,
-          accountNameCounts.get(nameKey(save.name)) ?? 0
-        )
-        return {
-          ...save,
-          accountName,
-          accountExists: names.has(save.accountId),
-          duplicateName: duplicateCount > 1,
-          duplicateCount,
-          sizeBytes: info.sizeBytes,
-          fileExists: info.exists,
-          fileMtime: info.mtime,
-          contentOk: save.saveMeta?.contentHash ? save.saveMeta.contentHash === activeContent.hash : null,
-          currentContentHash: activeContent.hash,
-          mods: [...savePacks, ...savePlugins],
-          missingMods,
-          legacySave: !save.saveMeta
-        }
+      const { rows } = collectSaves()
+      json(res, 200, { saves: rows, content: context.content() })
+      return
+    }
+
+    /** 存档体检：只读扫描，给出问题分类与修复建议，不改任何数据 */
+    if (pathname === '/api/saves/audit' && method === 'POST') {
+      const { rows, accounts } = collectSaves()
+      const saveIds = new Set(rows.map(row => row.id))
+      const accountsWithoutSave = accounts.filter(account => !saveIds.has(account.id)).map(account => account.id)
+      const report = auditSaves(rows, accountsWithoutSave)
+      json(res, 200, {
+        ...report,
+        issueMeta: SAVE_ISSUE_META,
+        staleDays: 30
       })
-      json(res, 200, { saves, content: context.content() })
+      return
+    }
+
+    /** 批量操作：先干跑给计划，再由页面确认执行 */
+    if (pathname === '/api/saves/batch' && method === 'POST') {
+      let body: { action?: unknown; ids?: unknown; dryRun?: unknown; note?: unknown }
+      try {
+        body = (await readBody(req)) as { action?: unknown; ids?: unknown; dryRun?: unknown; note?: unknown }
+      } catch (error) {
+        json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
+        return
+      }
+      const action =
+        body.action === 'backup' || body.action === 'reset' || body.action === 'delete' ? body.action : null
+      if (!action) {
+        json(res, 400, { ok: false, error: 'invalid_action' })
+        return
+      }
+      const ids = Array.isArray(body.ids)
+        ? [...new Set(body.ids.filter((id): id is string => typeof id === 'string' && id.length > 0))].slice(0, 50)
+        : []
+      if (!ids.length) {
+        json(res, 400, { ok: false, error: 'no_targets' })
+        return
+      }
+      const { rows } = collectSaves()
+      const plan = buildBatchPlan(rows, action as BatchAction, ids)
+      if (body.dryRun !== false) {
+        json(res, 200, { ok: true, dryRun: true, plan, actionMeta: BATCH_ACTION_META })
+        return
+      }
+      if (plan.executable === 0) {
+        json(res, 400, { ok: false, error: 'nothing_executable', plan })
+        return
+      }
+      const note = noteOf(body)
+      const results: Array<{ id: string; name: string; ok: boolean; detail: string }> = []
+      for (const step of plan.steps) {
+        if (step.blocked) {
+          results.push({ id: step.id, name: step.name, ok: false, detail: step.reason ?? 'blocked' })
+          continue
+        }
+        const player = context.domain.getPlayer(step.id)
+        if (!player) {
+          results.push({ id: step.id, name: step.name, ok: false, detail: 'save_not_found' })
+          continue
+        }
+        try {
+          const backup = backupPlayerShard(options.dataDir, step.id, `batch_${action}`, player)
+          if (action === 'backup') {
+            results.push({
+              id: step.id,
+              name: step.name,
+              ok: Boolean(backup),
+              detail: backup ? backup.id : 'backup_failed'
+            })
+            continue
+          }
+          const outcome = action === 'reset' ? context.domain.resetSave(step.id) : context.domain.deleteSave(step.id)
+          if (action === 'delete') removePlayerShard(options.dataDir, step.id)
+          results.push({
+            id: step.id,
+            name: step.name,
+            ok: outcome.ok,
+            detail: backup ? `backup=${backup.id}` : 'no_backup'
+          })
+        } catch (error) {
+          results.push({
+            id: step.id,
+            name: step.name,
+            ok: false,
+            detail: error instanceof Error ? error.message : 'failed'
+          })
+        }
+      }
+      const saved = action === 'backup' ? false : context.domain.persistNow()
+      const failed = results.filter(item => !item.ok).length
+      auditWithEvent({
+        type: action === 'backup' ? 'admin.save_backup_batch' : `admin.save_${action}_batch`,
+        detail: withNote(
+          `${results.length - failed}/${results.length} 成功${failed ? `；失败 ${failed}` : ''}${
+            plan.blocked ? `；阻断 ${plan.blocked}` : ''
+          }`,
+          note
+        )
+      })
+      json(res, 200, { ok: failed === 0, dryRun: false, plan, results, saved })
       return
     }
 
@@ -435,7 +994,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         res.setHeader('Content-Disposition', `attachment; filename="${playerId.replace(/[^a-zA-Z0-9._-]/g, '_')}.json"`)
         res.setHeader('Cache-Control', 'no-store')
         res.end(payload)
-        appendAudit(options.dataDir, `admin:${address}`, {
+        auditWithEvent({
           type: 'admin.save_download',
           accountId: playerId,
           accountName: player.name
@@ -454,7 +1013,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           json(res, 400, { ok: false, error: 'backup_failed' })
           return
         }
-        appendAudit(options.dataDir, `admin:${address}`, {
+        auditWithEvent({
           type: 'admin.save_backup',
           accountId: playerId,
           accountName: player.name,
@@ -465,29 +1024,36 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       }
 
       if (action === 'reset' && method === 'POST') {
+        let note = ''
+        try {
+          note = noteOf(await readBody(req))
+        } catch {
+          note = ''
+        }
         const meta = backupPlayerShard(options.dataDir, playerId, 'before_reset', player)
         const result = context.domain.resetSave(playerId)
         removePlayerShard(options.dataDir, playerId)
         const saved = context.domain.persistNow()
-        appendAudit(options.dataDir, `admin:${address}`, {
+        auditWithEvent({
           type: 'admin.save_reset',
           accountId: playerId,
           accountName: player.name,
-          detail: meta ? `backup=${meta.id}` : 'no_backup'
+          detail: withNote(meta ? `backup=${meta.id}` : 'no_backup', note)
         })
         json(res, 200, { ok: result.ok, saved, wasOnline: result.wasOnline, backup: meta })
         return
       }
 
       if (action === 'restore' && method === 'POST') {
-        let body: { backupId?: unknown }
+        let body: { backupId?: unknown; note?: unknown }
         try {
-          body = (await readBody(req)) as { backupId?: unknown }
+          body = (await readBody(req)) as { backupId?: unknown; note?: unknown }
         } catch (error) {
           json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
           return
         }
         const backupId = typeof body.backupId === 'string' ? body.backupId : ''
+        const note = noteOf(body)
         const restored = readPlayerBackup(options.dataDir, backupId)
         if (!restored || restored.id !== playerId) {
           json(res, 400, { ok: false, error: 'backup_not_found' })
@@ -496,20 +1062,20 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         const safety = backupPlayerShard(options.dataDir, playerId, 'before_restore', player)
         const ok = context.domain.restoreSave(restored)
         const saved = ok ? context.domain.persistNow() : false
-        appendAudit(options.dataDir, `admin:${address}`, {
+        auditWithEvent({
           type: 'admin.save_restore',
           accountId: playerId,
           accountName: player.name,
-          detail: `backup=${backupId}${safety ? `；safety=${safety.id}` : ''}`
+          detail: withNote(`backup=${backupId}${safety ? `；safety=${safety.id}` : ''}`, note)
         })
         json(res, 200, { ok, saved, backup: safety })
         return
       }
 
       if (action === 'migrate' && method === 'POST') {
-        let body: { sourceId?: unknown; mode?: unknown }
+        let body: { sourceId?: unknown; mode?: unknown; note?: unknown }
         try {
-          body = (await readBody(req)) as { sourceId?: unknown; mode?: unknown }
+          body = (await readBody(req)) as { sourceId?: unknown; mode?: unknown; note?: unknown }
         } catch (error) {
           json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
           return
@@ -544,11 +1110,14 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           return
         }
         const saved = context.domain.persistNow()
-        appendAudit(options.dataDir, `admin:${address}`, {
+        auditWithEvent({
           type: 'admin.save_migrate',
           accountId: playerId,
           accountName: player.name,
-          detail: `source=${sourceId}；mode=${mode}；backup=${safety.id}${sourceSafety ? `；sourceBackup=${sourceSafety.id}` : ''}`
+          detail: withNote(
+            `source=${sourceId}；mode=${mode}；backup=${safety.id}${sourceSafety ? `；sourceBackup=${sourceSafety.id}` : ''}`,
+            noteOf(body)
+          )
         })
         json(res, 200, {
           ok: true,
@@ -563,15 +1132,21 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       }
 
       if (!action && method === 'DELETE') {
+        let note = ''
+        try {
+          note = noteOf(await readBody(req))
+        } catch {
+          note = ''
+        }
         const meta = backupPlayerShard(options.dataDir, playerId, 'before_delete', player)
         const result = context.domain.deleteSave(playerId)
         removePlayerShard(options.dataDir, playerId)
         const saved = context.domain.persistNow()
-        appendAudit(options.dataDir, `admin:${address}`, {
+        auditWithEvent({
           type: 'admin.save_delete',
           accountId: playerId,
           accountName: player.name,
-          detail: meta ? `backup=${meta.id}` : 'no_backup'
+          detail: withNote(meta ? `backup=${meta.id}` : 'no_backup', note)
         })
         json(res, 200, { ok: result.ok, saved, wasOnline: result.wasOnline, backup: meta })
         return
@@ -620,6 +1195,12 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       }
 
       if (!action && method === 'DELETE') {
+        let note = ''
+        try {
+          note = noteOf(await readBody(req))
+        } catch {
+          note = ''
+        }
         backupPlayerShard(options.dataDir, accountId, 'before_account_delete', context.domain.getPlayer(accountId))
         const result = context.domain.removeAccount(accountId)
         if (!result.ok) {
@@ -628,19 +1209,20 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         }
         removePlayerShard(options.dataDir, accountId)
         context.domain.persistNow()
-        appendAudit(options.dataDir, `admin:${address}`, {
+        auditWithEvent({
           type: 'admin.account_delete',
           accountId,
-          accountName: account.name
+          accountName: account.name,
+          detail: withNote('注销账号与存档', note)
         })
         json(res, 200, { ok: true })
         return
       }
 
       if (action === 'merge' && method === 'POST') {
-        let body: { mergeId?: unknown; saveMode?: unknown }
+        let body: { mergeId?: unknown; saveMode?: unknown; note?: unknown }
         try {
-          body = (await readBody(req)) as { mergeId?: unknown; saveMode?: unknown }
+          body = (await readBody(req)) as { mergeId?: unknown; saveMode?: unknown; note?: unknown }
         } catch (error) {
           json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
           return
@@ -686,11 +1268,14 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         const mergedPlayerNow = context.domain.getPlayer(accountId)
         if (mergedPlayerNow) mergedPlayerNow.profile = { ...merged.account.profile }
         const saved = context.domain.persistNow()
-        appendAudit(options.dataDir, `admin:${address}`, {
+        auditWithEvent({
           type: 'admin.account_merge',
           accountId,
           accountName: account.name,
-          detail: `merged=${mergeId}/${merged.merged.name}；devices=${merged.devicesMoved}；save=${saveMode}${saveMigrated ? '(migrated)' : ''}`
+          detail: withNote(
+            `merged=${mergeId}/${merged.merged.name}；devices=${merged.devicesMoved}；save=${saveMode}${saveMigrated ? '(migrated)' : ''}`,
+            noteOf(body)
+          )
         })
         json(res, 200, {
           ok: true,
@@ -722,7 +1307,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         }
         if (context.domain.deviceOf(accountId) === deviceId) context.domain.kick(accountId, 'device_unbound')
         context.domain.persistNow()
-        appendAudit(options.dataDir, `admin:${address}`, {
+        auditWithEvent({
           type: 'admin.device_unbind',
           accountId,
           accountName: account.name,
@@ -733,7 +1318,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       }
 
       if (action === 'status' && method === 'POST') {
-        let body: { status?: unknown }
+        let body: { status?: unknown; note?: unknown }
         try {
           body = (await readBody(req)) as { status?: unknown }
         } catch (error) {
@@ -748,17 +1333,18 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         }
         if (status === 'disabled') context.domain.kick(accountId, 'account_disabled')
         context.domain.persistNow()
-        appendAudit(options.dataDir, `admin:${address}`, {
+        auditWithEvent({
           type: status === 'disabled' ? 'admin.account_disable' : 'admin.account_enable',
           accountId,
-          accountName: account.name
+          accountName: account.name,
+          detail: withNote(status === 'disabled' ? '禁用账号' : '启用账号', noteOf(body))
         })
         json(res, 200, { ok: true, account: result.account })
         return
       }
 
       if (action === 'password' && method === 'POST') {
-        let body: { password?: unknown }
+        let body: { password?: unknown; note?: unknown }
         try {
           body = (await readBody(req)) as { password?: unknown }
         } catch (error) {
@@ -773,10 +1359,11 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         }
         context.domain.kick(accountId, 'password_reset')
         context.domain.persistNow()
-        appendAudit(options.dataDir, `admin:${address}`, {
+        auditWithEvent({
           type: 'admin.account_reset_password',
           accountId,
-          accountName: account.name
+          accountName: account.name,
+          detail: withNote('后台重置密码，玩家会被踢下线', noteOf(body))
         })
         json(res, 200, { ok: true, account: result.account })
         return
@@ -835,7 +1422,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         json(res, 400, { ok: false, error: 'invalid_package', issues: result.issues })
         return
       }
-      appendAudit(options.dataDir, `admin:${address}`, {
+      auditWithEvent({
         type: 'admin.mod_upload',
         detail: `${result.staged.id}@${result.staged.version} sha256=${result.staged.sha256.slice(0, 12)}`
       })
@@ -855,7 +1442,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         json(res, result.error === 'version_pinned' ? 409 : 404, result)
         return
       }
-      appendAudit(options.dataDir, `admin:${address}`, {
+      auditWithEvent({
         type: 'admin.mod_enable',
         detail: `${result.id}@${result.version}${result.backupId ? ` backup=${result.backupId}` : ''}`
       })
@@ -884,7 +1471,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         json(res, 404, result)
         return
       }
-      appendAudit(options.dataDir, `admin:${address}`, {
+      auditWithEvent({
         type: 'admin.mod_rollback',
         detail: `${result.id} -> ${result.backupId}`
       })
@@ -907,7 +1494,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         json(res, 400, result)
         return
       }
-      appendAudit(options.dataDir, `admin:${address}`, {
+      auditWithEvent({
         type: 'admin.mod_pin',
         detail: version ? `${pinRoute[1]}@${version}` : `${pinRoute[1]} unpin`
       })
@@ -918,7 +1505,43 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     // ------------------------------ 审计 ------------------------------
     if (pathname === '/api/audit' && method === 'GET') {
       const limit = Number(url.searchParams.get('limit') ?? 100)
-      json(res, 200, { entries: readAudit(options.dataDir, Number.isFinite(limit) ? limit : 100) })
+      const since = Number(url.searchParams.get('since') ?? '')
+      const until = Number(url.searchParams.get('until') ?? '')
+      const entries = searchAudit(options.dataDir, {
+        limit: Number.isFinite(limit) ? limit : 100,
+        type: url.searchParams.get('type') ?? undefined,
+        actor: url.searchParams.get('actor') ?? undefined,
+        q: url.searchParams.get('q') ?? undefined,
+        since: Number.isFinite(since) && since > 0 ? since : undefined,
+        until: Number.isFinite(until) && until > 0 ? until : undefined,
+        riskOnly: url.searchParams.get('risk') === '1'
+      })
+      json(res, 200, {
+        entries,
+        total: entries.length,
+        query: Object.fromEntries(url.searchParams)
+      })
+      return
+    }
+
+    if (pathname === '/api/audit/export' && method === 'GET') {
+      const since = Number(url.searchParams.get('since') ?? '')
+      const until = Number(url.searchParams.get('until') ?? '')
+      const entries = searchAudit(options.dataDir, {
+        limit: 500,
+        type: url.searchParams.get('type') ?? undefined,
+        actor: url.searchParams.get('actor') ?? undefined,
+        q: url.searchParams.get('q') ?? undefined,
+        since: Number.isFinite(since) && since > 0 ? since : undefined,
+        until: Number.isFinite(until) && until > 0 ? until : undefined,
+        riskOnly: url.searchParams.get('risk') === '1'
+      })
+      const csv = auditToCsv(entries)
+      res.statusCode = 200
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+      res.setHeader('Content-Disposition', `attachment; filename="audit-${new Date().toISOString().slice(0, 10)}.csv"`)
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(csv)
       return
     }
 
@@ -937,7 +1560,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         json(res, 400, { ok: false, error: 'wrong_password_or_too_short' })
         return
       }
-      appendAudit(options.dataDir, `admin:${address}`, { type: 'admin.password_change' })
+      auditWithEvent({ type: 'admin.password_change' })
       json(res, 200, { ok: true })
       return
     }
@@ -960,6 +1583,8 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     port,
     generatedPassword: init.generatedPassword,
     close: async () => {
+      // 告警定时器不持有句柄，但关服务时一起停掉，避免测试里泄漏 interval
+      clearInterval(alertTimer)
       await new Promise<void>(resolve => server.close(() => resolve()))
     }
   }

@@ -1,4 +1,6 @@
-﻿/** 后台管理页面脚本；由 adminUi.ts 组合。 */
+﻿/** 后台管理页面脚本；由 adminUi.ts 组合。新模块见 adminScriptPlus.ts，在同一个 IIFE 内拼接。 */
+import { ADMIN_SCRIPT_PLUS } from './adminScriptPlus'
+
 export const ADMIN_SCRIPT = String.raw`
 (function () {
   'use strict';
@@ -7,13 +9,25 @@ export const ADMIN_SCRIPT = String.raw`
     csrf: '',
     view: 'overview',
     config: null,
+    configData: null,
+    configQuery: '',
     hotKeys: [],
     restartKeys: [],
     overview: null,
     saves: [],
+    saveQuery: '',
+    saveAudit: null,
     accounts: [],
+    groupQuery: '',
+    accountStatus: '',
     mods: null,
+    alerts: null,
+    alertsActive: [],
     audit: [],
+    auditFilter: { type: '', range: '24h', actor: '', q: '', risk: false },
+    events: [],
+    unread: 0,
+    sseOk: false,
     timer: null,
     busy: false
   };
@@ -90,11 +104,14 @@ export const ADMIN_SCRIPT = String.raw`
     $('shell').classList.add('hidden');
     $('login').classList.remove('hidden');
     if (state.timer) { clearInterval(state.timer); state.timer = null; }
+    stopEvents();
     setTimeout(function () { $('login-password').focus(); }, 30);
   }
   function showShell() {
     $('login').classList.add('hidden');
     $('shell').classList.remove('hidden');
+    // 事件流要带会话 Cookie，登录后再连；重复登录会先关旧连接
+    connectEvents();
   }
 
   $('login-form').addEventListener('submit', async function (event) {
@@ -174,7 +191,7 @@ export const ADMIN_SCRIPT = String.raw`
       if (current) items[i].setAttribute('aria-current', 'page');
       else items[i].removeAttribute('aria-current');
     }
-    var titles = { overview: '总览', config: '联机设置', saves: '在线存档', accounts: '账号', mods: '模组', audit: '审计日志' };
+    var titles = viewTitles();
     setTitle(titles[view] || view);
     await loadView(view);
   }
@@ -186,7 +203,13 @@ export const ADMIN_SCRIPT = String.raw`
       if (view === 'overview') {
         var data = await api('/api/overview');
         state.overview = data;
+        state.unread = state.unread || 0;
+        updateSidebarAlerts(data.alerts || []);
         renderOverview(data);
+      } else if (view === 'alerts') {
+        var alerts = await api('/api/alerts');
+        state.alertsActive = alerts.active || [];
+        renderAlertsView(alerts);
       } else if (view === 'config') {
         var cfg = await api('/api/config');
         state.config = cfg.config;
@@ -206,7 +229,7 @@ export const ADMIN_SCRIPT = String.raw`
         state.mods = mods;
         renderMods(mods);
       } else if (view === 'audit') {
-        var audit = await api('/api/audit?limit=200');
+        var audit = await api('/api/audit?' + auditQuery());
         state.audit = audit.entries || [];
         renderAudit(state.audit);
       }
@@ -220,9 +243,11 @@ export const ADMIN_SCRIPT = String.raw`
     $('side-port').textContent = '端口 ' + s.port + ' · ' + s.players + ' 存档';
     $('side-uptime').textContent = '运行 ' + fmtDuration(s.uptime);
     $('live-text').textContent = '在线 ' + s.online + ' / ' + s.players;
-    $('live-dot').className = 'dot' + (data.plugins.errors ? ' warn' : '');
+    $('live-dot').className = 'dot' + (data.alerts && data.alerts.length ? (data.plugins.errors ? ' err' : ' warn') : (data.plugins.errors ? ' warn' : ''));
     var packs = data.content && data.content.packs ? data.content.packs.length : 0;
     var html = '';
+    html += meterStrip(data);
+    html += alertBar(data.alerts);
     html += '<div class="grid-4">';
     html += statCard('在线玩家', s.online, '账号 ' + s.accounts + ' · 存档 ' + s.saves, 'ok');
     html += statCard('服务端 Tick', s.tick, '运行 ' + fmtDuration(s.uptime), '');
@@ -230,7 +255,9 @@ export const ADMIN_SCRIPT = String.raw`
     html += statCard('插件', data.plugins.loaded + '/' + data.plugins.total, data.plugins.errors ? data.plugins.errors + ' 个错误' : '全部正常', data.plugins.errors ? 'accent' : 'ok');
     html += '</div>';
     html += '<div class="grid-2">';
-    html += '<div class="card"><div class="card-head"><h3>联机配置</h3><div class="right"><button class="btn sm" data-go="config">编辑</button></div></div><div class="card-body">';
+    html += '<div class="card"><div class="card-head"><h3>联机配置</h3><div class="right">' +
+      (data.configHistory ? '<span class="badge">上次 ' + fmtDate(data.configHistory.at) + '</span>' : '') +
+      '<button class="btn sm" data-go="config">编辑</button></div></div><div class="card-body">';
     html += infoRows([
       ['注册', data.config.registrationMode === 'open' ? '开放' : '关闭'],
       ['账号上限', data.config.maxAccounts ? String(data.config.maxAccounts) : '不限'],
@@ -245,11 +272,15 @@ export const ADMIN_SCRIPT = String.raw`
       ['游戏端口', String(s.port)],
       ['数据目录', s.dataDir],
       ['内容目录', s.contentDir],
-      ['协议版本', String(data.content ? 7 : 7)],
+      ['命令队列', String(s.queueDepth || 0)],
       ['插件 simHash', data.plugins.simHash ? shortHash(data.plugins.simHash) : '—'],
-      ['管理员会话', '8 小时']
+      ['Prometheus', s.metricsUrl || '—']
     ]);
     html += '</div></div>';
+    html += '</div>';
+    html += '<div class="grid-2">';
+    html += healthCard(data.health);
+    html += eventCard(data.events, 6);
     html += '</div>';
     html += '<div class="card"><div class="card-head"><h3>最近审计</h3><div class="right"><button class="btn sm" data-go="audit">查看全部</button></div></div><div class="card-body"><div class="list">';
     if (!data.audit || !data.audit.length) html += '<div class="empty">暂无记录</div>';
@@ -260,6 +291,7 @@ export const ADMIN_SCRIPT = String.raw`
     }
     html += '</div></div></div>';
     $('view').innerHTML = html;
+    bindEventOpen();
   }
 
   function statCard(k, v, s, tone) {
@@ -275,107 +307,11 @@ export const ADMIN_SCRIPT = String.raw`
   }
 
   function renderConfig(data) {
-    var c = data.config;
-    var html = '';
-    html += '<div class="card"><div class="card-head"><h3>账号与注册</h3><div class="right"><span class="badge accent">即时生效</span></div></div><div class="card-body"><div class="form-grid">';
-    html += '<div class="field"><label>注册模式</label><select id="cfg-registration">' +
-      '<option value="open"' + (c.registrationMode === 'open' ? ' selected' : '') + '>开放注册</option>' +
-      '<option value="closed"' + (c.registrationMode === 'closed' ? ' selected' : '') + '>关闭注册</option></select></div>';
-    html += '<div class="field"><label>账号上限（0 = 不限）</label><input id="cfg-max-accounts" type="number" min="0" max="100000" value="' + esc(c.maxAccounts) + '" /></div>';
-    html += '<div class="field"><label>每账号设备上限</label><input id="cfg-max-devices" type="number" min="1" max="32" value="' + esc(c.maxDevicesPerAccount) + '" /></div>';
-    html += '<div class="field span-3"><label class="toggle"><input id="cfg-self-unbind" type="checkbox"' + (c.allowDeviceSelfUnbind ? ' checked' : '') + ' /><span>允许玩家在账号管理中自行解绑设备（需要密码）</span></label></div>';
-    html += '</div></div></div>';
-
-    html += '<div class="card"><div class="card-head"><h3>世界与联机</h3><div class="right"><span class="badge accent">即时生效</span></div></div><div class="card-body"><div class="form-grid">';
-    html += '<div class="field"><label>游戏倍速</label><input id="cfg-game-speed" type="number" min="0.1" max="100" step="0.1" value="' + esc(c.gameSpeed) + '" /></div>';
-    html += '<div class="field"><label>可见性</label><select id="cfg-visibility">' +
-      '<option value="public"' + (c.visibility === 'public' ? ' selected' : '') + '>public（推荐）</option>' +
-      '<option value="full"' + (c.visibility === 'full' ? ' selected' : '') + '>full（调试）</option></select></div>';
-    html += '<div class="field"><label>每秒命令上限</label><input id="cfg-command-rate" type="number" min="1" max="1000" value="' + esc(c.commandRateLimit) + '" /></div>';
-    html += '<div class="field span-3"><label>登录页公告</label><input id="cfg-motd" type="text" maxlength="200" value="' + esc(c.motd) + '" placeholder="例如：周六 20:00 重启维护" /><p class="form-note">显示在登录页联机面板，最多 200 字。</p></div>';
-    html += '</div></div></div>';
-
-    html += '<div class="card"><div class="card-head"><h3>存档与性能</h3><div class="right"><span class="badge warn">需重启</span></div></div><div class="card-body"><div class="form-grid">';
-    html += '<div class="field"><label>Tick 间隔（ms）</label><input id="cfg-tick-ms" type="number" min="50" max="60000" value="' + esc(c.tickMs) + '" /></div>';
-    html += '<div class="field"><label>自动存档间隔（ms）</label><input id="cfg-autosave-ms" type="number" min="1000" max="3600000" value="' + esc(c.autosaveMs) + '" /></div>';
-    html += '<div class="field"><label class="toggle"><input id="cfg-safe-mode" type="checkbox"' + (c.safeMode ? ' checked' : '') + ' /><span>安全模式：只加载纯数据插件</span></label></div>';
-    html += '</div><p class="form-note">Tick / 自动存档 / 安全模式修改后写入 data/server-config.json，下次启动生效。</p></div></div>';
-
-    html += '<div class="save-bar"><span class="state" id="cfg-state">修改后点击保存</span><span class="spacer"></span><button class="btn" id="cfg-reload">放弃修改</button><button class="btn primary" id="cfg-save">保存并应用</button></div>';
-    $('view').innerHTML = html;
-
-    $('cfg-reload').addEventListener('click', function () { loadView('config'); });
-    $('cfg-save').addEventListener('click', saveConfig);
-  }
-
-  async function saveConfig() {
-    var button = $('cfg-save');
-    button.disabled = true;
-    $('cfg-state').textContent = '保存中…';
-    try {
-      var payload = {
-        registrationMode: $('cfg-registration').value,
-        maxAccounts: Number($('cfg-max-accounts').value),
-        maxDevicesPerAccount: Number($('cfg-max-devices').value),
-        allowDeviceSelfUnbind: $('cfg-self-unbind').checked,
-        gameSpeed: Number($('cfg-game-speed').value),
-        visibility: $('cfg-visibility').value,
-        commandRateLimit: Number($('cfg-command-rate').value),
-        motd: $('cfg-motd').value,
-        tickMs: Number($('cfg-tick-ms').value),
-        autosaveMs: Number($('cfg-autosave-ms').value),
-        safeMode: $('cfg-safe-mode').checked
-      };
-      var result = await api('/api/config', { method: 'PUT', body: { config: payload } });
-      state.config = result.config;
-      toast(result.restartRequired && result.restartRequired.length ? ('已保存；需重启：' + result.restartRequired.join(', ')) : '配置已保存并生效', 'ok');
-      await loadView('config');
-    } catch (cause) {
-      $('cfg-state').textContent = '保存失败';
-      toast('保存失败：' + cause.message, 'err');
-    } finally {
-      button.disabled = false;
-    }
+    renderConfigView(data);
   }
 
   function renderSaves(saves) {
-    var html = '<div class="card"><div class="card-head"><h3>在线存档</h3><div class="right"><span class="badge">' + saves.length + ' 个玩家</span><button class="btn sm" id="saves-refresh">刷新</button></div></div>';
-    html += '<div class="table-wrap"><table><thead><tr><th>玩家</th><th>状态</th><th>进度</th><th>存档</th><th>模组</th><th>最近在线</th><th></th></tr></thead><tbody>';
-    if (!saves.length) html += '<tr><td colspan="7"><div class="empty">还没有玩家存档</div></td></tr>';
-    saves.forEach(function (save) {
-      var status = save.online ? '<span class="badge ok">在线</span>' : '<span class="badge">离线</span>';
-      var contentBadge = save.contentOk === true ? '<span class="badge ok">内容一致</span>' : (save.contentOk === false ? '<span class="badge warn">内容不一致</span>' : '<span class="badge">旧档</span>');
-      var mods = '';
-      if (save.mods && save.mods.length) {
-        save.mods.forEach(function (mod) {
-          mods += '<span class="badge' + (save.missingMods.indexOf(mod.id) >= 0 ? ' err' : '') + '">' + esc(mod.id) + '</span> ';
-        });
-      } else {
-        mods = '<span class="dim">core</span>';
-      }
-      html += '<tr data-save="' + esc(save.id) + '">';
-      var flags = '';
-      if (save.accountExists === false) flags += ' <span class="badge err">无账号</span>';
-      if (save.duplicateName) flags += ' <span class="badge warn">同名 ' + esc(save.duplicateCount || 2) + '</span>';
-      html += '<td><div><b>' + esc(save.name) + '</b>' + flags + '</div><div class="mono dim">' + esc(save.id) + ' · ' + esc(save.accountName) + '</div></td>';
-      html += '<td>' + status + '</td>';
-      html += '<td class="mono">第 ' + esc(save.cycle) + ' 周目 · ' + esc(save.points) + ' 分<br><span class="dim">' + esc(save.planets) + ' 星球</span></td>';
-      html += '<td><div class="mono">' + fmtSize(save.sizeBytes) + '</div><div>' + contentBadge + '</div>' + (save.legacySave ? '<div class="dim">尚未写入存档元信息</div>' : '') + '</td>';
-      html += '<td class="col-mods">' + mods + '</td>';
-      html += '<td class="nowrap">' + fmtDate(save.lastSeenAt) + '</td>';
-      html += '<td><div class="actions">';
-      html += '<a class="btn sm" href="/api/saves/' + encodeURIComponent(save.id) + '/download">下载</a>';
-      html += '<button class="btn sm" data-action="backup">备份</button>';
-      html += '<button class="btn sm" data-action="backups">备份列表</button>';
-      html += '<button class="btn sm" data-action="migrate">迁移</button>';
-      html += '<button class="btn sm" data-action="reset">重置</button>';
-      html += '<button class="btn sm danger" data-action="delete">删除</button>';
-      html += '</div></td></tr>';
-    });
-    html += '</tbody></table></div></div>';
-    $('view').innerHTML = html;
-    $('saves-refresh').addEventListener('click', function () { loadView('saves'); });
-    $('view').addEventListener('click', onSaveAction);
+    renderSavesView(saves);
   }
 
   function onSaveAction(event) {
@@ -513,11 +449,31 @@ export const ADMIN_SCRIPT = String.raw`
   }
 
   function renderAccounts(accounts) {
-    var html = '<div class="card"><div class="card-head"><h3>账号</h3><div class="right"><span class="badge">' + accounts.length + ' 个账号</span><button class="btn sm" id="accounts-refresh">刷新</button></div></div>';
+    var query = (state.groupQuery || '').toLowerCase();
+    var status = state.accountStatus || '';
+    var list = accounts.filter(function (account) {
+      if (status === 'online' && !(account.player && account.player.online)) return false;
+      if (status === 'disabled' && account.status !== 'disabled') return false;
+      if (status === 'active' && account.status === 'disabled') return false;
+      if (!query) return true;
+      if ((account.name + ' ' + account.id).toLowerCase().indexOf(query) >= 0) return true;
+      return account.devices.some(function (device) {
+        return (device.label + ' ' + device.id).toLowerCase().indexOf(query) >= 0;
+      });
+    });
+    var html = '<div class="card"><div class="card-head"><h3>账号</h3><div class="right">' +
+      '<input type="search" id="account-search" value="' + esc(state.groupQuery || '') + '" placeholder="昵称 / ID / 设备" style="width:180px" />' +
+      '<select id="account-status" style="width:112px">' +
+        '<option value=""' + (status === '' ? ' selected' : '') + '>全部状态</option>' +
+        '<option value="online"' + (status === 'online' ? ' selected' : '') + '>在线</option>' +
+        '<option value="active"' + (status === 'active' ? ' selected' : '') + '>正常</option>' +
+        '<option value="disabled"' + (status === 'disabled' ? ' selected' : '') + '>已禁用</option></select>' +
+      '<span class="badge">' + list.length + ' / ' + accounts.length + '</span>' +
+      '<button class="btn sm" id="accounts-refresh">刷新</button></div></div>';
     html += '<div class="table-wrap"><table><thead><tr><th>账号</th><th>状态</th><th>设备</th><th>存档</th><th>创建 / 最近</th><th></th></tr></thead><tbody>';
-    if (!accounts.length) html += '<tr><td colspan="6"><div class="empty">还没有账号</div></td></tr>';
-    accounts.forEach(function (account) {
-      var status = account.status === 'disabled' ? '<span class="badge err">已禁用</span>' : '<span class="badge ok">正常</span>';
+    if (!list.length) html += '<tr><td colspan="6"><div class="empty">没有匹配的账号</div></td></tr>';
+    list.forEach(function (account) {
+      var statusBadge = account.status === 'disabled' ? '<span class="badge err">已禁用</span>' : '<span class="badge ok">正常</span>';
       var devices = '';
       account.devices.forEach(function (device) {
         devices += '<div class="item item--tight"><div class="grow"><div class="title title--sm">' + esc(device.label) + '</div><div class="sub mono">' + esc(device.id) + '<br>' + fmtDate(device.boundAt) + '</div></div>' +
@@ -528,7 +484,7 @@ export const ADMIN_SCRIPT = String.raw`
       if (account.duplicateName) accountFlags += ' <span class="badge warn">同名 ' + esc(account.duplicateCount || 2) + '</span>';
       html += '<tr data-account="' + esc(account.id) + '">';
       html += '<td><div><b>' + esc(account.name) + '</b> ' + (account.role === 'admin' ? '<span class="badge accent">admin</span>' : '') + accountFlags + '</div><div class="mono dim">' + esc(account.id) + '</div></td>';
-      html += '<td>' + status + '</td>';
+      html += '<td>' + statusBadge + '</td>';
       html += '<td class="col-devices">' + devices + '</td>';
       html += '<td class="mono">' + (account.player ? (account.player.online ? '<span class="badge ok">在线</span> ' : '') + fmtSize(account.player.saveSize) : '<span class="dim">无</span>') + '</td>';
       html += '<td class="nowrap mono dim">' + fmtDate(account.createdAt) + '<br>' + fmtDate(account.lastSeenAt) + '</td>';
@@ -542,7 +498,17 @@ export const ADMIN_SCRIPT = String.raw`
     html += '</tbody></table></div></div>';
     $('view').innerHTML = html;
     $('accounts-refresh').addEventListener('click', function () { loadView('accounts'); });
-    $('view').addEventListener('click', onAccountAction);
+    $('account-search').addEventListener('input', function (event) {
+      var caret = event.currentTarget.selectionStart;
+      state.groupQuery = event.currentTarget.value.trim();
+      renderAccounts(accounts);
+      var again = $('account-search');
+      if (again) { again.focus(); again.setSelectionRange(caret, caret); }
+    });
+    $('account-status').addEventListener('change', function (event) {
+      state.accountStatus = event.currentTarget.value;
+      renderAccounts(accounts);
+    });
   }
 
   function onAccountAction(event) {
@@ -841,20 +807,11 @@ export const ADMIN_SCRIPT = String.raw`
   }
 
   function renderAudit(entries) {
-    var html = '<div class="card"><div class="card-head"><h3>审计日志</h3><div class="right"><span class="badge">最近 ' + entries.length + ' 条</span></div></div><div class="card-body"><div class="list">';
-    if (!entries.length) html += '<div class="empty">暂无记录</div>';
-    else entries.forEach(function (entry) {
-      html += '<div class="item"><div class="grow"><div class="title">' + esc(entry.type) + ' <span class="badge">' + esc(entry.actor) + '</span></div><div class="sub">' + fmtDate(entry.at) +
-        (entry.accountName ? ' · ' + esc(entry.accountName) : '') +
-        (entry.deviceLabel ? ' · ' + esc(entry.deviceLabel) : '') +
-        (entry.detail ? ' · ' + esc(entry.detail) : '') + '</div></div></div>';
-    });
-    html += '</div></div></div>';
-    $('view').innerHTML = html;
+    renderAuditView(entries);
   }
 
-  function openModal(title, body, footer) {
-    $('modal-root').innerHTML = '<div class="modal-layer"><div class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h3>' + esc(title) + '</h3><button class="x" data-close aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="modal-body">' + body + '</div><div class="modal-foot">' + (footer || '<button class="btn" data-close>关闭</button>') + '</div></div></div>';
+  function openModal(title, body, footer, wide) {
+    $('modal-root').innerHTML = '<div class="modal-layer"><div class="modal' + (wide ? ' wide' : '') + '" role="dialog" aria-modal="true"><div class="modal-head"><h3>' + esc(title) + '</h3><button class="x" data-close aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="modal-body">' + body + '</div><div class="modal-foot">' + (footer || '<button class="btn" data-close>关闭</button>') + '</div></div></div>';
     $('modal-root').addEventListener('click', function (event) {
       if (event.target.closest('[data-close]') || (event.target.classList && event.target.classList.contains('modal-layer'))) closeModal();
     });
@@ -908,6 +865,9 @@ export const ADMIN_SCRIPT = String.raw`
     }
   }, 20000);
 
+  ${ADMIN_SCRIPT_PLUS}
+
+  initExtensions();
   boot();
 })();
 `

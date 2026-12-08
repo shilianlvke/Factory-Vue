@@ -927,8 +927,26 @@ Input 与 SelectTrigger 全断点统一 12px（`text-xs`）、32px 高、`--r-ct
 | 行内危险操作使用 `danger-soft` | 密集表格行不能出现成片实心红 | 对话框里的破坏性主操作同样用 soft，符合 8.2 的 `material="on"` 形态 |
 | 浮层用 `--shadow-window` | 改密 / 迁移 / 合并是阻断级决策，按窗口级处理 | 不用 `--shadow-pop` |
 | 断点只取 1100 / 640 / 380 | 后台无右侧抽屉与活动日志，1360 档无对应结构 | 页面级栅格仍按 1024 / 768 / 640 收敛 |
+| 密度轴 `data-density`（compact / cozy） | 控制台要在同一屏里比表格与日志，密度是使用习惯不是风格档 | 只改行高与内边距，不动字号阶梯；唯一落到 `localStorage` 的后台偏好，主题 / 强调色 / 材质仍固定 |
+| 宽版浮层 760px | 差异表与批量计划需要四列，520px 装不下 | 仅变更预演与批量计划两类浮层加宽；圆角、阴影、遮罩与 520px 版一致 |
 
-### 15.4 自检
+### 15.4 新增模块的落位
+
+后台第一梯队扩展（告警、事件流、命令面板、批量治理、配置预演）落在 L4 的既有几何里：
+
+| 组件 | 载体 | 关键几何 |
+| --- | --- | --- |
+| 指标带 | `.meter-strip` + `.meter` | 6 列栅格（1100px 起 3 列、640px 起 2 列）、卡片 `--surface-2` + `--r-card`、数值 `--fs-16` / `tabular-nums` |
+| 趋势折线 | `.spark` | 内联 SVG，`viewBox="0 0 100 14"`，描边取 `--chart-emerald` / `--chart-amber` / `--danger` |
+| 告警条 | `.alert-bar` | `--warn-soft` / `--danger-soft` 底 + 同色 32% 描边，11px 数据行 |
+| 健康卡 | `.health-item` | `--surface-3` 内嵌块 + `--r-ctl`，5px 状态点 |
+| 命令面板 | `.cmd-box` | 浮层圆角 12px + `--shadow-window`，输入 44px，条目 `--r-ctl` + 2px `--accent` 左标 |
+| 批量条 | `.batch-bar` | 吸底 + `--shadow-pop`，控件沿用 `.btn sm` |
+| 差异表 | `table` + `.diff-before/.diff-after` | 11px 数据行；旧值 `--danger` 删除线，新值 `--success` |
+
+浮层宽度默认 520px；变更预演与批量计划用 `.modal.wide`（760px），其余不变。
+
+### 15.5 自检
 
 修改后台视觉时，除 14.3 的六项外，额外确认：浅色与深色都成立、`prefers-reduced-motion` 下无残留动画、表格在 640px 宽度下横向滚动而非撑破卡片。
 

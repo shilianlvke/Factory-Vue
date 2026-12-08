@@ -410,33 +410,41 @@ const QUESTS: CampaignQuest[] = [
 
 /** 2.x 经济平衡：任务奖励整体提高，帮助玩家跟上 32 实例与建筑等级产能 */
 export const CAMPAIGN_REWARD_SCALE = 2
-for (const quest of QUESTS) {
-  const reward = quest.reward
+
+/** 不改写原始任务定义，避免 JSON 导入/导出或测试重复放大奖励 */
+const scaleReward = (reward: CampaignReward): CampaignReward => {
+  const next: CampaignReward = { ...reward }
   if (reward.materials) {
-    for (const key of Object.keys(reward.materials) as MaterialId[]) {
-      reward.materials[key] = Math.ceil((reward.materials[key] ?? 0) * CAMPAIGN_REWARD_SCALE)
+    next.materials = { ...reward.materials }
+    for (const key of Object.keys(next.materials) as MaterialId[]) {
+      next.materials[key] = Math.ceil((next.materials[key] ?? 0) * CAMPAIGN_REWARD_SCALE)
     }
   }
   if (reward.ships) {
-    for (const key of Object.keys(reward.ships)) {
-      reward.ships[key] = Math.ceil((reward.ships[key] ?? 0) * CAMPAIGN_REWARD_SCALE)
+    next.ships = { ...reward.ships }
+    for (const key of Object.keys(next.ships)) {
+      next.ships[key] = Math.ceil((next.ships[key] ?? 0) * CAMPAIGN_REWARD_SCALE)
     }
   }
-  if (reward.darkMatter) reward.darkMatter = Math.ceil(reward.darkMatter * CAMPAIGN_REWARD_SCALE)
+  if (reward.darkMatter) next.darkMatter = Math.ceil(reward.darkMatter * CAMPAIGN_REWARD_SCALE)
+  return next
 }
 
+/** 全部任务，按 id 顺序展开；每项都是独立对象，奖励不共享可变引用 */
+export const CAMPAIGN_QUESTS: CampaignQuest[] = QUESTS.map(quest => ({
+  ...quest,
+  reward: scaleReward(quest.reward)
+}))
+
 export const CAMPAIGN_CHAPTERS: CampaignChapter[] = [
-  { number: 1, name: '火种', quests: QUESTS.filter(x => x.chapter === 1) },
-  { number: 2, name: '流水线', quests: QUESTS.filter(x => x.chapter === 2) },
-  { number: 3, name: '黑金', quests: QUESTS.filter(x => x.chapter === 3) },
-  { number: 4, name: '钢铁与锈群', quests: QUESTS.filter(x => x.chapter === 4) },
-  { number: 5, name: '精密', quests: QUESTS.filter(x => x.chapter === 5) },
-  { number: 6, name: '临界', quests: QUESTS.filter(x => x.chapter === 6) },
-  { number: 7, name: '点火', quests: QUESTS.filter(x => x.chapter === 7) }
+  { number: 1, name: '火种', quests: CAMPAIGN_QUESTS.filter(x => x.chapter === 1) },
+  { number: 2, name: '流水线', quests: CAMPAIGN_QUESTS.filter(x => x.chapter === 2) },
+  { number: 3, name: '黑金', quests: CAMPAIGN_QUESTS.filter(x => x.chapter === 3) },
+  { number: 4, name: '钢铁与锈群', quests: CAMPAIGN_QUESTS.filter(x => x.chapter === 4) },
+  { number: 5, name: '精密', quests: CAMPAIGN_QUESTS.filter(x => x.chapter === 5) },
+  { number: 6, name: '临界', quests: CAMPAIGN_QUESTS.filter(x => x.chapter === 6) },
+  { number: 7, name: '点火', quests: CAMPAIGN_QUESTS.filter(x => x.chapter === 7) }
 ]
 
-/** 全部任务，按 id 顺序展开 */
-export const CAMPAIGN_QUESTS: CampaignQuest[] = QUESTS
-
 /** 任务 id → 任务映射 */
-export const QUEST_MAP: Record<string, CampaignQuest> = Object.fromEntries(QUESTS.map(q => [q.id, q]))
+export const QUEST_MAP: Record<string, CampaignQuest> = Object.fromEntries(CAMPAIGN_QUESTS.map(q => [q.id, q]))

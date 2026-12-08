@@ -41,6 +41,7 @@ assert.deepEqual(
 )
 const ids = new Set(CAMPAIGN_QUESTS.map(q => q.id))
 assert.equal(ids.size, 132, '任务 id 应唯一')
+assert.equal(QUEST_MAP['1-2']!.reward.materials?.ironPlate, 200, '奖励放大应只发生一次，且不修改原始定义')
 
 // ---------- 目标判定 ----------
 {

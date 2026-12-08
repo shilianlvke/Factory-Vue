@@ -1226,13 +1226,33 @@ Phase 4 拆成 4A–4D，四个 PR 可独立合并；不要一个 PR 同时做�
 
 如果只能先做一件事：**先修 `campaignReady` 周目清空问题，并把 `achStats` 归一化改成逐字段合并。** 这两个是当前代码里最确定的正确性/数据风险，且不依赖任何模块化重构。
 
+### 9.1 本轮实施记录（2026-12-08）
+
+**已落地（Phase 0/1 的 P0 子集）：**
+
+- `FactoryAccount` 增加 `campaignAnchorId/campaignAnchorChapter/campaignAnchorOrder/campaignSkipped/campaignReadyHash`，`CampaignQuest` 增加稳定 `order`。
+- 新增 `logic/factory/campaignProgress.ts`：老存档锚点推导、当前任务删除后的后继解析、前置插入 `skipped`、`readyHash` 定义变更清理、无后继时保留边界。
+- `questStatus` 改为“先锚点/顺序、后目标”；当前任务之后一律 `locked`，`claim` 只接受当前锚点且 `ready`。
+- `syncCampaignReadyAccount` 只评估当前锚点；`launchRocketAccount` 清空 `ready/readyHash/anchor*/skipped`；`achStats` 改为逐字段补默认值。
+- `CAMPAIGN_REWARD_SCALE` 改为复制生成 `CAMPAIGN_QUESTS`，不再原地修改任务定义，避免 JSON/测试重复放大。
+- 新增 `tests/progression/campaignAnchor.test.ts`，并扩展 `smoke:factory-campaign` 覆盖删除/前置插入/重写/后续锁定/周目重置。
+
+**尚未落地（按方案后续阶段）：**
+
+- `FactoryAccount.progression` 嵌套状态、`ProgressionService` 与同步事实总线（Phase 2）。
+- Catalog JSON 落盘、baseline/backups、后台 CRUD 接口与可视化页面（Phase 4A–4D）。
+- `LeaderboardService` 与协议解耦（Phase 3）。
+- `applyReward` 的 `RewardApplyResult` 与奖励上限预检。
+
+因此当前代码状态应表述为“**锚点与顺序锁已落地，模块化/后台仍按文档分阶段推进**”，不能把设计文档中的 Phase 2–4 当成已实现。
+
 ---
 
 ## 附录 A：关键文件与规模
 
 | 文件 | 行数 | 说明 |
 |---|---:|---|
-| `src/config/factory/campaign.ts` | 440 | 132 条任务、7 章、模块加载时奖励放大（Phase 1 移除） |
+| `src/config/factory/campaign.ts` | 约 450 | 132 条任务、7 章；奖励缩放通过复制生成，不再原地修改定义 |
 | `src/config/factory/achievements.ts` | 39 | 12 个成就定义 |
 | `src/logic/factory/campaign.ts` | 289 | 目标判定、章节解锁、奖励发放 |
 | `src/logic/factory/achievements.ts` | 118 | 12 个固定成就判定 + 统计类型 |

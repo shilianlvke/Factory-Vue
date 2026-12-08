@@ -56,6 +56,27 @@ describe('campaign anchor', () => {
     ).toBe('1-3b')
   })
 
+  it('没有后继时保留边界，前置新增任务仍为 skipped', () => {
+    const noSuccessor = resolveCampaignAnchor({ claimed: ['1-1', '1-2', '1-3'], anchorChapter: 1, anchorOrder: 3 }, [
+      quest('1-1', 1, 1),
+      quest('1-2', 1, 2),
+      quest('1-2b', 1, 2.5),
+      quest('1-3', 1, 3)
+    ])
+    expect(noSuccessor.anchor).toBeNull()
+    expect(noSuccessor.skipped).toContain('1-2b')
+  })
+
+  it('没有后继后新增的后续任务仍可以成为当前任务', () => {
+    const next = resolveCampaignAnchor({ claimed: ['1-1', '1-2', '1-3'], anchorChapter: 1, anchorOrder: 3 }, [
+      quest('1-1', 1, 1),
+      quest('1-2', 1, 2),
+      quest('1-3', 1, 3),
+      quest('1-4', 1, 4)
+    ])
+    expect(next.anchor?.id).toBe('1-4')
+  })
+
   it('后续任务即使目标达成也不能提前 ready', () => {
     const ctx = {
       factory: createFactoryState('standard'),

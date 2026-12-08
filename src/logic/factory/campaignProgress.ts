@@ -207,8 +207,10 @@ export const normalizeCampaignAnchorAccount = (
 
   account.campaignSkipped = nextSkipped
   account.campaignAnchorId = anchor?.id
-  account.campaignAnchorChapter = anchor?.chapter
-  account.campaignAnchorOrder = anchor ? questOrderOf(anchor) : undefined
+  // 无当前任务时保留最后位置作为“已越过的边界”：之后新增的任务可以成为新锚点，
+  // 在此之前新增的任务仍按 skipped 处理，不会把玩家拉回旧章节。
+  account.campaignAnchorChapter = anchor?.chapter ?? account.campaignAnchorChapter
+  account.campaignAnchorOrder = anchor ? questOrderOf(anchor) : account.campaignAnchorOrder
 
   // 同一时刻只允许当前锚点一条 ready；旧周目/旧 bug 留下的未来任务 ready 一律清掉
   const nextReady: string[] = []

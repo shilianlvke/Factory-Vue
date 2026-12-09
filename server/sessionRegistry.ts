@@ -74,10 +74,16 @@ export class SessionRegistry {
     return true
   }
 
-  /** 断开指定设备上的所有会话（设备上限收紧 / 换设备登录） */
-  closeByDevice(deviceId: string, reason: string): void {
+  /**
+   * 断开指定设备上的会话。
+   *
+   * v4 起同一台设备可以登录多个账号；设备上限替换/解绑只应影响当前账号，
+   * 因此可选 `accountId` 过滤，避免把同设备上的其它账号一起踢下线。
+   */
+  closeByDevice(deviceId: string, reason: string, accountId?: string): void {
     for (const [playerId, session] of this.sessions) {
       if (session.deviceId !== deviceId) continue
+      if (accountId && playerId !== accountId) continue
       this.sessions.delete(playerId)
       session.connection.close(reason)
     }

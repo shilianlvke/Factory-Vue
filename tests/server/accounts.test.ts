@@ -34,7 +34,7 @@ describe('AccountService', () => {
     expect(account?.tokens?.['device-0001']?.token).toBeUndefined()
   })
 
-  it('同名账号密码正确时从新设备登录并绑定', async () => {
+  it('同一昵称在新设备用密码登录并绑定', async () => {
     const { service } = setup()
     await service.authenticate(credentials('Bob', 'device-0002'))
     const login = await service.authenticate({ ...credentials('Bob', 'device-0003'), address: '10.0.0.2' })
@@ -42,6 +42,75 @@ describe('AccountService', () => {
     if (!login.ok) return
     expect(login.isNew).toBe(false)
     expect(login.summary.devices).toHaveLength(2)
+  })
+
+  it('同一台设备可以注册多个账号，每个账号各自持有设备绑定', async () => {
+    const { state, service } = setup()
+    const alice = await service.authenticate(credentials('Alice', 'device-shared'))
+    const bob = await service.authenticate(credentials('Bob', 'device-shared'))
+    expect(alice.ok).toBe(true)
+    expect(bob.ok).toBe(true)
+    if (!alice.ok || !bob.ok) return
+
+    expect(alice.account.id).not.toBe(bob.account.id)
+    expect(state.accounts[alice.account.id]?.deviceBindings?.['device-shared']).toBeDefined()
+    expect(state.accounts[bob.account.id]?.deviceBindings?.['device-shared']).toBeDefined()
+    expect(state.accounts[alice.account.id]?.tokens?.['device-shared']).toBeDefined()
+    expect(state.accounts[bob.account.id]?.tokens?.['device-shared']).toBeDefined()
+    expect(state.devices).toEqual({})
+  })
+
+  it('同一台设备切换账号时互不影响令牌', async () => {
+    const { state, service } = setup()
+    const alice = await service.authenticate(credentials('Alice', 'device-switch'))
+    const bob = await service.authenticate(credentials('Bob', 'device-switch'))
+    if (!alice.ok || !bob.ok) return
+
+    const back = await service.authenticate({
+      ...credentials('Alice', 'device-switch'),
+      token: alice.token,
+      password: ''
+    })
+    expect(back.ok).toBe(true)
+    if (!back.ok) return
+    expect(back.account.id).toBe(alice.account.id)
+    expect(state.accounts[bob.account.id]?.tokens?.['device-switch']).toBeDefined()
+  })
+
+  it('设备上限按账号独立计算，不牵连同设备的其它账号', async () => {
+    const { state, service } = setup()
+    const alice = await service.authenticate(credentials('Alice', 'device-a1'))
+    const aliceSecond = await service.authenticate(credentials('Alice', 'device-a2'))
+    const bob = await service.authenticate(credentials('Bob', 'device-a1'))
+    const bobSecond = await service.authenticate(credentials('Bob', 'device-b2'))
+    if (!alice.ok || !aliceSecond.ok || !bob.ok || !bobSecond.ok) return
+
+    const aliceThird = await service.authenticate(credentials('Alice', 'device-a3'))
+    expect(aliceThird.ok).toBe(true)
+    if (!aliceThird.ok) return
+    expect(aliceThird.device.replaced?.id).toBe('device-a1')
+
+    const aliceBindings = state.accounts[alice.account.id]?.deviceBindings ?? {}
+    expect(aliceBindings['device-a1']).toBeUndefined()
+    expect(aliceBindings['device-a2']).toBeDefined()
+    expect(aliceBindings['device-a3']).toBeDefined()
+    // 同一台 device-a1 上 Bob 的绑定不受 Alice 设备上限影响
+    expect(state.accounts[bob.account.id]?.deviceBindings?.['device-a1']).toBeDefined()
+  })
+
+  it('合并同设备上的两个账号时只保留保留账号的绑定', async () => {
+    const { state, service } = setup()
+    const keep = await service.authenticate(credentials('Keep', 'device-merge'))
+    const merged = await service.authenticate(credentials('Merged', 'device-merge'))
+    if (!keep.ok || !merged.ok) return
+
+    const result = service.mergeAccounts(keep.account.id, merged.account.id)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const keepAccount = state.accounts[keep.account.id]
+    expect(keepAccount?.deviceBindings?.['device-merge']).toBeDefined()
+    expect(Object.keys(state.accounts[keep.account.id]?.deviceBindings ?? {})).toHaveLength(1)
+    expect(state.accounts[merged.account.id]).toBeUndefined()
   })
 
   it('密码错误统一返回 invalid_credentials', async () => {

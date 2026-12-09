@@ -1,15 +1,18 @@
 /**
  * 本机设备身份
  *
- * 只用于「每台设备只绑定一个账号」的联机约束，不采集任何硬件指纹：
+ * 设备 ID 只用于区分浏览器，不再把设备独占绑定到某一个账号：
  * - deviceId：随机 UUID，首次启动生成并持久化；
- * - deviceSecret：服务端首次绑定设备时下发，按服务器地址分别保存；
+ * - deviceSecret：服务端首次绑定设备时下发，按「服务器地址 + 账号名」分别保存；
  * - deviceLabel：仅用于账号管理列表展示（系统 + 浏览器）。
  */
 import { APP_ID } from '@/config/brand'
 
 const DEVICE_ID_KEY = `${APP_ID}-device-id-v1`
-const DEVICE_SECRET_PREFIX = `${APP_ID}-device-secret-v1:`
+/** v2：同一设备可登录多个账号，密钥按账号隔离 */
+const DEVICE_SECRET_PREFIX = `${APP_ID}-device-secret-v2:`
+/** v1：旧版按服务器只保存一份密钥，读取时作为兼容回退 */
+const LEGACY_DEVICE_SECRET_PREFIX = `${APP_ID}-device-secret-v1:`
 
 const randomId = (): string => {
   const bytes = new Uint8Array(16)
@@ -71,34 +74,71 @@ export const getDeviceIdentity = (): DeviceIdentity => {
   return { id, label: describePlatform() }
 }
 
-const secretKey = (serverUrl: string): string => {
+const originOf = (serverUrl: string): string => {
   try {
-    return `${DEVICE_SECRET_PREFIX}${new URL(serverUrl).origin}`
+    return new URL(serverUrl).origin
   } catch {
-    return `${DEVICE_SECRET_PREFIX}${serverUrl}`
+    return serverUrl
   }
 }
 
-export const getDeviceSecret = (serverUrl: string): string => {
+const accountScope = (accountName?: string): string => {
+  const name = (accountName ?? '').trim().toLowerCase()
+  return name || '__default__'
+}
+
+const secretKey = (serverUrl: string, accountName?: string): string =>
+  `${DEVICE_SECRET_PREFIX}${originOf(serverUrl)}:${accountScope(accountName)}`
+
+const legacySecretKey = (serverUrl: string): string => `${LEGACY_DEVICE_SECRET_PREFIX}${originOf(serverUrl)}`
+
+/**
+ * 读取指定账号在本服务器的设备密钥。
+ *
+ * 优先读按账号隔离的 v2 密钥；没有时回退旧版单账号密钥，保证老玩家首次升级
+ * 仍能用设备密钥/令牌重连。回退值可能属于设备上的另一个账号，密码登录会轮换它。
+ */
+export const getDeviceSecret = (serverUrl: string, accountName?: string): string => {
   try {
-    return storage()?.getItem(secretKey(serverUrl)) ?? ''
+    const store = storage()
+    const scoped = store?.getItem(secretKey(serverUrl, accountName)) ?? ''
+    if (scoped) return scoped
+    return store?.getItem(legacySecretKey(serverUrl)) ?? ''
   } catch {
     return ''
   }
 }
 
-export const setDeviceSecret = (serverUrl: string, secret: string): void => {
+export const setDeviceSecret = (serverUrl: string, secret: string, accountName?: string): void => {
   if (!secret) return
   try {
-    storage()?.setItem(secretKey(serverUrl), secret)
+    storage()?.setItem(accountName ? secretKey(serverUrl, accountName) : legacySecretKey(serverUrl), secret)
   } catch {
     // ignore
   }
 }
 
-export const clearDeviceSecret = (serverUrl: string): void => {
+/**
+ * 清除设备密钥。
+ *
+ * 指定账号时只清该账号的 v2 密钥，并清掉旧版单账号密钥（无法判断归属，按设备移交处理）；
+ * 不指定账号时清掉该服务器下所有账号密钥。
+ */
+export const clearDeviceSecret = (serverUrl: string, accountName?: string): void => {
   try {
-    storage()?.removeItem(secretKey(serverUrl))
+    const store = storage()
+    if (!store) return
+    if (accountName) {
+      store.removeItem(secretKey(serverUrl, accountName))
+      store.removeItem(legacySecretKey(serverUrl))
+      return
+    }
+    store.removeItem(legacySecretKey(serverUrl))
+    const prefix = `${DEVICE_SECRET_PREFIX}${originOf(serverUrl)}:`
+    for (let index = store.length - 1; index >= 0; index -= 1) {
+      const key = store.key(index)
+      if (key && key.startsWith(prefix)) store.removeItem(key)
+    }
   } catch {
     // ignore
   }

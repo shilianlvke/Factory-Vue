@@ -33,7 +33,7 @@ server/
   room.ts              Room：玩家、会话、命令队列、tick、补丁广播
   accounts.ts          账号领域服务：注册/登录/设备绑定/资料/密码/注销
   config.ts            联机运行时配置（热配置 + 重启配置）
-  state.ts             ServerState v3 定义、创建、迁移、序列化
+  state.ts             ServerState v4 定义、创建、迁移、序列化
   persist.ts           原子写入 world.json 与 players/*.json、备份/恢复
   audit.ts             data/audit.log（JSONL）
   http.ts              静态资源、SPA 回退、目录穿越防护、/reset-sw
@@ -73,13 +73,14 @@ server/
 ## 4. 账号、设备与会话
 
 - 账号首次登录使用昵称 + 密码注册；密码使用 Node 内置 `scrypt`，每个账号独立随机盐；
-- 每台设备持久化一个随机 `deviceId`，服务端 `devices` 表保证**一台设备只能绑定一个账号**；
-- 一个账号可绑定多台设备（默认上限 1）；达到上限时自动解绑最早设备，旧连接以 `device_replaced` 断开；
-- 每个设备有独立令牌；令牌重连保留原令牌，密码登录轮换该设备令牌；
+- 每台设备持久化一个随机 `deviceId`；v4 起设备绑定归属账号，同一台设备可以注册/登录多个账号；
+- 一个账号可绑定多台设备（默认上限 1）；达到上限时自动解绑该账号最早设备，旧连接以 `device_replaced` 断开；
+- 每个账号在每台设备上有独立令牌；令牌重连保留原令牌，密码登录轮换该账号在该设备上的令牌；
+- `sessionRegistry.closeByDevice` 支持按账号过滤，设备替换不会误踢同设备上的其它账号；
 - 玩家档案中的 `online` / `lastSeenAt` 由服务端会话实时维护，并通过补丁同步给其他玩家；
 - 账号资料（昵称/头像/简介）以服务端为权威，登录后同步到 `Player.profile` 与本机资料缓存。
 
-完整设计见 [联机账号、设备绑定与后台管理](OPS_ACCOUNT_ADMIN.md)。
+完整设计见 [联机账号、设备与后台管理](OPS_ACCOUNT_ADMIN.md)。
 
 ## 5. 协议
 
@@ -118,7 +119,7 @@ server/
 1. `protocolVersion`；
 2. `contentHash` 与服务端内容包清单；不一致时提示客户端缺少 / 多出的包；
 3. `simHash` 与模拟插件清单；不一致时提示缺少 / 多出插件或版本、代码哈希不一致；
-4. `deviceId` 与设备绑定表；设备已属于其它账号时返回 `auth:device_bound`。
+4. `deviceId` 与设备绑定：缺少 `auth:device_required`；同一设备已有其它账号绑定不再拦截，可注册新账号或用密码登录已有账号。
 
 ### 5.4 模组同步
 
@@ -142,7 +143,7 @@ server/
 
 ```text
 data/
-  world.json             全局：账号、设备绑定、市场、星门、残骸、内容哈希
+  world.json             全局：账号、账号设备绑定、市场、星门、残骸、内容哈希
   players/<id>.json      每个玩家一份：工厂、聊天、saveMeta
   server-config.json     后台可改的联机配置
   admin.json             后台密码哈希
@@ -238,7 +239,7 @@ pnpm build:node-server && pnpm smoke:plugin-worker
 
 - 单进程运行，没有多节点分片或房间集群；
 - 设备 ID 是浏览器本地随机值，不是硬件指纹；清理站点数据后会变成新设备；
-- 同一账号同一时间只保留一个在线会话；多设备绑定用于登录与设备管理；
+- 同一账号同一时间只保留一个在线会话；设备绑定归属账号，用于登录与设备管理；
 - 后台默认监听所有网卡，公网部署必须改密码、限制来源或关闭后台；
 - 当前只维护 Web 端 + 飞牛 fnOS Docker 部署；Android、Electron、Go 服务端等旧形态已移除；
 - 旧舰队、PvP、军官、战斗模拟器与 NPC 外交不在联机玩法内；

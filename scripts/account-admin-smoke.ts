@@ -168,10 +168,10 @@ const main = async (): Promise<void> => {
     }
     const migrated = parseState(JSON.stringify(legacy))
     assert.ok(migrated, 'v2 存档迁移失败')
-    assert.equal(migrated!.version, 3, 'v2 存档版本未升级到 3')
+    assert.equal(migrated!.version, 4, 'v2 存档版本未升级到 4')
     assert.ok(migrated!.accounts.p_legacy!.profile, '旧账号没有补齐资料')
     assert.equal(migrated!.accounts.p_legacy!.profile!.bio, '')
-    assert.deepEqual(migrated!.devices, {}, '新存档设备表应为空')
+    assert.deepEqual(migrated!.devices, {}, 'v4 旧全局设备表应为空')
     assert.ok(migrated!.accounts.p_legacy!.tokens, '旧账号没有补齐设备令牌表')
   }
 
@@ -264,30 +264,36 @@ const main = async (): Promise<void> => {
     assert.ok(Array.isArray(mods.body.packs), '后台模组接口缺少内容包列表')
     assert.ok(Array.isArray(mods.body.plugins), '后台模组接口缺少插件列表')
 
-    // 每台设备只能绑定一个账号
+    // 同一台设备可以注册多个账号；设备替换只影响当前账号
     const alice = await connectPlayer(server.port, 'Alice', 'device-alpha-0001', { password: 'alice-pass' })
     clients.push(alice.client)
     assert.equal(alice.welcome.device?.id, 'device-alpha-0001')
     assert.ok(alice.welcome.device?.secret, '登录没有下发设备密钥')
     assert.equal(alice.welcome.account?.name, 'Alice')
 
-    const intruder = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
-    clients.push(intruder)
-    await intruder.ready()
-    intruder.send(hello('Bob', 'device-alpha-0001', 'bob-pass'))
-    const boundError = (await intruder.next(m => m.t === 'error', 3000, '设备占用')) as Extract<
-      ServerMessage,
-      { t: 'error' }
-    >
-    assert.equal(boundError.message, 'auth:device_bound', '同一设备注册第二个账号未被拒绝')
+    const bobShared = await connectPlayer(server.port, 'Bob', 'device-alpha-0001', { password: 'bob-pass' })
+    clients.push(bobShared.client)
+    assert.notEqual(bobShared.welcome.playerId, alice.welcome.playerId, '同一设备注册第二个账号没有创建独立玩家')
+    assert.equal(bobShared.welcome.account?.name, 'Bob')
+    assert.equal(
+      server.room.state.accounts[bobShared.welcome.playerId]?.deviceBindings?.['device-alpha-0001']?.accountId,
+      bobShared.welcome.playerId,
+      '第二个账号没有拿到独立设备绑定'
+    )
 
-    // 同名密码换设备：默认设备上限 1，旧设备被替换
+    // 同名密码换设备：默认设备上限 1，只替换 Alice 在旧设备上的绑定
     const aliceSecond = await connectPlayer(server.port, 'Alice', 'device-alpha-0002', { password: 'alice-pass' })
     clients.push(aliceSecond.client)
     assert.equal(aliceSecond.welcome.playerId, alice.welcome.playerId, '换设备登录没有回到同一玩家')
     assert.equal(aliceSecond.welcome.device?.replaced?.id, 'device-alpha-0001', '未自动解绑旧设备')
     const oldClosed = await alice.client.closed
     assert.equal(oldClosed.reason, 'device_replaced', '旧设备连接未被断开')
+    // 同一设备上的 Bob 不应被 Alice 的设备替换误踢
+    const bobClosed = await Promise.race([
+      bobShared.client.closed.then(() => true),
+      new Promise<boolean>(resolve => setTimeout(() => resolve(false), 200))
+    ])
+    assert.equal(bobClosed, false, '同设备其它账号被设备替换误踢')
 
     // 账号资料：昵称 + 简介 + 头像同步到玩家档案
     aliceSecond.client.send({
@@ -365,6 +371,23 @@ const main = async (): Promise<void> => {
     assert.equal(restore.body.saved, true, '恢复后没有立即写回玩家分片')
     const restoredPlayer = server.room.state.players[alice.welcome.playerId]!
     assert.equal(JSON.stringify(restoredPlayer.factory), beforeFactory, '恢复后的工厂数据与备份不一致')
+
+    // 导入存档：覆盖指定账号，导入前自动备份
+    const imported = structuredClone(restoredPlayer)
+    imported.points = 654
+    const importResult = await adminJson('/api/saves/import', {
+      method: 'POST',
+      body: { player: imported, targetId: alice.welcome.playerId, note: 'smoke import' }
+    })
+    assert.equal(importResult.status, 200, `导入存档失败：${JSON.stringify(importResult.body)}`)
+    assert.equal(importResult.body.ok, true, '导入存档未成功')
+    assert.equal(importResult.body.saved, true, '导入后没有立即写回玩家分片')
+    assert.equal(
+      (importResult.body.backup as { reason: string }).reason,
+      'before_import',
+      '导入前没有自动备份目标存档'
+    )
+    assert.equal(server.room.state.players[alice.welcome.playerId]!.points, 654, '导入后目标进度不正确')
 
     // 存档迁移 / 复制：目标保留账号身份与母星，只接管游戏进度
     const bob = await connectPlayer(server.port, 'Bob', 'device-bob-0001', { password: 'bob-pass' })
@@ -476,12 +499,12 @@ const main = async (): Promise<void> => {
     assert.equal(server.room.state.players[erin.welcome.playerId]!.points, 321, '合并后保留账号没有接管被合并存档')
     assert.equal(server.room.state.players[erin.welcome.playerId]!.name, 'Erin', '合并后保留账号昵称被覆盖')
     assert.equal(
-      server.room.state.devices['device-frank-0001']?.accountId,
+      server.room.state.accounts[erin.welcome.playerId]?.deviceBindings?.['device-frank-0001']?.accountId,
       erin.welcome.playerId,
       '被合并账号的设备没有转移'
     )
     assert.equal(
-      server.room.state.devices['device-erin-0001']?.accountId,
+      server.room.state.accounts[erin.welcome.playerId]?.deviceBindings?.['device-erin-0001']?.accountId,
       erin.welcome.playerId,
       '保留账号的原设备丢失'
     )
@@ -501,7 +524,7 @@ const main = async (): Promise<void> => {
     assert.equal(server.room.state.players[gina.welcome.playerId]!.points, 111, '保留存档模式不应覆盖当前进度')
     assert.equal(server.room.state.players[hank.welcome.playerId], undefined, '保留存档模式没有删除被合并存档')
     assert.equal(
-      server.room.state.devices['device-hank-0001']?.accountId,
+      server.room.state.accounts[gina.welcome.playerId]?.deviceBindings?.['device-hank-0001']?.accountId,
       gina.welcome.playerId,
       '保留存档模式没有转移设备'
     )
@@ -581,7 +604,7 @@ const main = async (): Promise<void> => {
 
     const health = (await fetch(`${gameBase}/health`).then(response => response.json())) as { ok: boolean }
     assert.equal(health.ok, true, '游戏服务健康检查失败')
-    console.log('[account-admin] 设备独占 / 换设备 / 资料 / 存档 / 配置 / 账号禁用 全部正常')
+    console.log('[account-admin] 同设备多账号 / 换设备 / 资料 / 存档 / 导入 / 配置 / 账号禁用 全部正常')
   } finally {
     for (const client of clients) client.close()
     if (admin) await admin.close()

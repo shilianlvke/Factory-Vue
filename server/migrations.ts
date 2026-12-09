@@ -66,6 +66,66 @@ export const STATE_MIGRATIONS: StateMigration[] = [
     down: () => {
       // 降级保留账号/资料字段，只回退版本标记，避免回滚导致数据丢失。
     }
+  },
+  {
+    from: 3,
+    to: 4,
+    description: '设备绑定归属账号，支持同一设备多账号',
+    up: state => {
+      state.devices ??= {}
+      // 先保证每个账号都有设备绑定容器
+      for (const account of Object.values(state.accounts)) account.deviceBindings ??= {}
+      // 旧全局设备表 → 对应账号；一台设备只保留一条旧记录，不覆盖已有账号绑定
+      for (const [deviceId, binding] of Object.entries(state.devices)) {
+        if (!binding || typeof binding !== 'object') continue
+        const account = state.accounts[binding.accountId]
+        if (!account) continue
+        if (account.deviceBindings![deviceId]) continue
+        account.deviceBindings![deviceId] = {
+          id: deviceId,
+          accountId: account.id,
+          label: typeof binding.label === 'string' && binding.label ? binding.label : '未知设备',
+          secret: typeof binding.secret === 'string' ? binding.secret : '',
+          boundAt: typeof binding.boundAt === 'number' ? binding.boundAt : Date.now(),
+          lastSeenAt:
+            typeof binding.lastSeenAt === 'number'
+              ? binding.lastSeenAt
+              : typeof binding.boundAt === 'number'
+                ? binding.boundAt
+                : Date.now(),
+          ...(typeof binding.lastAddress === 'string' ? { lastAddress: binding.lastAddress } : {})
+        }
+      }
+      // 只有令牌没有绑定的账号补默认绑定；真实旧绑定已在上一步写入
+      for (const account of Object.values(state.accounts)) {
+        for (const [deviceId, entry] of Object.entries(account.tokens ?? {})) {
+          if (account.deviceBindings![deviceId]) continue
+          const boundAt = typeof entry.issuedAt === 'number' ? entry.issuedAt : Date.now()
+          const lastSeenAt = typeof entry.lastUsedAt === 'number' ? entry.lastUsedAt : boundAt
+          account.deviceBindings![deviceId] = {
+            id: deviceId,
+            accountId: account.id,
+            label: '未知设备',
+            secret: '',
+            boundAt,
+            lastSeenAt
+          }
+        }
+      }
+      // 旧表清空：v4 起不再作为身份判据，避免继续出现“设备被某账号独占”的误读
+      state.devices = {}
+    },
+    down: state => {
+      // 结构性降级：把账号绑定重建为旧全局表；同一设备多账号时只保留第一个，
+      // 保留 account.deviceBindings 原字段，避免回滚后再次升级丢数据。
+      state.devices = {}
+      for (const account of Object.values(state.accounts)) {
+        for (const [deviceId, binding] of Object.entries(account.deviceBindings ?? {})) {
+          if (state.devices[deviceId]) continue
+          state.devices[deviceId] = { ...binding, accountId: account.id }
+        }
+      }
+    }
   }
 ]
 

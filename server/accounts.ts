@@ -3,14 +3,14 @@
  *
  * 把「注册 / 登录 / 设备绑定 / 资料 / 密码 / 解绑 / 注销」从 Room 中拆出来，
  * 统一保证：
- * - 每台设备最多绑定一个账号（设备表独占）；
- * - 一个账号可绑定多台设备，超过上限时自动解绑最早的一台（设备变更）；
+ * - 设备绑定归属账号：一台设备可以注册/登录多个账号，不再有全局独占绑定；
+ * - 一个账号可绑定多台设备，超过上限时自动解绑该账号最早的一台（设备变更）；
  * - 每个设备有独立令牌，登录新设备不会让旧设备令牌立刻失效；
  * - 旧存档（无设备表 / 单令牌 / 无资料）首次登录时自动迁移。
  */
 import { createToken, hashPassword, hashToken, verifyPassword } from './auth'
 import type { Account, AccountToken, DeviceBinding, ServerState } from './state'
-import { defaultAccountProfile, normalizeAccount } from './state'
+import { defaultAccountProfile, ensureAccountDeviceBindings, normalizeAccount } from './state'
 import type { AccountProfile, AccountSummary } from '@/core/protocol'
 import type { Locale } from '@/locales'
 
@@ -274,8 +274,7 @@ export class AccountService {
   /** 账号摘要（供登录欢迎、账号管理界面使用） */
   summary(account: Account, currentDeviceId?: string): AccountSummary {
     const profile = account.profile ?? defaultAccountProfile()
-    const devices = Object.values(this.state.devices)
-      .filter(binding => binding.accountId === account.id)
+    const devices = Object.values(account.deviceBindings ?? {})
       .sort((a, b) => a.boundAt - b.boundAt)
       .map(binding => ({
         id: binding.id,
@@ -330,13 +329,6 @@ export class AccountService {
     if (!deviceId) return { ok: false, error: 'device_required' }
     const deviceLabel = sanitizeDeviceLabel(input.deviceLabel)
 
-    let binding: DeviceBinding | undefined = this.state.devices[deviceId]
-    // 设备表里指向不存在的账号：视为未绑定
-    if (binding && !this.state.accounts[binding.accountId]) {
-      delete this.state.devices[deviceId]
-      binding = undefined
-    }
-
     let tokenAccount = this.findAccountByToken(input.token)
     // 令牌与请求昵称不一致：同一浏览器多窗口共享令牌时，按新登录处理
     if (tokenAccount && input.name && sanitizeName(input.name) !== tokenAccount.name) {
@@ -362,9 +354,7 @@ export class AccountService {
         })
         return { ok: false, error: 'token_expired' }
       }
-      if (binding && binding.accountId !== account.id) {
-        return { ok: false, error: 'device_bound' }
-      }
+      const binding = account.deviceBindings?.[deviceId]
       if (binding && input.deviceSecret && binding.secret && binding.secret !== input.deviceSecret) {
         return { ok: false, error: 'device_verification_failed' }
       }
@@ -379,14 +369,13 @@ export class AccountService {
           proven = true
         }
         if (!proven && input.deviceSecret) {
-          proven = Object.values(this.state.devices).some(
+          proven = Object.values(account.deviceBindings ?? {}).some(
             item => item.accountId === account.id && item.secret && item.secret === input.deviceSecret
           )
         }
         if (!proven) return { ok: false, error: 'password_required' }
       }
       const bound = this.bindDevice(account, deviceId, deviceLabel, input.address, binding)
-      if (!bound.ok) return { ok: false, error: bound.error }
       const token = this.migrateOrKeepToken(account, deviceId, presented, presentedHash)
       account.lastSeenAt = now
       account.lastDeviceId = deviceId
@@ -416,9 +405,7 @@ export class AccountService {
         // 老账号没有密码：只能靠原设备令牌登录；对外与密码错误使用同一文案
         return { ok: false, error: 'invalid_credentials' }
       }
-      if (binding && binding.accountId !== existing.id) {
-        return { ok: false, error: 'device_bound' }
-      }
+      const binding = existing.deviceBindings?.[deviceId]
       if (!input.password) return { ok: false, error: 'password_required' }
       if (existing.lockedUntil && existing.lockedUntil > now) {
         return { ok: false, error: 'account_locked' }
@@ -451,7 +438,6 @@ export class AccountService {
         binding.secret = createToken(18)
       }
       const bound = this.bindDevice(existing, deviceId, deviceLabel, input.address, binding)
-      if (!bound.ok) return { ok: false, error: bound.error }
       const token = this.rotateToken(existing, deviceId)
       existing.lastSeenAt = now
       existing.lastDeviceId = deviceId
@@ -473,8 +459,7 @@ export class AccountService {
       }
     }
 
-    // 新账号注册
-    if (binding) return { ok: false, error: 'device_bound' }
+    // 新账号注册：同一台设备可以注册多个账号，不再做设备独占检查
     if (policy.registrationMode === 'closed') return { ok: false, error: 'registration_closed' }
     if (policy.maxAccounts > 0 && Object.keys(this.state.accounts).length >= policy.maxAccounts) {
       return { ok: false, error: 'server_full' }
@@ -488,10 +473,6 @@ export class AccountService {
 
     const newAccount = this.createAccount(name, input.locale ?? 'zh-CN', input.password, deviceId)
     const bound = this.bindDevice(newAccount, deviceId, deviceLabel, input.address)
-    if (!bound.ok) {
-      delete this.state.accounts[newAccount.id]
-      return { ok: false, error: bound.error }
-    }
     const token = this.rotateToken(newAccount, deviceId)
     this.audit({
       type: 'account.register',
@@ -534,6 +515,7 @@ export class AccountService {
       id,
       name,
       tokens: {},
+      deviceBindings: {},
       locale,
       createdAt: Date.now(),
       lastSeenAt: Date.now(),
@@ -548,34 +530,33 @@ export class AccountService {
     return account
   }
 
-  /** 设备绑定；超过上限时自动解绑最早绑定的设备（设备变更） */
+  /**
+   * 账号的设备绑定；超过该账号的设备上限时自动解绑它最早绑定的设备。
+   * 绑定归属 `account.deviceBindings`，同一台设备可以同时属于多个账号。
+   */
   private bindDevice(
     account: Account,
     deviceId: string,
     label: string,
     address: string | undefined,
     existing?: DeviceBinding
-  ):
-    | { ok: true; binding: DeviceBinding; replaced?: { id: string; label: string } }
-    | { ok: false; error: 'device_bound' } {
+  ): { binding: DeviceBinding; replaced?: { id: string; label: string } } {
+    account.deviceBindings ??= {}
     const now = Date.now()
     if (existing) {
-      if (existing.accountId !== account.id) return { ok: false, error: 'device_bound' }
       existing.label = label
       existing.lastSeenAt = now
       if (address) existing.lastAddress = address
-      return { ok: true, binding: existing }
+      return { binding: existing }
     }
 
-    const owned = Object.values(this.state.devices)
-      .filter(binding => binding.accountId === account.id)
-      .sort((a, b) => a.boundAt - b.boundAt)
+    const owned = Object.values(account.deviceBindings).sort((a, b) => a.boundAt - b.boundAt)
     const limit = this.policy().maxDevicesPerAccount
     let replaced: { id: string; label: string } | undefined
     if (owned.length >= limit) {
       const oldest = owned[0]!
       replaced = { id: oldest.id, label: oldest.label }
-      delete this.state.devices[oldest.id]
+      delete account.deviceBindings[oldest.id]
       if (account.tokens) delete account.tokens[oldest.id]
       this.audit({
         type: 'device.auto_unbind',
@@ -596,7 +577,7 @@ export class AccountService {
       lastSeenAt: now,
       lastAddress: address
     }
-    this.state.devices[deviceId] = binding
+    account.deviceBindings[deviceId] = binding
     this.audit({
       type: 'device.bind',
       accountId: account.id,
@@ -604,7 +585,7 @@ export class AccountService {
       deviceId,
       deviceLabel: label
     })
-    return { ok: true, binding, replaced }
+    return { binding, replaced }
   }
 
   /**
@@ -775,9 +756,9 @@ export class AccountService {
         return { ok: false, error: 'wrong_password' }
       }
     }
-    const binding = this.state.devices[deviceId]
-    if (!binding || binding.accountId !== account.id) return { ok: false, error: 'device_not_found' }
-    delete this.state.devices[deviceId]
+    const binding = account.deviceBindings?.[deviceId]
+    if (!binding) return { ok: false, error: 'device_not_found' }
+    delete account.deviceBindings![deviceId]
     if (account.tokens) delete account.tokens[deviceId]
     this.audit({
       type: 'device.unbind',
@@ -807,6 +788,7 @@ export class AccountService {
   }
 
   private removeAccountInternal(account: Account): void {
+    // v3 遗留全局表可能还指向该账号；v4 正常加载后为空，这里兜底清理。
     for (const [deviceId, binding] of Object.entries(this.state.devices)) {
       if (binding.accountId === account.id) delete this.state.devices[deviceId]
     }
@@ -831,7 +813,8 @@ export class AccountService {
     if (!account) return { ok: false, error: 'not_found' }
     account.status = status
     if (status === 'disabled') {
-      // 禁用后所有设备令牌立即失效；设备绑定保留，避免设备被其它账号占用
+      // 禁用后该账号所有设备令牌立即失效；设备绑定保留，便于恢复后识别设备。
+      // 绑定归属账号，不会阻止其它账号继续使用同一台设备。
       account.tokens = {}
       delete account.token
     }
@@ -881,8 +864,7 @@ export class AccountService {
    * 合并两个账号：把 `mergeId` 的设备绑定与登录令牌并入 `keepId`，然后删除被合并账号。
    *
    * 只处理账号与设备；玩家存档由 Room 在调用前决定保留、删除或迁移。
-   * 合并后设备数可能超过 `maxDevicesPerAccount`：这里刻意不自动解绑，
-   * 否则玩家会失去原设备的登录凭证；下一次在新设备登录时仍按上限处理。
+   * 同一台设备可能已同时属于两个账号：保留账号已有的绑定优先，令牌冲突时保留当前令牌。
    */
   mergeAccounts(
     keepId: string,
@@ -896,17 +878,33 @@ export class AccountService {
     if (!keep || !merged) return { ok: false, error: 'not_found' }
 
     keep.tokens ??= {}
+    keep.deviceBindings ??= {}
     let devicesMoved = 0
-    for (const [deviceId, binding] of Object.entries(this.state.devices)) {
-      if (binding.accountId !== merged.id) continue
-      binding.accountId = keep.id
-      binding.lastSeenAt = Date.now()
+    for (const [deviceId, binding] of Object.entries(merged.deviceBindings ?? {})) {
       const token = merged.tokens?.[deviceId]
+      const existing = keep.deviceBindings[deviceId]
+      if (existing) {
+        // 同一设备上两个账号合并：保留账号绑定不被覆盖，只补时间与空密钥
+        existing.lastSeenAt = Math.max(existing.lastSeenAt, binding.lastSeenAt)
+        if (!existing.secret && binding.secret) existing.secret = binding.secret
+        if (token && !keep.tokens[deviceId]) {
+          keep.tokens[deviceId] = token
+          delete merged.tokens?.[deviceId]
+        }
+        devicesMoved += 1
+        continue
+      }
+      keep.deviceBindings[deviceId] = { ...binding, accountId: keep.id, lastSeenAt: Date.now() }
       if (token) {
         keep.tokens[deviceId] = token
-        delete merged.tokens![deviceId]
+        delete merged.tokens?.[deviceId]
       }
       devicesMoved += 1
+    }
+    // 兜底：只有令牌没有绑定的旧账号，把令牌一并并入保留账号
+    for (const [deviceId, token] of Object.entries(merged.tokens ?? {})) {
+      if (!keep.tokens[deviceId]) keep.tokens[deviceId] = token
+      delete merged.tokens?.[deviceId]
     }
 
     // 保留账号资料为空时继承被合并账号的简介/头像，避免合并后资料丢失
@@ -933,7 +931,10 @@ export class AccountService {
 
   /** 供启动迁移 / 测试使用：确保旧账号结构完整 */
   normalizeAll(): void {
-    for (const account of Object.values(this.state.accounts)) normalizeAccount(account)
+    for (const account of Object.values(this.state.accounts)) {
+      normalizeAccount(account)
+      ensureAccountDeviceBindings(account)
+    }
   }
 
   /**
@@ -944,12 +945,10 @@ export class AccountService {
     const limit = this.policy().maxDevicesPerAccount
     const removed: Array<{ accountId: string; accountName: string; deviceId: string; label: string }> = []
     for (const account of Object.values(this.state.accounts)) {
-      const owned = Object.values(this.state.devices)
-        .filter(binding => binding.accountId === account.id)
-        .sort((a, b) => a.boundAt - b.boundAt)
+      const owned = Object.values(account.deviceBindings ?? {}).sort((a, b) => a.boundAt - b.boundAt)
       while (owned.length > limit) {
         const oldest = owned.shift()!
-        delete this.state.devices[oldest.id]
+        delete account.deviceBindings![oldest.id]
         if (account.tokens) delete account.tokens[oldest.id]
         removed.push({ accountId: account.id, accountName: account.name, deviceId: oldest.id, label: oldest.label })
         this.audit({

@@ -349,6 +349,16 @@ const seedAccounts = (state: ServerState, count: number): Credential[] => {
           expiresAt: now + 30 * 24 * 3600 * 1000
         }
       },
+      deviceBindings: {
+        [deviceId]: {
+          id: deviceId,
+          accountId: id,
+          label: 'Capacity',
+          secret: deviceSecret,
+          boundAt: now,
+          lastSeenAt: now
+        }
+      },
       locale: 'zh-CN',
       createdAt: now,
       lastSeenAt: now,
@@ -356,14 +366,6 @@ const seedAccounts = (state: ServerState, count: number): Credential[] => {
       status: 'active',
       role: 'player',
       lastDeviceId: deviceId
-    }
-    state.devices[deviceId] = {
-      id: deviceId,
-      accountId: id,
-      label: 'Capacity',
-      secret: deviceSecret,
-      boundAt: now,
-      lastSeenAt: now
     }
     credentials.push({ name, token, deviceId, deviceSecret })
   }

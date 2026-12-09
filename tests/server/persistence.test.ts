@@ -67,7 +67,7 @@ describe('server persistence', () => {
     expect(existsSync(join(dir, 'save.txn'))).toBe(false)
   })
 
-  it('v2 存档迁移到 v3，并支持结构性回滚', () => {
+  it('v2 存档迁移到 v4，并支持结构性回滚', () => {
     const state = createState({})
     state.version = 2
     state.accounts.legacy = {
@@ -93,6 +93,40 @@ describe('server persistence', () => {
     expect(rollbackStateMigrations(state, 2)).toBe(true)
     expect(state.version).toBe(2)
     expect(state.accounts.legacy?.profile).toBeDefined()
+  })
+
+  it('v3 全局设备表迁移为账号设备绑定', () => {
+    const state = createState({})
+    state.version = 3
+    state.accounts.alice = {
+      id: 'alice',
+      name: 'Alice',
+      role: 'player',
+      status: 'active',
+      createdAt: 1,
+      lastSeenAt: 1,
+      tokens: { 'device-1': { hash: 'hash', issuedAt: 1, lastUsedAt: 2 } }
+    } as ServerState['accounts'][string]
+    state.devices['device-1'] = {
+      id: 'device-1',
+      accountId: 'alice',
+      label: 'Windows · Chrome',
+      secret: 'secret',
+      boundAt: 1,
+      lastSeenAt: 2
+    }
+
+    migrateState(state)
+    expect(state.version).toBe(STATE_VERSION)
+    expect(state.devices).toEqual({})
+    expect(state.accounts.alice?.deviceBindings?.['device-1']).toMatchObject({
+      id: 'device-1',
+      accountId: 'alice',
+      label: 'Windows · Chrome',
+      secret: 'secret',
+      boundAt: 1,
+      lastSeenAt: 2
+    })
   })
 
   it('迁移失败整体回滚到快照', () => {

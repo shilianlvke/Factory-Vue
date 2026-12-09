@@ -12,8 +12,8 @@ import { resolveContent, resolvePlugins, type GameContext, type GameContextRef }
 import { applyStateMigrations } from './migrations'
 import { hashToken } from './auth'
 
-/** 存档格式版本（v3：设备绑定账号 + 账号资料 + 每设备令牌） */
-export const STATE_VERSION = 3
+/** 存档格式版本（v4：设备绑定归属账号，不再有全局设备→账号独占表） */
+export const STATE_VERSION = 4
 
 /** 每个设备独立的重连令牌；换设备登录不会踢掉其它已绑定设备 */
 export interface AccountToken {
@@ -30,8 +30,8 @@ export interface AccountToken {
 /**
  * 账号。
  *
- * v3 起账号不再只靠昵称识别：设备绑定表 `ServerState.devices` 决定
- * 「这台设备属于哪个账号」，账号本身可以绑定多台设备（上限由联机配置决定）。
+ * v4 起设备绑定归属账号：`Account.deviceBindings` 记录该账号登录过的设备，
+ * 一台设备可以同时出现在多个账号的设备列表里，不再有全局独占绑定。
  */
 export interface Account {
   id: string
@@ -42,6 +42,8 @@ export interface Account {
   legacyTokenHash?: string
   /** 设备 ID → 令牌（v3） */
   tokens?: Record<string, AccountToken>
+  /** 设备 ID → 该账号在该设备上的绑定（v4）；与 tokens 分开保存，吊销令牌不会丢设备展示信息 */
+  deviceBindings?: Record<string, DeviceBinding>
   locale: Locale
   createdAt: number
   lastSeenAt: number
@@ -61,7 +63,7 @@ export interface Account {
   lastDeviceId?: string
 }
 
-/** 设备 → 账号的独占绑定 */
+/** 账号在某台设备上的绑定信息（v4 起由 Account.deviceBindings 持有） */
 export interface DeviceBinding {
   id: string
   accountId: string
@@ -82,7 +84,10 @@ export interface ServerState {
   gameSpeed: number
   locale: Locale
   accounts: Record<string, Account>
-  /** 设备绑定表；每台设备最多指向一个账号 */
+  /**
+   * v3 及以前的全局设备绑定表；v4 起仅保留为空对象。
+   * 新代码只读写 `Account.deviceBindings`，这里不再作为身份判据。
+   */
   devices: Record<string, DeviceBinding>
   players: Record<string, Player>
   /** 星球（key = galaxy:system:position），NPC 已下线后主要承载玩家前哨/星图记录 */
@@ -157,9 +162,47 @@ export const normalizeAccount = (account: Account): Account => {
     bio: typeof rawProfile.bio === 'string' ? rawProfile.bio : '',
     avatarUrl: typeof rawProfile.avatarUrl === 'string' ? rawProfile.avatarUrl : ''
   }
+  if (!account.deviceBindings || typeof account.deviceBindings !== 'object' || Array.isArray(account.deviceBindings)) {
+    account.deviceBindings = {}
+  } else {
+    for (const [deviceId, binding] of Object.entries(account.deviceBindings)) {
+      if (!binding || typeof binding !== 'object') {
+        delete account.deviceBindings[deviceId]
+        continue
+      }
+      binding.id = deviceId
+      binding.accountId = account.id
+      binding.label = typeof binding.label === 'string' && binding.label ? binding.label : '未知设备'
+      binding.secret = typeof binding.secret === 'string' ? binding.secret : ''
+      binding.boundAt = typeof binding.boundAt === 'number' ? binding.boundAt : Date.now()
+      binding.lastSeenAt = typeof binding.lastSeenAt === 'number' ? binding.lastSeenAt : binding.boundAt
+      if (binding.lastAddress !== undefined && typeof binding.lastAddress !== 'string') delete binding.lastAddress
+    }
+  }
   if (account.status !== 'disabled') account.status = 'active'
   if (account.role !== 'admin') account.role = 'player'
   return account
+}
+
+/**
+ * 给只有令牌、没有设备绑定的账号补默认绑定（v4 加载/迁移兼容）。
+ * 不覆盖已有绑定，避免把真实设备标签和设备密钥替换成默认值。
+ */
+export const ensureAccountDeviceBindings = (account: Account): void => {
+  account.deviceBindings ??= {}
+  for (const [deviceId, entry] of Object.entries(account.tokens ?? {})) {
+    if (account.deviceBindings[deviceId]) continue
+    const boundAt = typeof entry.issuedAt === 'number' ? entry.issuedAt : Date.now()
+    const lastSeenAt = typeof entry.lastUsedAt === 'number' ? entry.lastUsedAt : boundAt
+    account.deviceBindings[deviceId] = {
+      id: deviceId,
+      accountId: account.id,
+      label: '未知设备',
+      secret: '',
+      boundAt,
+      lastSeenAt
+    }
+  }
 }
 
 /**
@@ -176,6 +219,7 @@ export const migrateState = (state: ServerState): void => {
   }
   if (result.applied.length > 0) {
     console.log(`[state] 迁移 v${from} 存档 → v${state.version}：${result.applied.join(', ')}`)
+    for (const account of Object.values(state.accounts)) ensureAccountDeviceBindings(account)
   }
 }
 
@@ -195,7 +239,7 @@ export const parseState = (raw: string, context?: GameContextRef): ServerState |
   try {
     const parsed = JSON.parse(raw) as ServerState
     if (!parsed || typeof parsed !== 'object') return null
-    if (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== STATE_VERSION) {
+    if (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3 && parsed.version !== STATE_VERSION) {
       console.warn(`[state] 存档版本不匹配：${parsed.version} != ${STATE_VERSION}`)
       return null
     }
@@ -214,9 +258,14 @@ export const parseState = (raw: string, context?: GameContextRef): ServerState |
       }
     }
     migrateState(parsed)
+    // v4 起设备绑定只存在于 Account.deviceBindings；旧全局表即使被手工写入也不再作为判据
+    if (parsed.version >= 4) parsed.devices = {}
     // 版本号相同也可能残留旧明文令牌（如手工编辑/旧写盘路径）；
     // 加载时统一归一化，保证服务端内存与下次落盘都不再出现明文。
-    for (const account of Object.values(parsed.accounts)) normalizeAccount(account)
+    for (const account of Object.values(parsed.accounts)) {
+      normalizeAccount(account)
+      ensureAccountDeviceBindings(account)
+    }
     return parsed
   } catch (error) {
     console.error('[state] 存档解析失败', error)

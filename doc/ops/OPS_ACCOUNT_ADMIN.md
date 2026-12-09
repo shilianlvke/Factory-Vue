@@ -1,22 +1,23 @@
-# 联机账号、设备绑定与后台管理
+# 联机账号、设备与后台管理
 
-> 本文记录 v2.0.0 账号体系重构的现状梳理、设计、接口、配置、兼容性与验收标准。协议版本：**v7**。
+> 本文记录 v2.0.0 账号体系重构的现状梳理、设计、接口、配置、兼容性与验收标准。协议版本：**v7**；存档版本：**v4**。
 
 ## 1. 目标与结论
 
 本次重构解决四个问题：
 
-1. **每台设备只能绑定一个账号**：设备 ID 是账号归属的第一判据，不再只靠昵称；
+1. **设备绑定归属账号**：一台设备可以注册/登录多个账号，不再有“设备被某个账号独占”的全局绑定；
 2. **账号管理从 `Room` 中拆出**：注册、登录、设备、资料、密码、解绑、注销集中到 `AccountService`；
 3. **“个人资料”成为账号资料**：昵称、头像、简介由服务端保存，登录后自动关联本机资料缓存；
 4. **独立后台管理地址**：默认 `25123` 端口，不占用游戏端口，可热改联机配置、管理在线存档及其模组快照。
 
 核心约束：
 
-- 设备表 `ServerState.devices` 以 `deviceId` 为主键，每个设备最多指向一个账号；
-- 一个账号可绑定多台设备，默认上限为 1；达到上限时自动解绑最早绑定的设备；
-- 每个设备有独立令牌；换设备登录不会让旧设备令牌“静默共享”；
-- 旧存档（v1/v2）首次加载自动迁移到 v3，不丢账号、不丢玩家分片；
+- v4 起设备绑定存放在 `Account.deviceBindings`，`ServerState.devices` 只作为 v3 迁移遗留的空对象；
+- 一台设备可以同时出现在多个账号的设备列表中，同一设备可注册多个账号；
+- 一个账号可绑定多台设备，默认上限为 1；达到上限时自动解绑该账号最早绑定的设备；
+- 每个账号在每台设备上有独立令牌；一台设备上的不同账号互不影响；
+- 旧存档（v1/v2/v3）首次加载自动迁移到 v4，不丢账号、不丢玩家分片；
 - 后台与游戏同进程、不同端口，后台故障不影响游戏服务。
 
 ## 2. 重构前现状
@@ -47,7 +48,7 @@
 server/
   accounts.ts              账号领域服务：注册/登录/设备/资料/密码/解绑/注销
   config.ts                联机运行时配置：默认值 ← 环境变量 ← data/server-config.json
-  state.ts                 ServerState v3：Account.tokens / devices / profile
+  state.ts                 ServerState v4：Account.tokens / deviceBindings / profile
   persist.ts               分片存档 + saveMeta + 备份/恢复/删除
   modCatalog.ts            mods/ 目录清单（内容包 / 插件 ID 与目录名）
   audit.ts                 data/audit.log（JSONL，2MB 轮转）
@@ -69,7 +70,7 @@ src/
   components/settings/pages/ProfilePage.vue   个人资料页（联机时写账号）
 ```
 
-## 4. 数据模型（STATE_VERSION = 3）
+## 4. 数据模型（STATE_VERSION = 4）
 
 ### 4.1 Account
 
@@ -80,6 +81,7 @@ interface Account {
   token?: string                // 旧版单令牌，仅迁移期使用；加载后转为 legacyTokenHash
   legacyTokenHash?: string      // 旧版单令牌的 SHA-256（迁移期兼容）
   tokens?: Record<string, AccountToken>  // deviceId -> 设备令牌（仅保存 hash）
+  deviceBindings?: Record<string, DeviceBinding> // deviceId -> 该账号的绑定（v4）
   locale: 'zh-CN'
   createdAt: number
   lastSeenAt: number
@@ -94,9 +96,10 @@ interface Account {
 }
 
 interface AccountToken {
-  token: string
+  hash?: string                 // SHA-256；不保存明文令牌
   issuedAt: number
   lastUsedAt: number
+  expiresAt?: number
 }
 ```
 
@@ -105,16 +108,16 @@ interface AccountToken {
 ```ts
 interface DeviceBinding {
   id: string                    // 客户端持久化的随机设备 ID
-  accountId: string             // 独占：一个设备只能指向一个账号
+  accountId: string             // 归属账号；同一设备可以有多个账号的绑定
   label: string                 // “Windows · Chrome”，仅展示
-  secret: string                // 服务端下发的设备密钥
+  secret: string                // 服务端下发的设备密钥（按账号隔离）
   boundAt: number
   lastSeenAt: number
   lastAddress?: string          // 仅审计
 }
 ```
 
-`ServerState.devices: Record<deviceId, DeviceBinding>`。设备表与账号表分离，删除账号时必须清理其全部设备绑定。
+`ServerState.devices: Record<deviceId, DeviceBinding>` 是 v3 的旧全局设备表；v4 加载后一律清空，只作为迁移兼容字段保留。设备绑定只存在于 `Account.deviceBindings`，删除账号时随账号一起删除。
 
 ### 4.3 AccountSummary（下发给客户端）
 
@@ -180,38 +183,38 @@ interface PlayerSaveMeta {
 服务端 `AccountService.authenticate()` 顺序：
 
 1. 校验 `deviceId`，缺失返回 `auth:device_required`；
-2. 如果设备表指向不存在的账号，删除孤儿绑定；
-3. 有令牌：按 SHA-256 找账号；令牌与昵称不匹配时按“新登录”处理；令牌过期 → `auth:token_expired`；
-4. 有令牌且设备已绑定其它账号 → `auth:device_bound`；
-5. 有令牌但 `deviceSecret` 不匹配 → `auth:device_verification_failed`；
-6. 有令牌但设备从未绑定：必须提供密码或有效设备密钥，否则 `auth:password_required`（不能仅凭令牌接管账号）；
-7. 无令牌但昵称已存在：必须用密码登录；密码错误累计 5 次锁定 5 分钟；
-8. 设备未绑定且昵称不存在：校验注册开关 / 账号上限 / 密码长度后创建账号；
-9. 绑定设备，签发该设备令牌，返回 `welcome.account` 与 `welcome.device.secret`。
+2. 有令牌：按 SHA-256 找账号；令牌与昵称不匹配时按“新登录”处理；令牌过期 → `auth:token_expired`；
+3. 有令牌且该账号在此设备已有绑定，但 `deviceSecret` 不匹配 → `auth:device_verification_failed`；
+4. 有令牌但该账号在此设备从未绑定：必须提供密码或该账号在其它设备上的有效设备密钥，否则 `auth:password_required`（不能仅凭令牌接管账号）；
+5. 无令牌但昵称已存在：必须用密码登录；即使该设备已绑定其它账号也允许，登录后为该账号追加绑定；密码错误累计 5 次锁定 5 分钟；
+6. 设备已绑定其它账号且昵称不存在：仍可注册新账号（校验注册开关 / 账号上限 / 密码长度）；
+7. 绑定设备（写入当前账号的 `deviceBindings`），签发该账号在该设备上的令牌，返回 `welcome.account` 与 `welcome.device.secret`。
 
 ### 5.2 边界情况
 
 | 场景 | 行为 |
 | --- | --- |
-| 同一设备注册第二个账号 | 拒绝：`auth:device_bound` |
-| 同一昵称在新设备用密码登录 | 登录同一账号；达到设备上限时解绑最早设备，旧连接以 `device_replaced` 断开 |
+| 同一设备注册第二个账号 | 允许；新账号获得独立绑定与令牌，原账号不受影响 |
+| 同一设备切换登录两个已有账号 | 允许；输入另一个昵称 + 密码即可，两个账号的令牌/绑定互不覆盖 |
+| 同一昵称在新设备用密码登录 | 登录同一账号；达到该账号设备上限时解绑它最早的设备，旧连接以 `device_replaced` 断开 |
 | 同一昵称在新设备不用密码 | 拒绝：`auth:password_required`（旧无密码账号为 `auth:invalid_credentials`） |
-| 同一浏览器多窗口 | 共享 `deviceId` / `deviceSecret` / 令牌，表现为同一登录态 |
-| 设备密钥丢失但密码正确 | 允许恢复，轮换该设备 secret，写审计 `device.secret_recovered` |
+| 同一浏览器多窗口 | 共享 `deviceId`；设备密钥按账号隔离，同一账号同一时间只保留一个在线会话 |
+| 设备密钥丢失但密码正确 | 允许恢复，只轮换该账号在该设备上的 secret，写审计 `device.secret_recovered` |
 | 密码连续错误 5 次 | 锁定 5 分钟：`auth:account_locked` |
-| 账号被管理员禁用 | 令牌全部失效；登录返回 `auth:account_disabled` |
-| 当前设备被管理员解绑 | 连接被关闭：`session:device_unbound` |
-| 管理员重置密码 | 全部令牌失效，连接被关闭：`session:password_reset` |
-| 注销账号 | 删除账号、设备绑定、玩家数据；连接关闭 |
+| 账号被管理员禁用 | 该账号令牌全部失效；登录返回 `auth:account_disabled`，不影响同设备其它账号 |
+| 当前设备被管理员解绑 | 只移除当前账号的绑定，连接被关闭：`session:device_unbound`；同设备其它账号不受影响 |
+| 管理员重置密码 | 该账号全部令牌失效，连接被关闭：`session:password_reset` |
+| 注销账号 | 删除该账号及其绑定、玩家数据；连接关闭；同设备其它账号保留 |
 
 ### 5.3 令牌模型
 
-- `Account.tokens[deviceId]` 是该设备的独立令牌，服务端只保存 SHA-256，不保存明文；
+- `Account.tokens[deviceId]` 是该账号在该设备上的独立令牌，服务端只保存 SHA-256，不保存明文；
+- 同一设备上的不同账号各有自己的 `tokens[deviceId]`，互不覆盖；
 - 令牌重连保留原令牌，并滑动续期（默认 30 天，`ACCOUNT_TOKEN_TTL_DAYS` 可配）；过期返回 `auth:token_expired`；
-- 密码登录会轮换该设备令牌；
-- 修改密码：保留当前设备令牌，删除其它设备令牌；
-- 账号管理支持“其他设备全部下线”（`account.logout_all`）：保留当前设备令牌，吊销其它设备；
-- 管理员禁用 / 重置密码：清空全部令牌；
+- 密码登录会轮换当前账号在该设备上的令牌；
+- 修改密码：保留当前账号当前设备的令牌，删除该账号其它设备令牌；
+- 账号管理支持“其他设备全部下线”（`account.logout_all`）：保留当前账号当前设备令牌，吊销该账号其它设备；
+- 管理员禁用 / 重置密码：清空该账号全部令牌；`deviceBindings` 保留，便于恢复后识别设备；
 - 旧版 `Account.token` / `tokens[*].token` 在加载或首次登录时迁移为哈希，`world.json` 不出现明文令牌。
 
 ### 5.4 密码与登录限流
@@ -298,7 +301,9 @@ ProfilePage 编辑
 
 认证错误（服务端以 `auth:<code>` 下发）：
 
-`device_required`、`device_bound`、`device_verification_failed`、`password_required`、`invalid_credentials`（账号不存在 / 密码错误 / 旧账号无密码统一文案）、`too_many_attempts`（地址失败过多）、`registration_closed`、`server_full`、`account_disabled`、`account_locked`、`token_expired`。
+`device_required`、`device_verification_failed`、`password_required`、`invalid_credentials`（账号不存在 / 密码错误 / 旧账号无密码统一文案）、`too_many_attempts`（地址失败过多）、`registration_closed`、`server_full`、`account_disabled`、`account_locked`、`token_expired`。
+
+`device_bound` 仅保留给旧客户端兼容，v4 服务端不再返回。
 
 账号操作错误：
 
@@ -341,6 +346,7 @@ ProfilePage 编辑
 | GET | `/api/overview` | 总览（端口、在线、账号、存档、内容、插件、审计） |
 | GET/PUT | `/api/config` | 读取 / 更新联机配置 |
 | GET | `/api/saves` | 在线存档列表（含 `saveMeta`、缺失模组） |
+| POST | `/api/saves/import` | 导入完整玩家 JSON：先备份目标当前档，再覆盖/新建；支持指定目标账号 |
 | GET | `/api/saves/:id` | 存档详情 + 备份列表 |
 | GET | `/api/saves/:id/download` | 下载玩家分片 |
 | GET | `/api/saves/:id/backups` | 备份列表 |
@@ -392,9 +398,24 @@ data/backups/<backupId>/
   meta.json                    # { id, playerId, playerName, createdAt, reason, sizeBytes }
 ```
 
-`backupId` 形如 `<YYYYMMDDHHMMSS>-<playerId>-<random>`；`reason`：`manual`、`before_reset`、`before_restore`、`before_delete`、`before_account_delete`、`before_migrate`、`before_migrate_source`、`before_merge`、`before_merge_source`。列表按 `meta.playerId` 过滤，不依赖目录名。
+`backupId` 形如 `<YYYYMMDDHHMMSS>-<playerId>-<random>`；`reason`：`manual`、`before_reset`、`before_restore`、`before_import`、`before_delete`、`before_account_delete`、`before_migrate`、`before_migrate_source`、`before_merge`、`before_merge_source`。列表按 `meta.playerId` 过滤，不依赖目录名。
 
 ### 8.5 存档迁移与账号合并
+
+**导入存档** `POST /api/saves/import`：
+
+```json
+{ "player": { ...完整玩家 JSON... }, "targetId": "p_xxxx", "note": "玩家申诉恢复" }
+```
+
+- `player` 必须是后台「下载」得到的完整玩家 JSON，至少包含 `id`、`planets`、`factory`；
+- `targetId` 可选：不填时使用文件内 `player.id`；填写时把玩家 ID 重写为目标账号；
+- 目标必须有账号或已有存档，避免导入成无法登录的孤儿档；
+- 目标已有存档时先自动备份（`before_import`），在线玩家会被 `save_restored` 断开；
+- 导入成功后立即 `persistNow()`，并写审计 `admin.save_import`；
+- 文件体积上限 32 MB，服务端校验 JSON 与玩家基本结构，超限/畸形直接拒绝。
+
+后台「在线存档」页右上角提供「导入存档」按钮：选择 JSON、选择目标账号（或按文件内 ID）、二次确认后执行。
 
 **存档迁移** `POST /api/saves/:id/migrate`：
 
@@ -419,7 +440,8 @@ data/backups/<backupId>/
 ```
 
 - `:id` 是保留账号，`mergeId` 是被合并账号；
-- 被合并账号的设备绑定与登录令牌转移到保留账号；设备数可能暂时超过 `maxDevicesPerAccount`，刻意不自动解绑，避免玩家丢失原设备凭证；
+- 被合并账号的设备绑定与登录令牌转移到保留账号；同一设备上两个账号冲突时保留保留账号已有绑定，令牌冲突时保留当前令牌；
+- 设备数可能暂时超过 `maxDevicesPerAccount`，刻意不自动解绑，避免玩家丢失原设备凭证；
 - `saveMode=keep`：保留账号存档不变，删除被合并账号存档；
 - `saveMode=merge`：用被合并账号存档覆盖保留账号（语义同 `migrate` 的 `move`）；
 - 被合并账号永久删除；保留账号的昵称与密码不变，玩家需要用保留账号的昵称和密码登录；
@@ -481,7 +503,7 @@ data/backups/<backupId>/
 ```
 
 - 热生效：`registrationMode`、`maxAccounts`、`maxDevicesPerAccount`、`allowDeviceSelfUnbind`、`gameSpeed`、`visibility`、`locale`、`motd`、`commandRateLimit`；
-- `maxDevicesPerAccount` 收紧时立即解绑多余设备并断开对应在线会话，不需要等下次登录；
+- `maxDevicesPerAccount` 收紧时立即按账号解绑多余设备并断开对应在线会话，不需要等下次登录；
 - 需重启：`tickMs`、`autosaveMs`、`disabledMods`、`disabledPlugins`、`safeMode`。
 
 ## 10. 改动范围
@@ -502,11 +524,11 @@ data/backups/<backupId>/
 ## 11. 兼容性影响
 
 1. **协议 v8 不兼容 v7 及更旧客户端**：内容/插件哈希升级为 SHA-256，旧客户端会收到 `protocol mismatch` 或 `hash algorithm mismatch`；部署后需同时刷新前端与 `server-dist`。
-2. **v1/v2 存档自动迁移**：`parseState()` 接受版本 1/2/3；迁移时补 `devices`、`tokens`、`profile`、玩家资料镜像。旧账号第一次令牌登录会把单 `token` 迁移到 `tokens[deviceId]`。
+2. **v1/v2/v3 存档自动迁移**：`parseState()` 接受版本 1/2/3/4；v4 迁移把旧全局 `devices` 表写入对应账号的 `deviceBindings`，并清空旧表。旧账号第一次令牌登录会把单 `token` 迁移到 `tokens[deviceId]`。
 3. **旧账号没有密码**：只能靠原设备令牌登录；建议管理员在后台重置密码后让玩家换设备。
 4. **本机资料缓存**：`factory-vue.profile.v1` 新增 `accountId/accountName`；旧数据缺少字段时按可选处理，不会丢失昵称/头像。
-5. **设备 ID 存储**：`${APP_ID}-device-id-v1`；设备密钥按服务器 origin 存 `${APP_ID}-device-secret-v1:<origin>`。清理浏览器站点数据会生成新设备，原绑定需管理员解绑。
-6. **多窗口**：同一浏览器共享 `deviceId`，因此共享一个账号登录态；要同时登录两个账号需不同浏览器 / 无痕窗口。
+5. **设备 ID 存储**：`${APP_ID}-device-id-v1`；设备密钥按「服务器 origin + 账号名」存 `${APP_ID}-device-secret-v2:<origin>:<account>`，读取时兼容旧版 `${APP_ID}-device-secret-v1:<origin>`。清理浏览器站点数据会生成新设备，原绑定需管理员解绑。
+6. **多窗口**：同一浏览器共享 `deviceId`；同一设备可登录多个账号，但同一账号同一时间只保留一个在线会话。
 7. **存档分片**：`world.json` 不再内嵌玩家；老版本内嵌玩家仍会在读取时合并。后台下载/恢复只操作单个玩家分片。
 8. **Docker**：`25123` 默认只绑定宿主机回环；远程访问需显式放开端口映射并配置 `ADMIN_HOST` 与强密码。后台不再使用默认密码 `123456`。
 9. **端口冲突**：`ADMIN_PORT` 与游戏端口相同会跳过后台，不影响游戏。
@@ -533,11 +555,11 @@ pnpm smoke:plugin-content
 - 类型检查、前端构建、i18n 检查通过；
 - `smoke:server` 覆盖旧流程：双人登录、令牌重连、存档重启、顶号；
 - `smoke:account-admin` 覆盖：
-  - 同设备注册第二个账号 → `auth:device_bound`；
+  - 同设备注册第二个账号 → 允许，两个账号各自有独立绑定；
   - 同名密码换设备 → 同一 `playerId`，旧连接 `device_replaced`；
   - 资料更新 → `AccountSummary` 与 `Player.profile` 同步；
-  - v2 存档迁移 → `STATE_VERSION=3`、`profile/tokens/devices` 补齐；
-  - 后台登录 / CSRF / 总览 / 存档备份 / 重置 / 恢复 / 配置热更新；
+  - v3 存档迁移 → `STATE_VERSION=4`、`Account.deviceBindings` 补齐、旧 `devices` 清空；
+  - 后台登录 / CSRF / 总览 / 存档备份 / 重置 / 恢复 / 导入 / 配置热更新；
   - 关闭注册 → `auth:registration_closed`；
   - 禁用账号 → 旧令牌登录 `auth:account_disabled`。
 
@@ -556,7 +578,7 @@ pnpm smoke:plugin-content
 ## 13. 已知边界
 
 - 设备 ID 是浏览器本地随机值，不是硬件指纹；清站点数据 / 换浏览器会变成“新设备”。这是隐私与可执行性之间的折中，不能用于反作弊。
-- 同一账号同一时间只保留一个在线会话（`sessions` 以 `playerId` 为键）；多设备绑定只用于登录与设备管理。
+- 同一账号同一时间只保留一个在线会话（`sessions` 以 `playerId` 为键）；设备绑定归属账号，只用于登录与设备管理。
 - 后台是单进程内存会话，重启后需重新登录；没有多管理员 / 角色权限系统。
 - 后台默认监听 `0.0.0.0`，公网部署必须自行加防火墙、HTTPS 反向代理与强密码。
 - 账号注销是硬删除；虽然后台注销会先备份，玩家自助注销当前不会自动备份，界面已明确提示不可撤销。

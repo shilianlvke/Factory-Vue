@@ -163,9 +163,9 @@ export class JoinService {
       sessions.delete(player.id)
       existing.connection.close(auth.device.replaced?.id === existing.deviceId ? 'device_replaced' : 'replaced')
     }
-    // 设备超过上限被替换时，若旧设备恰好还有会话，一并断开
+    // 设备超过上限被替换时，只断开该账号在旧设备上的会话；同设备上的其它账号不受影响
     if (auth.device.replaced) {
-      sessions.closeByDevice(auth.device.replaced.id, 'device_replaced')
+      sessions.closeByDevice(auth.device.replaced.id, 'device_replaced', resolvedAccount.id)
     }
 
     // 冻结期间没有跑 tick，重连时按 180 秒上限一次性补算（最多一次加入耗时）

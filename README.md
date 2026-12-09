@@ -129,7 +129,7 @@ PORT=8080 ADMIN_PORT=8081 STATIC_DIR=docs DATA_DIR=data pnpm start:server
 | [功能与代码地图](doc/guides/GUIDE_FEATURE_MAP.md) | 功能到入口文件的对照表与快捷键说明 |
 | [开发与测试](doc/guides/GUIDE_DEVELOPMENT.md) | 环境要求、构建、脚本、测试与调试 |
 | [联机架构](doc/ops/OPS_MULTIPLAYER.md) | 服务端权威世界、协议、可见性与持久化 |
-| [账号与后台](doc/ops/OPS_ACCOUNT_ADMIN.md) | 设备绑定、账号资料、存档/模组管理、后台 API 与验收 |
+| [账号与后台](doc/ops/OPS_ACCOUNT_ADMIN.md) | 账号与设备、账号资料、存档/模组管理、后台 API 与验收 |
 | [飞牛 fnOS Docker 部署](doc/ops/OPS_DEPLOY_DOCKER.md) | 一键部署、镜像导入、环境变量与反代 |
 | [内容包与插件](doc/modding/MOD_OVERVIEW.md) | 模组分层、目录结构、构建命令与安全边界 |
 | [插件 SDK](doc/modding/MOD_PLUGIN_SDK.md) | ABI v1、能力、Host imports、UI 与签名 |

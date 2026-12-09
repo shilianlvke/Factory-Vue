@@ -439,7 +439,7 @@ export const useNetStore = defineStore('net', {
         token: useToken,
         deviceId: identity.id,
         deviceLabel: identity.label,
-        deviceSecret: getDeviceSecret(url) || undefined,
+        deviceSecret: getDeviceSecret(url, typedName || this.accountName) || undefined,
         onStatus: (status, detail) => {
           this.status = status
           if (status === 'error' && detail) this.error = detail
@@ -705,12 +705,13 @@ export const useNetStore = defineStore('net', {
       this.players = []
       this.account = null
       this.accountId = ''
+      const accountName = this.accountName || this.name
       this.accountName = ''
       this.token = ''
       this.password = ''
       this.error = ''
       this.deviceReplaced = null
-      clearDeviceSecret(this.serverUrl.trim())
+      clearDeviceSecret(this.serverUrl.trim(), accountName)
       this.persist()
       resetActiveProgressionCatalog()
       leaveGameSession()
@@ -755,7 +756,7 @@ export const useNetStore = defineStore('net', {
       if (message.progression) setActiveProgressionCatalog(message.progression.catalog)
       else resetActiveProgressionCatalog()
       this.deviceReplaced = message.device?.replaced ?? null
-      if (message.device?.secret) setDeviceSecret(this.serverUrl.trim(), message.device.secret)
+      if (message.device?.secret) setDeviceSecret(this.serverUrl.trim(), message.device.secret, message.account?.name ?? this.name)
       this.accountError = ''
       // 记录令牌归属的账号名：服务端返回的玩家名就是账号名
       this.accountName = message.account?.name ?? message.snapshot.self.name

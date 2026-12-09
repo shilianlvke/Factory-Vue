@@ -3,7 +3,7 @@
     <Transition name="factory-float">
       <div
         v-if="open"
-        class="factory-float-panel fixed z-50 flex max-h-[calc(100svh-6rem)] flex-col overflow-hidden rounded-xl border border-border bg-card text-foreground shadow-2xl"
+        class="factory-float-panel fixed z-50 flex max-h-[calc(100svh-6rem)] flex-col overflow-hidden rounded-xl border border-[var(--line-strong)] bg-card text-foreground shadow-[var(--shadow-pop)]"
         :style="{ width: props.width, height: props.height }"
       >
         <div class="flex h-10 shrink-0 items-center justify-between border-b bg-muted/60 px-3">

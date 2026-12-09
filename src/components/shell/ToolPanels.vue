@@ -26,7 +26,7 @@
       <TabsContent value="campaign" class="progress-tab-content min-h-0 overflow-y-auto px-3 pb-3">
         <FactoryCampaign />
       </TabsContent>
-      <TabsContent value="achievements" class="progress-tab-content min-h-0 overflow-y-auto px-3 pb-3">
+      <TabsContent value="achievements" class="min-h-0 overflow-hidden px-3 pb-3">
         <FactoryAchievements />
       </TabsContent>
       <TabsContent value="leaderboard" class="progress-tab-content min-h-0 overflow-y-auto px-3 pb-3">

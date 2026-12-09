@@ -1,7 +1,7 @@
 ﻿<template>
-  <div>
-    <!-- 总览与筛选固定在滚动区顶部，长列表滚动时仍可切换 -->
-    <div class="sticky top-0 z-10 -mx-3 space-y-3 border-b border-[var(--line)] bg-card px-3 pb-3">
+  <div class="achievements-shell flex min-h-0 flex-col">
+    <!-- 总览与筛选固定在列表上方；列表独立滚动，避免不透明底块切断浮层材质 -->
+    <div class="shrink-0 space-y-3 border-b border-[var(--line)] pb-3">
       <section class="rounded-lg border border-[var(--line)] bg-[var(--surface-2)] px-3 py-2.5">
         <div class="flex items-center gap-3">
           <div class="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-[var(--accent-soft)] text-[var(--accent-ink)]">
@@ -49,75 +49,79 @@
       </div>
     </div>
 
-    <div class="achievement-grid">
-      <article
-        v-for="achievement in visibleAchievements"
-        :key="achievement.id"
-        class="flex flex-col rounded-lg border border-[var(--line)] p-2.5"
-        :class="isUnlocked(achievement) ? 'bg-[var(--surface-2)]' : 'bg-[var(--surface-3)]'"
-      >
-        <div class="flex items-start gap-2">
-          <div
-            class="grid h-7 w-7 shrink-0 place-items-center rounded-md"
-            :class="
-              isUnlocked(achievement)
-                ? 'bg-[var(--success-soft)] text-[var(--success)]'
-                : 'bg-[var(--surface-3)] text-[var(--text-3)]'
-            "
-          >
-            <Award class="h-3.5 w-3.5" />
-          </div>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-start gap-2">
-              <h3 class="min-w-0 flex-1 truncate text-xs font-semibold" :title="achievement.name">
-                {{ achievement.name }}
-              </h3>
-              <Badge :variant="isUnlocked(achievement) ? 'secondary' : 'outline'" class="shrink-0 text-3xs">
-                {{ isUnlocked(achievement) ? '已解锁' : '未解锁' }}
-              </Badge>
+    <div class="min-h-0 flex-1 overflow-y-auto pt-3">
+      <div class="achievement-grid">
+        <article
+          v-for="achievement in visibleAchievements"
+          :key="achievement.id"
+          class="flex flex-col rounded-lg border border-[var(--line)] p-2.5"
+          :class="isUnlocked(achievement) ? 'bg-[var(--surface-2)]' : 'bg-[var(--surface-3)]'"
+        >
+          <div class="flex items-start gap-2">
+            <div
+              class="grid h-7 w-7 shrink-0 place-items-center rounded-md"
+              :class="
+                isUnlocked(achievement)
+                  ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                  : 'bg-[var(--surface-3)] text-[var(--text-3)]'
+              "
+            >
+              <Award class="h-3.5 w-3.5" />
             </div>
-            <p class="mt-0.5 line-clamp-2 text-3xs leading-relaxed text-muted-foreground" :title="achievement.desc">
-              {{ achievement.desc }}
-            </p>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-start gap-2">
+                <h3 class="min-w-0 flex-1 truncate text-xs font-semibold" :title="achievement.name">
+                  {{ achievement.name }}
+                </h3>
+                <Badge :variant="isUnlocked(achievement) ? 'secondary' : 'outline'" class="shrink-0 text-3xs">
+                  {{ isUnlocked(achievement) ? '已解锁' : '未解锁' }}
+                </Badge>
+              </div>
+              <p class="mt-0.5 line-clamp-2 text-3xs leading-relaxed text-muted-foreground" :title="achievement.desc">
+                {{ achievement.desc }}
+              </p>
+            </div>
           </div>
-        </div>
 
-        <template v-if="progressOf(achievement)">
-          <Progress
-            v-if="progressOf(achievement)!.measured"
-            class="mt-2 h-1"
-            :model-value="progressOf(achievement)!.percent"
-          />
+          <template v-if="progressOf(achievement)">
+            <Progress
+              v-if="progressOf(achievement)!.measured"
+              class="mt-2 h-1"
+              :model-value="progressOf(achievement)!.percent"
+            />
+            <div
+              class="flex items-center justify-between gap-2 text-3xs tabular-nums"
+              :class="progressOf(achievement)!.measured ? 'mt-1 text-muted-foreground' : 'mt-2 text-[var(--text-2)]'"
+            >
+              <span class="min-w-0 truncate">{{ progressOf(achievement)!.text }}</span>
+              <span v-if="progressOf(achievement)!.measured" class="shrink-0">
+                {{ Math.floor(progressOf(achievement)!.percent) }}%
+              </span>
+            </div>
+          </template>
+
           <div
-            class="flex items-center justify-between gap-2 text-3xs tabular-nums"
-            :class="progressOf(achievement)!.measured ? 'mt-1 text-muted-foreground' : 'mt-2 text-[var(--text-2)]'"
+            class="mt-auto flex items-start gap-1.5 border-t border-dashed border-[var(--line)] pt-2 text-3xs text-muted-foreground"
           >
-            <span class="min-w-0 truncate">{{ progressOf(achievement)!.text }}</span>
-            <span v-if="progressOf(achievement)!.measured" class="shrink-0">
-              {{ Math.floor(progressOf(achievement)!.percent) }}%
-            </span>
+            <Gift class="mt-0.5 h-3 w-3 shrink-0" />
+            <div class="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5">
+              <span v-for="item in rewardsOf(achievement)" :key="item.key" class="inline-flex min-w-0 items-center gap-1">
+                <span class="truncate">{{ item.label }}</span>
+                <span v-if="item.amount" class="shrink-0 tabular-nums text-[var(--text-3)]">{{ item.amount }}</span>
+              </span>
+              <span v-if="!rewardsOf(achievement).length">无奖励</span>
+            </div>
           </div>
-        </template>
+        </article>
+      </div>
 
-        <div class="mt-auto flex items-start gap-1.5 border-t border-dashed border-[var(--line)] pt-2 text-3xs text-muted-foreground">
-          <Gift class="mt-0.5 h-3 w-3 shrink-0" />
-          <div class="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5">
-            <span v-for="item in rewardsOf(achievement)" :key="item.key" class="inline-flex min-w-0 items-center gap-1">
-              <span class="truncate">{{ item.label }}</span>
-              <span v-if="item.amount" class="shrink-0 tabular-nums text-[var(--text-3)]">{{ item.amount }}</span>
-            </span>
-            <span v-if="!rewardsOf(achievement).length">无奖励</span>
-          </div>
-        </div>
-      </article>
-    </div>
-
-    <div
-      v-if="!visibleAchievements.length"
-      class="mt-3 flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--line)] bg-[var(--surface-2)] p-8 text-center"
-    >
-      <Award class="h-7 w-7 text-[var(--text-3)]" />
-      <span class="text-xs text-muted-foreground">{{ achievements.length ? '当前筛选没有成就' : '暂无成就' }}</span>
+      <div
+        v-if="!visibleAchievements.length"
+        class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--line)] bg-[var(--surface-2)] p-8 text-center"
+      >
+        <Award class="h-7 w-7 text-[var(--text-3)]" />
+        <span class="text-xs text-muted-foreground">{{ achievements.length ? '当前筛选没有成就' : '暂无成就' }}</span>
+      </div>
     </div>
   </div>
 </template>
@@ -218,6 +222,11 @@
 </script>
 
 <style scoped>
+  /* 固定头部 + 列表滚动；上限同时给移动端浮层留出标题栏、页签和状态栏空间 */
+  .achievements-shell {
+    max-height: min(720px, calc(100svh - 15.5rem));
+  }
+
   .achievement-grid {
     display: grid;
     gap: 8px;

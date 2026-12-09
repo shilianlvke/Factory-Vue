@@ -5,26 +5,34 @@
     <FactoryEquipment bare />
   </FloatingPanel>
 
-  <FloatingPanel id="progress" title="进度" :icon="ListChecks">
-    <template #toolbar>
-      <div class="progress-tabs">
-        <button
-          v-for="tab in progressTabs"
-          :key="tab.id"
-          type="button"
-          class="progress-tab"
-          :class="{ active: progressTab === tab.id }"
-          @click="progressTab = tab.id"
-        >
-          <component :is="tab.icon" />
-          {{ tab.label }}
-          <span v-if="tab.badge" class="progress-badge">{{ tab.badge }}</span>
-        </button>
+  <FloatingPanel
+    id="progress"
+    title="进度"
+    :icon="ListChecks"
+    width="min(720px, calc(100vw - 5rem))"
+    :body-scroll="false"
+    flush
+  >
+    <Tabs :model-value="progressTab" class="flex h-full min-h-0 flex-col gap-0" @update:model-value="setProgressTab">
+      <div class="shrink-0 px-3 pt-3 pb-2">
+        <TabsList :tab-count="3" class="w-full">
+          <TabsTrigger v-for="tab in progressTabs" :key="tab.id" :value="tab.id" class="min-w-0">
+            <component :is="tab.icon" />
+            <span>{{ tab.label }}</span>
+            <Badge v-if="tab.badge" variant="destructive" class="text-3xs">{{ tab.badge }}</Badge>
+          </TabsTrigger>
+        </TabsList>
       </div>
-    </template>
-    <FactoryCampaign v-if="progressTab === 'campaign'" bare />
-    <FactoryAchievements v-else-if="progressTab === 'achievements'" bare />
-    <FactoryLeaderboard v-else bare />
+      <TabsContent value="campaign" class="progress-tab-content min-h-0 overflow-y-auto px-3 pb-3">
+        <FactoryCampaign />
+      </TabsContent>
+      <TabsContent value="achievements" class="progress-tab-content min-h-0 overflow-y-auto px-3 pb-3">
+        <FactoryAchievements />
+      </TabsContent>
+      <TabsContent value="leaderboard" class="progress-tab-content min-h-0 overflow-y-auto px-3 pb-3">
+        <FactoryLeaderboard />
+      </TabsContent>
+    </Tabs>
   </FloatingPanel>
 
   <FloatingPanel
@@ -50,6 +58,8 @@
   import { useFactoryStore } from '@/stores/factoryStore'
   import { useNetStore } from '@/stores/netStore'
 
+  import { Badge } from '@/components/ui/badge'
+  import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
   import FloatingPanel from '@/components/factory/FloatingPanel.vue'
   import FactoryStatsDialog from '@/components/factory/FactoryStatsDialog.vue'
   import FactoryEquipment from '@/components/factory/FactoryEquipment.vue'
@@ -64,6 +74,9 @@
   const factoryStore = useFactoryStore()
   const netStore = useNetStore()
   const progressTab = ref<'campaign' | 'achievements' | 'leaderboard'>('campaign')
+  function setProgressTab(value: string | number): void {
+    if (value === 'campaign' || value === 'achievements' || value === 'leaderboard') progressTab.value = value
+  }
   const chatRef = ref<{ setOpen: (value: boolean) => void } | null>(null)
 
   const statsOpen = computed({
@@ -92,56 +105,24 @@
     }
   )
 
-  watch(progressTab, tab => {
-    if (tab === 'achievements') gameStore.achievementSeen = factoryStore.achievements.length
-  })
+  watch(
+    [() => ui.activeTool, progressTab],
+    ([tool, tab]) => {
+      if (tool === 'progress' && tab === 'achievements') gameStore.achievementSeen = factoryStore.achievements.length
+    }
+  )
+
+  watch(
+    () => factoryStore.achievements.length,
+    count => {
+      if (ui.activeTool === 'progress' && progressTab.value === 'achievements') gameStore.achievementSeen = count
+    }
+  )
 </script>
 
 <style scoped>
-  .progress-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px;
-  }
-
-  .progress-tab {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    min-height: 30px;
-    border-radius: var(--r-ctl);
-    color: var(--text-3);
-    font-size: 11px;
-    cursor: pointer;
-  }
-
-  .progress-tab:hover {
-    background: var(--hover);
-    color: var(--text-1);
-  }
-
-  .progress-tab.active {
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-    font-weight: 600;
-  }
-
-  .progress-tab svg {
-    width: 14px;
-    height: 14px;
-  }
-
-  .progress-badge {
-    min-width: 15px;
-    height: 15px;
-    padding: 0 3px;
-    border-radius: 999px;
-    background: var(--danger);
-    color: var(--on-danger);
-    font-size: 10px;
-    font-weight: 700;
-    display: grid;
-    place-items: center;
+  /* 内容自适应高度；成就等长列表超过此上限时在面板内滚动 */
+  .progress-tab-content {
+    max-height: min(720px, calc(100svh - 11rem));
   }
 </style>

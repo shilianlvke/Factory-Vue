@@ -1,69 +1,226 @@
 ﻿<template>
-  <Card :class="bare ? 'border-0 bg-transparent shadow-none' : 'mb-5'">
-    <CardHeader v-if="!bare" class="pb-2">
-      <div class="flex cursor-pointer items-center justify-between gap-2" @click="open = !open">
-        <CardTitle class="flex flex-wrap items-center gap-2 text-sm">
-          <Trophy class="h-4 w-4 text-primary" />成就
-          <span class="text-xs font-normal text-muted-foreground">{{ store.achievements.length }} / {{ achievements.length }}</span>
-        </CardTitle>
-        <ChevronDown class="h-4 w-4 text-muted-foreground transition-transform" :class="open ? 'rotate-180' : ''" />
-      </div>
-    </CardHeader>
-    <CardContent v-if="open" class="space-y-2" :class="bare ? 'p-0' : ''">
-      <div v-if="bare" class="text-2xs text-muted-foreground">已解锁 {{ store.achievements.length }} / {{ achievements.length }}</div>
-      <div :class="bare ? 'grid grid-cols-1 gap-2 sm:grid-cols-2' : 'grid gap-2 sm:grid-cols-2 xl:grid-cols-3'">
-        <div v-for="a in achievements" :key="a.id" class="rounded-md border p-2" :class="unlocked.has(a.id) ? '' : 'border-dashed bg-muted/20'">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-sm font-medium">{{ a.name }}</span>
-            <Badge :variant="unlocked.has(a.id) ? 'secondary' : 'outline'" class="text-3xs">{{ unlocked.has(a.id) ? '已解锁' : '未解锁' }}</Badge>
+  <div>
+    <!-- 总览与筛选固定在滚动区顶部，长列表滚动时仍可切换 -->
+    <div class="sticky top-0 z-10 -mx-3 space-y-3 border-b border-[var(--line)] bg-card px-3 pb-3">
+      <section class="rounded-lg border border-[var(--line)] bg-[var(--surface-2)] px-3 py-2.5">
+        <div class="flex items-center gap-3">
+          <div class="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-[var(--accent-soft)] text-[var(--accent-ink)]">
+            <Award class="h-4 w-4" />
           </div>
-          <div class="mt-0.5 text-2xs text-muted-foreground">{{ a.desc }}</div>
-          <div class="mt-1 text-3xs text-primary">奖励：{{ rewardText(a.reward) }}</div>
-          <div v-if="progressOf(a.id)" class="mt-1.5">
-            <Progress :model-value="progressOf(a.id)!.percent" class="h-1" />
-            <div class="mt-0.5 text-right text-3xs tabular-nums text-muted-foreground">{{ progressOf(a.id)!.text }}</div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-baseline justify-between gap-2">
+              <div class="text-xs font-semibold">已解锁 {{ unlockedCount }} / {{ achievements.length }}</div>
+              <div class="shrink-0 text-2xs font-semibold tabular-nums text-[var(--accent-ink)]">
+                {{ Math.round(totalPercent) }}%
+              </div>
+            </div>
+            <Progress class="mt-2 h-1" :model-value="totalPercent" />
+            <div class="mt-1 text-3xs text-muted-foreground">达成条件后自动判定，奖励即时发放</div>
           </div>
         </div>
+      </section>
+
+      <!-- 筛选：只切换展示，不改目录顺序 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div
+          class="inline-flex items-center gap-0.5 rounded-md bg-[var(--surface-3)] p-0.5"
+          role="group"
+          aria-label="筛选成就"
+        >
+          <button
+            v-for="option in filters"
+            :key="option.id"
+            type="button"
+            class="h-6 rounded px-2 text-2xs transition-colors"
+            :class="
+              filter === option.id
+                ? 'bg-[var(--surface-solid)] font-semibold text-[var(--text-1)]'
+                : 'text-[var(--text-2)] hover:bg-[var(--hover)] hover:text-[var(--text-1)]'
+            "
+            :aria-pressed="filter === option.id"
+            @click="filter = option.id"
+          >
+            {{ option.label }}
+            <span class="tabular-nums" :class="filter === option.id ? 'text-[var(--accent-ink)]' : 'text-[var(--text-3)]'">
+              {{ option.count }}
+            </span>
+          </button>
+        </div>
       </div>
-    </CardContent>
-  </Card>
+    </div>
+
+    <div class="achievement-grid">
+      <article
+        v-for="achievement in visibleAchievements"
+        :key="achievement.id"
+        class="flex flex-col rounded-lg border border-[var(--line)] p-2.5"
+        :class="isUnlocked(achievement) ? 'bg-[var(--surface-2)]' : 'bg-[var(--surface-3)]'"
+      >
+        <div class="flex items-start gap-2">
+          <div
+            class="grid h-7 w-7 shrink-0 place-items-center rounded-md"
+            :class="
+              isUnlocked(achievement)
+                ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                : 'bg-[var(--surface-3)] text-[var(--text-3)]'
+            "
+          >
+            <Award class="h-3.5 w-3.5" />
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-start gap-2">
+              <h3 class="min-w-0 flex-1 truncate text-xs font-semibold" :title="achievement.name">
+                {{ achievement.name }}
+              </h3>
+              <Badge :variant="isUnlocked(achievement) ? 'secondary' : 'outline'" class="shrink-0 text-3xs">
+                {{ isUnlocked(achievement) ? '已解锁' : '未解锁' }}
+              </Badge>
+            </div>
+            <p class="mt-0.5 line-clamp-2 text-3xs leading-relaxed text-muted-foreground" :title="achievement.desc">
+              {{ achievement.desc }}
+            </p>
+          </div>
+        </div>
+
+        <template v-if="progressOf(achievement)">
+          <Progress
+            v-if="progressOf(achievement)!.measured"
+            class="mt-2 h-1"
+            :model-value="progressOf(achievement)!.percent"
+          />
+          <div
+            class="flex items-center justify-between gap-2 text-3xs tabular-nums"
+            :class="progressOf(achievement)!.measured ? 'mt-1 text-muted-foreground' : 'mt-2 text-[var(--text-2)]'"
+          >
+            <span class="min-w-0 truncate">{{ progressOf(achievement)!.text }}</span>
+            <span v-if="progressOf(achievement)!.measured" class="shrink-0">
+              {{ Math.floor(progressOf(achievement)!.percent) }}%
+            </span>
+          </div>
+        </template>
+
+        <div class="mt-auto flex items-start gap-1.5 border-t border-dashed border-[var(--line)] pt-2 text-3xs text-muted-foreground">
+          <Gift class="mt-0.5 h-3 w-3 shrink-0" />
+          <div class="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5">
+            <span v-for="item in rewardsOf(achievement)" :key="item.key" class="inline-flex min-w-0 items-center gap-1">
+              <span class="truncate">{{ item.label }}</span>
+              <span v-if="item.amount" class="shrink-0 tabular-nums text-[var(--text-3)]">{{ item.amount }}</span>
+            </span>
+            <span v-if="!rewardsOf(achievement).length">无奖励</span>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <div
+      v-if="!visibleAchievements.length"
+      class="mt-3 flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--line)] bg-[var(--surface-2)] p-8 text-center"
+    >
+      <Award class="h-7 w-7 text-[var(--text-3)]" />
+      <span class="text-xs text-muted-foreground">{{ achievements.length ? '当前筛选没有成就' : '暂无成就' }}</span>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
   import { computed, ref } from 'vue'
-  import { ChevronDown, Trophy } from 'lucide-vue-next'
+  import { Award, Gift } from 'lucide-vue-next'
   import { Badge } from '@/components/ui/badge'
-  import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
   import { Progress } from '@/components/ui/progress'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { activeAchievements, catalogRevisionTick } from '@/logic/progression/runtime'
   import type { AchievementDefV2 } from '@/logic/progression/contracts'
-  import { MATERIALS } from '@/config/legacyGameConfig'
-  import type { MaterialId } from '@/types/factory'
+  import {
+    achievementProgress,
+    rewardItems,
+    type AchievementProgress,
+    type AchievementProgressContext
+  } from '@/components/factory/progressionDisplay'
+  import { MATERIALS, MATERIAL_IDS } from '@/config/legacyGameConfig'
+
+  type AchievementFilter = 'all' | 'locked' | 'unlocked'
 
   const store = useFactoryStore()
-  const props = withDefaults(defineProps<{ bare?: boolean }>(), { bare: false })
-  const open = ref(props.bare)
+  const filter = ref<AchievementFilter>('all')
 
-  const achievements = computed<AchievementDefV2[]>(() => {
+  const achievements = computed(() => {
     void catalogRevisionTick.value
     return activeAchievements()
   })
-  const unlocked = computed(() => new Set(store.achievements))
+  const unlockedIds = computed(() => new Set(store.achievements))
+  const unlockedCount = computed(
+    () => achievements.value.filter(achievement => unlockedIds.value.has(achievement.id)).length
+  )
+  const totalPercent = computed(() =>
+    achievements.value.length > 0 ? (unlockedCount.value / achievements.value.length) * 100 : 0
+  )
 
-  function rewardText(reward: AchievementDefV2['reward']): string {
-    const parts: string[] = []
-    for (const [id, amount] of Object.entries(reward.materials ?? {})) parts.push(`${MATERIALS[id as MaterialId]?.name ?? id} ×${amount}`)
-    for (const [id, amount] of Object.entries(reward.ships ?? {})) parts.push(`${id} ×${amount}`)
-    if (reward.darkMatter) parts.push(`暗物质 ×${reward.darkMatter}`)
-    return parts.length ? parts.join(' · ') : '成就纪念'
+  /** 一次读齐实时数据源，避免每张卡各自遍历库存 */
+  const progressContext = computed<AchievementProgressContext>(() => {
+    const account = store.accountView
+    const factory = store.factory
+    let materialCount = 0
+    let materialKinds = 0
+    for (const id of MATERIAL_IDS) {
+      const def = MATERIALS[id]
+      const amount = def?.fluid ? (factory.fluids[id] ?? 0) : (factory.stock[id] ?? 0)
+      materialCount += amount
+      if (amount >= 1) materialKinds += 1
+    }
+    return {
+      stats: store.achStats,
+      counters: account.progression?.achievements?.counters ?? {},
+      flags: account.progression?.achievements?.flags ?? {},
+      launchCount: account.cycle.launchCount,
+      cycle: account.cycle.cycle,
+      outpostsActive: account.outposts.filter(outpost => outpost.mineSlots > 0).length,
+      materialKinds,
+      materialCount,
+      now: account.lastTickAt
+    }
+  })
+
+  const progressById = computed(() => {
+    const ctx = progressContext.value
+    const map = new Map<string, AchievementProgress | null>()
+    for (const achievement of achievements.value) {
+      map.set(achievement.id, achievementProgress(achievement.rule, ctx))
+    }
+    return map
+  })
+  const rewardsById = computed(
+    () => new Map(achievements.value.map(achievement => [achievement.id, rewardItems(achievement.reward)]))
+  )
+
+  function progressOf(achievement: AchievementDefV2): AchievementProgress | null {
+    return progressById.value.get(achievement.id) ?? null
+  }
+  function rewardsOf(achievement: AchievementDefV2) {
+    return rewardsById.value.get(achievement.id) ?? []
+  }
+  function isUnlocked(achievement: AchievementDefV2): boolean {
+    return unlockedIds.value.has(achievement.id)
   }
 
-  function progressOf(id: string): { percent: number; text: string } | null {
-    const s = store.achStats
-    if (id === 'fullLoad') return { percent: Math.min(100, (s.fullLoadSeconds / 600) * 100), text: `${Math.floor(s.fullLoadSeconds / 60)} / 10 分钟` }
-    if (id === 'salvager') return { percent: Math.min(100, (s.salvagedWreck / 1000) * 100), text: `${Math.floor(s.salvagedWreck)} / 1000 残骸` }
-    if (id === 'rustSlayer') return { percent: Math.min(100, (s.rustHpKilled / 1_000_000) * 100), text: `${Math.floor(s.rustHpKilled)} / 100 万` }
-    return null
-  }
+  const filters = computed(() => [
+    { id: 'all' as const, label: '全部', count: achievements.value.length },
+    { id: 'locked' as const, label: '未解锁', count: achievements.value.length - unlockedCount.value },
+    { id: 'unlocked' as const, label: '已解锁', count: unlockedCount.value }
+  ])
+
+  const visibleAchievements = computed(() => {
+    if (filter.value === 'all') return achievements.value
+    if (filter.value === 'unlocked') {
+      return achievements.value.filter(achievement => unlockedIds.value.has(achievement.id))
+    }
+    return achievements.value.filter(achievement => !unlockedIds.value.has(achievement.id))
+  })
 </script>
+
+<style scoped>
+  .achievement-grid {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  }
+</style>

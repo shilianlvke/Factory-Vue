@@ -1,0 +1,391 @@
+[
+  {
+    "id": "5-1",
+    "chapter": 5,
+    "order": 1,
+    "name": "速度模块",
+    "main": {
+      "type": "produce",
+      "target": "speedModule",
+      "amount": 0.1
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "advancedCircuit",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "materials": {
+        "speedModule": 400
+      }
+    }
+  },
+  {
+    "id": "5-2",
+    "chapter": 5,
+    "order": 2,
+    "name": "产能模块",
+    "main": {
+      "type": "produce",
+      "target": "productivityModule",
+      "amount": 0.1
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "processingUnit",
+        "amount": 0.2
+      }
+    ],
+    "reward": {
+      "materials": {
+        "productivityModule": 400
+      }
+    }
+  },
+  {
+    "id": "5-3",
+    "chapter": 5,
+    "order": 3,
+    "name": "效率模块",
+    "main": {
+      "type": "produce",
+      "target": "efficiencyModule",
+      "amount": 0.1
+    },
+    "sub": [],
+    "reward": {
+      "materials": {
+        "efficiencyModule": 400
+      }
+    }
+  },
+  {
+    "id": "5-4",
+    "chapter": 5,
+    "order": 4,
+    "name": "模块化",
+    "main": {
+      "type": "research",
+      "target": "modules",
+      "amount": 1
+    },
+    "sub": [],
+    "reward": {
+      "moduleSlotBonus": 1
+    }
+  },
+  {
+    "id": "5-5",
+    "chapter": 5,
+    "order": 5,
+    "name": "模块精研",
+    "main": {
+      "type": "research",
+      "target": "speedModuleTech",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "research",
+        "target": "productivityModule",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "materials": {
+        "speedModule": 600
+      }
+    }
+  },
+  {
+    "id": "5-6",
+    "chapter": 5,
+    "order": 6,
+    "name": "紫瓶",
+    "main": {
+      "type": "produce",
+      "target": "productionPack",
+      "amount": 0.08
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "lab",
+        "amount": 6
+      }
+    ],
+    "reward": {
+      "materials": {
+        "productionPack": 600
+      }
+    }
+  },
+  {
+    "id": "5-7",
+    "chapter": 5,
+    "order": 7,
+    "name": "精密制造",
+    "main": {
+      "type": "research",
+      "target": "precision",
+      "amount": 1
+    },
+    "sub": [],
+    "reward": {
+      "buildingLevels": {
+        "assembler": 1
+      }
+    }
+  },
+  {
+    "id": "5-8",
+    "chapter": 5,
+    "order": 8,
+    "name": "低密度结构",
+    "main": {
+      "type": "produce",
+      "target": "lowDensityStructure",
+      "amount": 0.1
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "copperPlate",
+        "amount": 8
+      }
+    ],
+    "reward": {
+      "materials": {
+        "lowDensityStructure": 1000
+      }
+    }
+  },
+  {
+    "id": "5-9",
+    "chapter": 5,
+    "order": 9,
+    "name": "铜的深渊",
+    "main": {
+      "type": "produce",
+      "target": "copperPlate",
+      "amount": 10
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "electricFurnace",
+        "amount": 16
+      }
+    ],
+    "reward": {
+      "buildings": {
+        "electricFurnace": 4
+      }
+    }
+  },
+  {
+    "id": "5-10",
+    "chapter": 5,
+    "order": 10,
+    "name": "铁的天花板",
+    "main": {
+      "type": "produce",
+      "target": "ironPlate",
+      "amount": 15
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "electricFurnace",
+        "amount": 20
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "electricFurnace": 2
+      }
+    }
+  },
+  {
+    "id": "5-11",
+    "chapter": 5,
+    "order": 11,
+    "name": "电力 50MW",
+    "main": {
+      "type": "buildingLevel",
+      "target": "boiler",
+      "amount": 10
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "ironPlate",
+        "amount": 20
+      },
+      {
+        "type": "powerMachine",
+        "target": "steamEngine",
+        "amount": 10
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "boiler": 2
+      }
+    }
+  },
+  {
+    "id": "5-12",
+    "chapter": 5,
+    "order": 12,
+    "name": "第二十五波",
+    "main": {
+      "type": "wave",
+      "target": 25,
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "turret",
+        "amount": 10
+      }
+    ],
+    "reward": {
+      "materials": {
+        "neuralCord": 16
+      }
+    }
+  },
+  {
+    "id": "5-13",
+    "chapter": 5,
+    "order": 13,
+    "name": "第三十波",
+    "main": {
+      "type": "wave",
+      "target": 30,
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "piercingMagazine",
+        "amount": 6
+      }
+    ],
+    "reward": {
+      "materials": {
+        "rustCore": 4
+      }
+    }
+  },
+  {
+    "id": "5-14",
+    "chapter": 5,
+    "order": 14,
+    "name": "第三座前哨",
+    "main": {
+      "type": "outpost",
+      "amount": 3
+    },
+    "sub": [
+      {
+        "type": "routeCapacity",
+        "amount": 12000
+      }
+    ],
+    "reward": {
+      "ships": {
+        "大型货船": 12
+      }
+    }
+  },
+  {
+    "id": "5-15",
+    "chapter": 5,
+    "order": 15,
+    "name": "物流网络",
+    "main": {
+      "type": "buildingLevel",
+      "target": "logisticsTower",
+      "amount": 10
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "warehouse",
+        "amount": 10
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "logisticsTower": 2
+      }
+    }
+  },
+  {
+    "id": "5-16",
+    "chapter": 5,
+    "order": 16,
+    "name": "仓储帝国",
+    "main": {
+      "type": "buildingLevel",
+      "target": "warehouse",
+      "amount": 14
+    },
+    "sub": [
+      {
+        "type": "material",
+        "target": "ironPlate",
+        "amount": 50000
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "warehouse": 2
+      }
+    }
+  },
+  {
+    "id": "5-17",
+    "chapter": 5,
+    "order": 17,
+    "name": "工程服",
+    "main": {
+      "type": "material",
+      "target": "processingUnit",
+      "amount": 3000
+    },
+    "sub": [
+      {
+        "type": "material",
+        "target": "steel",
+        "amount": 5000
+      }
+    ],
+    "reward": {
+      "suit": "reinforced"
+    }
+  },
+  {
+    "id": "5-18",
+    "chapter": 5,
+    "order": 18,
+    "name": "装备网格",
+    "main": {
+      "type": "material",
+      "target": "neuralCord",
+      "amount": 12
+    },
+    "sub": [],
+    "reward": {
+      "equipment": {
+        "exoskeleton": 2
+      }
+    }
+  }
+]

@@ -1,10 +1,10 @@
 /**
  * 文档计数校验（R19 / C8）
  *
- * 从 core 内容包与战役表读取真实数量，校验 README 的对外口径。
+ * 从 core 内容包与原生进度内容读取真实数量，校验 README 的对外口径。
  * 运行：pnpm check:docs
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const root = resolve(process.cwd())
@@ -15,7 +15,10 @@ const recipes = readJson('src/content/packs/core/recipes.json')
 const buildings = readJson('src/content/packs/core/buildings.json')
 const techs = readJson('src/content/packs/core/techs.json')
 const categories = readJson('src/content/packs/core/categories.json')
-const campaign = readFileSync(resolve(root, 'src/config/factory/campaign.ts'), 'utf8')
+const questDir = resolve(root, 'src/content/progression/quests')
+const quests = readdirSync(questDir)
+  .filter(name => name.endsWith('.json'))
+  .reduce((sum, name) => sum + readJson(`src/content/progression/quests/${name}`).length, 0)
 
 const counts = {
   items: items.length,
@@ -24,7 +27,7 @@ const counts = {
   buildings: buildings.length,
   techs: techs.length,
   categories: categories.length,
-  quests: (campaign.match(/^\s*q\(/gm) ?? []).length
+  quests
 }
 
 const readme = readFileSync(resolve(root, 'README.md'), 'utf8')

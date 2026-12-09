@@ -1,0 +1,525 @@
+[
+  {
+    "id": "6-1",
+    "chapter": 6,
+    "order": 1,
+    "name": "铀矿",
+    "main": {
+      "type": "material",
+      "target": "uraniumOre",
+      "amount": 3000
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "mine",
+        "amount": 10
+      }
+    ],
+    "reward": {
+      "unlockRecipes": [
+        "uraniumEnrich"
+      ]
+    }
+  },
+  {
+    "id": "6-2",
+    "chapter": 6,
+    "order": 2,
+    "name": "离心机",
+    "main": {
+      "type": "building",
+      "target": "centrifuge",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "material",
+        "target": "uraniumOre",
+        "amount": 2000
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "centrifuge": 1
+      }
+    }
+  },
+  {
+    "id": "6-3",
+    "chapter": 6,
+    "order": 3,
+    "name": "铀-235",
+    "main": {
+      "type": "material",
+      "target": "uranium235",
+      "amount": 30
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "centrifuge",
+        "amount": 3
+      }
+    ],
+    "reward": {
+      "unlockRecipes": [
+        "nuclearFuelCell"
+      ]
+    }
+  },
+  {
+    "id": "6-4",
+    "chapter": 6,
+    "order": 4,
+    "name": "核燃料棒",
+    "main": {
+      "type": "produce",
+      "target": "nuclearFuelCell",
+      "amount": 0.08
+    },
+    "sub": [
+      {
+        "type": "material",
+        "target": "uranium235",
+        "amount": 20
+      }
+    ],
+    "reward": {
+      "materials": {
+        "nuclearFuelCell": 200
+      }
+    }
+  },
+  {
+    "id": "6-5",
+    "chapter": 6,
+    "order": 5,
+    "name": "核反应堆",
+    "main": {
+      "type": "building",
+      "target": "nuclearReactor",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "nuclearFuelCell",
+        "amount": 0.05
+      },
+      {
+        "type": "powerMachine",
+        "target": "steamTurbine",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "nuclearReactor": 1
+      }
+    }
+  },
+  {
+    "id": "6-6",
+    "chapter": 6,
+    "order": 6,
+    "name": "核能",
+    "main": {
+      "type": "research",
+      "target": "nuclear",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "nuclearReactor",
+        "amount": 1
+      },
+      {
+        "type": "powerMachine",
+        "target": "steamTurbine",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "nuclearReactor": 1
+      }
+    }
+  },
+  {
+    "id": "6-6a",
+    "chapter": 6,
+    "order": 6.5,
+    "name": "铀增殖",
+    "main": {
+      "type": "research",
+      "target": "kovarex",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "material",
+        "target": "uranium235",
+        "amount": 40
+      }
+    ],
+    "reward": {
+      "materials": {
+        "uranium235": 160
+      }
+    }
+  },
+  {
+    "id": "6-6b",
+    "chapter": 6,
+    "order": 6.6,
+    "name": "闭式核循环",
+    "main": {
+      "type": "research",
+      "target": "nuclearReprocessing",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "material",
+        "target": "depletedNuclearFuelCell",
+        "amount": 5
+      },
+      {
+        "type": "produce",
+        "target": "uranium238",
+        "amount": 0.02
+      }
+    ],
+    "reward": {
+      "materials": {
+        "uranium238": 1000,
+        "nuclearFuelCell": 200
+      }
+    }
+  },
+  {
+    "id": "6-7",
+    "chapter": 6,
+    "order": 7,
+    "name": "太阳能",
+    "main": {
+      "type": "buildingLevel",
+      "target": "solarArray",
+      "amount": 10
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "solarPanel",
+        "amount": 0.5
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "solarArray": 2
+      }
+    }
+  },
+  {
+    "id": "6-8",
+    "chapter": 6,
+    "order": 8,
+    "name": "蓄电",
+    "main": {
+      "type": "buildingLevel",
+      "target": "accumulatorBank",
+      "amount": 6
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "battery",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "accumulatorBank": 2
+      }
+    }
+  },
+  {
+    "id": "6-9",
+    "chapter": 6,
+    "order": 9,
+    "name": "黄瓶",
+    "main": {
+      "type": "produce",
+      "target": "utilityPack",
+      "amount": 0.08
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "lab",
+        "amount": 8
+      }
+    ],
+    "reward": {
+      "materials": {
+        "utilityPack": 600
+      }
+    }
+  },
+  {
+    "id": "6-10",
+    "chapter": 6,
+    "order": 10,
+    "name": "效能",
+    "main": {
+      "type": "research",
+      "target": "infiniteResearch",
+      "amount": 1
+    },
+    "sub": [],
+    "reward": {
+      "recipeBonus": {
+        "utilityPack": 0.2
+      }
+    }
+  },
+  {
+    "id": "6-11",
+    "chapter": 6,
+    "order": 11,
+    "name": "第三十五波",
+    "main": {
+      "type": "wave",
+      "target": 35,
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "turret",
+        "amount": 12
+      }
+    ],
+    "reward": {
+      "materials": {
+        "neuralCord": 20
+      }
+    }
+  },
+  {
+    "id": "6-12",
+    "chapter": 6,
+    "order": 12,
+    "name": "第四十波",
+    "main": {
+      "type": "wave",
+      "target": 40,
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "artilleryShell",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "materials": {
+        "rustCore": 8
+      }
+    }
+  },
+  {
+    "id": "6-13",
+    "chapter": 6,
+    "order": 13,
+    "name": "第五座前哨",
+    "main": {
+      "type": "outpost",
+      "amount": 5
+    },
+    "sub": [
+      {
+        "type": "routeCapacity",
+        "amount": 20000
+      }
+    ],
+    "reward": {
+      "ships": {
+        "大型货船": 16
+      }
+    }
+  },
+  {
+    "id": "6-14",
+    "chapter": 6,
+    "order": 14,
+    "name": "全自动化",
+    "main": {
+      "type": "buildingTotal",
+      "amount": 40
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "assembler",
+        "amount": 12
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "assembler": 2
+      }
+    }
+  },
+  {
+    "id": "6-15",
+    "chapter": 6,
+    "order": 15,
+    "name": "精密工业",
+    "main": {
+      "type": "produce",
+      "target": "processingUnit",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "advancedCircuit",
+        "amount": 3
+      }
+    ],
+    "reward": {
+      "materials": {
+        "processingUnit": 6000
+      }
+    }
+  },
+  {
+    "id": "6-16",
+    "chapter": 6,
+    "order": 16,
+    "name": "电力 200MW",
+    "main": {
+      "type": "buildingLevel",
+      "target": "nuclearReactor",
+      "amount": 3
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "nuclearFuelCell",
+        "amount": 0.1
+      },
+      {
+        "type": "powerMachine",
+        "target": "steamTurbine",
+        "amount": 3
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "nuclearReactor": 2
+      }
+    }
+  },
+  {
+    "id": "6-17",
+    "chapter": 6,
+    "order": 17,
+    "name": "铀储备",
+    "main": {
+      "type": "material",
+      "target": "uraniumOre",
+      "amount": 20000
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "centrifuge",
+        "amount": 6
+      }
+    ],
+    "reward": {
+      "materials": {
+        "processingUnit": 4000
+      }
+    }
+  },
+  {
+    "id": "6-18",
+    "chapter": 6,
+    "order": 18,
+    "name": "太阳能矩阵",
+    "main": {
+      "type": "buildingLevel",
+      "target": "solarArray",
+      "amount": 20
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "solarPanel",
+        "amount": 1.5
+      }
+    ],
+    "reward": {
+      "materials": {
+        "solarPanel": 6000
+      }
+    }
+  },
+  {
+    "id": "6-19",
+    "chapter": 6,
+    "order": 19,
+    "name": "储能网",
+    "main": {
+      "type": "buildingLevel",
+      "target": "accumulatorBank",
+      "amount": 12
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "battery",
+        "amount": 2
+      }
+    ],
+    "reward": {
+      "materials": {
+        "battery": 4000
+      }
+    }
+  },
+  {
+    "id": "6-20",
+    "chapter": 6,
+    "order": 20,
+    "name": "极限供电",
+    "main": {
+      "type": "buildingLevel",
+      "target": "nuclearReactor",
+      "amount": 4
+    },
+    "sub": [
+      {
+        "type": "material",
+        "target": "uranium235",
+        "amount": 60
+      },
+      {
+        "type": "powerMachine",
+        "target": "steamTurbine",
+        "amount": 4
+      }
+    ],
+    "reward": {
+      "materials": {
+        "nuclearFuelCell": 600
+      }
+    }
+  }
+]

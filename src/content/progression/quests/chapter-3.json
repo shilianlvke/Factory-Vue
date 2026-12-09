@@ -1,0 +1,447 @@
+[
+  {
+    "id": "3-1",
+    "chapter": 3,
+    "order": 1,
+    "name": "原油",
+    "main": {
+      "type": "produce",
+      "target": "crudeOil",
+      "amount": 5
+    },
+    "sub": [
+      {
+        "type": "building",
+        "target": "oilWell",
+        "amount": 2
+      }
+    ],
+    "reward": {
+      "materials": {
+        "pipe": 200
+      }
+    }
+  },
+  {
+    "id": "3-2",
+    "chapter": 3,
+    "order": 2,
+    "name": "炼油厂",
+    "main": {
+      "type": "building",
+      "target": "oilRefinery",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "research",
+        "target": "refining",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "oilRefinery": 1
+      }
+    }
+  },
+  {
+    "id": "3-3",
+    "chapter": 3,
+    "order": 3,
+    "name": "基础炼油",
+    "main": {
+      "type": "produce",
+      "target": "petroleumGas",
+      "amount": 8
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "oilRefinery",
+        "amount": 2
+      }
+    ],
+    "reward": {
+      "unlockRecipes": [
+        "plastic"
+      ]
+    }
+  },
+  {
+    "id": "3-4",
+    "chapter": 3,
+    "order": 4,
+    "name": "塑料",
+    "main": {
+      "type": "produce",
+      "target": "plastic",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "building",
+        "target": "chemicalPlant",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "materials": {
+        "plastic": 4000
+      }
+    }
+  },
+  {
+    "id": "3-5",
+    "chapter": 3,
+    "order": 5,
+    "name": "化工厂",
+    "main": {
+      "type": "buildingLevel",
+      "target": "chemicalPlant",
+      "amount": 2
+    },
+    "sub": [
+      {
+        "type": "research",
+        "target": "chemical",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildings": {
+        "chemicalPlant": 1
+      }
+    }
+  },
+  {
+    "id": "3-6",
+    "chapter": 3,
+    "order": 6,
+    "name": "硫磺",
+    "main": {
+      "type": "produce",
+      "target": "sulfur",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "petroleumGas",
+        "amount": 10
+      }
+    ],
+    "reward": {
+      "unlockRecipes": [
+        "sulfuricAcid"
+      ]
+    }
+  },
+  {
+    "id": "3-7",
+    "chapter": 3,
+    "order": 7,
+    "name": "硫酸",
+    "main": {
+      "type": "produce",
+      "target": "sulfuricAcid",
+      "amount": 10
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "chemicalPlant",
+        "amount": 3
+      }
+    ],
+    "reward": {
+      "unlockRecipes": [
+        "battery"
+      ]
+    }
+  },
+  {
+    "id": "3-8",
+    "chapter": 3,
+    "order": 8,
+    "name": "高级炼油",
+    "main": {
+      "type": "research",
+      "target": "advancedRefining",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "material",
+        "target": "heavyOil",
+        "amount": 500
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "oilRefinery": 1
+      }
+    }
+  },
+  {
+    "id": "3-9",
+    "chapter": 3,
+    "order": 9,
+    "name": "重油难题",
+    "main": {
+      "type": "material",
+      "target": "heavyOil",
+      "amount": 2000
+    },
+    "sub": [],
+    "reward": {
+      "unlockRecipes": [
+        "solidFuel"
+      ]
+    }
+  },
+  {
+    "id": "3-10",
+    "chapter": 3,
+    "order": 10,
+    "name": "裂解",
+    "main": {
+      "type": "produce",
+      "target": "lightOil",
+      "amount": 5
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "petroleumGas",
+        "amount": 15
+      }
+    ],
+    "reward": {
+      "buildings": {
+        "ventValve": 1
+      }
+    }
+  },
+  {
+    "id": "3-11",
+    "chapter": 3,
+    "order": 11,
+    "name": "排空阀",
+    "main": {
+      "type": "building",
+      "target": "ventValve",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "research",
+        "target": "ventValve",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "ventValve": 1
+      }
+    }
+  },
+  {
+    "id": "3-12",
+    "chapter": 3,
+    "order": 12,
+    "name": "电池",
+    "main": {
+      "type": "produce",
+      "target": "battery",
+      "amount": 0.3
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "sulfuricAcid",
+        "amount": 10
+      }
+    ],
+    "reward": {
+      "buildings": {
+        "accumulatorBank": 2
+      }
+    }
+  },
+  {
+    "id": "3-13",
+    "chapter": 3,
+    "order": 13,
+    "name": "高级电路",
+    "main": {
+      "type": "produce",
+      "target": "advancedCircuit",
+      "amount": 0.5
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "plastic",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "materials": {
+        "advancedCircuit": 1000
+      }
+    }
+  },
+  {
+    "id": "3-14",
+    "chapter": 3,
+    "order": 14,
+    "name": "蓝瓶",
+    "main": {
+      "type": "produce",
+      "target": "chemicalPack",
+      "amount": 0.15
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "lab",
+        "amount": 4
+      }
+    ],
+    "reward": {
+      "materials": {
+        "chemicalPack": 800
+      }
+    }
+  },
+  {
+    "id": "3-15",
+    "chapter": 3,
+    "order": 15,
+    "name": "高级电路研究",
+    "main": {
+      "type": "research",
+      "target": "advancedCircuit",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "research",
+        "target": "batteryTech",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "chemicalPlant": 1
+      }
+    }
+  },
+  {
+    "id": "3-16",
+    "chapter": 3,
+    "order": 16,
+    "name": "爆炸物",
+    "main": {
+      "type": "produce",
+      "target": "explosives",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "material",
+        "target": "coal",
+        "amount": 1000
+      }
+    ],
+    "reward": {
+      "unlockRecipes": [
+        "artilleryShell"
+      ]
+    }
+  },
+  {
+    "id": "3-17",
+    "chapter": 3,
+    "order": 17,
+    "name": "炮弹",
+    "main": {
+      "type": "produce",
+      "target": "artilleryShell",
+      "amount": 0.3
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "explosives",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "materials": {
+        "artilleryShell": 400
+      }
+    }
+  },
+  {
+    "id": "3-18",
+    "chapter": 3,
+    "order": 18,
+    "name": "第五波",
+    "main": {
+      "type": "wave",
+      "target": 5,
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "turret",
+        "amount": 4
+      }
+    ],
+    "reward": {
+      "materials": {
+        "rustAlloy": 80
+      }
+    }
+  },
+  {
+    "id": "3-19",
+    "chapter": 3,
+    "order": 19,
+    "name": "第一座前哨",
+    "main": {
+      "type": "outpost",
+      "amount": 1
+    },
+    "sub": [],
+    "reward": {
+      "ships": {
+        "大型货船": 4
+      }
+    }
+  },
+  {
+    "id": "3-20",
+    "chapter": 3,
+    "order": 20,
+    "name": "运输线",
+    "main": {
+      "type": "routeCapacity",
+      "amount": 5000
+    },
+    "sub": [
+      {
+        "type": "outpost",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "logisticsTower": 1
+      }
+    }
+  }
+]

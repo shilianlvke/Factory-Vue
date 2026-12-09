@@ -1,0 +1,404 @@
+[
+  {
+    "id": "1-1",
+    "chapter": 1,
+    "order": 1,
+    "name": "荒原第一步",
+    "main": {
+      "type": "building",
+      "target": "mine",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "material",
+        "target": "ironOre",
+        "amount": 50
+      }
+    ],
+    "reward": {
+      "buildings": {
+        "stoneFurnace": 1
+      }
+    }
+  },
+  {
+    "id": "1-2",
+    "chapter": 1,
+    "order": 2,
+    "name": "第一炉铁",
+    "main": {
+      "type": "produce",
+      "target": "ironPlate",
+      "amount": 0.3
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "stoneFurnace",
+        "amount": 2
+      }
+    ],
+    "reward": {
+      "materials": {
+        "ironPlate": 200
+      }
+    }
+  },
+  {
+    "id": "1-3",
+    "chapter": 1,
+    "order": 3,
+    "name": "煤炭自足",
+    "main": {
+      "type": "material",
+      "target": "coal",
+      "amount": 300
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "mine",
+        "amount": 2
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "mine": 1
+      }
+    }
+  },
+  {
+    "id": "1-4",
+    "chapter": 1,
+    "order": 4,
+    "name": "通电",
+    "main": {
+      "type": "building",
+      "target": "boiler",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "building",
+        "target": "waterPump",
+        "amount": 1
+      },
+      {
+        "type": "powerMachine",
+        "target": "steamEngine",
+        "amount": 1
+      },
+      {
+        "type": "building",
+        "target": "lab",
+        "amount": 1
+      },
+      {
+        "type": "building",
+        "target": "assembler",
+        "amount": 1
+      },
+      {
+        "type": "produce",
+        "target": "automationPack",
+        "amount": 0.1
+      },
+      {
+        "type": "research",
+        "target": "power",
+        "amount": 1
+      },
+      {
+        "type": "material",
+        "target": "coal",
+        "amount": 200
+      }
+    ],
+    "reward": {
+      "buildings": {
+        "electricFurnace": 1
+      }
+    }
+  },
+  {
+    "id": "1-5",
+    "chapter": 1,
+    "order": 5,
+    "name": "电驱矿井",
+    "main": {
+      "type": "buildingLevel",
+      "target": "mine",
+      "amount": 3
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "electricFurnace",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "materials": {
+        "ironPlate": 400
+      }
+    }
+  },
+  {
+    "id": "1-6",
+    "chapter": 1,
+    "order": 6,
+    "name": "铜的第一次",
+    "main": {
+      "type": "produce",
+      "target": "copperPlate",
+      "amount": 0.3
+    },
+    "sub": [
+      {
+        "type": "material",
+        "target": "copperOre",
+        "amount": 200
+      }
+    ],
+    "reward": {
+      "materials": {
+        "copperPlate": 1000
+      }
+    }
+  },
+  {
+    "id": "1-7",
+    "chapter": 1,
+    "order": 7,
+    "name": "齿轮组",
+    "main": {
+      "type": "produce",
+      "target": "ironGear",
+      "amount": 0.5
+    },
+    "sub": [
+      {
+        "type": "building",
+        "target": "assembler",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "materials": {
+        "ironPlate": 600
+      }
+    }
+  },
+  {
+    "id": "1-8",
+    "chapter": 1,
+    "order": 8,
+    "name": "管道",
+    "main": {
+      "type": "produce",
+      "target": "pipe",
+      "amount": 0.3
+    },
+    "sub": [
+      {
+        "type": "building",
+        "target": "assembler",
+        "amount": 2
+      }
+    ],
+    "reward": {
+      "materials": {
+        "stoneBrick": 200
+      }
+    }
+  },
+  {
+    "id": "1-9",
+    "chapter": 1,
+    "order": 9,
+    "name": "石与砖",
+    "main": {
+      "type": "produce",
+      "target": "stoneBrick",
+      "amount": 0.3
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "warehouse",
+        "amount": 2
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "warehouse": 1
+      }
+    }
+  },
+  {
+    "id": "1-10",
+    "chapter": 1,
+    "order": 10,
+    "name": "仓储网",
+    "main": {
+      "type": "building",
+      "target": "logisticsTower",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "warehouse",
+        "amount": 3
+      }
+    ],
+    "reward": {
+      "materials": {
+        "ironPlate": 1000
+      }
+    }
+  },
+  {
+    "id": "1-11",
+    "chapter": 1,
+    "order": 11,
+    "name": "第一个瓶颈",
+    "main": {
+      "type": "produce",
+      "target": "ironPlate",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "electricFurnace",
+        "amount": 4
+      }
+    ],
+    "reward": {
+      "buildings": {
+        "electricFurnace": 2
+      }
+    }
+  },
+  {
+    "id": "1-12",
+    "chapter": 1,
+    "order": 12,
+    "name": "冶炼扩容",
+    "main": {
+      "type": "buildingLevel",
+      "target": "electricFurnace",
+      "amount": 6
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "ironPlate",
+        "amount": 1.5
+      }
+    ],
+    "reward": {
+      "materials": {
+        "ironPlate": 4000
+      }
+    }
+  },
+  {
+    "id": "1-13",
+    "chapter": 1,
+    "order": 13,
+    "name": "钢的开始",
+    "main": {
+      "type": "produce",
+      "target": "steel",
+      "amount": 0.1
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "electricFurnace",
+        "amount": 6
+      }
+    ],
+    "reward": {
+      "materials": {
+        "steel": 400
+      }
+    }
+  },
+  {
+    "id": "1-14",
+    "chapter": 1,
+    "order": 14,
+    "name": "双线并行",
+    "main": {
+      "type": "buildingTotal",
+      "amount": 15
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "assembler",
+        "amount": 3
+      }
+    ],
+    "reward": {
+      "materials": {
+        "ironGear": 600
+      }
+    }
+  },
+  {
+    "id": "1-15",
+    "chapter": 1,
+    "order": 15,
+    "name": "电力跟上",
+    "main": {
+      "type": "buildingLevel",
+      "target": "boiler",
+      "amount": 3
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "stoneBrick",
+        "amount": 0.5
+      },
+      {
+        "type": "powerMachine",
+        "target": "steamEngine",
+        "amount": 3
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "boiler": 1
+      }
+    }
+  },
+  {
+    "id": "1-16",
+    "chapter": 1,
+    "order": 16,
+    "name": "火种",
+    "main": {
+      "type": "research",
+      "target": "power",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "research",
+        "target": "automation",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "materials": {
+        "automationPack": 400
+      }
+    }
+  }
+]

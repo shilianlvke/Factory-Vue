@@ -1,0 +1,414 @@
+[
+  {
+    "id": "2-1",
+    "chapter": 2,
+    "order": 1,
+    "name": "铜线洪流",
+    "main": {
+      "type": "produce",
+      "target": "copperCable",
+      "amount": 2
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "copperPlate",
+        "amount": 1.5
+      }
+    ],
+    "reward": {
+      "recipeBonus": {
+        "copperCable": 0.1
+      }
+    }
+  },
+  {
+    "id": "2-2",
+    "chapter": 2,
+    "order": 2,
+    "name": "电路板",
+    "main": {
+      "type": "produce",
+      "target": "circuit",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "assembler",
+        "amount": 4
+      }
+    ],
+    "reward": {
+      "materials": {
+        "circuit": 1600
+      }
+    }
+  },
+  {
+    "id": "2-3",
+    "chapter": 2,
+    "order": 3,
+    "name": "实验室",
+    "main": {
+      "type": "building",
+      "target": "lab",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "circuit",
+        "amount": 0.8
+      }
+    ],
+    "reward": {
+      "buildings": {
+        "lab": 1
+      }
+    }
+  },
+  {
+    "id": "2-4",
+    "chapter": 2,
+    "order": 4,
+    "name": "红瓶产线",
+    "main": {
+      "type": "produce",
+      "target": "automationPack",
+      "amount": 0.3
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "lab",
+        "amount": 2
+      }
+    ],
+    "reward": {
+      "materials": {
+        "automationPack": 600
+      }
+    }
+  },
+  {
+    "id": "2-5",
+    "chapter": 2,
+    "order": 5,
+    "name": "机械传动",
+    "main": {
+      "type": "research",
+      "target": "mechanics",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "research",
+        "target": "assembly",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "assembler": 1
+      }
+    }
+  },
+  {
+    "id": "2-6",
+    "chapter": 2,
+    "order": 6,
+    "name": "钢材量产",
+    "main": {
+      "type": "produce",
+      "target": "steel",
+      "amount": 0.3
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "electricFurnace",
+        "amount": 8
+      }
+    ],
+    "reward": {
+      "buildings": {
+        "electricFurnace": 2
+      }
+    }
+  },
+  {
+    "id": "2-7",
+    "chapter": 2,
+    "order": 7,
+    "name": "钢材冶炼",
+    "main": {
+      "type": "research",
+      "target": "steelSmelting",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "steel",
+        "amount": 0.2
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "electricFurnace": 1
+      }
+    }
+  },
+  {
+    "id": "2-8",
+    "chapter": 2,
+    "order": 8,
+    "name": "物流塔",
+    "main": {
+      "type": "buildingLevel",
+      "target": "logisticsTower",
+      "amount": 2
+    },
+    "sub": [
+      {
+        "type": "research",
+        "target": "logisticsTower",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildings": {
+        "logisticsTower": 1
+      }
+    }
+  },
+  {
+    "id": "2-9",
+    "chapter": 2,
+    "order": 9,
+    "name": "高级物流",
+    "main": {
+      "type": "research",
+      "target": "advancedLogistics",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "logisticsTower",
+        "amount": 3
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "logisticsTower": 1
+      }
+    }
+  },
+  {
+    "id": "2-10",
+    "chapter": 2,
+    "order": 10,
+    "name": "绿瓶",
+    "main": {
+      "type": "produce",
+      "target": "logisticPack",
+      "amount": 0.3
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "automationPack",
+        "amount": 0.3
+      }
+    ],
+    "reward": {
+      "materials": {
+        "logisticPack": 600
+      }
+    }
+  },
+  {
+    "id": "2-11",
+    "chapter": 2,
+    "order": 11,
+    "name": "第二条装配线",
+    "main": {
+      "type": "buildingLevel",
+      "target": "assembler",
+      "amount": 6
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "circuit",
+        "amount": 2
+      }
+    ],
+    "reward": {
+      "buildings": {
+        "assembler": 2
+      }
+    }
+  },
+  {
+    "id": "2-12",
+    "chapter": 2,
+    "order": 12,
+    "name": "电力缺口",
+    "main": {
+      "type": "buildingLevel",
+      "target": "boiler",
+      "amount": 5
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "ironPlate",
+        "amount": 2
+      },
+      {
+        "type": "powerMachine",
+        "target": "steamEngine",
+        "amount": 5
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "boiler": 1
+      }
+    }
+  },
+  {
+    "id": "2-13",
+    "chapter": 2,
+    "order": 13,
+    "name": "弹药",
+    "main": {
+      "type": "produce",
+      "target": "magazine",
+      "amount": 10
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "assembler",
+        "amount": 6
+      }
+    ],
+    "reward": {
+      "materials": {
+        "magazine": 10000
+      }
+    }
+  },
+  {
+    "id": "2-14",
+    "chapter": 2,
+    "order": 14,
+    "name": "军事基础",
+    "main": {
+      "type": "research",
+      "target": "basicMilitary",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "research",
+        "target": "ballistics",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildings": {
+        "turret": 1
+      }
+    }
+  },
+  {
+    "id": "2-15",
+    "chapter": 2,
+    "order": 15,
+    "name": "锈群第一波",
+    "main": {
+      "type": "wave",
+      "target": 1,
+      "amount": 1
+    },
+    "sub": [],
+    "reward": {
+      "materials": {
+        "rustAlloy": 20
+      }
+    }
+  },
+  {
+    "id": "2-16",
+    "chapter": 2,
+    "order": 16,
+    "name": "第一道防线",
+    "main": {
+      "type": "buildingLevel",
+      "target": "turret",
+      "amount": 2
+    },
+    "sub": [
+      {
+        "type": "wave",
+        "target": 3,
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "materials": {
+        "wallSegment": 200
+      }
+    }
+  },
+  {
+    "id": "2-17",
+    "chapter": 2,
+    "order": 17,
+    "name": "仓储扩张",
+    "main": {
+      "type": "buildingLevel",
+      "target": "warehouse",
+      "amount": 5
+    },
+    "sub": [
+      {
+        "type": "buildingTotal",
+        "amount": 20
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "warehouse": 1
+      }
+    }
+  },
+  {
+    "id": "2-18",
+    "chapter": 2,
+    "order": 18,
+    "name": "站稳",
+    "main": {
+      "type": "produce",
+      "target": "ironPlate",
+      "amount": 3
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "copperPlate",
+        "amount": 3
+      }
+    ],
+    "reward": {
+      "materials": {
+        "ironPlate": 4000
+      }
+    }
+  }
+]

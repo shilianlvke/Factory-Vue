@@ -1,7 +1,9 @@
 # core 内容包
 
-这是官方内容的唯一数据源。`src/config/factory/*` 现在只是读取活动 `ContentIndex` 的兼容适配器，
+这是官方内容（物品、配方、建筑、科技）的唯一数据源。`src/config/factory/*` 现在只是读取活动 `ContentIndex` 的兼容适配器，
 不再保存物品、配方、建筑、科技的数值。
+
+> 任务、章节与成就不在本包内，也不参与内容包 schema / 模组 patch；它们见 `src/content/progression/`。
 
 ## 内容
 

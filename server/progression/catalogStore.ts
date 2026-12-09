@@ -12,6 +12,7 @@ import {
   timestampId
 } from './catalogPersistence'
 import { buildBuiltinCatalog } from '@/config/progression/builtin'
+import { PROGRESSION_CONTENT } from '@/config/progression/content'
 import { catalogRevision, normalizeCatalog, questDefinitionHash, achievementDefinitionHash } from '@/logic/progression/catalog'
 import type { CatalogFile, ProgressionCatalog } from '@/logic/progression/contracts'
 import { validateCatalog, type ValidationResult } from './catalogValidation'
@@ -112,7 +113,6 @@ export class CatalogStore {
   readonly publishedPath: string
   readonly draftPath: string
   readonly draftPrevPath: string
-  readonly baselineDir: string
   readonly backupDir: string
 
   private published: ProgressionCatalog | null = null
@@ -129,7 +129,6 @@ export class CatalogStore {
     this.publishedPath = path.join(this.root, 'published.json')
     this.draftPath = path.join(this.root, 'draft.json')
     this.draftPrevPath = path.join(this.root, 'draft.prev.json')
-    this.baselineDir = path.join(this.root, 'baseline')
     this.backupDir = path.join(this.root, 'backups')
     this.now = options.now ?? (() => new Date())
     this.onEvent = options.onEvent
@@ -205,36 +204,24 @@ export class CatalogStore {
     return target
   }
 
-  private async loadBaseline(): Promise<void> {
-    await ensureDir(this.baselineDir)
+  /**
+   * 原生内容基线：直接使用 `src/content/progression/` 中的 JSON，
+   * 不在首次启动时写 `baseline/builtin-<hash>.json`。
+   */
+  private loadBaseline(): void {
     const builtin = buildBuiltinCatalog()
-    const hash = builtin.revision.slice(0, 12)
-    const file = path.join(this.baselineDir, `builtin-${hash}.json`)
-    let existing: CatalogFile | null = null
-    try {
-      existing = await readJsonIfExists<CatalogFile>(file)
-    } catch {
-      await this.quarantine(file)
+    const validation = validateCatalog(builtin)
+    if (!validation.ok) {
+      throw new Error(`catalog_invalid:${validation.issues.find(issue => issue.level === 'error')?.code}`)
     }
-    if (existing) {
-      try {
-        this.baselineFile = existing
-        this.baseline = catalogFromFile(existing)
-        return
-      } catch {
-        await this.quarantine(file)
-      }
-    }
-    const now = this.now().toISOString()
-    const baselineFile = fileFor('baseline', builtin, {
-      version: 1,
-      now,
-      actor: 'system',
-      note: '原版内置 Catalog 自动基线'
-    })
-    await atomicWriteJson(file, baselineFile)
-    this.baselineFile = baselineFile
     this.baseline = builtin
+    this.baselineFile = fileFor('baseline', builtin, {
+      version: 1,
+      now: PROGRESSION_CONTENT.manifest.updatedAt,
+      createdAt: PROGRESSION_CONTENT.manifest.createdAt,
+      actor: 'system',
+      note: '原生内容基线（src/content/progression）'
+    })
   }
 
   private async latestValidBackup(): Promise<CatalogFile | null> {
@@ -286,14 +273,12 @@ export class CatalogStore {
       return
     }
     if (!this.baseline) throw new Error('baseline_missing')
-    const now = this.now().toISOString()
+    // 没有 published.json 时直接以原生内容基线为已发布版本，不生成文件。
+    // 第一次后台发布或回滚时才会真正写入 data/progression/published.json。
     this.published = normalizeCatalog({ ...this.baseline, version: 1 }, 1)
-    this.publishedUpdatedAt = now
-    this.publishedNote = 'bootstrap'
+    this.publishedUpdatedAt = PROGRESSION_CONTENT.manifest.updatedAt
+    this.publishedNote = '原生内容基线（尚未发布覆盖层）'
     this.publishedActor = 'system'
-    const file = fileFor('published', this.published, { version: 1, now, actor: 'system', note: 'bootstrap', reason: 'bootstrap' })
-    await atomicWriteJson(this.publishedPath, file)
-    await this.writeBackup(this.published, 'bootstrap', 'system', '首次启动从内置基线生成', 0)
     this.emit({ type: 'bootstrap', version: 1, revision: this.published.revision })
   }
 
@@ -316,23 +301,17 @@ export class CatalogStore {
         await this.quarantine(this.draftPath)
       }
     }
-    const now = this.now().toISOString()
+    // 草稿同样延迟到第一次编辑时才落盘；首次启动只在内存中从基线初始化。
     this.draft = normalizeCatalog({ ...this.publishedCatalog }, this.publishedCatalog.version)
-    this.draftUpdatedAt = now
-    this.draftNote = '从已发布版本初始化草稿'
+    this.draftUpdatedAt = PROGRESSION_CONTENT.manifest.updatedAt
+    this.draftNote = '从原生基线初始化草稿'
     this.draftActor = 'system'
-    await atomicWriteJson(this.draftPath, fileFor('draft', this.draft, {
-      version: this.draft.version,
-      now,
-      actor: 'system',
-      note: this.draftNote
-    }))
   }
 
   async init(): Promise<void> {
     await ensureDir(this.root)
     await ensureDir(this.backupDir)
-    await this.loadBaseline()
+    this.loadBaseline()
     await this.loadPublished()
     await this.loadDraft()
   }

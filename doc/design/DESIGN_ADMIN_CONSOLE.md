@@ -46,7 +46,7 @@
 | M12 通知与协作 | 通知中心 | ✅ 已落地（部分） | 事件中心取代通知中心，含未读计数与事件保留 |
 | M12 | Webhook / 告警升级 / 只读共享链接 | ⏳ 未落地 | 需要外发通道与分享鉴权 |
 | M13 数据与 BI | 指标导出 | ✅ 已落地 | 游戏端口已有 `/metrics`；后台 `GET /api/metrics` 给出快照与抓取地址 |
-| M14 进度与成就 | Catalog 草稿/发布/回滚 | ✅ 已落地 | `/api/progression/*`：JSON 落盘、baseline/backups、发布强制维护窗口、审计 |
+| M14 进度与成就 | Catalog 草稿/发布/回滚 | ✅ 已落地 | `/api/progression/*`：原生 JSON 内容 + published/draft/backups、发布强制维护窗口、审计 |
 | M14 | 任务与成就 CRUD | ✅ 已落地 | 后台“进度”四 tab：任务 / 成就 / 排行榜 / 备份与基线；物理清除需二次确认 |
 | M14 | 排行榜运维 | ✅ 已落地 | `GET /api/leaderboard`、`POST /api/leaderboard/refresh`、`GET /api/leaderboard/export`；60 秒缓存，可强制失效并导出 CSV |
 

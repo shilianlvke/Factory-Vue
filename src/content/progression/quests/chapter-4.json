@@ -1,0 +1,407 @@
+[
+  {
+    "id": "4-1",
+    "chapter": 4,
+    "order": 1,
+    "name": "钢材量产",
+    "main": {
+      "type": "produce",
+      "target": "steel",
+      "amount": 0.8
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "electricFurnace",
+        "amount": 12
+      }
+    ],
+    "reward": {
+      "materials": {
+        "steel": 6000
+      }
+    }
+  },
+  {
+    "id": "4-2",
+    "chapter": 4,
+    "order": 2,
+    "name": "穿甲弹",
+    "main": {
+      "type": "produce",
+      "target": "piercingMagazine",
+      "amount": 3
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "steel",
+        "amount": 0.5
+      }
+    ],
+    "reward": {
+      "materials": {
+        "piercingMagazine": 6000
+      }
+    }
+  },
+  {
+    "id": "4-3",
+    "chapter": 4,
+    "order": 3,
+    "name": "炮塔升级",
+    "main": {
+      "type": "buildingLevel",
+      "target": "turret",
+      "amount": 6
+    },
+    "sub": [
+      {
+        "type": "research",
+        "target": "turretUpgrade",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "turret": 1
+      }
+    }
+  },
+  {
+    "id": "4-4",
+    "chapter": 4,
+    "order": 4,
+    "name": "装甲",
+    "main": {
+      "type": "research",
+      "target": "armour",
+      "amount": 1
+    },
+    "sub": [],
+    "reward": {
+      "materials": {
+        "wallSegment": 600
+      }
+    }
+  },
+  {
+    "id": "4-5",
+    "chapter": 4,
+    "order": 5,
+    "name": "灰瓶",
+    "main": {
+      "type": "produce",
+      "target": "militaryPack",
+      "amount": 0.15
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "lab",
+        "amount": 5
+      }
+    ],
+    "reward": {
+      "materials": {
+        "militaryPack": 800
+      }
+    }
+  },
+  {
+    "id": "4-6",
+    "chapter": 4,
+    "order": 6,
+    "name": "城墙",
+    "main": {
+      "type": "buildingLevel",
+      "target": "wall",
+      "amount": 6
+    },
+    "sub": [
+      {
+        "type": "research",
+        "target": "wallFortify",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "materials": {
+        "wallSegment": 1000
+      }
+    }
+  },
+  {
+    "id": "4-7",
+    "chapter": 4,
+    "order": 7,
+    "name": "雷达",
+    "main": {
+      "type": "buildingLevel",
+      "target": "radar",
+      "amount": 2
+    },
+    "sub": [
+      {
+        "type": "research",
+        "target": "radarTech",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildings": {
+        "radar": 1
+      }
+    }
+  },
+  {
+    "id": "4-8",
+    "chapter": 4,
+    "order": 8,
+    "name": "第十波",
+    "main": {
+      "type": "wave",
+      "target": 10,
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "turret",
+        "amount": 8
+      }
+    ],
+    "reward": {
+      "materials": {
+        "rustAlloy": 120
+      }
+    }
+  },
+  {
+    "id": "4-9",
+    "chapter": 4,
+    "order": 9,
+    "name": "第十五波",
+    "main": {
+      "type": "wave",
+      "target": 15,
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "piercingMagazine",
+        "amount": 3
+      }
+    ],
+    "reward": {
+      "materials": {
+        "neuralCord": 10
+      }
+    }
+  },
+  {
+    "id": "4-10",
+    "chapter": 4,
+    "order": 10,
+    "name": "弹药储备",
+    "main": {
+      "type": "material",
+      "target": "piercingMagazine",
+      "amount": 8000
+    },
+    "sub": [],
+    "reward": {
+      "materials": {
+        "neuralCord": 6
+      }
+    }
+  },
+  {
+    "id": "4-11",
+    "chapter": 4,
+    "order": 11,
+    "name": "第二座前哨",
+    "main": {
+      "type": "outpost",
+      "amount": 2
+    },
+    "sub": [
+      {
+        "type": "routeCapacity",
+        "amount": 8000
+      }
+    ],
+    "reward": {
+      "ships": {
+        "大型货船": 8
+      }
+    }
+  },
+  {
+    "id": "4-12",
+    "chapter": 4,
+    "order": 12,
+    "name": "引擎",
+    "main": {
+      "type": "produce",
+      "target": "engineUnit",
+      "amount": 0.2
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "steel",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "unlockRecipes": [
+        "electricEngine"
+      ]
+    }
+  },
+  {
+    "id": "4-13",
+    "chapter": 4,
+    "order": 13,
+    "name": "电引擎",
+    "main": {
+      "type": "produce",
+      "target": "electricEngine",
+      "amount": 0.1
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "lubricant",
+        "amount": 2
+      }
+    ],
+    "reward": {
+      "materials": {
+        "electricEngine": 400
+      }
+    }
+  },
+  {
+    "id": "4-14",
+    "chapter": 4,
+    "order": 14,
+    "name": "处理单元",
+    "main": {
+      "type": "produce",
+      "target": "processingUnit",
+      "amount": 0.2
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "sulfuricAcid",
+        "amount": 15
+      }
+    ],
+    "reward": {
+      "materials": {
+        "processingUnit": 1000
+      }
+    }
+  },
+  {
+    "id": "4-15",
+    "chapter": 4,
+    "order": 15,
+    "name": "精密化",
+    "main": {
+      "type": "produce",
+      "target": "advancedCircuit",
+      "amount": 1.5
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "assembler",
+        "amount": 8
+      }
+    ],
+    "reward": {
+      "materials": {
+        "advancedCircuit": 4000
+      }
+    }
+  },
+  {
+    "id": "4-16",
+    "chapter": 4,
+    "order": 16,
+    "name": "电力翻倍",
+    "main": {
+      "type": "buildingLevel",
+      "target": "boiler",
+      "amount": 8
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "steel",
+        "amount": 1.5
+      },
+      {
+        "type": "powerMachine",
+        "target": "steamEngine",
+        "amount": 8
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "boiler": 2
+      }
+    }
+  },
+  {
+    "id": "4-17",
+    "chapter": 4,
+    "order": 17,
+    "name": "第二十波",
+    "main": {
+      "type": "wave",
+      "target": 20,
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "buildingLevel",
+        "target": "radar",
+        "amount": 3
+      }
+    ],
+    "reward": {
+      "materials": {
+        "rustCore": 4
+      }
+    }
+  },
+  {
+    "id": "4-18",
+    "chapter": 4,
+    "order": 18,
+    "name": "舰体",
+    "main": {
+      "type": "produce",
+      "target": "hullFrame",
+      "amount": 0.01
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "lowDensityStructure",
+        "amount": 0.05
+      }
+    ],
+    "reward": {
+      "materials": {
+        "hullFrame": 20
+      }
+    }
+  }
+]

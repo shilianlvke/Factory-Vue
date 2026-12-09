@@ -1,0 +1,44 @@
+[
+  {
+    "number": 1,
+    "name": "火种",
+    "order": 1,
+    "enabled": true
+  },
+  {
+    "number": 2,
+    "name": "流水线",
+    "order": 2,
+    "enabled": true
+  },
+  {
+    "number": 3,
+    "name": "黑金",
+    "order": 3,
+    "enabled": true
+  },
+  {
+    "number": 4,
+    "name": "钢铁与锈群",
+    "order": 4,
+    "enabled": true
+  },
+  {
+    "number": 5,
+    "name": "精密",
+    "order": 5,
+    "enabled": true
+  },
+  {
+    "number": 6,
+    "name": "临界",
+    "order": 6,
+    "enabled": true
+  },
+  {
+    "number": 7,
+    "name": "点火",
+    "order": 7,
+    "enabled": true
+  }
+]

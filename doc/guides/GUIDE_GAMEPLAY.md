@@ -1,7 +1,7 @@
 # 玩法概览
 
 > 基线版本：`v2.0.0`（2026-12）
-> 数据口径：材料、配方、建筑、科技与任务数量来自 `src/content/packs/core/*.json` 与 `src/config/factory/campaign.ts`；实际运行数值以内容包和代码为准。
+> 数据口径：材料、配方、建筑、科技与任务数量来自 `src/content/packs/core/*.json` 与 `src/content/progression/`；实际运行数值以内容包和代码为准。
 
 ## 游戏定位
 
@@ -41,7 +41,7 @@
 | 建筑 | 23 | `src/content/packs/core/buildings.json` |
 | 科技 | 44 | `src/content/packs/core/techs.json` |
 | 配方分类 | 10 | `src/content/packs/core/categories.json` |
-| 战役任务 | 130（7 章） | `src/config/factory/campaign.ts` |
+| 战役任务 | 132（7 章） | `src/content/progression/quests/*.json` |
 
 主要系统：
 

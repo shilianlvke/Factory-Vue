@@ -147,7 +147,7 @@ PORT=8080 ADMIN_PORT=8081 STATIC_DIR=docs DATA_DIR=data pnpm start:server
 - 联机存档：服务端 `data/world.json`（全局）+ `data/players/<id>.json`（玩家分片）；
 - Docker 部署：挂载的 `./data` 目录。
 
-材料、配方、建筑、科技与任务的当前数量以 `src/content/packs/core/*.json` 和 `src/config/factory/campaign.ts` 为准；玩法与数值设计见 [《星火》规划书](doc/design/DESIGN_FACTORY.md)。
+材料、配方、建筑、科技与任务的当前数量以 `src/content/packs/core/*.json` 和 `src/content/progression/quests/*.json` 为准；玩法与数值设计见 [《星火》规划书](doc/design/DESIGN_FACTORY.md)。
 
 ## 参与贡献
 

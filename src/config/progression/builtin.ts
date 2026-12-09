@@ -1,13 +1,14 @@
 import { ACHIEVEMENTS, type AchievementDef } from '@/config/factory/achievements'
-import { CAMPAIGN_CHAPTERS, CAMPAIGN_QUESTS, CAMPAIGN_REWARD_SCALE } from '@/config/factory/campaign'
+import { CAMPAIGN_QUESTS } from '@/config/factory/campaign'
+import { PROGRESSION_CONTENT } from '@/config/progression/content'
 import type { CampaignQuest, CampaignReward } from '@/types/factory'
 import type { AchievementRule } from '@/logic/progression/contracts'
 import { achievementDefinitionHash, normalizeCatalog, questDefinitionHash } from '@/logic/progression/catalog'
 import type { AchievementDefV2, CampaignChapterDef, CampaignQuestDef, ProgressionCatalog } from '@/logic/progression/contracts'
 
-const CREATED_AT = '2026-12-08T00:00:00.000Z'
+const CREATED_AT = PROGRESSION_CONTENT.manifest.createdAt
 
-/** 旧配置里 6-6a/6-6b 没有数字后缀，历史排序为 0；Catalog 固化时给它们稳定小数顺序。 */
+/** 旧配置里 6-6a/6-6b 没有数字后缀，历史排序为 0；原生 JSON 已显式写入 6.5/6.6 */
 const LEGACY_ORDER: Record<string, number> = { '6-6a': 6.5, '6-6b': 6.6 }
 
 const orderOfQuest = (quest: CampaignQuest): number => {
@@ -16,22 +17,6 @@ const orderOfQuest = (quest: CampaignQuest): number => {
   const suffix = quest.id.match(/-(\d+)$/)?.[1]
   const value = suffix ? Number(suffix) : 0
   return Number.isFinite(value) ? value : 0
-}
-
-/** 12 个内置成就的数据规则映射；calculator/bankrupt 只保留参数 */
-const BUILTIN_RULES: Record<string, AchievementRule> = {
-  firstMine: { kind: 'stat', key: 'builtMine', op: 'eq', value: true },
-  fullLoad: { kind: 'stat', key: 'fullLoadSeconds', op: 'gte', value: 600 },
-  zeroLoss: { kind: 'stat', key: 'zeroLoss', op: 'eq', value: true },
-  minimal: { kind: 'stat', key: 'minimalLaunch', op: 'eq', value: true },
-  collector: { kind: 'collection', what: 'allMaterials', min: 1 },
-  powerOut: { kind: 'stat', key: 'powerOut', op: 'eq', value: true },
-  salvager: { kind: 'stat', key: 'salvagedWreck', op: 'gte', value: 1000 },
-  miner: { kind: 'predicate', key: 'outpostsActive', gte: 5 },
-  cycler: { kind: 'counter', key: 'launch.count', gte: 12 },
-  rustSlayer: { kind: 'stat', key: 'rustHpKilled', op: 'gte', value: 1_000_000 },
-  calculator: { kind: 'builtin', evaluator: 'calculator', params: { ratio: 0.99 } },
-  bankrupt: { kind: 'builtin', evaluator: 'bankrupt', params: { minTotal: 100_000, windowSeconds: 3600 } }
 }
 
 const cloneReward = (reward: CampaignReward): CampaignReward => ({
@@ -61,35 +46,39 @@ export const builtinQuestDef = (quest: CampaignQuest): CampaignQuestDef => {
   return def
 }
 
-const builtinAchievementDef = (definition: AchievementDef, index: number): AchievementDefV2 => ({
-  id: definition.id,
-  name: definition.name,
-  desc: definition.desc,
-  reward: cloneReward(definition.reward),
-  rule: BUILTIN_RULES[definition.id] ?? { kind: 'flag', key: `achievement.${definition.id}`, value: true },
-  enabled: true,
-  order: index + 1,
-  source: 'builtin',
-  version: 1,
-  createdAt: CREATED_AT,
-  updatedAt: CREATED_AT
-})
+const builtinAchievementDef = (definition: AchievementDef, index: number): AchievementDefV2 => {
+  const rule: AchievementRule = definition.rule ?? { kind: 'flag', key: `achievement.${definition.id}`, value: true }
+  return {
+    id: definition.id,
+    name: definition.name,
+    desc: definition.desc,
+    reward: cloneReward(definition.reward),
+    rule,
+    enabled: true,
+    order: definition.order ?? index + 1,
+    hidden: definition.hidden,
+    source: 'builtin',
+    version: 1,
+    createdAt: CREATED_AT,
+    updatedAt: CREATED_AT
+  }
+}
 
-/** 从现有 132 条任务 + 12 个成就构建内置 Catalog；每次返回新对象，不修改源常量 */
+/** 从原生 JSON 内容构建内置 Catalog；每次返回新对象，不修改源数据 */
 export const buildBuiltinCatalog = (): ProgressionCatalog => {
-  const chapters: CampaignChapterDef[] = CAMPAIGN_CHAPTERS.map((chapter, index) => ({
+  const chapters: CampaignChapterDef[] = PROGRESSION_CONTENT.chapterEntries.map(chapter => ({
     number: chapter.number,
     name: chapter.name,
-    order: index + 1,
-    enabled: true
+    order: chapter.order,
+    enabled: chapter.enabled !== false
   }))
   const quests = CAMPAIGN_QUESTS.map(builtinQuestDef).map(quest => {
     const withHash = { ...quest }
     withHash.builtinHash = questDefinitionHash(withHash)
     return withHash
   })
-  const achievements = ACHIEVEMENTS.map(builtinAchievementDef).map((achievement, index) => {
-    const next = { ...achievement, order: index + 1 }
+  const achievements = ACHIEVEMENTS.map(builtinAchievementDef).map(achievement => {
+    const next = { ...achievement }
     next.builtinHash = achievementDefinitionHash(next)
     return next
   })
@@ -97,7 +86,7 @@ export const buildBuiltinCatalog = (): ProgressionCatalog => {
     {
       schemaVersion: 1,
       version: 1,
-      rewardScale: CAMPAIGN_REWARD_SCALE,
+      rewardScale: PROGRESSION_CONTENT.rewardScale,
       chapters,
       quests,
       achievements,

@@ -1,0 +1,401 @@
+[
+  {
+    "id": "7-1",
+    "chapter": 7,
+    "order": 1,
+    "name": "固体燃料",
+    "main": {
+      "type": "produce",
+      "target": "solidFuel",
+      "amount": 2
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "heavyOil",
+        "amount": 40
+      }
+    ],
+    "reward": {
+      "unlockRecipes": [
+        "rocketFuel"
+      ]
+    }
+  },
+  {
+    "id": "7-2",
+    "chapter": 7,
+    "order": 2,
+    "name": "火箭燃料",
+    "main": {
+      "type": "produce",
+      "target": "rocketFuel",
+      "amount": 0.1
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "solidFuel",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "materials": {
+        "rocketFuel": 400
+      }
+    }
+  },
+  {
+    "id": "7-3",
+    "chapter": 7,
+    "order": 3,
+    "name": "控制单元",
+    "main": {
+      "type": "produce",
+      "target": "rocketControlUnit",
+      "amount": 0.05
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "speedModule",
+        "amount": 0.2
+      }
+    ],
+    "reward": {
+      "materials": {
+        "rocketControlUnit": 400
+      }
+    }
+  },
+  {
+    "id": "7-4",
+    "chapter": 7,
+    "order": 4,
+    "name": "火箭技术",
+    "main": {
+      "type": "research",
+      "target": "rocketTech",
+      "amount": 1
+    },
+    "sub": [],
+    "reward": {
+      "buildings": {
+        "rocketSilo": 1
+      }
+    }
+  },
+  {
+    "id": "7-5",
+    "chapter": 7,
+    "order": 5,
+    "name": "发射井",
+    "main": {
+      "type": "building",
+      "target": "rocketSilo",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "research",
+        "target": "silo",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "rocketSilo": 1
+      }
+    }
+  },
+  {
+    "id": "7-6",
+    "chapter": 7,
+    "order": 6,
+    "name": "部件 ×10",
+    "main": {
+      "type": "material",
+      "target": "rocketPart",
+      "amount": 10
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "lowDensityStructure",
+        "amount": 0.2
+      }
+    ],
+    "reward": {
+      "materials": {
+        "lowDensityStructure": 2000
+      }
+    }
+  },
+  {
+    "id": "7-7",
+    "chapter": 7,
+    "order": 7,
+    "name": "部件 ×50",
+    "main": {
+      "type": "material",
+      "target": "rocketPart",
+      "amount": 50
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "rocketControlUnit",
+        "amount": 0.05
+      }
+    ],
+    "reward": {
+      "materials": {
+        "processingUnit": 10000
+      }
+    }
+  },
+  {
+    "id": "7-8",
+    "chapter": 7,
+    "order": 8,
+    "name": "部件 ×100",
+    "main": {
+      "type": "material",
+      "target": "rocketPart",
+      "amount": 100
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "rocketFuel",
+        "amount": 0.1
+      }
+    ],
+    "reward": {
+      "materials": {
+        "steel": 20000
+      }
+    }
+  },
+  {
+    "id": "7-9",
+    "chapter": 7,
+    "order": 9,
+    "name": "载荷：数据核心",
+    "main": {
+      "type": "material",
+      "target": "processingUnit",
+      "amount": 2000
+    },
+    "sub": [],
+    "reward": {
+      "payloads": {
+        "dataCore": 1
+      }
+    }
+  },
+  {
+    "id": "7-10",
+    "chapter": 7,
+    "order": 10,
+    "name": "载荷：工业种子",
+    "main": {
+      "type": "material",
+      "target": "lowDensityStructure",
+      "amount": 300
+    },
+    "sub": [],
+    "reward": {
+      "payloads": {
+        "industrialSeed": 1
+      }
+    }
+  },
+  {
+    "id": "7-11",
+    "chapter": 7,
+    "order": 11,
+    "name": "载荷：物资舱",
+    "main": {
+      "type": "material",
+      "target": "steel",
+      "amount": 20000
+    },
+    "sub": [],
+    "reward": {
+      "payloads": {
+        "cargoPod": 1
+      }
+    }
+  },
+  {
+    "id": "7-12",
+    "chapter": 7,
+    "order": 12,
+    "name": "载荷：星图阵列",
+    "main": {
+      "type": "material",
+      "target": "solarPanel",
+      "amount": 800
+    },
+    "sub": [],
+    "reward": {
+      "payloads": {
+        "starChart": 1
+      }
+    }
+  },
+  {
+    "id": "7-13",
+    "chapter": 7,
+    "order": 13,
+    "name": "点火",
+    "main": {
+      "type": "launch",
+      "amount": 1
+    },
+    "sub": [],
+    "reward": {
+      "darkMatter": 1000
+    }
+  },
+  {
+    "id": "7-14",
+    "chapter": 7,
+    "order": 14,
+    "name": "第二次循环",
+    "main": {
+      "type": "cycle",
+      "amount": 2
+    },
+    "sub": [],
+    "reward": {
+      "materials": {
+        "cycleShard": 100
+      }
+    }
+  },
+  {
+    "id": "7-15",
+    "chapter": 7,
+    "order": 15,
+    "name": "循环者",
+    "main": {
+      "type": "cycle",
+      "amount": 3
+    },
+    "sub": [],
+    "reward": {
+      "darkMatter": 2000
+    }
+  },
+  {
+    "id": "7-16",
+    "chapter": 7,
+    "order": 16,
+    "name": "三大件齐备",
+    "main": {
+      "type": "material",
+      "target": "lowDensityStructure",
+      "amount": 1000
+    },
+    "sub": [
+      {
+        "type": "material",
+        "target": "rocketFuel",
+        "amount": 1000
+      }
+    ],
+    "reward": {
+      "materials": {
+        "processingUnit": 20000
+      }
+    }
+  },
+  {
+    "id": "7-17",
+    "chapter": 7,
+    "order": 17,
+    "name": "控制单元储备",
+    "main": {
+      "type": "material",
+      "target": "rocketControlUnit",
+      "amount": 1000
+    },
+    "sub": [
+      {
+        "type": "produce",
+        "target": "speedModule",
+        "amount": 0.5
+      }
+    ],
+    "reward": {
+      "materials": {
+        "speedModule": 2000
+      }
+    }
+  },
+  {
+    "id": "7-18",
+    "chapter": 7,
+    "order": 18,
+    "name": "发射井扩容",
+    "main": {
+      "type": "buildingLevel",
+      "target": "rocketSilo",
+      "amount": 3
+    },
+    "sub": [
+      {
+        "type": "material",
+        "target": "steel",
+        "amount": 30000
+      }
+    ],
+    "reward": {
+      "buildingLevels": {
+        "rocketSilo": 1
+      }
+    }
+  },
+  {
+    "id": "7-19",
+    "chapter": 7,
+    "order": 19,
+    "name": "星图阵列",
+    "main": {
+      "type": "launch",
+      "amount": 2
+    },
+    "sub": [],
+    "reward": {
+      "darkMatter": 600
+    }
+  },
+  {
+    "id": "7-20",
+    "chapter": 7,
+    "order": 20,
+    "name": "载荷满载",
+    "main": {
+      "type": "payload",
+      "target": "starChart",
+      "amount": 1
+    },
+    "sub": [
+      {
+        "type": "payload",
+        "target": "dataCore",
+        "amount": 1
+      },
+      {
+        "type": "payload",
+        "target": "industrialSeed",
+        "amount": 1
+      }
+    ],
+    "reward": {
+      "darkMatter": 2000
+    }
+  }
+]

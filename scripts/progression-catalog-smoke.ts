@@ -21,8 +21,13 @@ assert(store.publishedCatalog.achievements.length === builtin.achievements.lengt
 assert(store.baselineCatalog.revision === builtin.revision, '基线 revision 应可重算一致')
 assert(store.publishedCatalog.version === 1, '首次发布版本应为 1')
 
-const baselineFiles = await readdir(path.join(dataDir, 'progression', 'baseline'))
-assert(baselineFiles.length === 1, '应生成一个 baseline 文件')
+const progressionDir = path.join(dataDir, 'progression')
+const baselineFiles = await readdir(path.join(progressionDir, 'baseline')).catch(() => [] as string[])
+assert(baselineFiles.length === 0, '原生内容不应在首次启动时生成 baseline 文件')
+const bootstrapFiles = await readdir(progressionDir)
+assert(!bootstrapFiles.includes('published.json'), '首次启动不应生成 published.json')
+assert(!bootstrapFiles.includes('draft.json'), '首次启动不应生成 draft.json')
+assert(store.baselineCatalog.revision === builtin.revision, '原生基线 revision 应与内置内容一致')
 
 const draft = store.draftCatalog
 const revised: ProgressionCatalog = {
@@ -36,10 +41,12 @@ const saved = await store.saveDraft(revised, 'smoke', 'round-trip', draft.versio
 assert(saved.version === draft.version + 1, '保存草稿应递增版本')
 assert(store.draftCatalog.quests[0]!.name.endsWith('冒烟修改）'), '草稿应保留修改')
 assert(store.draftCatalog.revision === catalogRevision(store.draftCatalog), '草稿 revision 应可重算一致')
+assert((await readdir(progressionDir)).includes('draft.json'), '首次保存草稿后才应写入 draft.json')
 
 const published = await store.publish('smoke', '冒烟发布', 1)
 assert(published.version === 3, '发布版本应在草稿版本之上递增')
 assert(store.publishedCatalog.revision === store.draftCatalog.revision, '发布后草稿与发布 revision 应一致')
+assert((await readdir(progressionDir)).includes('published.json'), '首次发布后才应写入 published.json')
 const backups = await store.listBackups()
 assert(backups.some(item => item.reason === 'publish'), '发布前应生成 publish 备份')
 

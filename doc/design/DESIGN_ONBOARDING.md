@@ -15,7 +15,7 @@
 | 已有能力 | 位置 | 作用 | 与本方案的关系 |
 | --- | --- | --- | --- |
 | 弱提示 `HintToast` | `composables/useHints.ts`、`components/notifications/HintToast.vue` | 进入页面时右上角弹一张可关闭的说明卡 | 互补；引导期间需静默，结束后标记已读避免重复 |
-| 主线任务「当前目标」 | `OverviewView.vue` + `config/factory/campaign.ts` | 用 130 条任务持续告诉玩家“下一步做什么” | 承接引导结束后的行为引导，不重复造轮子 |
+| 主线任务「当前目标」 | `OverviewView.vue` + `src/content/progression/quests/*.json` | 用 132 条任务持续告诉玩家“下一步做什么” | 承接引导结束后的行为引导，不重复造轮子 |
 | `data-tutorial` 锚点 | `App.vue:34/153/234`、`FactoryPageHeader.vue:5`、`OverviewView.vue:6`、`SettingsView.vue:4` | 已为零散引导预留的 DOM 标记 | 沿用同一约定，补齐缺失锚点 |
 | 旧教程类型与文案 | `types/game.ts:658-686`、`locales/zh-CN.ts:1796+` | 上一版太空题材游戏的教程残留，当前无任何引用 | **不复用、不扩展**，避免与旧数据结构纠缠 |
 

@@ -1,18 +1,12 @@
 /**
  * 进度内容源加载器。
  *
- * 任务、章节、成就都以原生 JSON 文件存放在 `src/content/progression/`，
- * 这里只做装配与默认值归一化，不再从 TS 常量生成，也不在服务端首次启动时落盘。
+ * 任务、章节、成就都以原生 JSON 文件存放在 `src/content/progression/`。
+ * `quests/` 目录由 Vite 的 import.meta.glob 自动发现：新增/删除章节 JSON 不需要改 TS，
+ * 只要在 `chapters.json` 里登记章节元数据即可。
  */
 import manifestJson from '@/content/progression/manifest.json'
 import chaptersJson from '@/content/progression/chapters.json'
-import chapter1Json from '@/content/progression/quests/chapter-1.json'
-import chapter2Json from '@/content/progression/quests/chapter-2.json'
-import chapter3Json from '@/content/progression/quests/chapter-3.json'
-import chapter4Json from '@/content/progression/quests/chapter-4.json'
-import chapter5Json from '@/content/progression/quests/chapter-5.json'
-import chapter6Json from '@/content/progression/quests/chapter-6.json'
-import chapter7Json from '@/content/progression/quests/chapter-7.json'
 import achievementsJson from '@/content/progression/achievements.json'
 import type { AchievementDef } from '@/config/factory/achievements'
 import type { CampaignChapter, CampaignQuest } from '@/types/factory'
@@ -44,15 +38,13 @@ export interface ProgressionQuestContent extends CampaignQuest {
 const manifest = manifestJson as ProgressionContentManifest
 const chapterEntries = chaptersJson as ProgressionChapterContent[]
 
-const rawQuests: ProgressionQuestContent[] = [
-  ...(chapter1Json as ProgressionQuestContent[]),
-  ...(chapter2Json as ProgressionQuestContent[]),
-  ...(chapter3Json as ProgressionQuestContent[]),
-  ...(chapter4Json as ProgressionQuestContent[]),
-  ...(chapter5Json as ProgressionQuestContent[]),
-  ...(chapter6Json as ProgressionQuestContent[]),
-  ...(chapter7Json as ProgressionQuestContent[])
-]
+// 目录自动发现：新增 `chapter-8.json` 后无需修改本文件，重新构建即可生效。
+const questModules = import.meta.glob<ProgressionQuestContent[]>('../../content/progression/quests/*.json', {
+  eager: true,
+  import: 'default'
+})
+
+const rawQuests: ProgressionQuestContent[] = Object.values(questModules).flat()
 
 const enabledChapterNumbers = new Set(
   chapterEntries.filter(chapter => chapter.enabled !== false).map(chapter => chapter.number)

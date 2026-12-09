@@ -41,7 +41,7 @@
 | 建筑 | 23 | `src/content/packs/core/buildings.json` |
 | 科技 | 44 | `src/content/packs/core/techs.json` |
 | 配方分类 | 10 | `src/content/packs/core/categories.json` |
-| 战役任务 | 132（7 章） | `src/content/progression/quests/*.json` |
+| 战役任务 | 以 JSON 为准 | `src/content/progression/quests/*.json` |
 
 主要系统：
 

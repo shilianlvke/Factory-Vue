@@ -8,9 +8,17 @@
 | 文件 | 内容 |
 | --- | --- |
 | `manifest.json` | schemaVersion、奖励放大系数、创建/更新时间 |
-| `chapters.json` | 7 个章节的编号、名称、顺序、启用 |
-| `quests/chapter-1.json` … `chapter-7.json` | 132 条任务，按章节拆分 |
-| `achievements.json` | 12 个成就，含数据驱动规则 |
+| `chapters.json` | 章节元数据：编号、名称、顺序、启用 |
+| `quests/*.json` | 任务文件，按章节拆分；当前基线 132 条。目录自动发现，新增文件不需要改 TS |
+| `achievements.json` | 成就定义，含数据驱动规则 |
+
+## 增删改
+
+- **新增任务**：在对应 `quests/chapter-X.json` 追加，或新建 `quests/<任意名>.json`；构建时会自动发现。
+- **新增章节**：新建 `quests/chapter-8.json`，同时在 `chapters.json` 增加 `{ "number": 8, "name": "…", "order": 8 }`；不需要改 TS。
+- **删除任务/章节**：删除对应条目或文件；整章删除时同步删掉 `chapters.json` 的条目。
+- 任务里的 `chapter` 必须存在于 `chapters.json`，否则会被忽略。
+- 改完运行 `pnpm smoke:progression-content`。
 
 ## 约定
 

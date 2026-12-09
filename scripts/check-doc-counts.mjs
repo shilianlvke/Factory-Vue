@@ -1,10 +1,12 @@
 /**
  * 文档计数校验（R19 / C8）
  *
- * 从 core 内容包与原生进度内容读取真实数量，校验 README 的对外口径。
+ * 从 core 内容包读取真实数量，校验 README 的对外口径。
+ * 进度任务/成就数量由 `smoke:progression-content` 输出，不要求 README 固定数量，
+ * 这样新增/删除任务只需要改 JSON。
  * 运行：pnpm check:docs
  */
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const root = resolve(process.cwd())
@@ -15,10 +17,6 @@ const recipes = readJson('src/content/packs/core/recipes.json')
 const buildings = readJson('src/content/packs/core/buildings.json')
 const techs = readJson('src/content/packs/core/techs.json')
 const categories = readJson('src/content/packs/core/categories.json')
-const questDir = resolve(root, 'src/content/progression/quests')
-const quests = readdirSync(questDir)
-  .filter(name => name.endsWith('.json'))
-  .reduce((sum, name) => sum + readJson(`src/content/progression/quests/${name}`).length, 0)
 
 const counts = {
   items: items.length,
@@ -26,8 +24,7 @@ const counts = {
   recipes: recipes.length,
   buildings: buildings.length,
   techs: techs.length,
-  categories: categories.length,
-  quests
+  categories: categories.length
 }
 
 const readme = readFileSync(resolve(root, 'README.md'), 'utf8')
@@ -36,8 +33,7 @@ const expectations = [
   `${counts.recipes} 条配方`,
   `${counts.buildings} 座建筑`,
   `${counts.techs} 项科技`,
-  `${counts.categories} 个分类`,
-  `${counts.quests} 条战役任务`
+  `${counts.categories} 个分类`
 ]
 
 const missing = expectations.filter(text => !readme.includes(text))

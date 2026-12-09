@@ -6,7 +6,7 @@
 > 范围：战役任务、成就、排行榜（即 `ToolPanels` 的「进度」页），不含工厂仿真、科技树、波次战斗和市场规则本身
 > 方法：按当前代码走查调用链、状态字段、定义来源和后台实现，再给出可落地的分阶段方案
 
-> 基线说明：第一次核查时本地 `main` 停在 `503e1e6`，已 rebase 到 `origin/main 0c1be4a`。最新提交主要变化在后台控制台、文档目录和 UI 视觉体系；**进度系统核心文件（`account.ts`、`campaign.ts`、`achievements.ts`、`leaderboard.ts`、`protocol.ts`）未改动**。`REVIEW_ARCHITECTURE_2026-12-07.md` 与当前代码的任务口径一致：132 条战役任务（以 `pnpm check:docs` 校验为准）。
+> 基线说明：第一次核查时本地 `main` 停在 `503e1e6`，已 rebase 到 `origin/main 0c1be4a`。最新提交主要变化在后台控制台、文档目录和 UI 视觉体系；**进度系统核心文件（`account.ts`、`campaign.ts`、`achievements.ts`、`leaderboard.ts`、`protocol.ts`）未改动**。`REVIEW_ARCHITECTURE_2026-12-07.md` 与当前代码的任务口径一致：132 条战役任务（由 `pnpm smoke:progression-content` 输出）。
 
 > 2026-12-09 更新：内置 132 条任务、12 个成就、7 个章节已迁到 `src/content/progression/` 原生 JSON；
 > `src/config/factory/campaign.ts` / `achievements.ts` 只保留兼容导出。服务端直接以这些文件作为基线，
@@ -1195,7 +1195,7 @@ Phase 4 拆成 4A–4D，四个 PR 可独立合并；不要一个 PR 同时做�
 - [x] `pnpm test:factory` 通过（含 `smoke:factory-campaign`、`smoke:factory-achievements`、`smoke:factory-cycle`、`smoke:factory-progression`）。
 - [x] `pnpm smoke:admin-console` 通过；`smoke:progression-admin` 与 `smoke:admin-console` 已进入 `test:factory` 发布门禁。
 - [x] `scripts/progression-catalog-smoke.ts` 通过：内置 Catalog JSON round-trip revision 不变、奖励不二次放大；首次启动不生成 baseline/published/draft；损坏 published 回退最近备份；连续 70 次发布后只保留 60 条备份。
-- [x] `pnpm check:docs` 通过，任务计数仍为 132（后台新增不计入内置 README 口径）。
+- [x] `pnpm check:docs` 通过（核心内容计数）；任务/成就数量由 `smoke:progression-content` 输出，不再要求 README 固定 132。
 - [x] `scripts/progression-boundary-smoke.ts` 通过：`logic/progression/rules` 只依赖相对契约；`core/protocol.ts` 不 import 排行榜实现；`server/progression` 不 import 客户端 store。
 - [x] `scripts/progression-admin-smoke.ts` 通过：鉴权/CSRF/校验/任务 CRUD/成就 CRUD/退役/恢复/purge/发布/回滚/备份恢复/基线恢复/审计/排行榜分页与 CSV。
 - [ ] 同一存档、同一机器，`bench:capacity` 的 tick 时间相对 Phase 0 基线不超过 +5%。**（未执行：本轮未保留 Phase 0 基准机数据）**

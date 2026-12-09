@@ -454,12 +454,12 @@ export const useFactoryStore = defineStore('factory', {
       return dispatchCommand({ type: 'factory.outpost.buildMine', id, levels }).ok
     },
 
-    buildOutpostWarehouse(id: string) {
-      return dispatchCommand({ type: 'factory.outpost.buildWarehouse', id }).ok
+    buildOutpostWarehouse(id: string, levels = 1) {
+      return dispatchCommand({ type: 'factory.outpost.buildWarehouse', id, levels }).ok
     },
 
-    buildOutpostSolar(id: string) {
-      return dispatchCommand({ type: 'factory.outpost.buildSolar', id }).ok
+    buildOutpostSolar(id: string, levels = 1) {
+      return dispatchCommand({ type: 'factory.outpost.buildSolar', id, levels }).ok
     },
 
     deleteOutpost(id: string) {

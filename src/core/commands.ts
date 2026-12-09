@@ -134,8 +134,8 @@ export type GameCommand =
   | { type: 'factory.ship.dismantle'; name: string; count?: number }
   | { type: 'factory.outpost.colonize'; name: string; ore: MaterialId }
   | { type: 'factory.outpost.buildMine'; id: string; levels?: number }
-  | { type: 'factory.outpost.buildWarehouse'; id: string }
-  | { type: 'factory.outpost.buildSolar'; id: string }
+  | { type: 'factory.outpost.buildWarehouse'; id: string; levels?: number }
+  | { type: 'factory.outpost.buildSolar'; id: string; levels?: number }
   | { type: 'factory.outpost.delete'; id: string }
   | { type: 'factory.outpost.assignCargo'; id: string; cargo: number }
   | { type: 'factory.wave.start'; wave: number; overload?: boolean }
@@ -764,12 +764,12 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
         : fail('errors.requirementsNotMet')
     }
     case 'factory.outpost.buildWarehouse': {
-      return factoryActions.buildOutpostWarehouseAccount(player.factory, command.id)
+      return factoryActions.buildOutpostWarehouseAccount(player.factory, command.id, command.levels ?? 1)
         ? succeed()
         : fail('errors.requirementsNotMet')
     }
     case 'factory.outpost.buildSolar': {
-      return factoryActions.buildOutpostSolarAccount(player.factory, command.id)
+      return factoryActions.buildOutpostSolarAccount(player.factory, command.id, command.levels ?? 1)
         ? succeed()
         : fail('errors.requirementsNotMet')
     }

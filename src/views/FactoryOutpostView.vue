@@ -62,10 +62,19 @@
           <Progress :model-value="reservePercent(op)" class="mt-1 h-1.5" />
         </CardHeader>
         <CardContent class="space-y-3">
-          <div class="grid grid-cols-3 gap-1.5 text-center text-3xs">
-            <div class="rounded-md border bg-muted/20 p-1.5"><div class="text-muted-foreground">产出</div><div class="font-semibold tabular-nums">{{ outpostYieldRate(op).toFixed(1) }}/s</div></div>
-            <div class="rounded-md border bg-muted/20 p-1.5"><div class="text-muted-foreground">待运</div><div class="font-semibold tabular-nums">{{ formatNumber(op.stock) }}</div></div>
-            <div class="rounded-md border bg-muted/20 p-1.5"><div class="text-muted-foreground">运回</div><div class="font-semibold tabular-nums">{{ (transportRatePerMinute(op) / 60).toFixed(1) }}/s</div></div>
+          <div class="grid grid-cols-3 gap-1.5 text-center text-2xs">
+            <div class="rounded-md border bg-muted/20 p-1.5"><div class="text-muted-foreground">开采上限</div><div class="font-semibold tabular-nums">{{ formatNumber(outpostYieldRate(op) * 3600) }}/h</div></div>
+            <div class="rounded-md border bg-muted/20 p-1.5"><div class="text-muted-foreground">运输上限</div><div class="font-semibold tabular-nums">{{ formatNumber(outpostLoadCapacity(op) * 3600 / tripSeconds(op)) }}/h</div></div>
+            <div class="rounded-md border bg-muted/20 p-1.5" title="按游戏时间统计最近一小时的实际入库量"><div class="text-muted-foreground">近一小时入库</div><div class="font-semibold tabular-nums">{{ formatNumber(outpostDeliveredLastHour(op, store.lastTickAt)) }}</div></div>
+          </div>
+
+          <div class="space-y-1 text-2xs">
+            <div class="flex flex-wrap items-center justify-between gap-x-2 text-muted-foreground">
+              <span>前哨待运 {{ formatNumber(op.stock) }} / {{ formatNumber(outpostStockCap(op)) }}</span>
+              <span v-if="outpostYieldRate(op) > 0 && op.reserve > 0">按当前速度约 {{ formatDuration(op.reserve / outpostYieldRate(op)) }}</span>
+            </div>
+            <p :class="op.shipment?.remainingSeconds === 0 || isWaitingForCargo(op) ? 'text-[var(--warn)]' : 'text-muted-foreground'">{{ shipmentStatus(op) }}</p>
+            <p v-if="outpostBottlenecks(op)" class="text-[var(--warn)]">{{ outpostBottlenecks(op) }}</p>
           </div>
 
           <div class="rounded-md border p-2">
@@ -76,40 +85,38 @@
               </span>
             </div>
             <Progress :model-value="outpostPowerRatio(op) * 100" class="h-1.5" />
-            <div class="mt-1 text-3xs text-muted-foreground">矿井 {{ op.mineSlots }} 槽 · 仓库 Lv{{ op.warehouseLevel }} · 太阳能 Lv{{ op.solarLevel }}</div>
+            <div class="mt-1 text-3xs text-muted-foreground">{{ isOilOutpost(op.ore) ? '油井' : '矿井' }} {{ op.mineSlots }} 槽 · {{ isOilOutpost(op.ore) ? '储罐' : '仓库' }} Lv{{ op.warehouseLevel }} · 太阳能 Lv{{ op.solarLevel }}</div>
           </div>
 
           <div class="space-y-1.5">
-            <div class="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5">
-              <div class="min-w-0"><div class="text-2xs font-medium">矿井 +1</div><div class="text-3xs text-muted-foreground">增加 1 个采矿槽 · 需要 100kW</div></div>
-              <div class="flex shrink-0 items-center gap-1.5">
-                <MaterialToken id="ironPlate" :amount="20" size="xs" /><MaterialToken id="stone" :amount="10" size="xs" />
-                <Button size="sm" class="h-7 px-2 text-3xs" :disabled="!canAfford({ ironPlate: 20, stone: 10 })" @click="upgradeMine(op)">升级</Button>
+            <div v-for="(upgrade, key) in OUTPOST_UPGRADES" :key="key" class="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5">
+              <div class="min-w-0">
+                <div class="text-2xs font-medium">{{ upgradeLabel(op, key) }} Lv{{ op[key] }}</div>
+                <div class="text-3xs text-muted-foreground">{{ upgradeEffect(key) }}</div>
               </div>
-            </div>
-            <div class="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5">
-              <div class="min-w-0"><div class="text-2xs font-medium">仓库 +1</div><div class="text-3xs text-muted-foreground">容量 +5,000 · 当前 {{ formatNumber(outpostStockCap(op)) }}</div></div>
               <div class="flex shrink-0 items-center gap-1.5">
-                <MaterialToken id="ironPlate" :amount="50" size="xs" /><MaterialToken id="stoneBrick" :amount="20" size="xs" />
-                <Button size="sm" class="h-7 px-2 text-3xs" :disabled="!canAfford({ ironPlate: 50, stoneBrick: 20 })" @click="upgradeWarehouse(op)">升级</Button>
-              </div>
-            </div>
-            <div class="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5">
-              <div class="min-w-0"><div class="text-2xs font-medium">太阳能 +1</div><div class="text-3xs text-muted-foreground">前哨供电 +200kW</div></div>
-              <div class="flex shrink-0 items-center gap-1.5">
-                <MaterialToken id="solarPanel" :amount="10" size="xs" />
-                <Button size="sm" class="h-7 px-2 text-3xs" :disabled="!canAfford({ solarPanel: 10 })" @click="upgradeSolar(op)">升级</Button>
+                <MaterialToken v-for="part in materialCosts(upgrade.cost)" :key="part.id" :id="part.id" :amount="part.amount" size="xs" />
+                <Button size="sm" class="h-7 px-2 text-3xs" @click="openQuantity({ kind: 'upgrade', op, upgrade: key })">升级</Button>
               </div>
             </div>
           </div>
 
           <div class="rounded-md border p-2">
-            <div class="mb-1 flex items-center justify-between text-3xs"><span class="font-medium">运输运力分配</span><span class="text-muted-foreground">可用 {{ formatNumber(availableCargo(op)) }}</span></div>
+            <div class="mb-1 flex items-center justify-between text-3xs">
+              <label :for="`outpost-cargo-${op.id}`" class="font-medium">计划分配运力</label>
+              <span class="text-muted-foreground">最多可分配 {{ formatNumber(plannedCargoLimit(op)) }}</span>
+            </div>
             <div class="flex items-center gap-1.5">
-              <Input :model-value="String(op.cargo)" type="number" min="0" :max="availableCargo(op) + op.cargo" class="h-8 text-xs" @change="onCargoInput(op.id, $event)" />
+              <Input :id="`outpost-cargo-${op.id}`" :model-value="String(op.cargo)" type="number" min="0" :max="plannedCargoLimit(op)" class="h-8 text-xs" @change="onCargoInput(op.id, $event)" />
               <Button variant="outline" size="sm" class="h-8 shrink-0 text-3xs" @click="maxCargo(op)">最大</Button>
             </div>
-            <div class="mt-1 text-3xs text-muted-foreground">单程 {{ formatNumber(op.distance) }} · 运回 {{ transportRatePerMinute(op).toFixed(1) }}/分</div>
+            <div class="mt-1 flex flex-wrap gap-x-3 text-3xs text-muted-foreground">
+              <span>舰队在途占用 {{ formatNumber(reservedCargo) }} / {{ formatNumber(totalCargo) }}</span>
+              <span v-if="op.shipment">本趟占用 {{ formatNumber(op.shipment.capacity) }}</span>
+              <span v-else>当前可发运 {{ formatNumber(departureCapacity(op)) }}</span>
+            </div>
+            <p v-if="op.shipment" class="mt-1 text-3xs text-muted-foreground">调整计划只影响下一趟，本趟卸完才释放运力。</p>
+            <div class="mt-1 text-3xs text-muted-foreground">单程 {{ formatNumber(op.distance) }} · 往返 {{ formatDuration(tripSeconds(op)) }}<span v-if="transportMultiplier > 1"> · 航速 ×{{ transportMultiplier }}</span></div>
           </div>
         </CardContent>
       </Card>
@@ -181,25 +188,49 @@
               </Button>
             </div>
           </div>
-          <Button
-            size="sm"
-            variant="outline"
-            class="h-7 w-full text-3xs text-destructive hover:text-destructive"
-            :disabled="shipCount(ship.name) < 1"
-            @click="onDismantleShip(ship.name)"
-          >
-            拆除 1 艘 · 返还 50% 组件
-          </Button>
+          <div class="grid grid-cols-2 gap-1">
+            <Button size="sm" variant="outline" @click="openQuantity({ kind: 'build', name: ship.name })">自定义建造</Button>
+            <Button size="sm" variant="outline" class="text-destructive" :disabled="shipCount(ship.name) < 1" @click="openQuantity({ kind: 'dismantle', name: ship.name })">拆除舰船</Button>
+          </div>
         </CardContent>
       </Card>
     </div>
+
+    <AlertDialog :open="Boolean(quantityAction)" @update:open="open => { if (!open) quantityAction = null }">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{{ quantityTitle }}</AlertDialogTitle>
+          <AlertDialogDescription>本次最多 {{ quantityMaximum.toLocaleString() }}{{ quantityAction?.kind === 'upgrade' ? ' 级' : ' 艘' }}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <form class="space-y-3" @submit.prevent="confirmQuantity">
+          <div class="flex gap-2">
+            <Input v-model="quantityInput" type="number" min="1" step="1" aria-label="数量" class="h-8" />
+            <Button type="button" variant="outline" :disabled="quantityMaximum < 1" @click="quantityInput = String(quantityMaximum)">最大</Button>
+          </div>
+          <div v-if="quantityParts.length" class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-muted-foreground">{{ quantityAction?.kind === 'dismantle' ? '预计返还' : '总消耗' }}</span>
+            <MaterialToken v-for="part in quantityParts" :key="part.id" :id="part.id" :amount="part.amount" size="xs" />
+          </div>
+          <p v-if="quantityAction?.kind === 'upgrade'" class="text-xs text-muted-foreground">{{ quantityUpgradePreview }}</p>
+          <p v-if="quantityAction?.kind === 'dismantle' && quantityCargoLoss > 0" class="text-xs text-muted-foreground">
+            总货舱减少 {{ formatNumber(quantityCargoLoss) }}
+            <span v-if="affectedRoutes.length" class="text-[var(--warn)]"> · 运力将下调：{{ affectedRoutes.join('、') }}</span>
+          </p>
+          <p v-if="quantityWarning" class="text-xs text-[var(--warn)]">{{ quantityWarning }}</p>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <Button type="submit" :variant="quantityAction?.kind === 'dismantle' ? 'destructive' : 'default'" :disabled="!canConfirmQuantity">确认</Button>
+          </AlertDialogFooter>
+        </form>
+      </AlertDialogContent>
+    </AlertDialog>
 
     <AlertDialog :open="Boolean(deleteTarget)" @update:open="(open: boolean) => { if (!open) deleteTarget = null }">
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>拆除前哨</AlertDialogTitle>
           <AlertDialogDescription>
-            确定拆除「{{ deleteTarget?.name }}」吗？矿井、仓库和太阳能的已投入建材返还 50%，前哨名额与运力分配会立即释放。
+            确定拆除「{{ deleteTarget?.name }}」吗？矿井、仓库和太阳能的已投入建材返还 50%，前哨名额与运力分配会立即释放，待运库存和船上货物会丢失。
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -226,19 +257,83 @@
   import MaterialToken from '@/components/factory/MaterialToken.vue'
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
+  import { useNetStore } from '@/stores/netStore'
   import { MATERIALS } from '@/config/legacyGameConfig'
   import { MAX_OUTPOSTS, SHIP_COSTS, SOLAR_SATELLITE_MAX_COUNT, type ShipCostDef } from '@/config/legacyGameConfig'
   import { SHIP_NAMES, shipMeta, type ShipRole } from '@/config/legacyGameConfig'
-  import { OUTPOST_ORES, outpostPower, outpostPowerDemand, outpostPowerRatio, outpostStockCap, outpostYieldRate, transportRatePerMinute, type Outpost } from '@/logic/factory/outposts'
+  import { OUTPOST_ORES, OUTPOST_UPGRADES, isOilOutpost, outpostDeliveredLastHour, outpostLoadCapacity, outpostPower, outpostPowerDemand, outpostPowerRatio, outpostStockCap, outpostTransportMultiplier, outpostTripSeconds, outpostYieldRate, type Outpost, type OutpostUpgrade } from '@/logic/factory/outposts'
   import { darkMatterRatePerHour, fleetCombatPower, solarSatelliteMultiplier, solarSatellitePower, spyScanCooldownMultiplier } from '@/logic/factory/ships'
   import type { MaterialId } from '@/types/factory'
 
   const props = defineProps<{ embedded?: boolean }>()
   const store = useFactoryStore()
+  const net = useNetStore()
   const newName = ref('前哨')
   const newOre = ref<MaterialId>(OUTPOST_ORES[0]!)
   const shipFilter = ref<'all' | ShipRole>('all')
   const deleteTarget = ref<Outpost | null>(null)
+  const transportMultiplier = computed(() => outpostTransportMultiplier(store.factory.techs))
+  type QuantityAction = { kind: 'build' | 'dismantle'; name: string } | { kind: 'upgrade'; op: Outpost; upgrade: OutpostUpgrade }
+  const quantityAction = ref<QuantityAction | null>(null)
+  const quantityInput = ref('1')
+  const quantity = computed(() => Number(quantityInput.value))
+
+  const quantityTitle = computed(() => {
+    const action = quantityAction.value
+    if (!action) return ''
+    if (action.kind === 'upgrade') return `升级${upgradeLabel(action.op, action.upgrade)}`
+    return `${action.kind === 'build' ? '建造' : '拆除'}${action.name}`
+  })
+
+  const quantityMaximum = computed(() => {
+    const action = quantityAction.value
+    if (!action) return 0
+    if (action.kind === 'upgrade') return affordableCount(materialCosts(OUTPOST_UPGRADES[action.upgrade].cost))
+    const def = SHIP_COSTS[action.name]!
+    const owned = shipCount(action.name)
+    if (action.kind === 'build') {
+      const limit = action.name === '太阳能卫星' ? SOLAR_SATELLITE_MAX_COUNT - owned : Number.MAX_SAFE_INTEGER
+      return Math.max(0, Math.min(limit, affordableCount(shipCosts(def))))
+    }
+    return def.cargo > 0 ? Math.min(owned, Math.floor(freeCargo.value / def.cargo)) : owned
+  })
+  const isValidQuantity = computed(() => Number.isSafeInteger(quantity.value) && quantity.value > 0)
+  const canConfirmQuantity = computed(() => isValidQuantity.value && quantity.value <= quantityMaximum.value)
+  const quantityParts = computed(() => {
+    const action = quantityAction.value
+    if (!action || !isValidQuantity.value) return []
+    const parts = action.kind === 'upgrade' ? materialCosts(OUTPOST_UPGRADES[action.upgrade].cost) : shipCosts(SHIP_COSTS[action.name]!)
+    const factor = action.kind === 'dismantle' ? 0.5 : 1
+    return parts.map(part => ({ id: part.id, amount: Math.floor(part.amount * quantity.value * factor) })).filter(part => part.amount > 0)
+  })
+  const quantityCargoLoss = computed(() => {
+    const action = quantityAction.value
+    return action?.kind === 'dismantle' && isValidQuantity.value ? (SHIP_COSTS[action.name]?.cargo ?? 0) * quantity.value : 0
+  })
+  const affectedRoutes = computed(() => {
+    if (!quantityCargoLoss.value) return []
+    let remaining = Math.max(0, totalCargo.value - quantityCargoLoss.value)
+    return store.outposts.filter(op => {
+      const kept = Math.min(remaining, op.cargo)
+      remaining -= kept
+      return kept < op.cargo
+    }).map(op => op.name)
+  })
+  const quantityWarning = computed(() => {
+    const action = quantityAction.value
+    if (canConfirmQuantity.value || !action) return ''
+    if (!isValidQuantity.value) return '请输入大于 0 的整数'
+    if (action.kind === 'dismantle') return quantity.value > shipCount(action.name) ? '超过现有舰船数量' : '在途或待卸航线占用了货舱，请等货卸完'
+    if (action.kind === 'build' && exceedsShipLimit(action.name, quantity.value)) return `太阳能卫星最多 ${SOLAR_SATELLITE_MAX_COUNT} 颗`
+    return '材料不足'
+  })
+  const quantityUpgradePreview = computed(() => {
+    const action = quantityAction.value
+    if (action?.kind !== 'upgrade' || !isValidQuantity.value) return ''
+    const upgraded = { ...action.op, [action.upgrade]: action.op[action.upgrade] + quantity.value }
+    return `升级后 · 需求 ${formatPower(outpostPowerDemand(upgraded))} · 供给 ${formatPower(outpostPower(upgraded))} · 仓容 ${formatNumber(outpostStockCap(upgraded))}`
+  })
+
 
   const shipFilters: { id: 'all' | ShipRole; label: string; icon: Component }[] = [
     { id: 'all', label: '全部', icon: Route },
@@ -250,6 +345,8 @@
   ]
 
   const totalCargo = computed(() => store.totalCargo())
+  const reservedCargo = computed(() => store.outposts.reduce((sum, op) => sum + (op.shipment?.capacity ?? 0), 0))
+  const freeCargo = computed(() => Math.max(0, totalCargo.value - reservedCargo.value))
   const colonyShips = computed(() => store.ships['殖民船'] ?? 0)
   const canColonize = computed(() => colonyShips.value > 0 && store.outposts.length < MAX_OUTPOSTS)
   const solarPower = computed(() => solarSatellitePower(store.ships))
@@ -291,20 +388,102 @@
 
   function formatPower(kw: number): string { return kw >= 1000 ? `${(kw / 1000).toFixed(1)}MW` : `${Math.round(kw)}kW` }
 
+  function formatDuration(seconds: number): string {
+    const minutes = Math.ceil(seconds / 60)
+    if (minutes < 60) return `${minutes} 分钟`
+    const hours = Math.floor(minutes / 60)
+    return minutes % 60 ? `${hours} 小时 ${minutes % 60} 分钟` : `${hours} 小时`
+  }
+
+  function shipmentStatus(op: Outpost): string {
+    const shipment = op.shipment
+    if (!shipment) {
+      if (op.cargo <= 0) return '未分配运力'
+      if (isWaitingForCargo(op)) return '等待运力 · 其他航线仍在运输或卸货'
+      return '等待装货'
+    }
+    const cargo = formatNumber(shipment.cargo)
+    if (shipment.remainingSeconds <= 0) return `等待卸货 · 基地仓容不足，船上还有 ${cargo}`
+    return `运输中 · 船上 ${cargo} · 约 ${formatDuration(shipment.remainingSeconds)}后到站`
+  }
+
+  function outpostBottlenecks(op: Outpost): string {
+    const reasons: string[] = []
+    if (op.reserve <= 0) reasons.push(isOilOutpost(op.ore) ? '油田枯竭' : '矿脉枯竭')
+    else if (op.mineSlots === 0) reasons.push(isOilOutpost(op.ore) ? '还没有油井' : '还没有矿井')
+    else if (outpostPowerRatio(op) < 1) reasons.push('供电不足')
+    if (op.stock >= outpostStockCap(op)) reasons.push(isOilOutpost(op.ore) ? '前哨储罐已满' : '前哨仓库已满')
+    if (op.cargo > outpostStockCap(op)) reasons.push('仓容不足以装满已分配货舱')
+    if (op.cargo > 0 && outpostYieldRate(op) > outpostLoadCapacity(op) / tripSeconds(op)) reasons.push('运输慢于开采')
+    return reasons.join(' · ')
+  }
+
   function reservePercent(op: Outpost): number { return op.reserveMax > 0 ? Math.max(0, Math.min(100, (op.reserve / op.reserveMax) * 100)) : 0 }
 
-  function availableCargo(op: Outpost): number {
+  function plannedCargoLimit(op: Outpost): number {
     const used = store.outposts.filter(o => o.id !== op.id).reduce((sum, o) => sum + o.cargo, 0)
     return Math.max(0, totalCargo.value - used)
   }
 
-  function canAfford(cost: Partial<Record<MaterialId, number>>): boolean {
-    return Object.entries(cost).every(([id, amount]) => (store.factory.stock[id as MaterialId] ?? 0) >= (amount as number))
+  function departureCapacity(op: Outpost): number {
+    return Math.min(outpostLoadCapacity(op), freeCargo.value)
   }
 
-  function upgradeMine(op: Outpost): void { if (store.buildOutpostMine(op.id)) toast.success(`${op.name}：矿井 +1`); else toast.error('铁板或石头不足') }
-  function upgradeWarehouse(op: Outpost): void { if (store.buildOutpostWarehouse(op.id)) toast.success(`${op.name}：仓库 +1`); else toast.error('铁板或石砖不足') }
-  function upgradeSolar(op: Outpost): void { if (store.buildOutpostSolar(op.id)) toast.success(`${op.name}：太阳能 +1`); else toast.error('太阳能板不足') }
+  function isWaitingForCargo(op: Outpost): boolean {
+    return !op.shipment && op.cargo > 0 && freeCargo.value === 0
+  }
+
+  function tripSeconds(op: Outpost): number {
+    return outpostTripSeconds(op, transportMultiplier.value)
+  }
+
+  function upgradeLabel(op: Outpost, upgrade: OutpostUpgrade): string {
+    if (isOilOutpost(op.ore) && upgrade === 'mineSlots') return '油井'
+    if (isOilOutpost(op.ore) && upgrade === 'warehouseLevel') return '储罐'
+    return OUTPOST_UPGRADES[upgrade].label
+  }
+
+  function upgradeEffect(upgrade: OutpostUpgrade): string {
+    if (upgrade === 'mineSlots') return '每级增加 1 个开采槽 · 需要 100 kW'
+    if (upgrade === 'warehouseLevel') return '每级增加 20,000 容量'
+    return '每级增加 200 kW 供电'
+  }
+
+  function materialCosts(cost: Partial<Record<MaterialId, number>>): { id: MaterialId; amount: number }[] {
+    return (Object.entries(cost) as [MaterialId, number][]).map(([id, amount]) => ({ id, amount }))
+  }
+
+  function affordableCount(parts: { id: MaterialId; amount: number }[]): number {
+    return parts.reduce((max, part) => Math.min(max, Math.floor((store.factory.stock[part.id] ?? 0) / part.amount)), Number.MAX_SAFE_INTEGER)
+  }
+
+  function openQuantity(action: QuantityAction): void {
+    quantityAction.value = action
+    quantityInput.value = '1'
+  }
+
+  function confirmQuantity(): void {
+    const action = quantityAction.value
+    if (!action || !canConfirmQuantity.value) return
+    const count = quantity.value
+    let accepted: boolean
+    if (action.kind === 'upgrade') {
+      const upgrade = {
+        mineSlots: store.buildOutpostMine,
+        warehouseLevel: store.buildOutpostWarehouse,
+        solarLevel: store.buildOutpostSolar
+      }[action.upgrade]
+      accepted = upgrade(action.op.id, count)
+    } else {
+      accepted = action.kind === 'build' ? store.buildShip(action.name, count) : store.dismantleShip(action.name, count)
+    }
+    if (!accepted) {
+      toast.error('操作未完成，请检查当前库存和航线状态')
+      return
+    }
+    toast.success(net.isOnline ? '操作已提交' : `${quantityTitle.value} ×${count} 完成`)
+    quantityAction.value = null
+  }
 
   function deleteOutpost(): void {
     if (!deleteTarget.value) return
@@ -318,7 +497,7 @@
     store.assignCargo(id, Number((event.target as HTMLInputElement).value) || 0)
   }
 
-  function maxCargo(op: Outpost): void { store.assignCargo(op.id, availableCargo(op)) }
+  function maxCargo(op: Outpost): void { store.assignCargo(op.id, plannedCargoLimit(op)) }
 
   function onColonize(): void {
     const name = newName.value.trim() || '前哨'
@@ -360,9 +539,4 @@
     else toast.error('舰船组件不足')
   }
 
-  function onDismantleShip(name: string): void {
-    if (store.dismantleShip(name, 1)) toast.success(`已拆除：${name}，返还 50% 组件`)
-    else toast.error('没有可拆除的舰船')
-  }
 </script>
-

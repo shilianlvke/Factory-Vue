@@ -50,7 +50,7 @@ import {
   RECIPE_MAP,
   SOLAR_SATELLITE_MAX_COUNT
 } from '@/config/legacyGameConfig'
-import { createOutpost, MAX_OUTPOSTS } from './outposts'
+import { createOutpost, MAX_OUTPOSTS, OUTPOST_ORES, OUTPOST_UPGRADES, type OutpostUpgrade } from './outposts'
 import {
   cancelAllOrders as cancelAllMarketOrders,
   cancelOrder as cancelMarketOrder,
@@ -107,8 +107,8 @@ export const buildShipAccount = (account: FactoryAccount, name: string): boolean
 /** 批量建造舰船：一次性校验并扣除全部组件 */
 export const buildShipBatchAccount = (account: FactoryAccount, name: string, count = 1): boolean => {
   const def = SHIP_COSTS[name]
-  const amount = Math.floor(count)
-  if (!def || amount < 1) return false
+  const amount = count
+  if (!def || !Number.isSafeInteger(amount) || amount < 1) return false
   if (name === '太阳能卫星' && (account.ships[name] ?? 0) + amount > SOLAR_SATELLITE_MAX_COUNT) return false
   const parts: Partial<Record<MaterialId, number>> = {
     hullFrame: def.hull * amount,
@@ -131,10 +131,13 @@ export const dismantleShipAccount = (account: FactoryAccount, name: string, coun
   const def = SHIP_COSTS[name]
   if (!def) return false
   const have = account.ships[name] ?? 0
-  const amount = Math.min(Math.floor(count), have)
-  if (amount < 1) return false
+  const amount = count
+  if (!Number.isSafeInteger(amount) || amount < 1 || amount > have) return false
+  const reservedCargo = account.outposts.reduce((sum, op) => sum + (op.shipment?.capacity ?? 0), 0)
+  if (def.cargo > 0 && shipCargoCapacity(account.ships) - def.cargo * amount < reservedCargo) return false
   account.ships[name] = have - amount
   if (account.ships[name] <= 0) delete account.ships[name]
+  if (def.cargo > 0) clampOutpostCargo(account)
   const cap = storageCap(account.factory)
   const refund: Partial<Record<MaterialId, number>> = {
     hullFrame: Math.floor(def.hull * amount * 0.5),
@@ -151,7 +154,7 @@ export const dismantleShipAccount = (account: FactoryAccount, name: string, coun
 }
 
 export const colonizeAccount = (account: FactoryAccount, name: string, ore: MaterialId): boolean => {
-  if (account.outposts.length >= MAX_OUTPOSTS) return false
+  if (!OUTPOST_ORES.includes(ore) || account.outposts.length >= MAX_OUTPOSTS) return false
   if ((account.ships['殖民船'] ?? 0) < 1) return false
   account.ships['殖民船'] = (account.ships['殖民船'] ?? 0) - 1
   account.outposts.push(createOutpost(name, ore, account.preset))
@@ -168,42 +171,26 @@ const clampOutpostCargo = (account: FactoryAccount): void => {
   }
 }
 
-export const buildOutpostMineAccount = (account: FactoryAccount, id: string, levels = 1): boolean => {
-  const op = account.outposts.find(o => o.id === id)
-  if (!op) return false
-  const cost = { ironPlate: 20 * levels, stone: 10 * levels }
-  for (const [k, v] of Object.entries(cost)) {
-    if ((account.factory.stock[k as MaterialId] ?? 0) < (v as number)) return false
+function upgradeOutpost(account: FactoryAccount, id: string, upgrade: OutpostUpgrade, levels: number): boolean {
+  const op = account.outposts.find(outpost => outpost.id === id)
+  if (!op || !Number.isSafeInteger(levels) || levels < 1 || !Number.isSafeInteger(op[upgrade] + levels)) return false
+  const costs = Object.entries(OUTPOST_UPGRADES[upgrade].cost) as [MaterialId, number][]
+  if (!costs.every(([material, count]) => (account.factory.stock[material] ?? 0) >= count * levels)) return false
+  for (const [material, count] of costs) {
+    account.factory.stock[material] = (account.factory.stock[material] ?? 0) - count * levels
   }
-  for (const [k, v] of Object.entries(cost)) {
-    account.factory.stock[k as MaterialId] = (account.factory.stock[k as MaterialId] ?? 0) - (v as number)
-  }
-  op.mineSlots += levels
+  op[upgrade] += levels
   return true
 }
 
-export const buildOutpostWarehouseAccount = (account: FactoryAccount, id: string): boolean => {
-  const op = account.outposts.find(o => o.id === id)
-  if (!op) return false
-  const cost = { ironPlate: 50, stoneBrick: 20 }
-  for (const [k, v] of Object.entries(cost)) {
-    if ((account.factory.stock[k as MaterialId] ?? 0) < (v as number)) return false
-  }
-  for (const [k, v] of Object.entries(cost)) {
-    account.factory.stock[k as MaterialId] = (account.factory.stock[k as MaterialId] ?? 0) - (v as number)
-  }
-  op.warehouseLevel += 1
-  return true
-}
+export const buildOutpostMineAccount = (account: FactoryAccount, id: string, levels = 1): boolean =>
+  upgradeOutpost(account, id, 'mineSlots', levels)
 
-export const buildOutpostSolarAccount = (account: FactoryAccount, id: string): boolean => {
-  const op = account.outposts.find(o => o.id === id)
-  if (!op) return false
-  if ((account.factory.stock.solarPanel ?? 0) < 10) return false
-  account.factory.stock.solarPanel = (account.factory.stock.solarPanel ?? 0) - 10
-  op.solarLevel += 1
-  return true
-}
+export const buildOutpostWarehouseAccount = (account: FactoryAccount, id: string, levels = 1): boolean =>
+  upgradeOutpost(account, id, 'warehouseLevel', levels)
+
+export const buildOutpostSolarAccount = (account: FactoryAccount, id: string, levels = 1): boolean =>
+  upgradeOutpost(account, id, 'solarLevel', levels)
 
 /** 前哨建造投入的 50% 返还 */
 export const outpostRefund = (op: {

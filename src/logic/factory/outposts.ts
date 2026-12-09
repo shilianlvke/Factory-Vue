@@ -1,4 +1,4 @@
-﻿import type { MaterialId } from '@/types/factory'
+﻿import type { MaterialId, TechId } from '@/types/factory'
 import { MINEABLE } from '@/config/legacyGameConfig'
 import { MAX_OUTPOSTS, MINE_YIELD_PER_SLOT, ORE_PRESETS, TRANSPORT_SPEED } from '@/config/legacyGameConfig'
 import type { OrePresetKey } from './waves'
@@ -19,10 +19,12 @@ export interface Outpost {
   cargo: number
   /** 航程距离 */
   distance: number
+  shipment?: { cargo: number; capacity: number; remainingSeconds: number }
+  deliveries?: { minute: number; amount: number }[]
 }
 
 export function createOutpost(name: string, ore: MaterialId, preset: OrePresetKey, distance = 20000): Outpost {
-  const reserveMax = Math.round(ORE_PRESETS[preset].outpostReserve)
+  const reserveMax = Math.round(ORE_PRESETS[preset].outpostReserve * (isOilOutpost(ore) ? 0.5 : 1))
   return {
     id: `op${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`,
     name,
@@ -36,6 +38,18 @@ export function createOutpost(name: string, ore: MaterialId, preset: OrePresetKe
     cargo: 0,
     distance
   }
+}
+
+export const OUTPOST_UPGRADES = {
+  mineSlots: { label: '矿井', cost: { ironPlate: 20, stone: 10 } },
+  warehouseLevel: { label: '仓库', cost: { ironPlate: 50, stoneBrick: 20 } },
+  solarLevel: { label: '太阳能', cost: { solarPanel: 10 } }
+} as const
+
+export type OutpostUpgrade = keyof typeof OUTPOST_UPGRADES
+
+export function isOilOutpost(ore: MaterialId): boolean {
+  return ore === 'crudeOil'
 }
 
 export const OUTPOST_BASE_POWER = 300
@@ -65,23 +79,27 @@ export function outpostYieldRate(o: Outpost): number {
   return MINE_YIELD_PER_SLOT * o.mineSlots * efficiency * outpostPowerRatio(o)
 }
 
-/** 每分钟运回量 */
-export function transportRatePerMinute(o: Outpost): number {
-  if (o.cargo <= 0) return 0
-  const roundTripMinutes = (2 * o.distance) / TRANSPORT_SPEED
-  return o.cargo / roundTripMinutes
+/** 一趟包含货船往返航程。 */
+export function outpostTransportMultiplier(techs: readonly TechId[]): number {
+  if (techs.includes('robotLogistics')) return 20
+  if (techs.includes('advancedLogistics')) return 4
+  return 1
 }
 
-/** 前哨一个 tick 的结算 */
-export function tickOutpost(o: Outpost, dt: number): { mined: number; shipped: number } {
-  const rate = outpostYieldRate(o)
-  const mined = Math.min(rate * dt, o.reserve)
-  o.reserve -= mined
-  o.stock += mined
+export function outpostTripSeconds(o: Outpost, multiplier = 1): number {
+  return Math.max(1, (2 * o.distance / (TRANSPORT_SPEED * multiplier)) * 60)
+}
 
-  const ship = Math.min(o.stock, (transportRatePerMinute(o) / 60) * dt)
-  o.stock -= ship
-  return { mined, shipped: ship }
+/** 单趟装货量受已分配货舱和前哨仓容限制。 */
+export function outpostLoadCapacity(o: Outpost): number {
+  return Math.min(o.cargo, outpostStockCap(o))
+}
+
+/** 近一小时入库量，按游戏时间的分钟桶汇总。 */
+export function outpostDeliveredLastHour(o: Outpost, now: number): number {
+  const minute = Math.floor(now / 60)
+  return (o.deliveries ?? []).reduce((sum, delivery) =>
+    delivery.minute > minute - 60 && delivery.minute <= minute ? sum + delivery.amount : sum, 0)
 }
 
 /** 前哨仓库容量，防止无限堆积 */
@@ -89,18 +107,41 @@ export function outpostStockCap(o: Outpost): number {
   return (o.warehouseLevel + 1) * 20000
 }
 
-export function tickOutpostCapped(o: Outpost, dt: number): { mined: number; shipped: number } {
-  const before = o.stock
-  const result = tickOutpost(o, dt)
-  const cap = outpostStockCap(o)
-  if (o.stock > cap) {
-    o.stock = cap
-    o.reserve += result.mined - (cap - before + result.shipped)
-    if (o.reserve > o.reserveMax) o.reserve = o.reserveMax
+/** 采矿、往返和卸货共用游戏时间；基地只接收有空位的货物。 */
+export function tickOutpost(o: Outpost, dt: number, room: number, availableCargo: number, now: number, transportMultiplier = 1): number {
+  const rate = outpostYieldRate(o)
+  const mined = Math.min(rate * dt, o.reserve, Math.max(0, outpostStockCap(o) - o.stock))
+  o.reserve -= mined
+  o.stock += mined
+
+  let delivered = 0
+  const shipment = o.shipment
+  if (shipment) {
+    shipment.remainingSeconds = Math.max(0, shipment.remainingSeconds - dt)
+    if (shipment.remainingSeconds > 0) return 0
+    delivered = Math.min(shipment.cargo, Math.max(0, room))
+    if (delivered > 0) {
+      shipment.cargo -= delivered
+      const minute = Math.floor(now / 60)
+      const deliveries = o.deliveries ??= []
+      while (deliveries.length && deliveries[0]!.minute <= minute - 60) deliveries.shift()
+      const last = deliveries[deliveries.length - 1]
+      if (last?.minute === minute) last.amount += delivered
+      else deliveries.push({ minute, amount: delivered })
+    }
+    if (shipment.cargo <= 0) delete o.shipment
+    return delivered
   }
-  return result
+
+  const capacity = Math.min(outpostLoadCapacity(o), availableCargo)
+  if (capacity > 0 && o.stock > 0 && (o.stock >= capacity || o.reserve <= 0 || rate <= 0)) {
+    const cargo = Math.min(capacity, o.stock)
+    o.stock -= cargo
+    o.shipment = { cargo, capacity, remainingSeconds: outpostTripSeconds(o, transportMultiplier) }
+  }
+  return 0
 }
 
 export { MAX_OUTPOSTS }
 
-export const OUTPOST_ORES: MaterialId[] = MINEABLE.filter(ore => ore !== 'uraniumOre')
+export const OUTPOST_ORES: MaterialId[] = [...MINEABLE.filter(ore => ore !== 'uraniumOre' && !isOilOutpost(ore)), 'crudeOil']

@@ -1,6 +1,7 @@
 ﻿import type { FactoryAccount, PlanetFactory } from '@/types/factory'
 import {
   createFactoryState,
+  fluidCap,
   liveMaterialRates,
   normalizeFactoryState,
   storageCap,
@@ -9,9 +10,9 @@ import {
 } from './engine'
 import { productionWindowOf } from './diagnostics'
 import { applyDrops, baseDrops, isElite, rewardFactor, stepBattle } from './waves'
-import { tickOutpostCapped } from './outposts'
+import { outpostTransportMultiplier, tickOutpost } from './outposts'
 import { createMarketState, expireOrders, matchMarket, type MarketState } from './market'
-import { MARKET_MATCH_INTERVAL } from '@/config/legacyGameConfig'
+import { MARKET_MATCH_INTERVAL, MATERIALS } from '@/config/legacyGameConfig'
 import { createCycleState } from './cycle'
 import { createAchievementStats, evaluateAchievements, hasAllMaterials, totalMaterials, type AchievementStats } from './achievements'
 import { applyReward, isQuestComplete, type CampaignContext } from './campaign'
@@ -23,7 +24,7 @@ import { progressionBus } from '@/logic/progression/bus'
 import { progressionService } from '@/logic/progression/service'
 import { SOLAR_SATELLITE_MAX_COUNT, WAVE_COOLDOWN_MINUTES } from '@/config/legacyGameConfig'
 import { addRep, REP_BONUS_DIVISOR, type FactionId, type FreeFleetEvent } from './factions'
-import { darkMatterRatePerHour, solarSatellitePower } from './ships'
+import { darkMatterRatePerHour, shipCargoCapacity, solarSatellitePower } from './ships'
 import { statsHistoryOf } from './statsHistory'
 import type { MaterialId } from '@/types/factory'
 import { resolvePlugins } from '@/core/context'
@@ -396,11 +397,21 @@ export function* tickFactoryAccountSteps(
       if (account.wave.battle.finished) settleWaveAccount(account)
     }
 
-    for (const op of account.outposts) {
-      const result = tickOutpostCapped(op, step)
-      if (result.shipped > 0) {
-        const cap = storageCap(account.factory)
-        account.factory.stock[op.ore] = Math.min(cap, (account.factory.stock[op.ore] ?? 0) + result.shipped)
+    if (account.outposts.length) {
+      let availableCargo = shipCargoCapacity(account.ships) -
+        account.outposts.reduce((sum, op) => sum + (op.shipment?.capacity ?? 0), 0)
+      const multiplier = outpostTransportMultiplier(account.factory.techs)
+      const solidCapacity = storageCap(account.factory)
+      const liquidCapacity = account.outposts.some(op => MATERIALS[op.ore]?.fluid) ? fluidCap(account.factory) : 0
+      for (const op of account.outposts) {
+        const isFluid = MATERIALS[op.ore]?.fluid
+        const inventory = isFluid ? account.factory.fluids : account.factory.stock
+        const stock = inventory[op.ore] ?? 0
+        const room = (isFluid ? liquidCapacity : solidCapacity) - stock
+        const reserved = op.shipment?.capacity ?? 0
+        const delivered = tickOutpost(op, step, room, availableCargo, account.lastTickAt, multiplier)
+        availableCargo += reserved - (op.shipment?.capacity ?? 0)
+        if (delivered > 0) inventory[op.ore] = stock + delivered
       }
     }
 

@@ -57,6 +57,7 @@ import {
 import type { AdminDomainService } from './adminDomain'
 import { AdminEventBus, HIGH_RISK_LABELS, isHighRiskAuditType, MAX_EVENT_SUBSCRIBERS } from './adminEvents'
 import { handleProgressionRoute } from './adminProgressionRoutes'
+import { resolveSaveImport } from './saveImport'
 import { ADMIN_HTML } from './adminUi'
 
 export interface AdminContext {
@@ -94,6 +95,8 @@ export interface RunningAdminServer {
 }
 
 const MAX_BODY_BYTES = 512 * 1024
+/** 导入存档可能包含完整工厂/插件状态，单独放宽；其它后台写接口仍走 512KB 上限 */
+const MAX_SAVE_IMPORT_BYTES = 32 * 1024 * 1024
 
 const now = (): number => Date.now()
 
@@ -125,13 +128,13 @@ const readBinaryBody = (req: IncomingMessage, limit: number): Promise<Buffer> =>
     req.on('error', reject)
   })
 
-const readBody = (req: IncomingMessage): Promise<unknown> =>
+const readBody = (req: IncomingMessage, limit = MAX_BODY_BYTES): Promise<unknown> =>
   new Promise((resolve, reject) => {
     let size = 0
     const chunks: Buffer[] = []
     req.on('data', (chunk: Buffer) => {
       size += chunk.length
-      if (size > MAX_BODY_BYTES) {
+      if (size > limit) {
         reject(new Error('body_too_large'))
         req.destroy()
         return
@@ -885,6 +888,69 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     if (pathname === '/api/saves' && method === 'GET') {
       const { rows } = collectSaves()
       json(res, 200, { saves: rows, content: context.content() })
+      return
+    }
+
+    /** 导入完整玩家 JSON：先备份目标当前档，再替换；目标可以是文件内玩家或指定账号 */
+    if (pathname === '/api/saves/import' && method === 'POST') {
+      let body: { player?: unknown; targetId?: unknown; note?: unknown }
+      try {
+        body = (await readBody(req, MAX_SAVE_IMPORT_BYTES)) as { player?: unknown; targetId?: unknown; note?: unknown }
+      } catch (error) {
+        json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
+        return
+      }
+      const resolved = resolveSaveImport(body, {
+        account: id => context.domain.findAccount(id),
+        player: id => context.domain.getPlayer(id)
+      })
+      if (!resolved.ok) {
+        json(res, resolved.error === 'target_not_found' ? 404 : 400, { ok: false, error: resolved.error })
+        return
+      }
+
+      const current = context.domain.getPlayer(resolved.targetId)
+      const wasOnline = context.domain.isOnline(resolved.targetId)
+      let safety: ReturnType<typeof backupPlayerShard> = null
+      if (current) {
+        safety = backupPlayerShard(options.dataDir, resolved.targetId, 'before_import', current)
+        if (!safety) {
+          json(res, 400, { ok: false, error: 'backup_failed' })
+          return
+        }
+      }
+
+      let ok = false
+      let failure = ''
+      try {
+        ok = context.domain.restoreSave(resolved.player)
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error)
+        ok = false
+      }
+      const saved = ok ? context.domain.persistNow() : false
+      auditWithEvent({
+        type: 'admin.save_import',
+        accountId: resolved.targetId,
+        accountName: resolved.account?.name ?? resolved.player.name,
+        detail: withNote(
+          `source=${resolved.sourceId}；target=${resolved.targetId}；backup=${safety ? safety.id : 'no_backup'}；` +
+            `wasOnline=${wasOnline}${failure ? `；error=${failure}` : ''}`,
+          noteOf(body)
+        )
+      })
+      if (!ok) {
+        json(res, 400, { ok: false, error: 'import_failed', message: failure || 'restore_failed' })
+        return
+      }
+      json(res, 200, {
+        ok: true,
+        saved,
+        backup: safety,
+        targetId: resolved.targetId,
+        sourceId: resolved.sourceId,
+        wasOnline
+      })
       return
     }
 

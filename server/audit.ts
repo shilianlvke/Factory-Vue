@@ -97,6 +97,7 @@ export const HIGH_RISK_AUDIT_TYPES = [
   'admin.save_delete',
   'admin.save_reset',
   'admin.save_restore',
+  'admin.save_import',
   'admin.save_migrate',
   'admin.account_delete',
   'admin.account_merge',

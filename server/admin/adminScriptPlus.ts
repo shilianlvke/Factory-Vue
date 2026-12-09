@@ -992,6 +992,108 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     return html + '</div></div>';
   }
 
+  /**
+   * 导入存档：读取后台「下载」得到的完整玩家 JSON，选择目标账号后覆盖。
+   * 服务端会先自动备份目标当前档；这里只负责选文件、选目标与二次确认。
+   */
+  function openImportSave() {
+    openModal('导入存档',
+      '<div class="field"><label for="import-file">存档文件</label>' +
+        '<input id="import-file" type="file" accept=".json,application/json" />' +
+        '<div class="dim" id="import-file-info">选择用「下载」导出的玩家 JSON；导入前会自动备份目标当前存档。</div></div>' +
+      '<div class="field"><label for="import-target">目标账号</label>' +
+        '<select id="import-target"><option value="">按文件内玩家 ID</option></select>' +
+        '<div class="dim">选择已有账号时，文件里的玩家 ID 会重写为该账号；目标没有存档时会直接新建。</div></div>' +
+      '<div class="field"><label for="import-note">备注（可选）</label>' +
+        '<input id="import-note" type="text" maxlength="200" placeholder="例如：玩家申诉恢复本地档" /></div>',
+      '<button class="btn" data-close>取消</button><button class="btn primary" id="import-submit" disabled>导入</button>',
+      true);
+
+    var importPlayer = null;
+    var importSourceId = '';
+    var fileInput = $('import-file');
+    var targetSelect = $('import-target');
+    var info = $('import-file-info');
+    var submit = $('import-submit');
+
+    function syncTarget() {
+      if (!targetSelect || !importSourceId) return;
+      for (var i = 0; i < targetSelect.options.length; i++) {
+        if (targetSelect.options[i].value === importSourceId) {
+          targetSelect.value = importSourceId;
+          return;
+        }
+      }
+    }
+
+    api('/api/accounts').then(function (data) {
+      if (!targetSelect) return;
+      (data.accounts || []).forEach(function (account) {
+        var option = document.createElement('option');
+        option.value = account.id;
+        option.textContent = account.name + ' · ' + account.id;
+        targetSelect.appendChild(option);
+      });
+      syncTarget();
+    }).catch(function () {
+      // 账号列表失败不影响“按文件内玩家 ID”导入
+    });
+
+    fileInput.addEventListener('change', function () {
+      importPlayer = null;
+      importSourceId = '';
+      submit.disabled = true;
+      var file = fileInput.files && fileInput.files[0];
+      if (!file) {
+        info.textContent = '选择用「下载」导出的玩家 JSON；导入前会自动备份目标当前存档。';
+        return;
+      }
+      info.textContent = '正在读取 ' + file.name + ' …';
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var parsed = JSON.parse(String(reader.result || ''));
+          var player = parsed && parsed.player ? parsed.player : parsed;
+          if (!player || typeof player !== 'object' || typeof player.id !== 'string' || !player.id) {
+            throw new Error('文件不是有效的玩家存档（缺少 id）');
+          }
+          if (!Array.isArray(player.planets) || !player.planets.length) {
+            throw new Error('文件不是有效的玩家存档（缺少 planets）');
+          }
+          importPlayer = player;
+          importSourceId = player.id;
+          info.textContent = '玩家 ' + (player.name || '未命名') + ' · ' + player.id + ' · ' + fmtSize(file.size);
+          syncTarget();
+          submit.disabled = false;
+        } catch (cause) {
+          info.textContent = '读取失败：' + cause.message;
+        }
+      };
+      reader.onerror = function () { info.textContent = '读取失败，请重试'; };
+      reader.readAsText(file, 'utf-8');
+    });
+
+    submit.addEventListener('click', function () {
+      if (!importPlayer) return;
+      var targetId = targetSelect.value || importSourceId;
+      var note = $('import-note').value.trim();
+      var summary = '将用「' + (importPlayer.name || '未命名') + '」的存档覆盖目标 ' + targetId + '。';
+      if (targetId !== importSourceId) summary += ' 文件内玩家 ID 会重写为 ' + targetId + '。';
+      confirmDialog('确认导入存档', summary + ' 导入前会先自动备份目标当前档；若目标在线会被立即断开。', '导入', async function () {
+        try {
+          var result = await api('/api/saves/import', {
+            method: 'POST',
+            body: { player: importPlayer, targetId: targetId, note: note }
+          });
+          toast('存档已导入：' + (result.targetId || targetId) + (result.wasOnline ? '（在线玩家已断开）' : ''), 'ok');
+          loadView('saves');
+        } catch (cause) {
+          toast('导入失败：' + cause.message, 'err');
+        }
+      }, true);
+    });
+  }
+
   function renderSavesView(saves) {
     state.saves = saves;
     var query = (state.saveQuery || '').toLowerCase();
@@ -1003,6 +1105,7 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     html += '<div class="card"><div class="card-head"><h3>在线存档</h3><div class="right">' +
       '<input type="search" id="save-search" value="' + esc(state.saveQuery || '') + '" placeholder="筛选玩家 / ID" style="width:180px" />' +
       '<span class="badge">' + list.length + ' / ' + saves.length + '</span>' +
+      '<button class="btn sm primary" id="saves-import">导入存档</button>' +
       '<button class="btn sm" id="saves-refresh">刷新</button></div></div>';
     html += '<div class="table-wrap"><table><thead><tr>' +
       '<th style="width:26px"><input class="tbl-check" type="checkbox" id="pick-all" aria-label="全选" /></th>' +
@@ -1049,6 +1152,7 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     $('view').innerHTML = html;
 
     $('saves-refresh').addEventListener('click', function () { loadView('saves'); });
+    $('saves-import').addEventListener('click', openImportSave);
     $('audit-run').addEventListener('click', runSaveAudit);
     $('save-search').addEventListener('input', function (event) {
       state.saveQuery = event.currentTarget.value.trim();

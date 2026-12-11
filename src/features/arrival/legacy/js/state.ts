@@ -268,9 +268,75 @@ export async function loginAccount(identifier: any, password: any) {
     .trim()
     .toLowerCase()
   const s = loadStore()
-  const account = s.accounts.find((a: any) => a.callsign.toLowerCase() === q || (a.email || '').toLowerCase() === q)
+  let account = s.accounts.find((a: any) => a.callsign.toLowerCase() === q || (a.email || '').toLowerCase() === q)
+  let verifiedByServer = false
+  if (!account) {
+    const rt = runtime()
+    if (rt?.recoverRemoteAccount) {
+      let remote: any = null
+      try {
+        remote = await rt.recoverRemoteAccount(String(identifier || '').trim(), String(password || ''))
+      } catch (err) {
+        console.warn('[arrival] remote account recovery failed', err)
+      }
+      if (!remote?.ok) {
+        const error = String(remote?.error || 'network')
+        if (error === 'invalid_credentials') {
+          return { ok: false, code: 'bad-pass', message: '账号或通行密钥不正确，请重新输入。' }
+        }
+        if (error === 'account_locked') {
+          return { ok: false, code: 'locked', message: '通行密钥连续输错，账号已暂时锁定，请稍后再试。' }
+        }
+        if (error === 'account_disabled') {
+          return { ok: false, code: 'disabled', message: '该账号已被禁用。' }
+        }
+        if (error === 'too_many_attempts') {
+          return { ok: false, code: 'rate-limited', message: '登录失败次数过多，请稍后再试。' }
+        }
+        if (error === 'password_required') {
+          return { ok: false, code: 'password-required', message: '该账号尚未设置密码，请先在原设备登录并设置密码。' }
+        }
+        return {
+          ok: false,
+          code: 'server-unreachable',
+          message: '未找到本地指挥官档案，且无法连接游戏服务器。请检查网络或服务器地址后重试。'
+        }
+      }
+      const recovered = remote.account
+      const existing = s.accounts.find(
+        (a: any) =>
+          a.id === recovered.id || (a.callsign || '').toLowerCase() === String(recovered.callsign || '').toLowerCase()
+      )
+      if (existing) {
+        account = existing
+        const salt = makeSalt()
+        existing.pass = { salt, hash: await hashPassword(String(password || ''), salt) }
+        verifiedByServer = true
+      } else {
+        const salt = makeSalt()
+        account = {
+          id: recovered.id || uid(),
+          callsign: recovered.callsign,
+          email: recovered.email || '',
+          pass: { salt, hash: await hashPassword(String(password || ''), salt) },
+          profile: {
+            displayName: recovered.profile?.displayName || recovered.callsign,
+            faction: recovered.profile?.faction || 'industry',
+            bio: recovered.profile?.bio || '',
+            avatar: recovered.profile?.avatar || ''
+          },
+          homeworld: recovered.homeworld || randomHomeworld(),
+          createdAt: Number(recovered.createdAt) || now(),
+          lastLogin: now()
+        }
+        s.accounts.push(account)
+        if (!Array.isArray(s.saves[account.id])) s.saves[account.id] = []
+        verifiedByServer = true
+      }
+    }
+  }
   if (!account) return { ok: false, code: 'not-found', message: '未找到匹配的指挥官档案。' }
-  const valid = await verifyPassword(account, password)
+  const valid = verifiedByServer || (await verifyPassword(account, password))
   if (!valid) return { ok: false, code: 'bad-pass', message: '通行密钥不正确，请重新输入。' }
   account.lastLogin = now()
   s.session = { accountId: account.id, at: now() }

@@ -126,6 +126,14 @@ export interface AccountAuthSuccess {
 
 export type AccountAuthResult = AccountAuthSuccess | { ok: false; error: AccountAuthError }
 
+export interface AccountVerifyInput {
+  identifier?: string
+  password?: string
+  address?: string
+}
+
+export type AccountVerifyResult = { ok: true; account: AccountSummary } | { ok: false; error: AccountAuthError }
+
 export type ProfilePatch = {
   nickname?: string
   email?: string
@@ -366,6 +374,65 @@ export class AccountService {
   async authenticate(input: AccountAuthInput): Promise<AccountAuthResult> {
     const result = this.authenticateInternal(input)
     const addressKey = this.addressKey(input.address)
+    if (result.ok) {
+      this.clearAddressFailures(addressKey)
+    } else if (result.error === 'invalid_credentials' || result.error === 'account_locked') {
+      this.recordAddressFailure(addressKey)
+    }
+    const delay = this.options.failureDelayMs ?? FAILURE_DELAY_MS
+    if (!result.ok && delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
+    return result
+  }
+
+  /**
+   * 仅校验账号密码并返回摘要，不绑定设备、不创建会话、不轮换令牌。
+   * 供新设备登录页恢复到服务端账号使用，避免登录页必须依赖本地档案。
+   */
+  async verifyCredentials(input: AccountVerifyInput): Promise<AccountVerifyResult> {
+    const now = Date.now()
+    const addressKey = this.addressKey(input.address)
+    if (this.tooManyAddressFailures(addressKey, now)) {
+      return { ok: false, error: 'too_many_attempts' }
+    }
+    const identifier = String(input.identifier ?? '').trim()
+    const password = String(input.password ?? '')
+    const email = identifier.includes('@') ? normalizeEmail(identifier) : ''
+    const name = sanitizeName(identifier)
+    const account = this.findByName(name) ?? (email ? this.findByEmail(email) : undefined)
+
+    let result: AccountVerifyResult
+    if (!account) {
+      result = { ok: false, error: 'invalid_credentials' }
+    } else {
+      const blocked = this.assertAccountUsable(account)
+      if (blocked) {
+        result = { ok: false, error: blocked }
+      } else if (!account.passwordHash) {
+        result = { ok: false, error: 'invalid_credentials' }
+      } else if (account.lockedUntil && account.lockedUntil > now) {
+        result = { ok: false, error: 'account_locked' }
+      } else if (!password) {
+        result = { ok: false, error: 'password_required' }
+      } else if (!verifyPassword(password, account.passwordHash, account.passwordSalt)) {
+        this.recordFailedPassword(account, now)
+        this.audit({
+          type: 'account.login_failed',
+          accountId: account.id,
+          accountName: account.name
+        })
+        result = { ok: false, error: 'invalid_credentials' }
+      } else {
+        account.failedAttempts = 0
+        account.lastSeenAt = now
+        this.audit({
+          type: 'account.login',
+          accountId: account.id,
+          accountName: account.name
+        })
+        result = { ok: true, account: { ...this.summary(account, ''), devices: [] } }
+      }
+    }
+
     if (result.ok) {
       this.clearAddressFailures(addressKey)
     } else if (result.error === 'invalid_credentials' || result.error === 'account_locked') {

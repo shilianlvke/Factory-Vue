@@ -147,7 +147,7 @@ export function createAuth(ctx: any, opts: any = {}) {
         <button class="text-btn auth-back" type="button" data-brand>${icon('back', 12)} 返回首屏</button>
         <div class="eyebrow">SECURE LINK · 身份校验</div>
         <h1>欢迎回来，<em>指挥官</em></h1>
-        <p class="auth-rail-desc">本地档案仍在此浏览器中。输入呼号或邮箱，重新接入你的指挥甲板。</p>
+        <p class="auth-rail-desc">优先读取本地档案；新设备可凭已注册账号从服务器恢复。</p>
         <div class="auth-rail-meta">
           <div><span>链路状态</span><b class="ok">READY</b></div>
           <div><span>档案来源</span><b>LOCAL ARCHIVE</b></div>
@@ -517,7 +517,7 @@ export function createAuth(ctx: any, opts: any = {}) {
       <div class="login-wrap">
         <div class="login-head">
           <h2>接回你的指挥链路</h2>
-          <p>使用呼号或邮箱验证身份。档案保存在本机，首次联机时会与宇宙服务器同步。</p>
+          <p>使用呼号或邮箱验证身份。本地没有档案时，会向游戏服务器校验并恢复已注册账号。</p>
         </div>
         <div class="auth-alert" data-login-error hidden>${icon('alert', 14)}<span></span></div>
         <form class="login-form" data-login-form novalidate>

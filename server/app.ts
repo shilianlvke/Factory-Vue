@@ -69,6 +69,23 @@ export interface RunningServer {
   broadcastProgression: () => void
 }
 
+const readJsonBody = async (req: http.IncomingMessage, limit: number): Promise<unknown> => {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    size += buffer.length
+    if (size > limit) {
+      const error = new Error('body_too_large') as Error & { status?: number }
+      error.status = 413
+      throw error
+    }
+    chunks.push(buffer)
+  }
+  if (chunks.length === 0) return null
+  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown
+}
+
 export const startServer = async (options: StartOptions): Promise<RunningServer> => {
   const stateFile = options.dataDir ? join(options.dataDir, 'world.json') : null
   const context = options.context ?? legacyGameContext()
@@ -133,7 +150,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     }
   }
 
-  const handleRequest = (req: http.IncomingMessage, res: http.ServerResponse): void => {
+  const handleRequest = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     applySecurityHeaders(res)
     const pathname = pathnameOf(req.url)
     if (pathname === null) {
@@ -182,6 +199,52 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       res.setHeader('Access-Control-Allow-Origin', '*')
       res.setHeader('Cache-Control', 'no-store')
       res.end(body)
+      return
+    }
+
+    if (pathname === '/api/account/login') {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+      res.setHeader('Cache-Control', 'no-store')
+      if (req.method === 'OPTIONS') {
+        res.statusCode = 204
+        res.end()
+        return
+      }
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'method_not_allowed' })
+        return
+      }
+      try {
+        const body = (await readJsonBody(req, 8 * 1024)) as { identifier?: unknown; password?: unknown } | null
+        const identifier = typeof body?.identifier === 'string' ? body.identifier.trim() : ''
+        const password = typeof body?.password === 'string' ? body.password : ''
+        if (!identifier || !password) {
+          sendJson(res, 400, { ok: false, error: 'invalid_request' })
+          return
+        }
+        const result = await room.accounts.verifyCredentials({
+          identifier,
+          password,
+          address: req.socket.remoteAddress
+        })
+        if (!result.ok) {
+          sendJson(res, result.error === 'too_many_attempts' ? 429 : 401, {
+            ok: false,
+            error: result.error
+          })
+          return
+        }
+        sendJson(res, 200, { ok: true, account: result.account })
+      } catch (error) {
+        const status = (error as { status?: number } | null)?.status
+        if (status === 413) {
+          sendJson(res, 413, { ok: false, error: 'body_too_large' })
+        } else {
+          sendJson(res, 400, { ok: false, error: 'invalid_request' })
+        }
+      }
       return
     }
 
@@ -273,14 +336,12 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
   }
 
   const server = http.createServer((req, res) => {
-    try {
-      handleRequest(req, res)
-    } catch (error) {
+    void handleRequest(req, res).catch(error => {
       // 兜底：任何未被 http.ts 消化的异常都不能冒泡到进程顶层
       console.error('[http] 请求处理失败', error)
       if (!res.headersSent) sendJson(res, 500, { error: 'internal_error' })
       else res.destroy()
-    }
+    })
   })
 
   if (process.env.DEBUG_WS === '1') {

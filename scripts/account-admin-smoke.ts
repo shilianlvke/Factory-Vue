@@ -264,12 +264,40 @@ const main = async (): Promise<void> => {
     assert.ok(Array.isArray(mods.body.packs), '后台模组接口缺少内容包列表')
     assert.ok(Array.isArray(mods.body.plugins), '后台模组接口缺少插件列表')
 
+    const accountLogin = async (identifier: string, password: string) => {
+      const response = await fetch(`http://127.0.0.1:${server!.port}/api/account/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, password })
+      })
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> }
+    }
+
     // 同一台设备可以注册多个账号；设备替换只影响当前账号
     const alice = await connectPlayer(server.port, 'Alice', 'device-alpha-0001', { password: 'alice-pass' })
     clients.push(alice.client)
     assert.equal(alice.welcome.device?.id, 'device-alpha-0001')
     assert.ok(alice.welcome.device?.secret, '登录没有下发设备密钥')
     assert.equal(alice.welcome.account?.name, 'Alice')
+
+    // 新设备登录只校验账号密码，不应绑定设备或踢掉现有连接
+    const aliceBindingsBefore = Object.keys(
+      server.room.state.accounts[alice.welcome.playerId]?.deviceBindings ?? {}
+    ).length
+    const loginOk = await accountLogin('Alice', 'alice-pass')
+    assert.equal(loginOk.status, 200, '账号恢复接口拒绝了正确密码')
+    assert.equal((loginOk.body.account as { name: string }).name, 'Alice')
+    assert.deepEqual((loginOk.body.account as { devices: unknown[] }).devices, [], '账号恢复接口泄露了设备列表')
+    assert.equal(
+      Object.keys(server.room.state.accounts[alice.welcome.playerId]?.deviceBindings ?? {}).length,
+      aliceBindingsBefore,
+      '账号恢复接口不应绑定新设备'
+    )
+    const loginBad = await accountLogin('Alice', 'wrong-pass')
+    assert.equal(loginBad.status, 401, '账号恢复接口没有拒绝错误密码')
+    assert.equal(loginBad.body.error, 'invalid_credentials')
+    const loginMissing = await accountLogin('NoSuchPilot', 'whatever')
+    assert.equal(loginMissing.body.error, 'invalid_credentials', '不存在的账号泄露了存在性')
 
     const bobShared = await connectPlayer(server.port, 'Bob', 'device-alpha-0001', { password: 'bob-pass' })
     clients.push(bobShared.client)

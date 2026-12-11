@@ -14,6 +14,7 @@ import { defaultServerUrl } from '@/stores/netStore'
 import { useProfileStore } from '@/stores/profileStore'
 import { useUiStore } from '@/stores/uiStore'
 import { loadLocalGame, readLocalSaveSummary } from '@/services/gamePersistence'
+import { remoteLogin } from '@/services/accountRecovery'
 import { flushSaveStorage, saveStorage } from '@/services/saveStorage'
 import { APP_ID } from '@/config/brand'
 import type { ArrivalFactionId, ArrivalPlanetType, HomeworldSelection, StartingBodyId } from '@/core/protocol'
@@ -79,6 +80,11 @@ export interface ArrivalVoyage {
 export interface ArrivalBridge {
   accountCreated(account: ArrivalAccount, password: string): Promise<void>
   accountLoggedIn(account: ArrivalAccount, password: string): void
+  /** 新设备首次登录：向游戏服务器校验账号密码并取回档案 */
+  recoverRemoteAccount(
+    identifier: string,
+    password: string
+  ): Promise<{ ok: true; account: ArrivalAccount } | { ok: false; error: string }>
   accountAuthenticated(account: ArrivalAccount): Promise<void>
   loggedOut(): void
   accountUpdated(account: ArrivalAccount): void
@@ -167,6 +173,22 @@ export const toHomeworldSelection = (homeworld: ArrivalHomeworld): HomeworldSele
   label: homeworldLabel(homeworld)
 })
 
+const fromServerHomeworld = (homeworld?: HomeworldSelection): ArrivalHomeworld => {
+  if (!homeworld) {
+    return { galaxy: 'orion', system: 'solaris', orbit: 'habitable', planet: 'verdant' }
+  }
+  const galaxy = Object.entries(GALAXY_INDEX).find(([, index]) => index === homeworld.galaxy)?.[0]
+  const system = Object.entries(SYSTEM_INDEX).find(([, index]) => index === homeworld.system)?.[0]
+  const orbit = Object.entries(ORBIT_INDEX).find(([, index]) => index === homeworld.orbit)?.[0]
+  return {
+    galaxy: galaxy ?? 'orion',
+    system: system ?? 'solaris',
+    orbit: orbit ?? 'habitable',
+    planet: homeworld.planetType || 'verdant',
+    ...(homeworld.label ? { label: homeworld.label } : {})
+  }
+}
+
 /** 程序化徽记 → 服务端头像 data URL；用户上传的 data URL 原样保留。 */
 async function resolveAvatar(account: ArrivalAccount): Promise<string> {
   const avatar = account.profile.avatar || ''
@@ -249,6 +271,29 @@ export function createArrivalBridge(): ArrivalBridge {
     accountLoggedIn(account, password) {
       activeAccount = account
       activePassword = password
+    },
+
+    async recoverRemoteAccount(identifier, password) {
+      const result = await remoteLogin(identifier, password)
+      if (!result.ok) return { ok: false, error: result.error }
+      const summary = result.account
+      return {
+        ok: true,
+        account: {
+          id: summary.id,
+          callsign: summary.name,
+          email: summary.email ?? (identifier.includes('@') ? identifier.trim() : ''),
+          profile: {
+            displayName: summary.profile.displayName || summary.name,
+            faction: summary.profile.faction ?? 'industry',
+            bio: summary.profile.bio || '',
+            avatar: summary.profile.avatarUrl || ''
+          },
+          homeworld: fromServerHomeworld(summary.profile.homeworld),
+          createdAt: summary.createdAt,
+          lastLogin: summary.lastSeenAt
+        }
+      }
     },
 
     async accountAuthenticated(account) {

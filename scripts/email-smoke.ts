@@ -25,6 +25,9 @@ import { contentMetaOf, getActiveContent } from '@/content/active'
 import { startServer } from '../server/app'
 import type { RunningServer } from '../server/app'
 import { ServerConfigStore } from '../server/config'
+import { startAdminServer } from '../server/admin/adminServer'
+import type { RunningAdminServer } from '../server/admin/adminServer'
+import { AdminDomainService } from '../server/admin/adminDomain'
 import { MailConfigStore } from '../server/mail/mailConfig'
 import { EmailVerification } from '../server/mail/verification'
 import { MailService } from '../server/mail/mailService'
@@ -259,6 +262,7 @@ const main = async (): Promise<void> => {
   const staticDir = resolve('docs')
   let clock = Date.now()
   let server: RunningServer | null = null
+  let admin: RunningAdminServer | null = null
 
   const verification = new EmailVerification({
     cooldownMs: 0,
@@ -497,8 +501,72 @@ const main = async (): Promise<void> => {
     assert.equal('password' in view, false, '后台视图不应包含 password 字段')
     assert.equal(view.passwordSet, false, '未设置密码时 passwordSet 应为 false')
 
+    // 10) 后台「邮件」接口：登录、CSRF、保存与连接验证
+    admin = await startAdminServer({
+      port: 0,
+      host: '127.0.0.1',
+      dataDir: joinPath(dataDir, 'admin'),
+      adminPassword: 'admin-test-pass',
+      trustedProxies: [],
+      context: {
+        dataDir,
+        serverPort: server.port,
+        startedAt: Date.now(),
+        contentDir: resolve('mods'),
+        domain: new AdminDomainService(server.room, server.room.accounts, server.room.state),
+        config: server.config,
+        content: () => contentMetaOf(getActiveContent()),
+        plugins: () => null,
+        pluginSimHash: () => null,
+        mail
+      }
+    })
+    const adminBase = `http://127.0.0.1:${admin.port}`
+    const loginResponse = await fetch(`${adminBase}/api/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: 'admin-test-pass' })
+    })
+    assert.equal(loginResponse.status, 200, '后台登录失败')
+    const loginBody = (await loginResponse.json()) as { csrf?: string }
+    const cookie = (loginResponse.headers.get('set-cookie') ?? '').split(';')[0]
+    assert.ok(cookie.startsWith('fv_admin='), '后台未下发会话 Cookie')
+    assert.ok(loginBody.csrf, '后台未返回 CSRF token')
+
+    const readMail = await fetch(`${adminBase}/api/mail`, { headers: { cookie } })
+    assert.equal(readMail.status, 200, '后台读取邮件配置失败')
+    const readMailBody = (await readMail.json()) as any
+    assert.equal(readMailBody.ok, true)
+    assert.equal('password' in readMailBody.config, false, '后台接口回显了 SMTP 密码')
+    assert.equal(readMailBody.config.host, '127.0.0.1', '后台邮件配置未接入同一实例')
+
+    const denied = await fetch(`${adminBase}/api/mail`, {
+      method: 'PUT',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ config: { fromName: 'Hacked' } })
+    })
+    assert.equal(denied.status, 403, '缺少 CSRF 的邮件配置写入未被拒绝')
+
+    const saved = await fetch(`${adminBase}/api/mail`, {
+      method: 'PUT',
+      headers: { cookie, 'content-type': 'application/json', 'x-admin-csrf': loginBody.csrf! },
+      body: JSON.stringify({ config: { fromName: 'Factory Vue Admin' } })
+    })
+    assert.equal(saved.status, 200, '后台保存邮件配置失败')
+    const savedBody = (await saved.json()) as any
+    assert.ok(savedBody.changed.includes('fromName'), '保存结果未报告 fromName 变更')
+
+    const verifyViaAdmin = await fetch(`${adminBase}/api/mail/verify`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json', 'x-admin-csrf': loginBody.csrf! }
+    })
+    assert.equal(verifyViaAdmin.status, 200, '后台验证 SMTP 连接失败')
+
+    console.log('[mail] 后台「邮件」接口、CSRF 与密码脱敏通过')
+
     console.log('[mail] 注册 / 找回 / 换绑 / 防绕过 / 脱敏 全部通过')
   } finally {
+    await admin?.close()
     server?.room.persistNow()
     await server?.close()
     await smtp.close()

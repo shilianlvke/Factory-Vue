@@ -10,43 +10,37 @@ import {
   homeworldInfo,
   logout,
   playtimeTotal,
-  relativeTime,
-} from '../state.js';
-import { UNIVERSES } from '../data.js';
-import {
-  avatarSlot,
-  confirmModal,
-  icon,
-  orbitMark,
-  planetSlot,
-} from './components.js';
+  relativeTime
+} from '../state'
+import { UNIVERSES } from '../data'
+import { avatarSlot, confirmModal, icon, planetSlot } from './components'
 
-const RANKS = [
+const RANKS: any[] = [
   { name: '见习协调员', en: 'JUNIOR COORDINATOR', at: 0 },
   { name: '三级指挥官', en: 'COMMANDER III', at: 5 },
   { name: '二级指挥官', en: 'COMMANDER II', at: 20 },
   { name: '一级指挥官', en: 'COMMANDER I', at: 50 },
   { name: '资深指挥官', en: 'SENIOR COMMANDER', at: 100 },
-  { name: '抵达者', en: 'THE ARRIVED', at: 200 },
-];
+  { name: '抵达者', en: 'THE ARRIVED', at: 200 }
+]
 
-export function createHub(ctx) {
-  const account = ctx.account;
-  const profile = account.profile || {};
-  const faction = factionById(profile.faction);
-  const hw = homeworldInfo(account.homeworld);
-  const saves = getSaves(account.id);
-  const totalHours = Math.round(playtimeTotal(saves) / 60);
-  const days = Math.max(1, Math.floor((Date.now() - (account.createdAt || Date.now())) / 86400000));
-  let rank = RANKS[0];
-  for (const r of RANKS) if (totalHours >= r.at) rank = r;
-  const next = RANKS[Math.min(RANKS.length - 1, RANKS.indexOf(rank) + 1)];
-  const span = Math.max(1, next.at - rank.at);
-  const xp = next === rank ? 100 : Math.min(100, Math.round(((totalHours - rank.at) / span) * 100));
-  const online = UNIVERSES[0];
+export function createHub(ctx: any) {
+  const account = ctx.account
+  const profile = account.profile || {}
+  const faction = factionById(profile.faction)
+  const hw = homeworldInfo(account.homeworld)
+  const saves = getSaves(account.id)
+  const totalHours = Math.round(playtimeTotal(saves) / 60)
+  const days = Math.max(1, Math.floor((Date.now() - (account.createdAt || Date.now())) / 86400000))
+  let rank = RANKS[0]
+  for (const r of RANKS) if (totalHours >= r.at) rank = r
+  const next = RANKS[Math.min(RANKS.length - 1, RANKS.indexOf(rank) + 1)]
+  const span = Math.max(1, next.at - rank.at)
+  const xp = next === rank ? 100 : Math.min(100, Math.round(((totalHours - rank.at) / span) * 100))
+  const online = UNIVERSES[0]!
 
-  const el = document.createElement('section');
-  el.className = 'view hub-view';
+  const el: any = document.createElement('section')
+  el.className = 'view hub-view'
   el.innerHTML = `
     <header class="hub-head" data-reveal style="--d:0">
       <div class="hub-head-left">
@@ -161,86 +155,91 @@ export function createHub(ctx) {
       <div><i>ARRAY</i><b>94.2% NOMINAL</b></div>
       <div><i>UPLINK</i><b>18 MS</b></div>
     </div>
-  `;
+  `
 
-  const feedList = el.querySelector('[data-feed-list]');
+  const feedList = el.querySelector('[data-feed-list]')
   const feed = [
     { text: '起源宇宙心跳正常，光链路 18 ms。', t: 'LIVE' },
     { text: `轨道船坞完成第 ${days + 41} 次自动补给。`, t: 'DOCK' },
-    { text: '深空阵列捕获 3 条未识别脉冲信号。', t: 'ARRAY' },
-  ];
+    { text: '深空阵列捕获 3 条未识别脉冲信号。', t: 'ARRAY' }
+  ]
 
   function renderFeed() {
-    feedList.innerHTML = feed.slice(0, 4).map((f) => `
+    feedList.innerHTML = feed
+      .slice(0, 4)
+      .map(
+        (f: any) => `
       <div class="feed-item"><span class="dot"></span><p>${escapeHTML(f.text)}</p><span>${f.t}</span></div>
-    `).join('');
+    `
+      )
+      .join('')
   }
-  renderFeed();
+  renderFeed()
 
   const ambient = [
     '母星大气环流稳定，太阳能阵列 +4%。',
     '一位未署名指挥官在起源宇宙建立了前哨。',
     '航运队列已清空，下一次补给窗口 00:42。',
     '长周期彗星进入外环，观测阵列已转向。',
-    '本地档案完成一次静默快照。',
-  ];
-  let amb = 0;
+    '本地档案完成一次静默快照。'
+  ]
+  let amb = 0
   const timer = setInterval(() => {
-    feed.unshift({ text: ambient[amb++ % ambient.length], t: formatClock(new Date()) });
-    renderFeed();
-  }, 11000);
+    feed.unshift({ text: ambient[amb++ % ambient.length]!, t: formatClock(new Date()) })
+    renderFeed()
+  }, 11000)
 
-  function formatClock(d) {
-    return d.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' });
+  function formatClock(d: any) {
+    return d.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
   }
 
   /* events */
-  const unsubEvents = ctx.subscribeEvents((ev) => {
-    if (!ev) return;
-    feed.unshift({ text: `${ev.title} · ${ev.desc}`, t: 'NOW' });
-    renderFeed();
-  });
+  const unsubEvents = ctx.subscribeEvents((ev: any) => {
+    if (!ev) return
+    feed.unshift({ text: `${ev.title} · ${ev.desc}`, t: 'NOW' })
+    renderFeed()
+  })
 
   /* 3d labels removed in favor of a cleaner deck composition */
 
   /* actions */
   el.querySelector('[data-single]').addEventListener('click', () => {
-    ctx.startVoyage({ mode: 'single', save: saves[0] || null });
-  });
+    ctx.startVoyage({ mode: 'single', save: saves[0] || null })
+  })
   el.querySelector('[data-multi]').addEventListener('click', () => {
-    ctx.audio.click();
-    ctx.go('universe');
-  });
+    ctx.audio.click()
+    ctx.go('universe')
+  })
   el.querySelector('[data-saves]').addEventListener('click', () => {
-    ctx.audio.click();
-    ctx.openSaves(account);
-  });
+    ctx.audio.click()
+    ctx.openSaves(account)
+  })
   el.querySelector('[data-settings]').addEventListener('click', () => {
-    ctx.audio.click();
-    ctx.openSettings();
-  });
+    ctx.audio.click()
+    ctx.openSettings()
+  })
   el.querySelector('[data-logout]').addEventListener('click', async () => {
-    ctx.audio.click();
+    ctx.audio.click()
     const ok = await confirmModal({
       title: '结束本次指挥会话？',
       sub: 'END SESSION',
       desc: '本地档案与存档不会被删除。下次可以使用呼号与通行密钥重新接入。',
       confirmText: '退出登录',
-      danger: true,
-    });
-    if (!ok) return;
-    logout();
-    ctx.setAccount(null);
-    ctx.go('brand');
-  });
+      danger: true
+    })
+    if (!ok) return
+    logout()
+    ctx.setAccount(null)
+    ctx.go('brand')
+  })
 
-  el.addEventListener('pointerenter', () => ctx.audio.hover(), { once: true });
+  el.addEventListener('pointerenter', () => ctx.audio.hover(), { once: true })
 
   return {
     el,
     destroy() {
-      clearInterval(timer);
-      unsubEvents();
-    },
-  };
+      clearInterval(timer)
+      unsubEvents()
+    }
+  }
 }

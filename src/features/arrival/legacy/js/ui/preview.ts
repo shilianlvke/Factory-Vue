@@ -2,33 +2,33 @@
    ui · 05 business preview
    ============================================================ */
 
-import {
-  escapeHTML,
-  getSaves,
-  homeworldInfo,
-} from '../state.js';
-import { avatarSlot, icon, orbitMark, planetSlot, toast } from './components.js';
+import { escapeHTML, getSaves, homeworldInfo } from '../state'
+import { avatarSlot, icon, orbitMark, planetSlot, toast } from './components'
 
-export function createPreview(ctx, opts = {}) {
-  const account = ctx.account;
-  const voyage = { ...(ctx.voyage || {}), ...opts };
-  const mode = voyage.mode || 'single';
-  const saves = getSaves(account.id);
-  const universe = voyage.universe;
-  const save = mode === 'multi'
-    ? { name: `${universe?.name || '起源'} · 共享星区`, day: 1, planet: '共享星图' }
-    : voyage.save || saves[0] || { name: '未经记录的抵达', day: 1, planet: '未知坐标' };
-  const hw = homeworldInfo(account.homeworld);
+export function createPreview(ctx: any, opts: any = {}) {
+  const account = ctx.account
+  const voyage = { ...(ctx.voyage || {}), ...opts }
+  const mode = voyage.mode || 'single'
+  const saves = getSaves(account.id)
+  const universe = voyage.universe
+  const save =
+    mode === 'multi'
+      ? { name: `${universe?.name || '起源'} · 共享星区`, day: 1, planet: '共享星图' }
+      : voyage.save || saves[0] || { name: '未经记录的抵达', day: 1, planet: '未知坐标' }
+  const hw = homeworldInfo(account.homeworld)
 
-  const power = [38, 44, 41, 52, 49, 60, 57, 68, 63, 74, 70, 82];
-  const W = 520;
-  const H = 112;
-  const linePoints = power.map((v, i) => [Math.round((i / (power.length - 1)) * W), Math.round(H - (v / 100) * (H - 8) - 2)]);
-  const linePath = linePoints.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(' ');
-  const areaPath = `${linePath} L${W} ${H} L0 ${H} Z`;
+  const power = [38, 44, 41, 52, 49, 60, 57, 68, 63, 74, 70, 82]
+  const W = 520
+  const H = 112
+  const linePoints = power.map((v: any, i: any) => [
+    Math.round((i / (power.length - 1)) * W),
+    Math.round(H - (v / 100) * (H - 8) - 2)
+  ])
+  const linePath = linePoints.map(([x, y]: any, i: any) => `${i ? 'L' : 'M'}${x} ${y}`).join(' ')
+  const areaPath = `${linePath} L${W} ${H} L0 ${H} Z`
 
-  const el = document.createElement('section');
-  el.className = 'view preview-view';
+  const el: any = document.createElement('section')
+  el.className = 'view preview-view'
   el.innerHTML = `
     <header class="preview-top">
       <button class="ptop-back" type="button" data-back>${icon('back', 13)} 返回甲板</button>
@@ -63,9 +63,11 @@ export function createPreview(ctx, opts = {}) {
         <div class="preview-main-head">
           <div>
             <h1>${escapeHTML(save.name)} <span style="color:var(--ink-4);font-size:14px">/ ${mode === 'multi' ? 'SHARED WORLD' : 'LOCAL SAVE'}</span></h1>
-            <p>${mode === 'multi'
-              ? `联机 · ${escapeHTML(universe?.name || '起源')} · ${escapeHTML(universe?.address || 'wss://origin.factory-vue.ts')}`
-              : `单机 · 本地存档 · 第 ${save.day || 1} 日`} · 母星同步率 98.2% · 光链路稳定</p>
+            <p>${
+              mode === 'multi'
+                ? `联机 · ${escapeHTML(universe?.name || '起源')} · ${escapeHTML(universe?.address || 'wss://origin.factory-vue.ts')}`
+                : `单机 · 本地存档 · 第 ${save.day || 1} 日`
+            } · 母星同步率 98.2% · 光链路稳定</p>
           </div>
           <span class="preview-badge">${icon('eye', 11)} PREVIEW BUILD · 非完整业务</span>
         </div>
@@ -191,27 +193,34 @@ export function createPreview(ctx, opts = {}) {
         <button class="side-back" type="button" data-back>${icon('back', 13)} 返回指挥甲板</button>
       </aside>
     </div>
-  `;
+  `
 
-  el.querySelectorAll('[data-back]').forEach((b) => {
+  el.querySelectorAll('[data-back]').forEach((b: any) => {
     b.addEventListener('click', () => {
-      ctx.audio.click();
-      ctx.go('hub');
-    });
-  });
+      ctx.audio.click()
+      ctx.go('hub')
+    })
+  })
   el.querySelector('[data-settings]').addEventListener('click', () => {
-    ctx.audio.click();
-    ctx.openSettings();
-  });
-  el.querySelectorAll('[data-rail]').forEach((b) => {
+    ctx.audio.click()
+    ctx.openSettings()
+  })
+  el.querySelectorAll('[data-rail]').forEach((b: any) => {
     b.addEventListener('click', () => {
-      if (b.classList.contains('is-on')) return;
-      ctx.audio.hover();
-      toast({ title: '模块未接入预览', kicker: 'OVERVIEW BUILD', desc: `「${b.dataset.rail}」暂未加入总览预览，请进入真实工厂继续操作。`, tone: 'cool', icon: 'info', duration: 4200 });
-    });
-  });
+      if (b.classList.contains('is-on')) return
+      ctx.audio.hover()
+      toast({
+        title: '模块未接入预览',
+        kicker: 'OVERVIEW BUILD',
+        desc: `「${b.dataset.rail}」暂未加入总览预览，请进入真实工厂继续操作。`,
+        tone: 'cool',
+        icon: 'info',
+        duration: 4200
+      })
+    })
+  })
 
-  ctx.world.setHomeworld(account.homeworld);
+  ctx.world.setHomeworld(account.homeworld)
 
-  return { el, destroy() {} };
+  return { el, destroy() {} }
 }

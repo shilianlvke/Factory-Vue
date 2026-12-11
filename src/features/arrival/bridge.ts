@@ -171,7 +171,7 @@ async function resolveAvatar(account: ArrivalAccount): Promise<string> {
   const avatar = account.profile.avatar || ''
   if (avatar.startsWith('data:image/')) return avatar
   try {
-    const { sigilDataUrl } = await import('./legacy/js/ui/components.js')
+    const { sigilDataUrl } = await import('./legacy/js/ui/components')
     return sigilDataUrl(avatar, 192)
   } catch {
     return ''

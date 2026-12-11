@@ -2,7 +2,7 @@
    engine · procedural planets (no textures)
    ============================================================ */
 
-import * as THREE from 'three';
+import * as THREE from 'three'
 
 const NOISE = /* glsl */ `
 float hash31(vec3 p) {
@@ -46,7 +46,7 @@ float hash12(vec2 p) {
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
-`;
+`
 
 const PLANET_VERT = /* glsl */ `
 varying vec3 vN;
@@ -59,7 +59,7 @@ void main() {
   vW = wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
-`;
+`
 
 const PLANET_FRAG = /* glsl */ `
 uniform float uTime;
@@ -204,7 +204,7 @@ void main() {
 
   gl_FragColor = vec4(col, 1.0);
 }
-`;
+`
 
 const CLOUD_FRAG = /* glsl */ `
 uniform float uTime;
@@ -229,7 +229,7 @@ void main() {
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(uColor, alpha);
 }
-`;
+`
 
 const ATMO_FRAG = /* glsl */ `
 uniform vec3 uColor;
@@ -245,7 +245,7 @@ void main() {
   if (alpha < 0.002) discard;
   gl_FragColor = vec4(uColor, alpha);
 }
-`;
+`
 
 const RING_FRAG = /* glsl */ `
 uniform vec3 uColor;
@@ -288,7 +288,7 @@ void main() {
   if (alpha < 0.003) discard;
   gl_FragColor = vec4(uColor * (0.78 + 0.3 * bands), alpha);
 }
-`;
+`
 
 const RING_VERT = /* glsl */ `
 varying vec2 vLocal;
@@ -299,15 +299,15 @@ void main() {
   vW = wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
-`;
+`
 
-const MODES = { verdant: 0, pelagic: 0, arid: 0, cryo: 2, volcanic: 3, gas: 1, crystal: 4, relic: 5 };
+const MODES = { verdant: 0, pelagic: 0, arid: 0, cryo: 2, volcanic: 3, gas: 1, crystal: 4, relic: 5 }
 
-export const SUN_DIR = new THREE.Vector3(0.32, 0.4, 0.86).normalize();
-export const SUN_COLOR = new THREE.Color(1.0, 0.92, 0.82);
+export const SUN_DIR = new THREE.Vector3(0.32, 0.4, 0.86).normalize()
+export const SUN_COLOR = new THREE.Color(1.0, 0.92, 0.82)
 
-function colorFrom(hex) {
-  return new THREE.Color(hex);
+function colorFrom(hex: any) {
+  return new THREE.Color(hex)
 }
 
 export function createPlanet({
@@ -320,15 +320,15 @@ export function createPlanet({
   ringOpacity = 0.52,
   cloudOpacity = null,
   atmosphere = 1.0,
-  rotation = 0.012,
-} = {}) {
-  const c = type?.colors || type || {};
-  const group = new THREE.Group();
+  rotation = 0.012
+}: any = {}) {
+  const c = type?.colors || type || {}
+  const group = new THREE.Group()
 
   const uniforms = {
     uTime: { value: 0 },
     uSeed: { value: seed },
-    uMode: { value: MODES[type?.id] ?? 0 },
+    uMode: { value: (MODES as Record<string, number>)[type?.id] ?? 0 },
     uSunDir: { value: SUN_DIR.clone() },
     uSunColor: { value: SUN_COLOR.clone() },
     uOcean: { value: colorFrom(c.ocean || '#123c4a') },
@@ -336,43 +336,46 @@ export function createPlanet({
     uHigh: { value: colorFrom(c.high || '#c9b681') },
     uIce: { value: colorFrom(c.ice || '#dbe7e2') },
     uAtmo: { value: colorFrom(c.atmo || '#8fd8c4') },
-    uSea: { value: type?.id === 'pelagic' ? 0.58 : type?.id === 'arid' ? 0.4 : type?.id === 'gas' ? 0.5 : 0.51 },
-  };
+    uSea: { value: type?.id === 'pelagic' ? 0.58 : type?.id === 'arid' ? 0.4 : type?.id === 'gas' ? 0.5 : 0.51 }
+  }
 
   const surfaceMat = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: PLANET_VERT,
     fragmentShader: PLANET_FRAG,
     depthWrite: true,
-    depthTest: true,
-  });
-  const surface = new THREE.Mesh(new THREE.SphereGeometry(radius, segments, Math.floor(segments * 0.62)), surfaceMat);
-  surface.rotation.z = 0.18;
-  group.add(surface);
+    depthTest: true
+  })
+  const surface = new THREE.Mesh(new THREE.SphereGeometry(radius, segments, Math.floor(segments * 0.62)), surfaceMat)
+  surface.rotation.z = 0.18
+  group.add(surface)
 
   const cloudUniforms = {
     uTime: { value: 0 },
     uSeed: { value: seed + 3.1 },
     uColor: { value: colorFrom(c.cloud || '#e2ece7') },
     uSunDir: { value: SUN_DIR.clone() },
-    uOpacity: { value: cloudOpacity ?? (type?.id === 'gas' ? 0.26 : type?.id === 'lava' ? 0.2 : 0.62) },
-  };
+    uOpacity: { value: cloudOpacity ?? (type?.id === 'gas' ? 0.26 : type?.id === 'lava' ? 0.2 : 0.62) }
+  }
   const cloudMat = new THREE.ShaderMaterial({
     uniforms: cloudUniforms,
     vertexShader: PLANET_VERT,
     fragmentShader: CLOUD_FRAG,
     transparent: true,
     depthWrite: false,
-    depthTest: true,
-  });
-  const clouds = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.012, segments, Math.floor(segments * 0.6)), cloudMat);
-  clouds.rotation.z = 0.18;
-  group.add(clouds);
+    depthTest: true
+  })
+  const clouds = new THREE.Mesh(
+    new THREE.SphereGeometry(radius * 1.012, segments, Math.floor(segments * 0.6)),
+    cloudMat
+  )
+  clouds.rotation.z = 0.18
+  group.add(clouds)
 
   const atmoUniforms = {
     uColor: { value: colorFrom(c.atmo || '#8fd8c4') },
-    uStrength: { value: 0.72 * atmosphere },
-  };
+    uStrength: { value: 0.72 * atmosphere }
+  }
   const atmoMat = new THREE.ShaderMaterial({
     uniforms: atmoUniforms,
     vertexShader: PLANET_VERT,
@@ -381,16 +384,16 @@ export function createPlanet({
     depthWrite: false,
     depthTest: true,
     blending: THREE.AdditiveBlending,
-    side: THREE.FrontSide,
-  });
-  const atmo = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.055, 64, 40), atmoMat);
-  group.add(atmo);
+    side: THREE.FrontSide
+  })
+  const atmo = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.055, 64, 40), atmoMat)
+  group.add(atmo)
 
-  let ringMesh = null;
+  let ringMesh: any = null
   if (ring) {
-    const inner = radius * ring[0];
-    const outer = radius * ring[1];
-    const geo = new THREE.RingGeometry(inner, outer, 256, 3);
+    const inner = radius * ring[0]
+    const outer = radius * ring[1]
+    const geo = new THREE.RingGeometry(inner, outer, 256, 3)
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uColor: { value: colorFrom(ringColor) },
@@ -400,19 +403,19 @@ export function createPlanet({
         uTime: { value: 0 },
         uPlanetCenter: { value: new THREE.Vector3() },
         uPlanetRadius: { value: radius },
-        uSunDir: { value: SUN_DIR.clone() },
+        uSunDir: { value: SUN_DIR.clone() }
       },
       vertexShader: RING_VERT,
       fragmentShader: RING_FRAG,
       transparent: true,
       depthWrite: false,
       depthTest: true,
-      side: THREE.DoubleSide,
-    });
-    ringMesh = new THREE.Mesh(geo, mat);
-    ringMesh.rotation.x = -Math.PI / 2 + 0.32;
-    ringMesh.rotation.z = -0.16;
-    group.add(ringMesh);
+      side: THREE.DoubleSide
+    })
+    ringMesh = new THREE.Mesh(geo, mat)
+    ringMesh.rotation.x = -Math.PI / 2 + 0.32
+    ringMesh.rotation.z = -0.16
+    group.add(ringMesh)
   }
 
   const api = {
@@ -426,63 +429,63 @@ export function createPlanet({
     atmoUniforms,
     radius,
     typeId: type?.id || 'verdant',
-    target: null,
+    target: null as any,
     spin: rotation,
     cloudSpin: rotation * 1.6,
-    setType(next) {
-      const nc = next?.colors || next || {};
-      api.typeId = next?.id || api.typeId;
-      uniforms.uMode.value = MODES[api.typeId] ?? 0;
+    setType(next: any) {
+      const nc = next?.colors || next || {}
+      api.typeId = next?.id || api.typeId
+      uniforms.uMode.value = (MODES as Record<string, number>)[api.typeId] ?? 0
       uniforms.uSea.value =
-        api.typeId === 'pelagic' ? 0.58 : api.typeId === 'arid' ? 0.4 : api.typeId === 'gas' ? 0.5 : 0.51;
+        api.typeId === 'pelagic' ? 0.58 : api.typeId === 'arid' ? 0.4 : api.typeId === 'gas' ? 0.5 : 0.51
       api.target = {
         ocean: colorFrom(nc.ocean || '#123c4a'),
         land: colorFrom(nc.land || '#6f9d67'),
         high: colorFrom(nc.high || '#c9b681'),
         ice: colorFrom(nc.ice || '#dbe7e2'),
         atmo: colorFrom(nc.atmo || '#8fd8c4'),
-        cloud: colorFrom(nc.cloud || '#e2ece7'),
-      };
+        cloud: colorFrom(nc.cloud || '#e2ece7')
+      }
       cloudUniforms.uOpacity.value =
-        api.typeId === 'gas' ? 0.26 : api.typeId === 'volcanic' ? 0.2 : api.typeId === 'relic' ? 0.35 : 0.62;
+        api.typeId === 'gas' ? 0.26 : api.typeId === 'volcanic' ? 0.2 : api.typeId === 'relic' ? 0.35 : 0.62
     },
-    setSun(dir, color) {
-      uniforms.uSunDir.value.copy(dir);
-      cloudUniforms.uSunDir.value.copy(dir);
-      if (ringMesh) ringMesh.material.uniforms.uSunDir.value.copy(dir);
-      uniforms.uSunColor.value.copy(color || SUN_COLOR);
+    setSun(dir: any, color: any) {
+      uniforms.uSunDir.value.copy(dir)
+      cloudUniforms.uSunDir.value.copy(dir)
+      if (ringMesh) ringMesh.material.uniforms.uSunDir.value.copy(dir)
+      uniforms.uSunColor.value.copy(color || SUN_COLOR)
     },
     snap() {
-      if (!api.target) return;
-      uniforms.uOcean.value.copy(api.target.ocean);
-      uniforms.uLand.value.copy(api.target.land);
-      uniforms.uHigh.value.copy(api.target.high);
-      uniforms.uIce.value.copy(api.target.ice);
-      uniforms.uAtmo.value.copy(api.target.atmo);
-      cloudUniforms.uColor.value.copy(api.target.cloud);
+      if (!api.target) return
+      uniforms.uOcean.value.copy(api.target.ocean)
+      uniforms.uLand.value.copy(api.target.land)
+      uniforms.uHigh.value.copy(api.target.high)
+      uniforms.uIce.value.copy(api.target.ice)
+      uniforms.uAtmo.value.copy(api.target.atmo)
+      cloudUniforms.uColor.value.copy(api.target.cloud)
     },
-    update(dt, time) {
-      uniforms.uTime.value = time;
-      cloudUniforms.uTime.value = time;
-      surface.rotation.y += dt * api.spin;
-      clouds.rotation.y += dt * api.cloudSpin;
-      atmo.rotation.y -= dt * api.spin * 0.2;
+    update(dt: any, time: any) {
+      uniforms.uTime.value = time
+      cloudUniforms.uTime.value = time
+      surface.rotation.y += dt * api.spin
+      clouds.rotation.y += dt * api.cloudSpin
+      atmo.rotation.y -= dt * api.spin * 0.2
       if (ringMesh) {
-        ringMesh.material.uniforms.uTime.value = time;
-        ringMesh.material.uniforms.uPlanetCenter.value.copy(group.position);
+        ringMesh.material.uniforms.uTime.value = time
+        ringMesh.material.uniforms.uPlanetCenter.value.copy(group.position)
       }
       if (api.target) {
-        const k = 1 - Math.exp(-dt * 2.6);
-        uniforms.uOcean.value.lerp(api.target.ocean, k);
-        uniforms.uLand.value.lerp(api.target.land, k);
-        uniforms.uHigh.value.lerp(api.target.high, k);
-        uniforms.uIce.value.lerp(api.target.ice, k);
-        uniforms.uAtmo.value.lerp(api.target.atmo, k);
-        cloudUniforms.uColor.value.lerp(api.target.cloud, k);
-        if (api.target.atmo) atmoUniforms.uColor.value.lerp(api.target.atmo, k);
+        const k = 1 - Math.exp(-dt * 2.6)
+        uniforms.uOcean.value.lerp(api.target.ocean, k)
+        uniforms.uLand.value.lerp(api.target.land, k)
+        uniforms.uHigh.value.lerp(api.target.high, k)
+        uniforms.uIce.value.lerp(api.target.ice, k)
+        uniforms.uAtmo.value.lerp(api.target.atmo, k)
+        cloudUniforms.uColor.value.lerp(api.target.cloud, k)
+        if (api.target.atmo) atmoUniforms.uColor.value.lerp(api.target.atmo, k)
       }
-    },
-  };
+    }
+  }
 
   if (type?.colors) {
     // start already on the requested palette
@@ -492,34 +495,34 @@ export function createPlanet({
       high: colorFrom(c.high),
       ice: colorFrom(c.ice),
       atmo: colorFrom(c.atmo),
-      cloud: colorFrom(c.cloud),
-    };
+      cloud: colorFrom(c.cloud)
+    }
   }
 
-  return api;
+  return api
 }
 
-export function createStarSprite(size = 200, color = '#ffe6c0') {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
-  g.addColorStop(0, '#ffffff');
-  g.addColorStop(0.12, color);
-  g.addColorStop(0.34, 'rgba(255,180,110,0.28)');
-  g.addColorStop(1, 'rgba(255,140,80,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
+export function createStarSprite(size: any = 200, color: any = '#ffe6c0') {
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 256
+  const ctx = canvas.getContext('2d')!
+  const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128)
+  g.addColorStop(0, '#ffffff')
+  g.addColorStop(0.12, color)
+  g.addColorStop(0.34, 'rgba(255,180,110,0.28)')
+  g.addColorStop(1, 'rgba(255,140,80,0)')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, 256, 256)
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
   const mat = new THREE.SpriteMaterial({
     map: tex,
     transparent: true,
     blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  const sprite = new THREE.Sprite(mat);
-  sprite.scale.setScalar(size);
-  return sprite;
+    depthWrite: false
+  })
+  const sprite = new THREE.Sprite(mat)
+  sprite.scale.setScalar(size)
+  return sprite
 }

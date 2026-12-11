@@ -12,7 +12,8 @@ const LOCALES = ['zh-CN', 'en-US']
 const REFERENCE = 'zh-CN'
 
 /** 各组词的顺序必须与 key 一致 */
-const SHAPE = {
+type ShapeKey = 'economy' | 'biome' | 'starClass' | 'hazard' | 'danger'
+const SHAPE: Record<ShapeKey, string[]> = {
   economy: ['mining', 'industrial', 'tech', 'trade', 'agriculture', 'military'],
   biome: ['rocky', 'ocean', 'desert', 'frozen', 'toxic', 'lava', 'gas', 'barren'],
   starClass: ['yellow', 'red', 'blue', 'green', 'white'],
@@ -20,7 +21,7 @@ const SHAPE = {
   danger: ['low', 'medium', 'high']
 }
 
-const group = (key, values) => Object.fromEntries(SHAPE[key].map((name, i) => [name, values[i]]))
+const group = (key: ShapeKey, values: string[]) => Object.fromEntries(SHAPE[key].map((name, i) => [name, values[i]]))
 
 // ---------------------------------------------------------------- 文案
 const ZH_CN = {
@@ -125,7 +126,7 @@ const EN = {
 }
 
 /** 尚未翻译的语言先用英文占位，并在区块顶部留标记 */
-const SOURCE = {
+const SOURCE: Record<string, { data: any; translated: boolean }> = {
   'zh-CN': { data: ZH_CN, translated: true },
   'en-US': { data: EN, translated: true },
   'zh-TW': { data: ZH_TW, translated: true },
@@ -138,7 +139,7 @@ const SOURCE = {
 }
 
 // ---------------------------------------------------------------- 工具
-const renderBlock = (obj, indent) => {
+const renderBlock = (obj: any, indent: number): string[] => {
   const pad = ' '.repeat(indent)
   const lines = []
   for (const [key, value] of Object.entries(obj)) {
@@ -153,7 +154,7 @@ const renderBlock = (obj, indent) => {
   return lines
 }
 
-const loadLocale = (locale) => {
+const loadLocale = (locale: string): { path: string; raw: string; data: any } => {
   const path = `src/locales/${locale}.ts`
   const raw = readFileSync(path, 'utf8')
   const js = raw.replace(/^export default/m, 'module.exports =')
@@ -162,7 +163,7 @@ const loadLocale = (locale) => {
   return { path, raw, data: mod.exports }
 }
 
-const flatten = (obj, prefix = '') => {
+const flatten = (obj: any, prefix = ''): string[] => {
   const out = []
   for (const [key, value] of Object.entries(obj)) {
     const next = prefix ? `${prefix}.${key}` : key
@@ -175,7 +176,7 @@ const flatten = (obj, prefix = '') => {
 // ---------------------------------------------------------------- check
 /** 新增区块：这些 key 必须有，缺一条就失败 */
 const SCOPES = ['galaxy.', 'cycle.', 'faction.']
-const isScoped = key => SCOPES.some(scope => key.startsWith(scope))
+const isScoped = (key: string) => SCOPES.some(scope => key.startsWith(scope))
 
 const check = () => {
   const reference = flatten(loadLocale(REFERENCE).data)
@@ -219,18 +220,20 @@ const check = () => {
 
 // ---------------------------------------------------------------- fill
 /** 历史缺口里影响新手的少量关键 key（补一次即可） */
-const LEGACY = {
+const LEGACY: Record<string, any> = {
   'zh-TW': { errors: { targetProtected: '目標處於保護期', attackerProtected: '攻擊方處於保護期' } },
   de: { errors: { targetProtected: 'Ziel ist im Schutzstatus', attackerProtected: 'Angreifer ist im Schutzstatus' } },
   ru: { errors: { targetProtected: 'Цель под защитой', attackerProtected: 'Атакующий под защитой' } },
   ko: { errors: { targetProtected: '대상이 보호 중입니다', attackerProtected: '공격자가 보호 중입니다' } },
   ja: { errors: { targetProtected: '対象は保護中です', attackerProtected: '攻撃側は保護中です' } },
-  'es-LA': { errors: { targetProtected: 'El objetivo está protegido', attackerProtected: 'El atacante está protegido' } }
+  'es-LA': {
+    errors: { targetProtected: 'El objetivo está protegido', attackerProtected: 'El atacante está protegido' }
+  }
 }
 
 /** 把 LEGACY 里的 key 插到对应区块末尾（区块不存在则跳过） */
-const fillLegacy = (locale, raw) => {
-  const patch = LEGACY[locale]
+const fillLegacy = (locale: string, raw: string) => {
+  const patch = LEGACY[locale] as Record<string, Record<string, string>> | undefined
   if (!patch) return raw
   const { data } = loadLocale(locale)
   let next = raw

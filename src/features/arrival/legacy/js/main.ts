@@ -2,4 +2,4 @@
    ARRIVAL PROTOCOL · entry
    ============================================================ */
 
-import './ui/app.js';
+import './ui/app'

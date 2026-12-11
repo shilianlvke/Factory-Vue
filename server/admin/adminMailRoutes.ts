@@ -120,7 +120,7 @@ export const handleMailRoute = async (
     const result = await mail.verifyConnection()
     deps.audit('admin.mail_verify', `ok=${result.ok}`)
     if (!result.ok) {
-      json(res, 400, {
+      json(res, result.error === 'rate_limited' ? 429 : 400, {
         ...errorPayload(mail, result.error, result.detail ? { detail: result.detail } : {}),
         status: mail.status()
       })

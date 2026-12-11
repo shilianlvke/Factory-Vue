@@ -319,7 +319,7 @@ const main = async (): Promise<void> => {
       dailyLimit: 100
     })
     assert.equal(mail.ready(), true, '配置应就绪')
-    const verified = await mail.verifyConnection()
+    const verified = await mail.verifyConnection({ skipThrottle: true })
     assert.equal(verified.ok, true, `SMTP 连接验证失败：${JSON.stringify(verified)}`)
     const testSent = await mail.sendTest('ops@test.local')
     assert.equal(testSent.ok, true, '测试发信应成功')

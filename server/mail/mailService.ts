@@ -107,6 +107,7 @@ export class MailService {
   private dayStart = 0
   private lastSentAt?: number
   private lastTestAt?: number
+  private lastVerifyAt = 0
   private lastError?: { at: number; error: string; detail?: string }
 
   constructor(options: MailServiceOptions = {}) {
@@ -458,8 +459,19 @@ export class MailService {
     return result
   }
 
-  async verifyConnection(): Promise<SendResult> {
+  async verifyConnection(options: { skipThrottle?: boolean } = {}): Promise<SendResult> {
     if (!this.isConfigured()) return { ok: false, error: 'mail_disabled' }
+    const now = Date.now()
+    if (!options.skipThrottle) {
+      if (now - this.lastVerifyAt < TEST_COOLDOWN_MS) {
+        return {
+          ok: false,
+          error: 'rate_limited',
+          retryAfterSec: Math.ceil((TEST_COOLDOWN_MS - (now - this.lastVerifyAt)) / 1000)
+        }
+      }
+      this.lastVerifyAt = now
+    }
     const result = await verifyMailTransport(this.config.get())
     if (result.ok) return { ok: true }
     this.lastError = { at: Date.now(), error: result.error, detail: result.detail }

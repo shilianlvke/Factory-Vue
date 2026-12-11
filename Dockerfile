@@ -6,7 +6,7 @@
 #  Run:   docker run -p 25122:25122 -p 127.0.0.1:25123:25123 -v ./data:/app/data factorio-vue-ts
 #
 #  安全默认值：
-#  - 运行阶段不再安装 pnpm / node_modules（ws 已打入 server-dist）；
+#  - 运行阶段不再安装 pnpm / node_modules（ws / fflate / nodemailer 已打入 server-dist）；
 #  - 容器以非 root 用户 node 运行；
 #  - 默认不内置示例插件，前端构建同样关闭内置插件，保持客户端/服务端内容一致；
 #  - 需要模组时请签名后挂载 ./mods 并配置 FACTORY_PLUGIN_TRUST_KEYS + ALLOWLIST。
@@ -49,7 +49,7 @@ ENV NODE_ENV=production \
     DATA_DIR=/app/data \
     CONTENT_DIR=/app/mods
 
-# 运行阶段只保留构建产物；ws 已在 build 阶段打包进 server-dist/main.js
+# 运行阶段只保留构建产物；ws / fflate / nodemailer 已在 build 阶段打包进 server-dist/main.js
 COPY --from=build --chown=node:node /app/server-dist ./server-dist
 COPY --from=build --chown=node:node /app/docs ./docs
 

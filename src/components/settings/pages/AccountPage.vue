@@ -353,10 +353,17 @@
     }
     passwordBusy.value = true
     try {
+      const nextPassword = passwordForm.next
       const ok = await netStore.changeAccountPassword(passwordForm.current, passwordForm.next)
       if (!ok) {
         passwordError.value = describeAccountError(netStore.accountError, t)
         return
+      }
+      try {
+        const { syncArrivalAccountPassword } = await import('@/features/arrival/bridge')
+        await syncArrivalAccountPassword(nextPassword)
+      } catch {
+        // 本地档案不在当前构建中时忽略
       }
       passwordForm.current = ''
       passwordForm.next = ''

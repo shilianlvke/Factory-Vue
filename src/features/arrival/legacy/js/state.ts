@@ -221,46 +221,152 @@ export function isEmailTaken(email: any, exceptId: any = null) {
   return loadStore().accounts.some((a: any) => a.id !== exceptId && (a.email || '').toLowerCase() === q)
 }
 
+function registrationErrorText(code: string): string {
+  switch (code) {
+    case 'name_taken':
+      return '该呼号已被占用，请换一个。'
+    case 'email_taken':
+      return '该邮箱已注册，请返回登录；忘记密码可用邮箱重置。'
+    case 'email_ticket_invalid':
+      return '邮箱验证票据无效，请返回身份步骤重新获取验证码。'
+    case 'email_ticket_expired':
+      return '邮箱验证已过期，请返回身份步骤重新获取验证码。'
+    case 'email_verification_required':
+      return '服务器要求邮箱验证，请返回身份步骤完成验证。'
+    case 'email_verification_unavailable':
+      return '服务器尚未配置官方发件邮箱，暂时无法注册。'
+    case 'registration_closed':
+      return '服务器当前关闭了注册。'
+    case 'server_full':
+      return '服务器账号数量已达上限。'
+    case 'password_required':
+      return '通行密钥不符合服务器要求。'
+    case 'email_invalid':
+      return '邮箱格式不正确。'
+    default:
+      return '服务器拒绝了本次注册，请稍后重试。'
+  }
+}
+
+/** 只有网络不可达时才允许退回本地档案；服务器明确拒绝时不能落本地账号 */
+const transientRegistrationError = (code: string): boolean =>
+  code === 'network' || code === 'timeout' || code === 'invalid_response'
+
 export async function createAccount(input: any) {
+  const rt = runtime()
+  const chosenCallsign = String(input.callsign || '')
+    .trim()
+    .toUpperCase()
+  const chosenHomeworld = input.homeworld || randomHomeworld()
+  const chosenAvatar = input.avatar || randomAvatar()
+  let remote: any = null
+  if (rt?.registerRemoteAccount) {
+    try {
+      remote = await rt.registerRemoteAccount({
+        callsign: chosenCallsign,
+        email: input.email,
+        password: input.password,
+        emailTicket: input.emailTicket,
+        displayName: input.displayName || chosenCallsign,
+        faction: input.faction,
+        bio: input.bio,
+        avatar: chosenAvatar,
+        homeworld: chosenHomeworld
+      })
+    } catch {
+      remote = { ok: false, error: 'network' }
+    }
+    if (remote && !remote.ok && !transientRegistrationError(String(remote.error || ''))) {
+      const error = new Error(registrationErrorText(String(remote.error || ''))) as Error & { code?: string }
+      error.code = String(remote.error || '')
+      throw error
+    }
+  }
+
   const s = loadStore()
   const salt = makeSalt()
   const passwordHash = await hashPassword(input.password, salt)
-  const account = {
-    id: uid(),
-    callsign: String(input.callsign || '')
-      .trim()
-      .toUpperCase(),
-    email: String(input.email || '')
-      .trim()
-      .toLowerCase(),
-    // 注册票据只用于首次联机建号：60 分钟内有效、绑定本设备，过期后需重新验证
-    emailTicket: String(input.emailTicket || ''),
-    emailTicketExpiresAt: input.emailTicket ? now() + 60 * 60 * 1000 : 0,
-    pass: { salt, hash: passwordHash, iterations: PASSWORD_ITERATIONS },
-    profile: {
-      displayName: input.displayName || input.callsign,
-      faction: input.faction || 'frontier',
-      bio: input.bio || '',
-      avatar: input.avatar || randomAvatar()
-    },
-    homeworld: input.homeworld || randomHomeworld(),
-    createdAt: now(),
-    lastLogin: now()
+  const online = Boolean(remote?.ok && remote.account?.id)
+  const account: any = online
+    ? {
+        ...remote.account,
+        id: String(remote.account.id),
+        serverId: String(remote.account.serverId || remote.account.id),
+        pendingServer: false,
+        emailTicket: ''
+      }
+    : {
+        id: uid(),
+        serverId: '',
+        pendingServer: Boolean(rt?.registerRemoteAccount),
+        callsign: chosenCallsign,
+        email: String(input.email || '')
+          .trim()
+          .toLowerCase(),
+        // 注册票据只用于首次联机建号：60 分钟内有效、绑定本设备，过期后需重新验证
+        emailTicket: String(input.emailTicket || ''),
+        emailTicketExpiresAt: input.emailTicket ? now() + 60 * 60 * 1000 : 0,
+        profile: {
+          displayName: input.displayName || chosenCallsign,
+          faction: input.faction || 'frontier',
+          bio: input.bio || '',
+          avatar: chosenAvatar
+        },
+        homeworld: chosenHomeworld,
+        createdAt: now(),
+        lastLogin: now()
+      }
+  account.pass = { salt, hash: passwordHash, iterations: PASSWORD_ITERATIONS }
+  account.profile = {
+    displayName: account.profile?.displayName || account.callsign,
+    faction: account.profile?.faction || 'frontier',
+    bio: account.profile?.bio || '',
+    avatar: account.profile?.avatar || randomAvatar()
   }
+  const homeworld = account.homeworld || randomHomeworld()
   account.homeworld = {
-    ...account.homeworld,
-    label: account.homeworld.label || homeworldInfo(account.homeworld).name
+    ...homeworld,
+    label: homeworld.label || homeworldInfo(homeworld).name
   }
+  account.createdAt = Number(account.createdAt) || now()
+  account.lastLogin = now()
   s.accounts.push(account)
   s.session = { accountId: account.id, at: now() }
   s.saves[account.id] = []
   persist()
-  const rt = runtime()
   if (rt?.accountCreated) {
     try {
-      await rt.accountCreated(account, input.password, input.emailTicket)
+      await rt.accountCreated(account, input.password, online ? '' : input.emailTicket)
     } catch (err) {
       console.warn('[arrival] account bridge failed', err)
+    }
+  }
+  return account
+}
+
+async function mergeRemoteAccount(account: any, recovered: any, password: any) {
+  const salt = makeSalt()
+  account.pass = { salt, hash: await hashPassword(String(password || ''), salt), iterations: PASSWORD_ITERATIONS }
+  account.serverId = String(recovered.id || account.serverId || '')
+  account.pendingServer = false
+  if (recovered.email) account.email = String(recovered.email).trim().toLowerCase()
+  if (recovered.callsign) account.callsign = String(recovered.callsign)
+  if (recovered.profile && typeof recovered.profile === 'object') {
+    account.profile = {
+      ...account.profile,
+      displayName: String(recovered.profile.displayName || account.profile?.displayName || account.callsign),
+      faction: recovered.profile.faction || account.profile?.faction || 'frontier',
+      bio: String(recovered.profile.bio || account.profile?.bio || ''),
+      avatar:
+        typeof recovered.profile.avatar === 'string' && recovered.profile.avatar
+          ? recovered.profile.avatar
+          : account.profile?.avatar || ''
+    }
+  }
+  if (recovered.homeworld) {
+    account.homeworld = {
+      ...recovered.homeworld,
+      label: recovered.homeworld.label || homeworldInfo(recovered.homeworld).name
     }
   }
   return account
@@ -311,20 +417,16 @@ export async function loginAccount(identifier: any, password: any) {
           a.id === recovered.id || (a.callsign || '').toLowerCase() === String(recovered.callsign || '').toLowerCase()
       )
       if (existing) {
-        account = existing
-        const salt = makeSalt()
-        existing.pass = { salt, hash: await hashPassword(String(password || ''), salt) }
+        account = await mergeRemoteAccount(existing, recovered, password)
         verifiedByServer = true
       } else {
-        const salt = makeSalt()
         account = {
           id: recovered.id || uid(),
           callsign: recovered.callsign,
           email: recovered.email || '',
-          pass: { salt, hash: await hashPassword(String(password || ''), salt) },
           profile: {
             displayName: recovered.profile?.displayName || recovered.callsign,
-            faction: recovered.profile?.faction || 'industry',
+            faction: recovered.profile?.faction || 'frontier',
             bio: recovered.profile?.bio || '',
             avatar: recovered.profile?.avatar || ''
           },
@@ -332,6 +434,7 @@ export async function loginAccount(identifier: any, password: any) {
           createdAt: Number(recovered.createdAt) || now(),
           lastLogin: now()
         }
+        account = await mergeRemoteAccount(account, recovered, password)
         s.accounts.push(account)
         if (!Array.isArray(s.saves[account.id])) s.saves[account.id] = []
         verifiedByServer = true
@@ -339,7 +442,44 @@ export async function loginAccount(identifier: any, password: any) {
     }
   }
   if (!account) return { ok: false, code: 'not-found', message: '未找到匹配的指挥官档案。' }
-  const valid = verifiedByServer || (await verifyPassword(account, password))
+  let valid = verifiedByServer || (await verifyPassword(account, password))
+  // 本地哈希可能因在线改密/重置而过期：本地校验失败时让服务器做最终裁决
+  if (!valid) {
+    const rt = runtime()
+    if (rt?.recoverRemoteAccount) {
+      let remote: any = null
+      try {
+        remote = await rt.recoverRemoteAccount(String(identifier || '').trim(), String(password || ''))
+      } catch (err) {
+        console.warn('[arrival] remote account verify failed', err)
+      }
+      if (remote?.ok) {
+        account = await mergeRemoteAccount(account, remote.account, password)
+        valid = true
+      } else {
+        const error = String(remote?.error || 'network')
+        if (error === 'account_locked') {
+          return { ok: false, code: 'locked', message: '通行密钥连续输错，账号已暂时锁定，请稍后再试。' }
+        }
+        if (error === 'account_disabled') {
+          return { ok: false, code: 'disabled', message: '该账号已被禁用。' }
+        }
+        if (error === 'too_many_attempts') {
+          return { ok: false, code: 'rate-limited', message: '登录失败次数过多，请稍后再试。' }
+        }
+        if (error === 'password_required') {
+          return { ok: false, code: 'password-required', message: '该账号尚未设置密码，请先在原设备登录并设置密码。' }
+        }
+        if (error === 'network' || error === 'timeout') {
+          return {
+            ok: false,
+            code: 'server-unreachable',
+            message: '本地档案的通行密钥已过期，且无法连接服务器校验。请检查网络后重试。'
+          }
+        }
+      }
+    }
+  }
   if (!valid) return { ok: false, code: 'bad-pass', message: '通行密钥不正确，请重新输入。' }
   account.lastLogin = now()
   s.session = { accountId: account.id, at: now() }
@@ -398,6 +538,56 @@ export function updateLocalEmail(email: any) {
   const account = accountSession()
   if (!account) return false
   account.email = q
+  persist()
+  return true
+}
+
+/** 在线改密后同步本地档案摘要，避免入口登录仍校验旧通行密钥 */
+export async function updateLocalPassword(id: any, password: any) {
+  const s = loadStore()
+  const account = id ? s.accounts.find((a: any) => a.id === id) : accountSession()
+  if (!account || !password) return false
+  const salt = makeSalt()
+  account.pass = { salt, hash: await hashPassword(String(password), salt), iterations: PASSWORD_ITERATIONS }
+  persist()
+  return true
+}
+
+/** 联机成功后把服务器账号 ID / 邮箱 / 呼号回写到本地档案 */
+export function markAccountLinked(id: any, server: any) {
+  const s = loadStore()
+  const account = s.accounts.find((a: any) => a.id === id)
+  if (!account) return null
+  account.pendingServer = false
+  if (server?.id) account.serverId = String(server.id)
+  if (server?.email) account.email = String(server.email).trim().toLowerCase()
+  if (server?.name) account.callsign = String(server.name)
+  if (server?.profile && typeof server.profile === 'object') {
+    account.profile = {
+      ...account.profile,
+      displayName: String(server.profile.displayName || account.profile?.displayName || account.callsign),
+      bio: typeof server.profile.bio === 'string' ? server.profile.bio : account.profile?.bio || '',
+      avatar:
+        typeof server.profile.avatarUrl === 'string' && server.profile.avatarUrl.startsWith('data:image/')
+          ? server.profile.avatarUrl
+          : account.profile?.avatar || ''
+    }
+  }
+  persist()
+  return account
+}
+
+/** 服务器明确拒绝首次注册时撤销刚落的本地档案，避免留下无法联机的孤儿账号 */
+export function discardPendingAccount(id: any, allowUnlinked = false) {
+  const s = loadStore()
+  const index = s.accounts.findIndex((a: any) => a.id === id)
+  if (index < 0) return false
+  const account = s.accounts[index]
+  if (!account?.pendingServer && !allowUnlinked) return false
+  if (Array.isArray(s.saves[id]) && s.saves[id].length > 0) return false
+  s.accounts.splice(index, 1)
+  if (s.session?.accountId === id) s.session = null
+  delete s.saves[id]
   persist()
   return true
 }

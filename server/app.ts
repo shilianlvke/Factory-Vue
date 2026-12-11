@@ -14,7 +14,7 @@ import type { WebSocket } from 'ws'
 import type { Locale } from '@/locales'
 import { isLocale } from '@/locales'
 import { PROTOCOL_VERSION } from '@/core/protocol'
-import type { ClientMessage, ServerMessage, VisibilityMode } from '@/core/protocol'
+import type { AccountProfile, ClientMessage, ServerMessage, VisibilityMode } from '@/core/protocol'
 import { activeProgressionCatalog } from '@/logic/progression/runtime'
 import { contentMetaOf } from '@/content/active'
 import { legacyGameContext, type GameContext } from '@/core/context'
@@ -30,7 +30,7 @@ import type { ServerState } from './state'
 import { ServerConfigStore } from './config'
 import type { OnlineConfig } from './config'
 import type { AccountAuditEvent } from './accounts'
-import { normalizeEmail, sanitizeDeviceId } from './accounts'
+import { normalizeEmail, sanitizeDeviceId, sanitizeName } from './accounts'
 import { MailService } from './mail/mailService'
 
 export interface StartOptions {
@@ -254,6 +254,101 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           return
         }
         sendJson(res, 200, { ok: true, account: result.account })
+      } catch (error) {
+        const status = (error as { status?: number } | null)?.status
+        if (status === 413) {
+          sendJson(res, 413, { ok: false, error: 'body_too_large' })
+        } else {
+          sendJson(res, 400, { ok: false, error: 'invalid_request' })
+        }
+      }
+      return
+    }
+
+    if (pathname === '/api/account/register') {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+      res.setHeader('Cache-Control', 'no-store')
+      if (req.method === 'OPTIONS') {
+        res.statusCode = 204
+        res.end()
+        return
+      }
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'method_not_allowed' })
+        return
+      }
+      try {
+        const body = (await readJsonBody(req, 256 * 1024)) as {
+          name?: unknown
+          email?: unknown
+          password?: unknown
+          emailTicket?: unknown
+          locale?: unknown
+          deviceId?: unknown
+          deviceLabel?: unknown
+          profile?: unknown
+        } | null
+        const rawName = typeof body?.name === 'string' ? body.name.trim() : ''
+        const name = sanitizeName(rawName)
+        const email = normalizeEmail(typeof body?.email === 'string' ? body.email : '')
+        const password = typeof body?.password === 'string' ? body.password : ''
+        const emailTicket = typeof body?.emailTicket === 'string' ? body.emailTicket : ''
+        const deviceId = sanitizeDeviceId(typeof body?.deviceId === 'string' ? body.deviceId : '')
+        if (!rawName || !email || !password || !deviceId) {
+          sendJson(res, 400, { ok: false, error: 'invalid_request' })
+          return
+        }
+        // 注册入口只允许创建新账号，不能借注册接口登录已有账号
+        if (room.accounts.findByName(name)) {
+          sendJson(res, 409, { ok: false, error: 'name_taken' })
+          return
+        }
+        if (room.accounts.findByEmail(email)) {
+          sendJson(res, 409, { ok: false, error: 'email_taken' })
+          return
+        }
+        const result = await room.accounts.authenticate({
+          name,
+          email,
+          emailTicket,
+          password,
+          locale: isLocale(body?.locale) ? body.locale : config.get().locale,
+          deviceId,
+          deviceLabel: typeof body?.deviceLabel === 'string' ? body.deviceLabel : undefined,
+          profile:
+            body?.profile && typeof body.profile === 'object'
+              ? (body.profile as Partial<AccountProfile>)
+              : undefined,
+          address: req.socket.remoteAddress
+        })
+        if (!result.ok) {
+          const status =
+            result.error === 'email_taken' || result.error === 'name_taken'
+              ? 409
+              : result.error === 'registration_closed'
+                ? 403
+                : result.error === 'too_many_attempts'
+                  ? 429
+                  : result.error === 'email_verification_unavailable'
+                    ? 503
+                    : 400
+          sendJson(res, status, { ok: false, error: result.error })
+          return
+        }
+        // 理论上竞态才会走到这里：同一呼号/邮箱刚好被另一请求创建
+        if (!result.isNew) {
+          sendJson(res, 409, { ok: false, error: room.accounts.findByName(name) ? 'name_taken' : 'email_taken' })
+          return
+        }
+        room.persistNow()
+        sendJson(res, 200, {
+          ok: true,
+          account: result.summary,
+          token: result.token,
+          device: result.device
+        })
       } catch (error) {
         const status = (error as { status?: number } | null)?.status
         if (status === 413) {

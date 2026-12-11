@@ -368,6 +368,55 @@ const main = async (): Promise<void> => {
     assert.equal(alice.outcome.ok, true, `带票据注册失败：${alice.outcome.message}`)
     assert.equal(alice.outcome.account?.emailVerified, true, '注册后邮箱应标记已验证')
 
+    // 4b) HTTP 注册入口：服务器先落库，客户端随后才可能写本地档案
+    const daveCode = await sendCode(base, 'dave@example.com', 'register')
+    const daveTicket = await verifyCode(base, 'dave@example.com', 'register', daveCode.code, 'smoke-device-dave')
+    const daveRegister = await post(base, '/api/account/register', {
+      name: 'Dave',
+      email: 'dave@example.com',
+      password: 'dave-pass-1234',
+      emailTicket: daveTicket.body.ticket,
+      deviceId: 'smoke-device-dave',
+      deviceLabel: 'Smoke Dave',
+      locale: 'zh-CN',
+      profile: { displayName: 'Dave', faction: 'frontier', bio: 'smoke' }
+    })
+    assert.equal(daveRegister.status, 200, `HTTP 注册失败：${JSON.stringify(daveRegister.body)}`)
+    assert.equal(daveRegister.body.ok, true)
+    assert.equal(daveRegister.body.account.emailVerified, true, 'HTTP 注册后邮箱应已验证')
+    assert.ok(String(daveRegister.body.token).length > 10, 'HTTP 注册未返回令牌')
+    const daveLogin = await joinGame(server.port, {
+      name: 'Dave',
+      password: 'dave-pass-1234',
+      deviceId: 'smoke-device-dave'
+    })
+    assert.equal(daveLogin.outcome.ok, true, `HTTP 注册的账号无法登录：${daveLogin.outcome.message}`)
+    daveLogin.client.close()
+
+    // 注册入口不能借已有邮箱/呼号登录或重复建号（重复邮箱在发码阶段就会拒绝）
+    const daveAgain = await post(base, '/api/account/register', {
+      name: 'DaveTwo',
+      email: 'dave@example.com',
+      password: 'dave-pass-5678',
+      emailTicket: 'unused-ticket',
+      deviceId: 'smoke-device-dave-2'
+    })
+    assert.equal(daveAgain.status, 409, '重复邮箱应被注册入口拒绝')
+    assert.equal(daveAgain.body.error, 'email_taken')
+
+    const erinCode = await sendCode(base, 'erin@example.com', 'register')
+    const erinTicket = await verifyCode(base, 'erin@example.com', 'register', erinCode.code, 'smoke-device-erin')
+    const erin = await post(base, '/api/account/register', {
+      name: 'Dave',
+      email: 'erin@example.com',
+      password: 'erin-pass-1234',
+      emailTicket: erinTicket.body.ticket,
+      deviceId: 'smoke-device-erin'
+    })
+    assert.equal(erin.status, 409, '重复呼号应被注册入口拒绝')
+    assert.equal(erin.body.error, 'name_taken')
+    console.log('[mail] HTTP 注册入口、重复邮箱/呼号校验通过')
+
     // 过期票据：换 Bob，推进 61 分钟
     const bobCode = await sendCode(base, 'bob@example.com', 'register')
     const bobTicket = await verifyCode(base, 'bob@example.com', 'register', bobCode.code, 'smoke-device-bob')

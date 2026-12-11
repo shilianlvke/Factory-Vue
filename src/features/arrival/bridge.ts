@@ -31,6 +31,10 @@ export interface ArrivalHomeworld {
 
 export interface ArrivalAccount {
   id: string
+  /** 服务端账号 ID；本地离线档案在首次联机成功后回写 */
+  serverId?: string
+  /** 仅本地建档、尚未在服务器落库；首次联机成功后清除 */
+  pendingServer?: boolean
   callsign: string
   email: string
   profile: {
@@ -103,6 +107,18 @@ export interface ArrivalBridge {
     identifier: string,
     password: string
   ): Promise<{ ok: true; account: ArrivalAccount } | { ok: false; error: string }>
+  /** 注册：先在服务器创建账号，成功后才落本地档案；网络不可达时由调用方决定是否离线建档 */
+  registerRemoteAccount(input: {
+    callsign: string
+    email: string
+    password: string
+    emailTicket?: string
+    displayName?: string
+    faction?: ArrivalFactionId
+    bio?: string
+    avatar?: string
+    homeworld: ArrivalHomeworld
+  }): Promise<{ ok: true; account: ArrivalAccount; token: string } | { ok: false; error: string }>
   accountAuthenticated(account: ArrivalAccount): Promise<void>
   loggedOut(): void
   accountUpdated(account: ArrivalAccount): void
@@ -163,6 +179,21 @@ let activePassword = ''
 let activeEmailTicket = ''
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+
+/** 服务器明确拒绝首次注册：撤销本地待联机档案，避免卡在无法注册的孤儿账号上 */
+const DISCARD_PENDING_ERRORS = new Set([
+  'auth:name_taken',
+  'auth:email_taken',
+  'auth:email_ticket_invalid',
+  'auth:email_ticket_expired',
+  'auth:email_verification_required',
+  'auth:invalid_credentials',
+  'auth:password_required',
+  'auth:account_locked',
+  'auth:account_disabled',
+  'auth:registration_closed',
+  'auth:server_full'
+])
 
 function readSavesFor(account: ArrivalAccount | null): ArrivalSaveSummary[] {
   if (!account) return []
@@ -280,14 +311,47 @@ async function attemptConnect(account: ArrivalAccount, startingBody?: StartingBo
   netStore.pendingProfile = startingBody ? { ...profile, homeworld: { ...profile.homeworld, startingBody } } : profile
   netStore.accountName = account.callsign
   netStore.connect()
-  await waitForOnline()
+  try {
+    await waitForOnline()
+  } catch (error) {
+    const code = netStore.error
+    if (code && DISCARD_PENDING_ERRORS.has(code) && (account.pendingServer || !account.serverId)) {
+      try {
+        const state = await import('./legacy/js/state')
+        // 旧版本可能已留下无 serverId 的孤儿档案；仅在没有单机存档时允许清理
+        state.discardPendingAccount(account.id, !account.serverId)
+      } catch {
+        // 本地清理失败时保留档案，至少不阻塞下次登录
+      }
+      activeAccount = null
+      activePassword = ''
+      activeEmailTicket = ''
+    }
+    throw error
+  }
+  // 服务器已确认账号存在：回写 serverId / 邮箱 / 呼号，并清除「待联机」标记
+  let linked = account
+  try {
+    const state = await import('./legacy/js/state')
+    const server = netStore.account
+    linked =
+      state.markAccountLinked(account.id, {
+        id: server?.id || netStore.accountId,
+        name: server?.name || account.callsign,
+        email: server?.email || account.email,
+        profile: server?.profile
+      }) || account
+    activeAccount = linked
+  } catch {
+    // 本地档案只影响下次登录提示，不影响已建立的服务端会话
+  }
   // 首次建号成功后票据即失效，主动从内存与本地档案清除
   if (activeEmailTicket) {
     activeEmailTicket = ''
     netStore.emailTicket = ''
     try {
       const state = await import('./legacy/js/state')
-      state.clearEmailTicket(account.id)
+      state.clearEmailTicket(linked.id)
     } catch {
       // 本地清理失败不影响已建立的服务端会话
     }
@@ -338,6 +402,18 @@ export async function syncArrivalAccountEmail(email: string): Promise<void> {
     state.updateLocalEmail(email)
   } catch {
     // 本地存储不可用时只影响本机登录提示，不影响服务端账号
+  }
+}
+
+/** 在线改密成功后同步本地档案哈希，避免入口登录仍按旧密钥校验 */
+export async function syncArrivalAccountPassword(password: string): Promise<void> {
+  if (!password) return
+  activePassword = password
+  try {
+    const state = await import('./legacy/js/state')
+    await state.updateLocalPassword(activeAccount?.id || '', password)
+  } catch {
+    // 本地同步失败只影响离线登录，不影响服务端已生效的新密码
   }
 }
 
@@ -404,6 +480,71 @@ export function createArrivalBridge(): ArrivalBridge {
       return { ok: true }
     },
 
+    async registerRemoteAccount(input) {
+      const locale = useGameStore().locale
+      let avatarUrl = input.avatar || ''
+      if (avatarUrl && !avatarUrl.startsWith('data:image/')) {
+        try {
+          const { sigilDataUrl } = await import('./legacy/js/ui/components')
+          avatarUrl = sigilDataUrl(avatarUrl, 192)
+        } catch {
+          avatarUrl = ''
+        }
+      }
+      const result = await emailApi('/api/account/register', {
+        name: input.callsign,
+        email: input.email,
+        password: input.password,
+        emailTicket: input.emailTicket || '',
+        locale,
+        deviceLabel: getDeviceIdentity().label,
+        profile: {
+          displayName: input.displayName || input.callsign,
+          faction: input.faction || 'frontier',
+          bio: input.bio || '',
+          avatarUrl,
+          homeworld: toHomeworldSelection(input.homeworld)
+        }
+      })
+      if (!result.ok) return { ok: false, error: String(result.error || 'request_failed') }
+      const raw = result.account as
+        | {
+            id?: unknown
+            name?: unknown
+            email?: unknown
+            createdAt?: unknown
+            lastSeenAt?: unknown
+            profile?: Record<string, unknown>
+          }
+        | undefined
+      if (!raw || typeof raw.id !== 'string' || !raw.id) return { ok: false, error: 'invalid_response' }
+      const profile = raw.profile ?? {}
+      return {
+        ok: true,
+        token: String(result.token || ''),
+        account: {
+          id: raw.id,
+          serverId: raw.id,
+          pendingServer: false,
+          callsign: String(raw.name || input.callsign),
+          email: String(raw.email || input.email)
+            .trim()
+            .toLowerCase(),
+          profile: {
+            displayName: String(profile.displayName || input.displayName || input.callsign),
+            faction: (profile.faction as ArrivalFactionId) || input.faction || 'frontier',
+            bio: String(profile.bio || input.bio || ''),
+            avatar: String(profile.avatarUrl || input.avatar || '')
+          },
+          homeworld: fromServerHomeworld(
+            (profile.homeworld as HomeworldSelection | undefined) ?? toHomeworldSelection(input.homeworld)
+          ),
+          createdAt: Number(raw.createdAt) || Date.now(),
+          lastLogin: Number(raw.lastSeenAt) || Date.now()
+        }
+      }
+    },
+
     async recoverRemoteAccount(identifier, password) {
       const result = await remoteLogin(identifier, password)
       if (!result.ok) return { ok: false, error: result.error }
@@ -412,6 +553,8 @@ export function createArrivalBridge(): ArrivalBridge {
         ok: true,
         account: {
           id: summary.id,
+          serverId: summary.id,
+          pendingServer: false,
           callsign: summary.name,
           email: summary.email ?? (identifier.includes('@') ? identifier.trim() : ''),
           profile: {

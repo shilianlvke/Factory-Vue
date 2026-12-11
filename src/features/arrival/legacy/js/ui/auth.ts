@@ -1511,13 +1511,36 @@ export function createAuth(ctx: any, opts: any = {}) {
       busy = false
       foot.querySelector('[data-next]').disabled = false
       ctx.audio.error()
+      const code = String((err as { code?: string } | null)?.code || '')
+      const message = err instanceof Error && err.message ? err.message : '本地存储可能已满，请清理站点数据后重试。'
       toast({
-        title: '档案写入失败',
+        title: '档案建立失败',
         kicker: 'ARCHIVE ERROR',
-        desc: '本地存储可能已满，请清理站点数据后重试。',
+        desc: message,
         tone: 'red',
         icon: 'alert'
       })
+      if (
+        code === 'name_taken' ||
+        code === 'email_taken' ||
+        code === 'email_invalid' ||
+        code.startsWith('email_ticket') ||
+        code.startsWith('email_verification')
+      ) {
+        if (
+          code === 'email_taken' ||
+          code === 'email_invalid' ||
+          code.startsWith('email_ticket') ||
+          code.startsWith('email_verification')
+        ) {
+          resetEmailVerification()
+        }
+        step = 0
+        render()
+        if (code === 'name_taken') setError('callsign', message)
+        else if (code === 'email_taken' || code === 'email_invalid') setError('email', message)
+        else setError('emailCode', message)
+      }
     }
   }
 

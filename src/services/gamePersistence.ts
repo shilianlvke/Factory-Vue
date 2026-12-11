@@ -41,20 +41,71 @@ interface SaveEnvelope {
   version: number
   content: ReturnType<typeof contentMetaOf>
   data: string
+  /** 落盘时间；旧存档没有该字段，读取时回退到 saveMeta.savedAt */
+  savedAt?: number
 }
 
 /** 解析新旧两种存档：旧格式是加密字符串，新格式是带内容元数据的外层 JSON。 */
-function readSaveEnvelope(raw: string): { data: unknown; content?: ReturnType<typeof contentMetaOf> } | null {
+function readSaveEnvelope(raw: string): {
+  data: unknown
+  content?: ReturnType<typeof contentMetaOf>
+  savedAt?: number
+} | null {
   try {
     const parsed = JSON.parse(raw) as Partial<SaveEnvelope>
     if (parsed && typeof parsed === 'object' && typeof parsed.data === 'string') {
-      return { data: decryptData(parsed.data), content: parsed.content }
+      return { data: decryptData(parsed.data), content: parsed.content, savedAt: parsed.savedAt }
     }
   } catch {
     // 不是 JSON，按旧版加密字符串处理
   }
   const data = decryptData(raw)
   return data ? { data } : null
+}
+
+export interface LocalSaveSummary {
+  id: 'local'
+  name: string
+  day: number
+  planet: string
+  playtime: string
+  updated: number
+  planetId?: string
+  cycle: number
+}
+
+/** 供入口甲板展示的轻量存档摘要；不启动世界，也不修改 store。 */
+export function readLocalSaveSummary(): LocalSaveSummary | null {
+  const localRaw = typeof localStorage !== 'undefined' ? localStorage.getItem(APP_ID) : null
+  const candidates = [localRaw, saveStorage.getItem(APP_ID)].filter((value): value is string => Boolean(value))
+  for (const raw of candidates) {
+    const parsed = readSaveEnvelope(raw)
+    if (!parsed || !parsed.data || typeof parsed.data !== 'object' || !('player' in parsed.data)) continue
+    const data = parsed.data as {
+      player?: {
+        name?: string
+        cycle?: number
+        planets?: Array<{ id?: string; name?: string }>
+        saveMeta?: { savedAt?: number }
+      }
+    }
+    const player = data.player
+    if (!player) continue
+    const planets = Array.isArray(player.planets) ? player.planets : []
+    if (planets.length === 0) continue
+    const planet = planets[0]
+    return {
+      id: 'local',
+      name: player.name || '本机远征',
+      day: 1,
+      planet: planet?.name || '未知坐标',
+      planetId: planet?.id,
+      playtime: '—',
+      updated: parsed.savedAt ?? player.saveMeta?.savedAt ?? Date.now(),
+      cycle: player.cycle ?? 1
+    }
+  }
+  return null
 }
 
 /** 启动时水合单机存档；返回是否读到了有效存档 */
@@ -100,7 +151,8 @@ export function saveLocalGame(store: GameStore): boolean {
   const envelope: SaveEnvelope = {
     version: SAVE_ENVELOPE_VERSION,
     content: contentMetaOf(getActiveContent()),
-    data
+    data,
+    savedAt: Date.now()
   }
   const value = JSON.stringify(envelope)
   saveStorage.setItem(APP_ID, value)

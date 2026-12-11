@@ -120,7 +120,13 @@ export const useProfileStore = defineStore('profile', {
   getters: {
     displayName(state): string {
       const net = useNetStore()
-      if (net.enabled && (net.account?.name || net.name.trim())) return (net.account?.name || net.name).trim()
+      if (net.enabled && (net.account?.name || net.name.trim())) {
+        return (
+          net.account?.profile?.displayName?.trim() ||
+          net.account?.name ||
+          net.name
+        ).trim()
+      }
       if (state.saved.customized && state.saved.nickname.trim()) return state.saved.nickname.trim()
       const game = useGameStore()
       return game.player.name || state.saved.nickname || '指挥官'
@@ -169,7 +175,12 @@ export const useProfileStore = defineStore('profile', {
       this.draft = cloneProfile(this.saved)
       const net = useNetStore()
       if (net.enabled) {
-        this.draft.nickname = (net.account?.name || net.name || '指挥官').trim()
+        this.draft.nickname = (
+          net.account?.profile?.displayName?.trim() ||
+          net.account?.name ||
+          net.name ||
+          '指挥官'
+        ).trim()
         this.draft.bio = net.account?.profile.bio ?? this.saved.bio
         this.draft.avatarUrl = net.account?.profile.avatarUrl ?? this.saved.avatarUrl
         this.draft.customized = true
@@ -182,7 +193,12 @@ export const useProfileStore = defineStore('profile', {
       this.draft = cloneProfile(this.saved)
       const net = useNetStore()
       if (net.enabled) {
-        this.draft.nickname = (net.account?.name || net.name || '指挥官').trim()
+        this.draft.nickname = (
+          net.account?.profile?.displayName?.trim() ||
+          net.account?.name ||
+          net.name ||
+          '指挥官'
+        ).trim()
         this.draft.bio = net.account?.profile.bio ?? this.saved.bio
         this.draft.avatarUrl = net.account?.profile.avatarUrl ?? this.saved.avatarUrl
         this.draft.customized = true
@@ -203,7 +219,7 @@ export const useProfileStore = defineStore('profile', {
         this.draft.avatarUrl === this.saved.avatarUrl
       const next: LocalProfile = {
         ...cloneProfile(this.saved),
-        nickname: account.name,
+        nickname: account.profile?.displayName?.trim() || account.name,
         bio: account.profile.bio,
         avatarUrl: account.profile.avatarUrl,
         customized: true,
@@ -221,6 +237,20 @@ export const useProfileStore = defineStore('profile', {
       if (this.saved.accountId === accountId && this.saved.accountName === accountName) return
       this.saved = { ...this.saved, accountId, accountName }
       writeStoredProfile(this.saved)
+    },
+    /** 把抵达协议创建的本机档案写入本机资料缓存，让单机壳层也显示同一昵称与头像 */
+    applyLocalAccount(profile: { nickname: string; bio: string; avatarUrl: string }): void {
+      this.init()
+      const next: LocalProfile = {
+        ...cloneProfile(this.saved),
+        nickname: profile.nickname,
+        bio: profile.bio,
+        avatarUrl: profile.avatarUrl.startsWith('data:image/') ? profile.avatarUrl : '',
+        customized: true
+      }
+      this.saved = next
+      this.draft = cloneProfile(next)
+      writeStoredProfile(next)
     },
     resetDraft(): void {
       this.discard()
@@ -260,7 +290,7 @@ export const useProfileStore = defineStore('profile', {
       // 联机模式：昵称 / 简介 / 头像以服务端账号为权威
       if (net.enabled) {
         const ok = await net.updateAccountProfile({
-          nickname,
+          displayName: nickname,
           bio,
           avatarUrl: this.draft.avatarUrl
         })
@@ -275,7 +305,7 @@ export const useProfileStore = defineStore('profile', {
           avatarUrl: this.draft.avatarUrl,
           customized: true,
           accountId: net.accountId || this.saved.accountId,
-          accountName: nickname
+          accountName: net.account?.name || this.saved.accountName
         }
         this.saved = next
         this.draft = cloneProfile(next)

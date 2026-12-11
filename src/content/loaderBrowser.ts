@@ -74,6 +74,9 @@ async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStor
 }
 
 export async function listInstalledPacks(): Promise<InstalledContentPack[]> {
+  // Node 冒烟测试与部分隐私模式没有 indexedDB；把“没有已安装内容包”
+  // 当作合法空集，而不是让联机预检抛错后静默跳过。
+  if (typeof indexedDB === 'undefined') return []
   const list = await withStore<InstalledContentPack[]>('readonly', store => store.getAll())
   return list.sort((a, b) => a.installedAt - b.installedAt)
 }

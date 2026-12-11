@@ -17,6 +17,10 @@ export const describeNetError = (raw: string | undefined | null, t: Translator, 
       return t('online.error.tooManyAttempts')
     case 'auth:name_taken':
       return t('online.error.nameTaken')
+    case 'auth:email_taken':
+      return t('online.error.emailTaken')
+    case 'auth:email_invalid':
+      return t('online.error.emailInvalid')
     case 'auth:password_required':
       return t('online.error.passwordRequired')
     case 'auth:device_required':

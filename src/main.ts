@@ -83,6 +83,7 @@ void (async () => {
       [
         netStore.account?.id,
         netStore.account?.name,
+        netStore.account?.profile.displayName,
         netStore.account?.profile.bio,
         netStore.account?.profile.avatarUrl
       ] as const,

@@ -25,6 +25,7 @@ import { enterGameSession, leaveGameSession } from '@/core/gameSession'
 import type { EngineEvent } from '@/core/types'
 import type { CommandResult, GameCommand } from '@/core/commands'
 import type {
+  AccountProfile,
   AccountSummary,
   PlayerPublicProfile,
   ScanMessage,
@@ -238,6 +239,10 @@ export const useNetStore = defineStore('net', {
       accountName: settings.accountName,
       /** 密码（只存在于内存，不落盘） */
       password: '',
+      /** 统一账号邮箱（只存在于内存；用于首次注册/换设备登录） */
+      email: '',
+      /** 本次连接提交的抵达档案（注册时） */
+      pendingProfile: null as Partial<AccountProfile> | null,
       /** 本机设备身份（不采集硬件指纹） */
       deviceId: '',
       deviceLabel: '',
@@ -397,6 +402,14 @@ export const useNetStore = defineStore('net', {
                   : `启用 ${progress.id}`
           this.modSync = { status: 'downloading', plan, progress: label }
         })
+        // 安装内容包必须重载页面才能重新装配注册表；重载会清空内存中的通行密钥，
+        // 因此留下一次明确的重新验证提示，而不是把用户丢在入口页。
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem(
+            'factory-vue.arrival.relogin',
+            JSON.stringify({ identifier: this.email || this.name || this.accountName })
+          )
+        }
         if (typeof location !== 'undefined') location.reload()
       } catch (error) {
         this.modSync = { status: 'error', plan, error: error instanceof Error ? error.message : String(error) }
@@ -434,6 +447,8 @@ export const useNetStore = defineStore('net', {
       client = new OnlineClient({
         url,
         name: typedName || 'Commander',
+        email: this.email || undefined,
+        profile: this.pendingProfile ?? undefined,
         password: this.password || undefined,
         locale,
         token: useToken,
@@ -624,12 +639,24 @@ export const useNetStore = defineStore('net', {
       await this.performAccountRequest({ action: 'get' })
     },
 
-    async updateAccountProfile(patch: { nickname?: string; bio?: string; avatarUrl?: string }): Promise<boolean> {
+    async updateAccountProfile(patch: {
+      nickname?: string
+      email?: string
+      bio?: string
+      avatarUrl?: string
+      displayName?: string
+      faction?: AccountProfile['faction']
+      homeworld?: AccountProfile['homeworld']
+    }): Promise<boolean> {
       const result = await this.performAccountRequest({
         action: 'profile',
         nickname: patch.nickname,
+        email: patch.email,
         bio: patch.bio,
-        avatarUrl: patch.avatarUrl
+        avatarUrl: patch.avatarUrl,
+        displayName: patch.displayName,
+        faction: patch.faction,
+        homeworld: patch.homeworld
       })
       return Boolean(result?.ok)
     },

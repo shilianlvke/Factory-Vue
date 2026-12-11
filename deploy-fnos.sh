@@ -14,6 +14,7 @@
 #    --yes                            跳过 --clear 的交互确认
 #    --port 8080                      改游戏宿主机端口（默认 25122）
 #    --admin-port 25124               改后台宿主机端口（默认 25123）
+#    --admin-password "***"           设置后台密码（至少 8 位；首次部署不填会自动生成）
 #    --registry https://registry.npmmirror.com   国内 npm 加速
 #    --base-image docker.m.daocloud.io/library/node:22-alpine   基础镜像换源
 #    --china                      一键切国内源（npm + 基础镜像）
@@ -30,12 +31,41 @@ REG="https://registry.npmjs.org"
 BASE_IMAGE="node:22-alpine"
 PORT="25122"
 ADMIN_PORT="25123"
+ADMIN_PASSWORD="${FACTORY_ADMIN_PASSWORD:-}"
 TREE=""
 CLEAR_DATA=0
 ASSUME_YES=0
 
+require_value() {
+  if [[ -z "${2:-}" || "${2}" == -* ]]; then
+    echo "错误：$1 需要一个参数" >&2
+    exit 1
+  fi
+}
+
+valid_port() {
+  [[ "$1" =~ ^[0-9]+$ ]] && (( $1 >= 1 && $1 <= 65535 ))
+}
+
 usage() {
-  sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//'
+  cat <<'EOF'
+首次部署：   ./deploy-fnos.sh
+更新部署：   ./deploy-fnos.sh --update
+只启动：     ./deploy-fnos.sh --start
+查看日志：   ./deploy-fnos.sh --logs
+停止：       ./deploy-fnos.sh --stop
+
+可选参数：
+  --tree "Factory"                 部署前切换到指定分支 / 标签
+  --clear                          清空 data/ 存档（需确认；配合 --yes 跳过确认）
+  --yes                            跳过 --clear 的交互确认
+  --port 8080                      改游戏宿主机端口（默认 25122）
+  --admin-port 25124               改后台宿主机端口（默认 25123）
+  --admin-password "***"           设置后台密码（至少 8 位；首次部署不填会自动生成）
+  --registry https://registry.npmmirror.com   国内 npm 加速
+  --base-image docker.m.daocloud.io/library/node:22-alpine   基础镜像换源
+  --china                          一键切国内源（npm + 基础镜像）
+EOF
   exit 0
 }
 
@@ -58,12 +88,43 @@ while [[ $# -gt 0 ]]; do
       fi
       shift 2
       ;;
-    --tag)        TAG="${2:-}"; shift 2 ;;
-    --registry)   REG="${2:-}"; shift 2 ;;
-    --base-image) BASE_IMAGE="${2:-}"; shift 2 ;;
+    --tag)
+      require_value "$1" "${2:-}"
+      TAG="$2"
+      shift 2
+      ;;
+    --registry)
+      require_value "$1" "${2:-}"
+      REG="$2"
+      shift 2
+      ;;
+    --base-image)
+      require_value "$1" "${2:-}"
+      BASE_IMAGE="$2"
+      shift 2
+      ;;
+    --admin-password)
+      require_value "$1" "${2:-}"
+      ADMIN_PASSWORD="$2"
+      if (( ${#ADMIN_PASSWORD} < 8 )); then
+        echo "错误：后台密码至少需要 8 位" >&2
+        exit 1
+      fi
+      shift 2
+      ;;
     --china)      REG="https://registry.npmmirror.com"; BASE_IMAGE="docker.m.daocloud.io/library/node:22-alpine"; shift ;;
-    --port)       PORT="${2:-}"; shift 2 ;;
-    --admin-port) ADMIN_PORT="${2:-}"; shift 2 ;;
+    --port)
+      require_value "$1" "${2:-}"
+      PORT="$2"
+      valid_port "$PORT" || { echo "错误：游戏端口必须是 1-65535 的整数" >&2; exit 1; }
+      shift 2
+      ;;
+    --admin-port)
+      require_value "$1" "${2:-}"
+      ADMIN_PORT="$2"
+      valid_port "$ADMIN_PORT" || { echo "错误：后台端口必须是 1-65535 的整数" >&2; exit 1; }
+      shift 2
+      ;;
     -h|--help)    usage ;;
     *) echo "未知参数：$1"; exit 1 ;;
   esac
@@ -144,6 +205,53 @@ if [[ $CLEAR_DATA -eq 1 ]]; then
   echo "==> 已清空 $DATA_DIR"
 fi
 
+# ---------- 容器运行用户 ----------
+# 容器内默认使用 node(1000)。如果宿主机用户不是 1000，bind mount 的 data/
+# 会不可写；把当前 UID/GID 传给 compose 的 user 字段即可对齐。
+HOST_UID="$(id -u 2>/dev/null || echo 1000)"
+HOST_GID="$(id -g 2>/dev/null || echo 1000)"
+if [[ "$HOST_UID" -eq 0 ]]; then
+  HOST_UID=1000
+  HOST_GID=1000
+  echo "==> 当前以 root 运行：容器改用 UID/GID 1000，确保 data/ 可写"
+  mkdir -p data
+  chown -R "$HOST_UID:$HOST_GID" data 2>/dev/null || echo "警告：data/ 权限调整失败，请手动执行 chown -R 1000:1000 data"
+fi
+export PUID="$HOST_UID"
+export PGID="$HOST_GID"
+
+# ---------- 后台初始密码 ----------
+# 服务端在 ADMIN_HOST=0.0.0.0 且无 data/admin.json 时会拒绝启动后台。
+# 首次部署时生成一次强密码；服务端会把它写入 data/admin.json。
+ensure_admin_password() {
+  if (( ${#ADMIN_PASSWORD} > 0 && ${#ADMIN_PASSWORD} < 8 )); then
+    echo "错误：后台密码至少需要 8 位" >&2
+    exit 1
+  fi
+  if (( ${#ADMIN_PASSWORD} > 0 )); then
+    return
+  fi
+  if [[ -f data/admin.json ]]; then
+    return
+  fi
+  ADMIN_PASSWORD="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n' | cut -c1-24)"
+  if [[ -z "$ADMIN_PASSWORD" ]]; then
+    echo "错误：无法生成后台密码，请用 --admin-password 指定" >&2
+    exit 1
+  fi
+  echo ""
+  echo "==> 已生成后台初始密码：$ADMIN_PASSWORD"
+  echo "    后台仅监听宿主机回环：http://127.0.0.1:${ADMIN_PORT}/（远程请用 SSH 隧道）"
+  echo "    请登录后台后立即修改密码，并妥善保存。"
+}
+
+case "$ACTION" in
+  deploy|update|start|restart)
+    ensure_admin_password
+    ;;
+esac
+export FACTORY_ADMIN_PASSWORD="$ADMIN_PASSWORD"
+
 # 切换到指定分支 / 标签（--tree）
 switch_tree() {
   if ! git rev-parse --git-dir >/dev/null 2>&1; then
@@ -178,6 +286,32 @@ switch_tree() {
   echo "==> 当前版本：$(git rev-parse --short HEAD)（$(git rev-parse --abbrev-ref HEAD)）"
 }
 
+wait_for_health() {
+  local cid status i
+  cid="$($COMPOSE ps -q noskyman 2>/dev/null | head -n 1)"
+  if [[ -z "$cid" ]]; then
+    echo "警告：未找到 noskyman 容器，请执行 ./deploy-fnos.sh --status" >&2
+    return 1
+  fi
+  for i in $(seq 1 30); do
+    status="$($DOCKER inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true)"
+    case "$status" in
+      healthy)
+        echo "==> 容器健康检查通过"
+        return 0
+        ;;
+      unhealthy|exited|dead)
+        echo "错误：容器状态为 $status，最近日志：" >&2
+        $COMPOSE logs --tail=80 noskyman >&2 || true
+        return 1
+        ;;
+    esac
+    sleep 2
+  done
+  echo "警告：容器 60 秒内未通过健康检查，请执行 ./deploy-fnos.sh --logs" >&2
+  return 1
+}
+
 case "$ACTION" in
   deploy|update)
     if [[ -n "$TREE" ]]; then
@@ -192,6 +326,7 @@ case "$ACTION" in
     fi
     STAMP_FILE=".deploy-last-commit"
     CURRENT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+    BUILD_KEY="$CURRENT|$REG|$BASE_IMAGE|$TAG"
     IMAGE_EXISTS=0
     $DOCKER image inspect "$TAG" >/dev/null 2>&1 && IMAGE_EXISTS=1
 
@@ -201,9 +336,9 @@ case "$ACTION" in
       DIRTY=0
       git diff --quiet 2>/dev/null || DIRTY=1
       git diff --cached --quiet 2>/dev/null || DIRTY=1
-      if [[ "$STAMP" == "$CURRENT" && $DIRTY -eq 0 ]]; then
+      if [[ "$STAMP" == "$BUILD_KEY" && $DIRTY -eq 0 ]]; then
         NEED_BUILD=0
-        echo "==> 代码未变化（$CURRENT），跳过构建（加 --force 可强制重建）"
+        echo "==> 代码与构建参数未变化（$CURRENT），跳过构建（加 --force 可强制重建）"
       fi
     fi
 
@@ -215,19 +350,22 @@ case "$ACTION" in
         --build-arg "NPM_REGISTRY=$REG" \
         --build-arg "BASE_IMAGE=$BASE_IMAGE" \
         -t "$TAG" .
-      echo "$CURRENT" > "$STAMP_FILE"
+      echo "$BUILD_KEY" > "$STAMP_FILE"
     fi
     echo "==> 启动容器"
     $COMPOSE up -d $PULL_FLAGS
+    wait_for_health
     ;;
   start)
     $COMPOSE up -d $PULL_FLAGS
+    wait_for_health
     ;;
   stop)
     $COMPOSE down
     ;;
   restart)
     $COMPOSE restart
+    wait_for_health
     ;;
   logs)
     $COMPOSE logs -f --tail=200

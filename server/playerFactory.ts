@@ -7,6 +7,7 @@ import { getWorldLayout } from '@/core/galaxyContext'
 import { positionKey, replaceArray } from '@/core/world'
 import { getPlanetProfile } from '@/logic/galaxyGen'
 import { generatePlanetName } from '@/logic/nameGenerator'
+import { positionOfHomeworld, visualForArrivalPlanet } from '@/core/arrivalHomeworld'
 import * as gameLogic from '@/logic/gameLogic'
 import * as planetLogic from '@/logic/planetLogic'
 import type { Account, ServerState } from './state'
@@ -56,11 +57,17 @@ const allocateHomePosition = (state: ServerState): Position => {
 }
 
 const createHomePlanet = (state: ServerState, world: World, account: Account): Planet => {
-  const position = allocateParadisePosition(state, world) ?? allocateHomePosition(state)
-  // 母星名与语言无关：用账号 id 派生的程序化英文名（同一账号永远同名）
-  const planet = planetLogic.createInitialPlanet(account.id, generatePlanetName(`home:${account.id}`))
+  const selected = account.profile?.homeworld
+  const selectedPosition = selected ? positionOfHomeworld(selected) : null
+  const useSelection = Boolean(selectedPosition && !isPositionOccupied(state, selectedPosition))
+  const position = useSelection && selectedPosition ? selectedPosition : allocateParadisePosition(state, world) ?? allocateHomePosition(state)
+  // 母星名与语言无关：优先使用抵达协议里玩家看到的名称；旧账号回退到程序化英文名
+  const name = useSelection && selected?.label ? selected.label : generatePlanetName(`home:${account.id}`)
+  const planet = planetLogic.createInitialPlanet(account.id, name, {
+    ...(useSelection && selected ? { visualId: visualForArrivalPlanet(selected.planetType) } : {}),
+    position
+  })
   planet.id = `planet_${account.id}_1`
-  planet.position = position
   return planet
 }
 
@@ -84,7 +91,9 @@ export const createPlayerForAccount = (
   account: Account,
   onCreated?: (player: Player) => void
 ): Player => {
-  const player: Player = gameLogic.initializePlayer(account.id, account.name)
+  // 游戏内展示名与入口档案保持一致；账号 id 仍是权威标识。
+  const displayName = account.profile?.displayName?.trim() || account.name
+  const player: Player = gameLogic.initializePlayer(account.id, displayName)
   // 账号资料是权威来源；新档（含删除存档后重建）也要带上头像/简介
   player.profile = { ...(account.profile ?? { bio: '', avatarUrl: '' }) }
   player.lastSeenAt = Date.now()

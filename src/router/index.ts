@@ -5,7 +5,7 @@ import { gameSessionActive } from '@/core/gameSession'
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', name: 'home', component: () => import('@/views/HomeView.vue') },
+    { path: '/', name: 'home', component: () => import('@/features/arrival/ArrivalView.vue') },
     { path: '/overview', name: 'overview', component: () => import('@/views/OverviewView.vue') },
     { path: '/base', name: 'base', component: () => import('@/views/BaseView.vue') },
     { path: '/buildings', redirect: { path: '/base', query: { tab: 'factory' } } },
@@ -35,9 +35,9 @@ const router = createRouter({
   ]
 })
 
-// 路由守卫：首页是「模式选择」页，始终可访问；其它页面需要先同意隐私协议
+// 路由守卫：首页是「抵达协议」登录入口，始终可访问；其它页面需要先同意隐私协议
 router.beforeEach((to, _from, next) => {
-  // 首页：单机 / 联机入口，永远放行
+  // 首页：抵达协议登录入口，永远放行
   if (to.path === '/') {
     next()
     return

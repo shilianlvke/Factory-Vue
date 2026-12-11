@@ -103,6 +103,13 @@ export class TickLoop {
     this.pluginSimHash = next
     metrics.inc('pluginRuntimeErrors')
     logEvent('warn', 'plugin.simhash_changed', { previous, next })
+    // 插件失败后状态会从 loaded 变成 error；把具体原因写进服务端日志，
+    // 否则客户端只能看到“插件不一致”，排查会失去唯一线索。
+    for (const plugin of this.host.plugins()?.diagnostics() ?? []) {
+      if (plugin.status === 'error') {
+        console.error(`[plugin] ${plugin.pluginId} 运行期失败：${plugin.error ?? '未知错误'}`)
+      }
+    }
     this.host.sessions.closeAll('plugin state changed')
   }
 

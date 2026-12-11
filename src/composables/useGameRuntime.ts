@@ -26,6 +26,34 @@ import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/a
 import { activeAchievementMap } from '@/logic/progression/runtime'
 import * as gameLogic from '@/logic/gameLogic'
 import * as planetLogic from '@/logic/planetLogic'
+import type { PlanetVisualId } from '@/config/planetVisualIds'
+
+export interface ArrivalLaunchConfig {
+  playerName: string
+  bio?: string
+  avatarUrl?: string
+  planetName: string
+  visualId: PlanetVisualId
+  position: { galaxy: number; system: number; position: number }
+}
+
+/**
+ * 抵达协议 → 单机世界的交接参数。
+ *
+ * 只在“首次建号且没有本地存档”时消费；已有存档继续使用原母星，
+ * 不会被新档案覆盖。
+ */
+let pendingArrivalLaunch: ArrivalLaunchConfig | null = null
+
+export function configureArrivalLaunch(config: ArrivalLaunchConfig | null): void {
+  pendingArrivalLaunch = config
+}
+
+export function consumeArrivalLaunch(): ArrivalLaunchConfig | null {
+  const config = pendingArrivalLaunch
+  pendingArrivalLaunch = null
+  return config
+}
 
 export function useGameRuntime(): void {
   const gameStore = useGameStore()
@@ -253,6 +281,7 @@ export function useGameRuntime(): void {
     if (netStore.enabled) return
     const shouldInit = gameLogic.shouldInitializeGame(gameStore.player.planets)
     if (!shouldInit) {
+      consumeArrivalLaunch()
       normalizeFactoryAccount(gameStore.player.factory)
       return
     }
@@ -261,7 +290,19 @@ export function useGameRuntime(): void {
     // initializePlayer 会重建 Player 对象，保留登录页刚记录的隐私协议同意状态，
     // 否则路由守卫会把刚点下“同意并开始”的玩家又送回登录页。
     if (agreed) gameStore.player.privacyAgreed = true
-    const initialPlanet = planetLogic.createInitialPlanet(gameStore.player.id, t('planet.homePlanet'))
+    const launch = consumeArrivalLaunch()
+    if (launch) {
+      gameStore.player.name = launch.playerName
+      gameStore.player.profile = {
+        bio: launch.bio || '',
+        avatarUrl: launch.avatarUrl || ''
+      }
+    }
+    const initialPlanet = planetLogic.createInitialPlanet(
+      gameStore.player.id,
+      launch?.planetName || t('planet.homePlanet'),
+      launch ? { visualId: launch.visualId, position: launch.position } : {}
+    )
     gameStore.player.planets = [initialPlanet]
     gameStore.currentPlanetId = initialPlanet.id
   }

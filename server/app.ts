@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { WebSocketServer } from 'ws'
 import type { WebSocket } from 'ws'
 import type { Locale } from '@/locales'
+import { isLocale } from '@/locales'
 import { PROTOCOL_VERSION } from '@/core/protocol'
 import type { ClientMessage, ServerMessage, VisibilityMode } from '@/core/protocol'
 import { activeProgressionCatalog } from '@/logic/progression/runtime'
@@ -29,6 +30,8 @@ import type { ServerState } from './state'
 import { ServerConfigStore } from './config'
 import type { OnlineConfig } from './config'
 import type { AccountAuditEvent } from './accounts'
+import { normalizeEmail, sanitizeDeviceId } from './accounts'
+import { MailService } from './mail/mailService'
 
 export interface StartOptions {
   port?: number
@@ -58,12 +61,16 @@ export interface StartOptions {
   context?: GameContext
   /** 模组分发根目录；默认 CONTENT_DIR 或 mods */
   contentDir?: string
+  /** 邮件服务；测试可注入 dryRun / 自定义配置 */
+  mail?: MailService
 }
 
 export interface RunningServer {
   port: number
   room: Room
   config: ServerConfigStore
+  /** 官方发件邮箱与验证码服务（后台接口共用同一个实例） */
+  mail: MailService
   close: () => Promise<void>
   /** 维护窗口发布后向所有在线连接广播新 Catalog */
   broadcastProgression: () => void
@@ -98,7 +105,9 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       locale: options.locale,
       commandRateLimit: options.commandRateLimit,
       tickMs: options.tickMs,
-      autosaveMs: options.autosaveMs
+      autosaveMs: options.autosaveMs,
+      // 环境变量供容器/测试显式关闭强制邮箱注册；不设置时保持默认开启
+      requireEmailVerification: process.env.EMAIL_VERIFICATION === '0' ? false : undefined
     })
   const initialConfig: OnlineConfig = { ...config.get() }
 
@@ -124,12 +133,14 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
 
   // 同一数据目录只允许一个进程；陈旧锁会在 acquireServerLock 内自动接管。
   const lock = options.dataDir ? acquireServerLock(options.dataDir) : null
+  const mail = options.mail ?? new MailService({ dataDir: options.dataDir ?? null })
   const room = new Room(state, {
     config,
     dataDir: options.dataDir,
     audit: options.audit,
     accountTokenTtlMs: options.accountTokenTtlMs,
-    context
+    context,
+    mail
   })
   await room.settleServerRestart()
 
@@ -188,6 +199,12 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         maxAccounts: cfg.maxAccounts,
         maxDevicesPerAccount: cfg.maxDevicesPerAccount,
         allowDeviceSelfUnbind: cfg.allowDeviceSelfUnbind,
+        emailVerification: {
+          required: cfg.requireEmailVerification,
+          available: mail.ready(),
+          codeTtlSec: mail.verification.codeTtlSeconds,
+          cooldownSec: mail.verification.cooldownSeconds
+        },
         content: contentMetaOf(context.content),
         online: room.onlineCount,
         players: room.playerCount
@@ -246,6 +263,142 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         }
       }
       return
+    }
+
+    if (pathname === '/api/account/email/policy' && req.method === 'GET') {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Cache-Control', 'no-store')
+      sendJson(res, 200, {
+        ok: true,
+        required: config.get().requireEmailVerification,
+        available: mail.ready(),
+        codeTtlSec: mail.verification.codeTtlSeconds,
+        cooldownSec: mail.verification.cooldownSeconds
+      })
+      return
+    }
+
+    if (
+      pathname === '/api/account/email/code' ||
+      pathname === '/api/account/email/verify' ||
+      pathname === '/api/account/password/reset'
+    ) {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+      res.setHeader('Cache-Control', 'no-store')
+      if (req.method === 'OPTIONS') {
+        res.statusCode = 204
+        res.end()
+        return
+      }
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'method_not_allowed' })
+        return
+      }
+      try {
+        const body = (await readJsonBody(req, 8 * 1024)) as Record<string, unknown> | null
+        const email = normalizeEmail(typeof body?.email === 'string' ? body.email : '')
+        if (!email) {
+          sendJson(res, 400, { ok: false, error: 'email_invalid' })
+          return
+        }
+
+        if (pathname === '/api/account/email/code') {
+          const purpose = body?.purpose === 'reset' ? 'reset' : body?.purpose === 'register' ? 'register' : ''
+          if (!purpose) {
+            sendJson(res, 400, { ok: false, error: 'invalid_request' })
+            return
+          }
+          if (!mail.ready()) {
+            sendJson(res, 503, { ok: false, error: 'mail_disabled' })
+            return
+          }
+          const locale = isLocale(body?.locale) ? body.locale : config.get().locale
+          let deliver = true
+          if (purpose === 'register') {
+            if (room.accounts.findByEmail(email)) {
+              sendJson(res, 409, { ok: false, error: 'email_taken' })
+              return
+            }
+          } else {
+            // 忘记密码：只有已验证邮箱才真的发信；未知/未验证邮箱也返回 ok，避免枚举
+            deliver = Boolean(room.accounts.findByEmail(email)?.emailVerifiedAt)
+          }
+          const result = await mail.requestCode(
+            { email, purpose, address: req.socket.remoteAddress, locale },
+            { deliver }
+          )
+          if (!result.ok) {
+            const status =
+              result.error === 'mail_disabled' ? 503 : result.error === 'rate_limited' || result.error === 'daily_limit' ? 429 : 502
+            sendJson(res, status, {
+              ok: false,
+              error:
+                result.error === 'mail_disabled' || result.error === 'daily_limit' || result.error === 'rate_limited'
+                  ? result.error
+                  : 'mail_send_failed',
+              ...(result.retryAfterSec ? { retryAfterSec: result.retryAfterSec } : {})
+            })
+            return
+          }
+          sendJson(res, 200, {
+            ok: true,
+            maskedEmail: result.maskedEmail,
+            cooldownSec: result.cooldownSec,
+            expiresInSec: result.expiresInSec,
+            ...(result.debugCode ? { debugCode: result.debugCode } : {})
+          })
+          return
+        }
+
+        if (pathname === '/api/account/email/verify') {
+          const purpose = body?.purpose === 'reset' ? 'reset' : body?.purpose === 'register' ? 'register' : ''
+          const code = typeof body?.code === 'string' ? body.code.trim() : ''
+          const deviceId = sanitizeDeviceId(typeof body?.deviceId === 'string' ? body.deviceId : '')
+          if (!purpose || !/^\d{6}$/.test(code) || !deviceId) {
+            sendJson(res, 400, { ok: false, error: 'invalid_request' })
+            return
+          }
+          if (!mail.ready()) {
+            sendJson(res, 503, { ok: false, error: 'mail_disabled' })
+            return
+          }
+          const issued = mail.verification.verifyCode({ email, purpose, code, deviceId })
+          if (!issued.ok) {
+            sendJson(res, 400, { ok: false, error: issued.error })
+            return
+          }
+          sendJson(res, 200, { ok: true, ticket: issued.ticket, expiresAt: issued.expiresAt })
+          return
+        }
+
+        // 忘记密码
+        const ticket = typeof body?.ticket === 'string' ? body.ticket : ''
+        const password = typeof body?.password === 'string' ? body.password : ''
+        if (!ticket || !password) {
+          sendJson(res, 400, { ok: false, error: 'invalid_request' })
+          return
+        }
+        const reset = await room.accounts.resetPasswordByEmail({ email, ticket, password })
+        if (!reset.ok) {
+          sendJson(res, reset.error === 'account_disabled' ? 403 : 400, { ok: false, error: reset.error })
+          return
+        }
+        // 密码重置后所有在线会话立即下线，避免旧令牌继续存活
+        room.kick(reset.accountId, 'password_reset')
+        room.persistNow()
+        sendJson(res, 200, { ok: true })
+        return
+      } catch (error) {
+        const status = (error as { status?: number } | null)?.status
+        if (status === 413) {
+          sendJson(res, 413, { ok: false, error: 'body_too_large' })
+        } else {
+          sendJson(res, 400, { ok: false, error: 'invalid_request' })
+        }
+        return
+      }
     }
 
     if (pathname === '/metrics') {
@@ -453,6 +606,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             {
               name: message.name,
               email: message.email,
+              emailTicket: message.emailTicket,
               profile: message.profile,
               password: message.password,
               token: message.token,
@@ -519,7 +673,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       } else if (message.t === 'focus') {
         room.setFocus(playerId, message.buildingId)
       } else if (message.t === 'account') {
-        const handled = room.handleAccountRequest(playerId, message)
+        const handled = await room.handleAccountRequest(playerId, message)
         connection.send(handled.result)
         if (handled.disconnect) {
           const closedPlayerId = playerId
@@ -615,5 +769,5 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     }
   }
 
-  return { port, room, config, close, broadcastProgression }
+  return { port, room, config, mail, close, broadcastProgression }
 }

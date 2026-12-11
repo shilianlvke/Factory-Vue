@@ -20,7 +20,9 @@ const policy = {
   registrationMode: 'open' as const,
   maxAccounts: 0,
   maxDevicesPerAccount: 4,
-  allowDeviceSelfUnbind: true
+  allowDeviceSelfUnbind: true,
+  // 本脚本只验证密码/锁定策略，邮箱强制注册由 smoke:email 覆盖
+  requireEmailVerification: false
 }
 
 const createService = (state: ReturnType<typeof createState>, failureDelayMs = 0): AccountService =>

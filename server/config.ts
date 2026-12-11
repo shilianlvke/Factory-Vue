@@ -17,6 +17,8 @@ export interface OnlineConfig {
   maxDevicesPerAccount: number
   /** 是否允许玩家自行解绑设备（需要密码） */
   allowDeviceSelfUnbind: boolean
+  /** 新账号注册必须验证邮箱（默认开启）；关闭后回到昵称+密码直接注册 */
+  requireEmailVerification: boolean
   gameSpeed: number
   visibility: 'public' | 'full'
   locale: Locale
@@ -37,6 +39,7 @@ export const ONLINE_CONFIG_DEFAULTS: OnlineConfig = {
   maxAccounts: 0,
   maxDevicesPerAccount: 1,
   allowDeviceSelfUnbind: true,
+  requireEmailVerification: true,
   gameSpeed: 1,
   visibility: 'public',
   locale: 'zh-CN',
@@ -55,6 +58,7 @@ export const HOT_CONFIG_KEYS = [
   'maxAccounts',
   'maxDevicesPerAccount',
   'allowDeviceSelfUnbind',
+  'requireEmailVerification',
   'gameSpeed',
   'visibility',
   'locale',
@@ -125,6 +129,7 @@ export const configFromEnv = (env: NodeJS.ProcessEnv): OnlineConfig => ({
   gameSpeed: clamp(num(env.GAME_SPEED, ONLINE_CONFIG_DEFAULTS.gameSpeed), 0.1, 100),
   visibility: env.VISIBILITY === 'full' ? 'full' : 'public',
   locale: isLocale(env.FACTORY_LOCALE) ? env.FACTORY_LOCALE : 'zh-CN',
+  requireEmailVerification: env.EMAIL_VERIFICATION === '0' ? false : ONLINE_CONFIG_DEFAULTS.requireEmailVerification,
   commandRateLimit: Math.max(1, Math.floor(num(env.COMMAND_RATE_LIMIT, ONLINE_CONFIG_DEFAULTS.commandRateLimit))),
   tickMs: Math.max(50, Math.floor(num(env.TICK_MS, ONLINE_CONFIG_DEFAULTS.tickMs))),
   autosaveMs: Math.max(1000, Math.floor(num(env.AUTOSAVE_MS, ONLINE_CONFIG_DEFAULTS.autosaveMs))),
@@ -149,6 +154,9 @@ export const normalizeConfig = (raw: Partial<OnlineConfig>, base: OnlineConfig):
     config.maxDevicesPerAccount = clamp(Math.floor(raw.maxDevicesPerAccount), 1, 32)
   }
   if (typeof raw.allowDeviceSelfUnbind === 'boolean') config.allowDeviceSelfUnbind = raw.allowDeviceSelfUnbind
+  if (typeof raw.requireEmailVerification === 'boolean') {
+    config.requireEmailVerification = raw.requireEmailVerification
+  }
   if (typeof raw.gameSpeed === 'number' && Number.isFinite(raw.gameSpeed))
     config.gameSpeed = clamp(raw.gameSpeed, 0.1, 100)
   if (raw.visibility === 'public' || raw.visibility === 'full') config.visibility = raw.visibility

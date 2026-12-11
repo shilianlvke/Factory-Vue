@@ -59,6 +59,8 @@ import type { DeployAction, DeployRequestInput } from './adminDeploy'
 import type { AdminDomainService } from './adminDomain'
 import { AdminEventBus, HIGH_RISK_LABELS, isHighRiskAuditType, MAX_EVENT_SUBSCRIBERS } from './adminEvents'
 import { handleProgressionRoute } from './adminProgressionRoutes'
+import { handleMailRoute } from './adminMailRoutes'
+import type { MailService } from '../mail/mailService'
 import { resolveSaveImport } from './saveImport'
 import { ADMIN_HTML } from './adminUi'
 
@@ -78,6 +80,8 @@ export interface AdminContext {
   /** 进度后台服务；未装配时进度路由返回 503 */
   progression?: import('../progression/adminService').ProgressionAdminService
   leaderboard?: import('../progression/leaderboardService').LeaderboardService
+  /** 官方发件邮箱与验证码服务；未装配时邮件路由返回 503 */
+  mail?: MailService | null
 }
 
 export interface AdminServerOptions {
@@ -534,6 +538,22 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         progression: context.progression,
         leaderboard: context.leaderboard,
         audit: (type, detail) => auditWithEvent({ type, detail })
+      })
+      if (handled) return
+    }
+
+    if (pathname.startsWith('/api/mail')) {
+      if (!context.mail) {
+        json(res, 503, { ok: false, error: 'mail_service_unavailable' })
+        return
+      }
+      const handled = await handleMailRoute(req, res, url, method, {
+        mail: context.mail,
+        audit: (type, detail) => {
+          auditWithEvent({ type, detail })
+        },
+        json,
+        readBody
       })
       if (handled) return
     }

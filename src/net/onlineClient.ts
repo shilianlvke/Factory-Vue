@@ -28,6 +28,8 @@ export interface OnlineClientOptions {
   profile?: Partial<AccountProfile>
   /** 密码（新账号注册 / 换设备登录） */
   password?: string
+  /** 注册前完成邮箱验证得到的票据（仅新账号首次注册需要） */
+  emailTicket?: string
   locale: Locale
   token?: string
   /** 本机设备身份（v7 设备绑定账号） */
@@ -109,6 +111,7 @@ export class OnlineClient {
         email: this.options.email,
         profile: this.options.profile,
         password: this.options.password,
+        emailTicket: this.options.emailTicket,
         locale: this.options.locale,
         token: this.token,
         deviceId: this.options.deviceId,

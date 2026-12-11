@@ -6,7 +6,13 @@ import { createState } from '../../server/state'
 const setup = () => {
   const state = createState({})
   const service = new AccountService(state, {
-    policy: () => ({ registrationMode: 'open', maxAccounts: 0, maxDevicesPerAccount: 2, allowDeviceSelfUnbind: true }),
+    policy: () => ({
+      registrationMode: 'open',
+      maxAccounts: 0,
+      maxDevicesPerAccount: 2,
+      allowDeviceSelfUnbind: true,
+      requireEmailVerification: false
+    }),
     failureDelayMs: 0
   })
   return { state, service }

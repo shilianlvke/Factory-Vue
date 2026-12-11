@@ -38,7 +38,7 @@ export interface PluginHandshake {
  * 协议版本：客户端与服务端不一致时拒绝连接。
  * v8：内容/插件哈希升级为 SHA-256，握手携带 hashAlgorithm（v7 客户端必须升级）。
  */
-export const PROTOCOL_VERSION = 9
+export const PROTOCOL_VERSION = 10
 
 /**
  * 可见性模式
@@ -118,6 +118,8 @@ export interface AccountSummary {
   name: string
   /** 统一账号邮箱；旧账号或未绑定邮箱时为空 */
   email?: string
+  /** 邮箱是否已通过验证码确认归属（v10 起） */
+  emailVerified: boolean
   role: 'player' | 'admin'
   status: 'active' | 'disabled'
   createdAt: number
@@ -138,6 +140,14 @@ export interface ServerInfo {
   maxAccounts: number
   maxDevicesPerAccount: number
   allowDeviceSelfUnbind: boolean
+  /** 新账号注册是否强制验证邮箱（v10 起） */
+  emailVerification?: {
+    required: boolean
+    /** 官方发件邮箱是否可用；不可用时客户端应给出明确提示 */
+    available: boolean
+    codeTtlSec: number
+    cooldownSec: number
+  }
   content?: ContentHandshake
   online: number
   players: number
@@ -171,6 +181,8 @@ export interface HelloMessage {
   name: string
   /** 统一账号邮箱：注册时绑定，或在旧账号首次登录时补绑 */
   email?: string
+  /** 注册票据：邮箱验证码通过后由 HTTP 接口下发；强制邮箱注册时必填 */
+  emailTicket?: string
   /** 密码：新账号注册时设置；老账号换设备登录时校验 */
   password?: string
   /** 新账号注册时一并写入的指挥官资料；旧账号忽略 */
@@ -247,11 +259,13 @@ export interface AccountRequestMessage {
   t: 'account'
   /** 请求序号；服务端原样回传，便于并发请求匹配 */
   requestId?: string
-  action: 'get' | 'profile' | 'password' | 'unbind' | 'delete' | 'logout_all'
+  action: 'get' | 'profile' | 'password' | 'unbind' | 'delete' | 'logout_all' | 'email_code' | 'email'
   /** profile：新昵称 */
   nickname?: string
-  /** profile：统一账号邮箱 */
+  /** email_code / email：目标邮箱（换绑为新地址，补验为当前地址）；profile 不再接受该字段 */
   email?: string
+  /** email：新邮箱收到的 6 位验证码 */
+  code?: string
   /** profile：简介 */
   bio?: string
   /** profile：头像 data URL */
@@ -369,6 +383,8 @@ export interface AccountResultMessage {
   message?: string
   /** 最新账号信息 */
   account?: AccountSummary
+  /** email_code：验证码投递结果（用于倒计时与掩码提示） */
+  emailDelivery?: { maskedEmail: string; cooldownSec: number; expiresInSec: number }
   /** 当前设备新的 secret（解绑/恢复后可能轮换） */
   device?: { id: string; secret: string }
 }

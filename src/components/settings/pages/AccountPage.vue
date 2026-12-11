@@ -50,6 +50,20 @@
         </div>
         <template v-else>
           <div class="sw-info-row"><span>{{ t('online.account.accountId') }}</span><b class="sw-account-code">{{ account.id }}</b></div>
+          <div class="sw-info-row">
+            <span>{{ t('online.account.email') }}</span>
+            <b class="sw-account-email">
+              {{ account.email || t('online.account.emailNone') }}
+              <span v-if="account.email" class="sw-badge" :class="account.emailVerified ? 'ok' : 'warn'">
+                {{ account.emailVerified ? t('online.account.emailVerified') : t('online.account.emailUnverified') }}
+              </span>
+            </b>
+          </div>
+          <div class="sw-account-actions">
+            <SettingsButton size="sm" variant="ghost" @click="emailDialogOpen = true">
+              {{ account.emailVerified ? t('online.account.changeEmail') : t('online.account.bindEmail') }}
+            </SettingsButton>
+          </div>
           <div class="sw-info-row"><span>{{ t('online.account.role') }}</span><b>{{ account.role === 'admin' ? '管理员' : '玩家' }}</b></div>
           <div class="sw-info-row"><span>{{ t('online.account.createdAt') }}</span><b>{{ formatDate(account.createdAt) }}</b></div>
           <div class="sw-info-row"><span>{{ t('online.account.lastSeen') }}</span><b>{{ formatDate(account.lastSeenAt) }}</b></div>
@@ -196,6 +210,8 @@
         </form>
       </SettingsCard>
     </template>
+
+    <EmailBindingDialog v-model:open="emailDialogOpen" @updated="refresh" />
   </div>
 </template>
 
@@ -211,6 +227,7 @@
   import type { AccountDeviceSummary } from '@/core/protocol'
   import SettingsButton from '../ui/SettingsButton.vue'
   import SettingsCard from '../ui/SettingsCard.vue'
+  import EmailBindingDialog from '../EmailBindingDialog.vue'
 
   const netStore = useNetStore()
   const profile = useProfileStore()
@@ -244,6 +261,7 @@
   const deleteConfirm = ref('')
   const deleteError = ref('')
   const deleteBusy = ref(false)
+  const emailDialogOpen = ref(false)
 
   const formatDate = (ts?: number): string => {
     if (!ts) return '—'

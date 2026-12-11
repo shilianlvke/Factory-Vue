@@ -8,6 +8,9 @@
  */
 const memory = new Map<string, string>()
 
+// 冒烟脚本默认关闭「注册必须验证邮箱」，需要验证该策略的脚本自行显式开启
+process.env.EMAIL_VERIFICATION ??= '0'
+
 const memoryStorage: Storage = {
   get length() {
     return memory.size

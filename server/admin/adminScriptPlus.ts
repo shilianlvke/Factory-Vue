@@ -1977,10 +1977,187 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     if (action) openDeployConfirm(action);
   }
 
+  /* ------------------------------ 邮件模块 ------------------------------ */
+
+  var MAIL_KIND_LABEL = { code: '验证码', test: '测试', password_changed: '密码变更', email_changed: '邮箱变更' };
+
+  function mailFieldHtml(field, config) {
+    var value = config[field.key];
+    var control = '';
+    if (field.type === 'select') {
+      control = '<select data-mail="' + esc(field.key) + '" data-mail-type="select">' +
+        (field.options || []).map(function (option) {
+          return '<option value="' + esc(option.value) + '"' + (String(value) === option.value ? ' selected' : '') + '>' + esc(option.label) + '</option>';
+        }).join('') + '</select>';
+    } else if (field.type === 'boolean') {
+      control = '<label class="toggle"><input type="checkbox" data-mail="' + esc(field.key) + '" data-mail-type="boolean"' + (value ? ' checked' : '') + ' /><span>启用</span></label>';
+    } else if (field.type === 'number') {
+      control = '<input type="number" data-mail="' + esc(field.key) + '" data-mail-type="number"' +
+        (field.min !== undefined ? ' min="' + field.min + '"' : '') +
+        (field.max !== undefined ? ' max="' + field.max + '"' : '') +
+        ' value="' + esc(value) + '" />';
+    } else if (field.type === 'password') {
+      control = '<input type="password" data-mail="' + esc(field.key) + '" data-mail-type="text" value="" autocomplete="new-password" placeholder="' +
+        (config.passwordSet ? '已设置，留空保持不变' : '输入 SMTP 授权码') + '" />';
+    } else {
+      control = '<input type="text" data-mail="' + esc(field.key) + '" data-mail-type="text" value="' + esc(value === undefined ? '' : value) + '" placeholder="' + esc(field.placeholder || '') + '" />';
+    }
+    var badge = field.type === 'password' && config.passwordSet ? ' <span class="badge ok">已设置</span>' : '';
+    var help = field.help ? '<p class="form-note">' + esc(field.help) + (field.unit ? '（单位：' + esc(field.unit) + '）' : '') + '</p>' : '';
+    return '<div class="field" data-field="mail-' + esc(field.key) + '"><label>' + esc(field.label) + badge + '</label>' + control + help + '</div>';
+  }
+
+  function collectMailConfig() {
+    var payload = {};
+    var controls = document.querySelectorAll('[data-mail]');
+    for (var i = 0; i < controls.length; i++) {
+      var key = controls[i].getAttribute('data-mail');
+      var type = controls[i].getAttribute('data-mail-type');
+      if (type === 'boolean') payload[key] = controls[i].checked;
+      else if (type === 'number') payload[key] = Number(controls[i].value);
+      else payload[key] = controls[i].value;
+    }
+    return payload;
+  }
+
+  function renderMailView(data) {
+    state.mail = data;
+    var config = data.config || {};
+    var status = data.status || {};
+    var logs = data.logs || [];
+    var fields = data.fields || [];
+    var ready = Boolean(status.ready);
+    var html = '';
+
+    html += '<div class="grid-4">';
+    html += statCard('邮件服务', ready ? '已就绪' : (status.configured ? '已配置未启用' : '未配置'), ready ? '可发送验证码与通知' : '玩家无法完成邮箱验证', ready ? 'ok' : 'accent');
+    html += statCard('今日发信', (status.sentToday || 0) + ' / ' + (status.dailyLimit || 0), '累计 ' + (status.sentTotal || 0) + ' 封', (status.sentToday || 0) >= (status.dailyLimit || 0) ? 'accent' : '');
+    html += statCard('最近发信', status.lastSentAt ? fmtDate(status.lastSentAt) : '—', '最近测试 ' + (status.lastTestAt ? fmtDate(status.lastTestAt) : '—'), '');
+    html += statCard('最近错误', status.lastError ? '有' : '无', status.lastError ? fmtDate(status.lastError.at) : '暂无失败记录', status.lastError ? 'err' : 'ok');
+    html += '</div>';
+
+    if (!ready) {
+      html += '<div class="card"><div class="card-body"><div class="form-note" style="margin:0">' +
+        (status.configured
+          ? '配置已填写，但「启用邮件服务」处于关闭状态；验证码接口会返回 mail_disabled。'
+          : '尚未填写 SMTP 主机与发件邮箱；玩家注册时会提示「服务器尚未配置官方发件邮箱」。') +
+        ' 保存下方配置并点击「验证连接」确认可用。</div></div></div>';
+    }
+
+    html += '<div class="card"><div class="card-head"><h3>发件服务器</h3><div class="right"><span class="badge">SMTP</span>' +
+      (config.passwordSet ? '<span class="badge ok">凭据已设置</span>' : '<span class="badge warn">未设置凭据</span>') +
+      '</div></div><div class="card-body"><div class="form-grid">' +
+      fields.map(function (field) { return mailFieldHtml(field, config); }).join('') +
+      '</div><p class="form-note">密码只保存在 data/mail.json（权限 0600），任何接口都不会回显；留空保存表示保持原值。</p></div></div>';
+
+    html += '<div class="card"><div class="card-head"><h3>注册与找回策略</h3></div><div class="card-body">' +
+      infoRows([
+        ['强制邮箱注册', config.enabled ? '由「联机设置 → 注册必须验证邮箱」控制' : '邮件服务未启用时无法完成注册验证'],
+        ['验证码有效期', '10 分钟 · 最多尝试 5 次 · 同邮箱 60 秒冷却'],
+        ['找回密码', '仅已验证邮箱可用；重置成功后吊销全部登录令牌'],
+        ['换绑邮箱', '新邮箱收码验证，成功后向旧邮箱发送变更通知'],
+        ['后台改邮箱', '不提供直接修改入口，避免绕过邮箱验证']
+      ]) +
+      '<div class="actions" style="margin-top:10px"><button class="btn sm" data-go="config">前往联机设置</button></div></div></div>';
+
+    html += '<div class="card"><div class="card-head"><h3>测试发信</h3><div class="right"><span class="badge">10 秒内限一次</span></div></div><div class="card-body">' +
+      '<div class="filters"><div class="field span-2"><label>收件邮箱</label><input type="email" id="mail-test-to" placeholder="you@example.com" value="' + esc(state.mailTestTo || '') + '" /></div>' +
+      '<div class="field"><label>&nbsp;</label><div class="actions"><button class="btn" id="mail-verify">验证连接</button><button class="btn primary" id="mail-test">发送测试邮件</button></div></div></div>' +
+      '<p class="form-note">测试邮件使用与验证码相同的 SMTP 通道；失败时会在下方日志与「最近错误」中留下原因。</p></div></div>';
+
+    html += '<div class="card"><div class="card-head"><h3>最近发信日志</h3><div class="right"><span class="badge">最近 ' + logs.length + ' 条</span></div></div>' +
+      '<div class="table-wrap"><table><thead><tr><th>时间</th><th>类型</th><th>收件人</th><th>结果</th><th>说明</th></tr></thead><tbody>';
+    if (!logs.length) html += '<tr><td colspan="5"><div class="empty">还没有发信记录</div></td></tr>';
+    logs.forEach(function (entry) {
+      html += '<tr><td class="nowrap mono dim">' + fmtDate(entry.at) + '</td>' +
+        '<td>' + esc(MAIL_KIND_LABEL[entry.kind] || entry.kind) + '</td>' +
+        '<td class="mono">' + esc(entry.to || '—') + '</td>' +
+        '<td>' + (entry.ok ? '<span class="badge ok">成功</span>' : '<span class="badge err">失败</span>') + '</td>' +
+        '<td class="dim">' + esc([entry.error, entry.detail].filter(Boolean).join(' · ') || '—') + '</td></tr>';
+    });
+    html += '</tbody></table></div></div>';
+
+    html += '<div class="card"><div class="card-head"><h3>送达率检查清单</h3></div><div class="card-body"><div class="list">' +
+      '<div class="item"><div class="grow"><div class="title">SPF</div><div class="sub">在域名 DNS 添加 TXT：<span class="mono">v=spf1 include:服务商SPF -all</span>，只保留一条 SPF 记录。</div></div></div>' +
+      '<div class="item"><div class="grow"><div class="title">DKIM</div><div class="sub">在邮箱服务商后台开启 DKIM，并把给出的 TXT/CNAME 记录添加到域名 DNS。</div></div></div>' +
+      '<div class="item"><div class="grow"><div class="title">DMARC</div><div class="sub">添加 <span class="mono">_dmarc</span> TXT：<span class="mono">v=DMARC1; p=none; rua=mailto:postmaster@你的域名</span>，观察后再收紧策略。</div></div></div>' +
+      '<div class="item"><div class="grow"><div class="title">发件地址一致</div><div class="sub">发件邮箱建议与 SMTP 用户名同域；QQ/163 必须使用授权码，不是登录密码。</div></div></div>' +
+      '</div></div></div>';
+
+    html += '<div class="save-bar"><span class="state" id="mail-state">修改后保存；建议先验证连接</span><span class="spacer"></span>' +
+      '<button class="btn" id="mail-reload">放弃修改</button>' +
+      '<button class="btn primary" id="mail-save">保存配置</button></div>';
+
+    $('view').innerHTML = html;
+
+    // 加密方式联动常用端口，避免“465 + STARTTLS”这类必然失败的组合
+    var secureSelect = document.querySelector('[data-mail="secure"]');
+    if (secureSelect) {
+      secureSelect.addEventListener('change', function () {
+        var portInput = document.querySelector('[data-mail="port"]');
+        if (!portInput) return;
+        if (secureSelect.value === 'tls') portInput.value = '465';
+        else if (secureSelect.value === 'starttls') portInput.value = '587';
+      });
+    }
+
+    $('mail-reload').addEventListener('click', function () { loadView('mail'); });
+    $('mail-save').addEventListener('click', async function () {
+      var button = $('mail-save');
+      button.disabled = true;
+      if ($('mail-state')) $('mail-state').textContent = '保存中…';
+      try {
+        var result = await api('/api/mail', { method: 'PUT', body: { config: collectMailConfig() } });
+        toast(result.changed && result.changed.length ? '已保存：' + result.changed.join('、') : '没有变化', 'ok');
+        await loadView('mail');
+      } catch (cause) {
+        if ($('mail-state')) $('mail-state').textContent = '保存失败';
+        toast('保存失败：' + cause.message, 'err');
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    $('mail-verify').addEventListener('click', async function () {
+      var button = $('mail-verify');
+      button.disabled = true;
+      button.textContent = '验证中…';
+      try {
+        await api('/api/mail/verify', { method: 'POST' });
+        toast('SMTP 连接与认证通过', 'ok');
+      } catch (cause) {
+        toast('连接失败：' + cause.message, 'err');
+      } finally {
+        button.disabled = false;
+        button.textContent = '验证连接';
+      }
+    });
+
+    $('mail-test').addEventListener('click', async function () {
+      var input = $('mail-test-to');
+      var to = input ? input.value.trim() : '';
+      if (!to) { toast('请填写收件邮箱', 'err'); return; }
+      state.mailTestTo = to;
+      var button = $('mail-test');
+      button.disabled = true;
+      button.textContent = '发送中…';
+      try {
+        await api('/api/mail/test', { method: 'POST', body: { to: to } });
+        toast('测试邮件已发送，请查收（含垃圾邮件）', 'ok');
+        await loadView('mail');
+      } catch (cause) {
+        toast('发送失败：' + cause.message, 'err');
+      } finally {
+        button.disabled = false;
+        button.textContent = '发送测试邮件';
+      }
+    });
+  }
+
   /* ------------------------------ 视图标题与初始化 ------------------------------ */
 
   function viewTitles() {
-    return { overview: '总览', deploy: '部署管理', alerts: '告警', config: '联机设置', saves: '在线存档', progression: '进度与排行榜', accounts: '账号', mods: '模组', audit: '审计日志' };
+    return { overview: '总览', deploy: '部署管理', alerts: '告警', config: '联机设置', mail: '官方邮箱与邮件', saves: '在线存档', progression: '进度与排行榜', accounts: '账号', mods: '模组', audit: '审计日志' };
   }
 
   function initExtensions() {

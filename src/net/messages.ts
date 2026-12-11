@@ -21,6 +21,16 @@ export const describeNetError = (raw: string | undefined | null, t: Translator, 
       return t('online.error.emailTaken')
     case 'auth:email_invalid':
       return t('online.error.emailInvalid')
+    case 'auth:email_required':
+      return t('online.error.emailRequired')
+    case 'auth:email_verification_required':
+      return t('online.error.emailVerificationRequired')
+    case 'auth:email_ticket_invalid':
+      return t('online.error.emailTicketInvalid')
+    case 'auth:email_ticket_expired':
+      return t('online.error.emailTicketExpired')
+    case 'auth:email_verification_unavailable':
+      return t('online.error.emailVerificationUnavailable')
     case 'auth:password_required':
       return t('online.error.passwordRequired')
     case 'auth:device_required':

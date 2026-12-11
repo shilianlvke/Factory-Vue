@@ -233,6 +233,9 @@ export async function createAccount(input: any) {
     email: String(input.email || '')
       .trim()
       .toLowerCase(),
+    // 注册票据只用于首次联机建号：60 分钟内有效、绑定本设备，过期后需重新验证
+    emailTicket: String(input.emailTicket || ''),
+    emailTicketExpiresAt: input.emailTicket ? now() + 60 * 60 * 1000 : 0,
     pass: { salt, hash: passwordHash, iterations: PASSWORD_ITERATIONS },
     profile: {
       displayName: input.displayName || input.callsign,
@@ -255,7 +258,7 @@ export async function createAccount(input: any) {
   const rt = runtime()
   if (rt?.accountCreated) {
     try {
-      await rt.accountCreated(account, input.password)
+      await rt.accountCreated(account, input.password, input.emailTicket)
     } catch (err) {
       console.warn('[arrival] account bridge failed', err)
     }
@@ -353,8 +356,7 @@ export function logout() {
   runtime()?.loggedOut?.()
 }
 
-export function updateAccount(id: any, patch: any) {
-  const s = loadStore()
+export function updateAccount(id: any, patch: any) {  const s = loadStore()
   const account = s.accounts.find((a: any) => a.id === id)
   if (!account) return null
   if (patch.profile) account.profile = { ...account.profile, ...patch.profile }
@@ -362,6 +364,42 @@ export function updateAccount(id: any, patch: any) {
   persist()
   runtime()?.accountUpdated?.(account)
   return account
+}
+
+/** 服务端重置密码后同步本地档案摘要，避免下一次本地登录仍按旧密钥校验 */
+export async function resetLocalPassword(email: any, password: any) {
+  const q = String(email || '')
+    .trim()
+    .toLowerCase()
+  const account = loadStore().accounts.find((a: any) => (a.email || '').toLowerCase() === q)
+  if (!account) return false
+  const salt = makeSalt()
+  account.pass = { salt, hash: await hashPassword(String(password || ''), salt), iterations: PASSWORD_ITERATIONS }
+  persist()
+  return true
+}
+
+/** 首次联机建号成功后清除注册票据，避免长期留在本地存储 */
+export function clearEmailTicket(id: any) {
+  const account = loadStore().accounts.find((a: any) => a.id === id)
+  if (!account || (!account.emailTicket && !account.emailTicketExpiresAt)) return false
+  delete account.emailTicket
+  delete account.emailTicketExpiresAt
+  persist()
+  return true
+}
+
+/** 换绑成功后同步本地档案邮箱（仅本地命中时更新，不影响其它设备） */
+export function updateLocalEmail(email: any) {
+  const q = String(email || '')
+    .trim()
+    .toLowerCase()
+  if (!q) return false
+  const account = accountSession()
+  if (!account) return false
+  account.email = q
+  persist()
+  return true
 }
 
 export async function ensureDemoAccount({ signIn = true }: any = {}) {

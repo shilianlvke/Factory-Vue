@@ -322,6 +322,7 @@ if (env.ADMIN_ENABLED !== '0') {
           progression,
           leaderboard,
           config: running.config,
+          mail: running.mail,
           content: () => contentMetaOf(gameContext.content),
           plugins: () => gameContext.plugins?.diagnostics() ?? [],
           pluginSimHash: () => gameContext.plugins?.simHash ?? ''

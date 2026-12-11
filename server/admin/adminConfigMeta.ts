@@ -88,6 +88,15 @@ export const CONFIG_FIELDS: readonly ConfigFieldMeta[] = [
     help: '需要密码校验；关闭后只能由后台解绑。'
   },
   {
+    key: 'requireEmailVerification',
+    label: '注册必须验证邮箱',
+    group: '账号与注册',
+    type: 'boolean',
+    impact: 'hot',
+    affectsOnline: false,
+    help: '开启后新账号必须先通过邮箱验证码；老账号仍可登录，之后在账号页补验。邮件服务未配置时新注册会失败。'
+  },
+  {
     key: 'gameSpeed',
     label: '游戏倍速',
     group: '世界与联机',

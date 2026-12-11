@@ -44,6 +44,7 @@
     "smoke:token": "cross-env SMOKE_ENTRY=scripts/token-security-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:hash": "cross-env SMOKE_ENTRY=scripts/hash-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:account-policy": "cross-env SMOKE_ENTRY=scripts/account-policy-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
+    "smoke:email": "cross-env SMOKE_ENTRY=scripts/email-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:content-hardening": "cross-env SMOKE_ENTRY=scripts/content-hardening-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:observability": "cross-env SMOKE_ENTRY=scripts/observability-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "smoke:mods": "cross-env SMOKE_ENTRY=scripts/mod-distribution-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
@@ -59,7 +60,7 @@
     "format:check": "biome format src server scripts tests",
     "test:unit": "vitest run",
     "test:unit:coverage": "vitest run --coverage",
-    "test": "pnpm run typecheck && pnpm run content:validate && pnpm run check:i18n && pnpm run check:docs && pnpm run smoke && pnpm run smoke:persistence && pnpm run smoke:reactivity && pnpm run smoke:cycle && pnpm run smoke:galaxy && pnpm run smoke:max && pnpm run smoke:plugin && pnpm run smoke:plugin-trust && pnpm run smoke:plugin-content && pnpm run smoke:plugin-server && pnpm run smoke:plugin-parity && pnpm run smoke:plugin-stress && pnpm run smoke:mods && pnpm run smoke:server && pnpm run smoke:http && pnpm run smoke:account-admin && pnpm run smoke:admin-security && pnpm run smoke:admin-console && pnpm run smoke:token && pnpm run smoke:hash && pnpm run smoke:account-policy && pnpm run smoke:content-hardening && pnpm run smoke:observability && pnpm run smoke:room-services",
+    "test": "pnpm run typecheck && pnpm run content:validate && pnpm run check:i18n && pnpm run check:docs && pnpm run smoke && pnpm run smoke:persistence && pnpm run smoke:reactivity && pnpm run smoke:cycle && pnpm run smoke:galaxy && pnpm run smoke:max && pnpm run smoke:plugin && pnpm run smoke:plugin-trust && pnpm run smoke:plugin-content && pnpm run smoke:plugin-server && pnpm run smoke:plugin-parity && pnpm run smoke:plugin-stress && pnpm run smoke:mods && pnpm run smoke:server && pnpm run smoke:http && pnpm run smoke:account-admin && pnpm run smoke:admin-security && pnpm run smoke:admin-console && pnpm run smoke:token && pnpm run smoke:hash && pnpm run smoke:account-policy && pnpm run smoke:email && pnpm run smoke:content-hardening && pnpm run smoke:observability && pnpm run smoke:room-services",
     "build:node-server": "vite build --config scripts/vite.server.config.ts && vite build --config scripts/vite.plugin-worker.config.ts",
     "dev:server": "pnpm run build:node-server && node server-dist/main.js",
     "start:server": "node server-dist/main.js",
@@ -83,6 +84,7 @@
   },
   "dependencies": {
     "fflate": "^0.8.3",
+    "nodemailer": "^10.6.6",
     "three": "0.180.0",
     "ws": "^8.22.0"
   },
@@ -92,6 +94,7 @@
     "@types/crypto-js": "^4.2.2",
     "@types/file-saver": "^2.0.7",
     "@types/node": "^24.10.2",
+    "@types/nodemailer": "^8.0.2",
     "@types/three": "0.180.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-vue": "^6.0.1",

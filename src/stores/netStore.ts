@@ -26,6 +26,7 @@ import type { EngineEvent } from '@/core/types'
 import type { CommandResult, GameCommand } from '@/core/commands'
 import type {
   AccountProfile,
+  AccountResultMessage,
   AccountSummary,
   PlayerPublicProfile,
   ScanMessage,
@@ -241,6 +242,8 @@ export const useNetStore = defineStore('net', {
       password: '',
       /** 统一账号邮箱（只存在于内存；用于首次注册/换设备登录） */
       email: '',
+      /** 注册邮箱验证票据（只存在于内存；新账号首次 hello 时提交） */
+      emailTicket: '',
       /** 本次连接提交的抵达档案（注册时） */
       pendingProfile: null as Partial<AccountProfile> | null,
       /** 本机设备身份（不采集硬件指纹） */
@@ -450,6 +453,7 @@ export const useNetStore = defineStore('net', {
         email: this.email || undefined,
         profile: this.pendingProfile ?? undefined,
         password: this.password || undefined,
+        emailTicket: this.emailTicket || undefined,
         locale,
         token: useToken,
         deviceId: identity.id,
@@ -666,6 +670,21 @@ export const useNetStore = defineStore('net', {
       return Boolean(result?.ok)
     },
 
+    /** 向目标邮箱发送验证码（补验 / 换绑）；返回投递信息用于倒计时 */
+    async requestAccountEmailCode(
+      email: string
+    ): Promise<{ maskedEmail: string; cooldownSec: number; expiresInSec: number } | null> {
+      const result = await this.performAccountRequest({ action: 'email_code', email })
+      return result?.ok ? (result.emailDelivery ?? null) : null
+    },
+
+    /** 提交验证码完成绑定/换绑；成功后服务端会向旧邮箱发送变更通知 */
+    async changeAccountEmail(email: string, code: string): Promise<boolean> {
+      const result = await this.performAccountRequest({ action: 'email', email, code })
+      if (result?.ok) this.email = email
+      return Boolean(result?.ok)
+    },
+
     /** 让其他设备全部下线（保留当前设备令牌） */
     async logoutOtherDevices(password: string): Promise<boolean> {
       const result = await this.performAccountRequest({ action: 'logout_all', password })
@@ -693,7 +712,12 @@ export const useNetStore = defineStore('net', {
     /** 发送账号请求；失败时把错误码写入 accountError */
     async performAccountRequest(
       input: Parameters<OnlineClient['accountRequest']>[0]
-    ): Promise<{ ok: boolean; error?: string; message?: string } | null> {
+    ): Promise<{
+      ok: boolean
+      error?: string
+      message?: string
+      emailDelivery?: AccountResultMessage['emailDelivery']
+    } | null> {
       if (!client || this.status !== 'online') {
         this.accountError = 'not_connected'
         return null
@@ -704,7 +728,7 @@ export const useNetStore = defineStore('net', {
         const result = await client.accountRequest(input)
         this.handleAccountResult(result)
         if (!result.ok) this.accountError = result.error ?? 'request_failed'
-        return { ok: result.ok, error: result.error, message: result.message }
+        return { ok: result.ok, error: result.error, message: result.message, emailDelivery: result.emailDelivery }
       } catch (error) {
         this.accountError = error instanceof Error ? error.message : 'request_failed'
         return null

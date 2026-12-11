@@ -17,6 +17,7 @@ import { loadLocalGame, readLocalSaveSummary } from '@/services/gamePersistence'
 import { remoteLogin } from '@/services/accountRecovery'
 import { flushSaveStorage, saveStorage } from '@/services/saveStorage'
 import { APP_ID } from '@/config/brand'
+import { getDeviceIdentity } from '@/net/deviceIdentity'
 import type { ArrivalFactionId, ArrivalPlanetType, HomeworldSelection, StartingBodyId } from '@/core/protocol'
 import { visualForArrivalPlanet } from '@/core/arrivalHomeworld'
 
@@ -78,8 +79,25 @@ export interface ArrivalVoyage {
 }
 
 export interface ArrivalBridge {
-  accountCreated(account: ArrivalAccount, password: string): Promise<void>
+  accountCreated(account: ArrivalAccount, password: string, emailTicket?: string): Promise<void>
   accountLoggedIn(account: ArrivalAccount, password: string): void
+  /** 注册/找回密码：向邮箱发送 6 位验证码（HTTP，不依赖 WS 会话） */
+  requestEmailCode(input: {
+    email: string
+    purpose: 'register' | 'reset'
+  }): Promise<{ ok: true; maskedEmail: string; cooldownSec: number; expiresInSec: number } | { ok: false; error: string }>
+  /** 校验验证码，换取注册/重置票据 */
+  verifyEmailCode(input: {
+    email: string
+    purpose: 'register' | 'reset'
+    code: string
+  }): Promise<{ ok: true; ticket: string; expiresAt: number } | { ok: false; error: string }>
+  /** 凭重置票据直接修改服务端密码，并同步本地档案摘要 */
+  resetPassword(input: {
+    email: string
+    ticket: string
+    password: string
+  }): Promise<{ ok: true } | { ok: false; error: string }>
   /** 新设备首次登录：向游戏服务器校验账号密码并取回档案 */
   recoverRemoteAccount(
     identifier: string,
@@ -141,6 +159,8 @@ const PLANET_NAME: Record<ArrivalPlanetType, string> = {
 
 let activeAccount: ArrivalAccount | null = null
 let activePassword = ''
+/** 注册时换到的邮箱票据；首次接入宇宙时随 hello 提交 */
+let activeEmailTicket = ''
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -220,6 +240,11 @@ async function waitForOnline(timeoutMs = 18_000): Promise<void> {
       const error = netStore.error || '服务器拒绝连接'
       if (error === 'auth:name_taken') throw new Error('该呼号已被其他账号使用。')
       if (error === 'auth:email_taken') throw new Error('该邮箱已绑定其他账号。')
+      if (error === 'auth:email_required') throw new Error('该服务器要求邮箱注册，请返回入口页填写并验证邮箱。')
+      if (error === 'auth:email_verification_required') throw new Error('邮箱验证票据缺失或已过期，请返回入口页重新完成邮箱验证。')
+      if (error === 'auth:email_ticket_invalid') throw new Error('邮箱验证票据无效，请返回入口页重新获取验证码。')
+      if (error === 'auth:email_ticket_expired') throw new Error('邮箱验证已过期（有效期 60 分钟），请返回入口页重新验证。')
+      if (error === 'auth:email_verification_unavailable') throw new Error('服务器尚未配置官方发件邮箱，暂时无法验证邮箱，请联系管理员。')
       if (error === 'auth:invalid_credentials') throw new Error('该呼号或邮箱已存在，但通行密钥不匹配。')
       if (error === 'auth:password_required') throw new Error('该账号需要密码才能在新设备登录。')
       if (error === 'auth:account_locked') throw new Error('通行密钥连续输错，联机账号暂时锁定。请等待锁定期结束后用正确的密钥重试。')
@@ -249,28 +274,134 @@ async function attemptConnect(account: ArrivalAccount, startingBody?: StartingBo
   netStore.enabled = true
   netStore.name = account.callsign
   netStore.email = account.email
+  netStore.emailTicket = activeEmailTicket
   netStore.password = activePassword
   const profile = buildProfile(account, await resolveAvatar(account))
   netStore.pendingProfile = startingBody ? { ...profile, homeworld: { ...profile.homeworld, startingBody } } : profile
   netStore.accountName = account.callsign
   netStore.connect()
   await waitForOnline()
+  // 首次建号成功后票据即失效，主动从内存与本地档案清除
+  if (activeEmailTicket) {
+    activeEmailTicket = ''
+    netStore.emailTicket = ''
+    try {
+      const state = await import('./legacy/js/state')
+      state.clearEmailTicket(account.id)
+    } catch {
+      // 本地清理失败不影响已建立的服务端会话
+    }
+  }
 }
 
 function joinedUniverseKey(universe: ArrivalUniverse, account: ArrivalAccount): string {
   return `factory-vue.arrival.joined:${universe.address}:${account.id}`
 }
 
+/** 邮件接口走 HTTP（同源反代后与 WS 同主机），不依赖已建立的联机会话 */
+const emailHttpBase = (): string => {
+  try {
+    const url = new URL(defaultServerUrl())
+    url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:'
+    return url.origin
+  } catch {
+    return 'http://localhost:25122'
+  }
+}
+
+async function emailApi(path: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 15_000)
+  try {
+    const response = await fetch(`${emailHttpBase()}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, deviceId: getDeviceIdentity().id }),
+      signal: controller.signal
+    })
+    const data = (await response.json().catch(() => null)) as Record<string, unknown> | null
+    if (!data || typeof data !== 'object') return { ok: false, error: 'invalid_response' }
+    return data
+  } catch (error) {
+    const aborted = error instanceof DOMException && error.name === 'AbortError'
+    return { ok: false, error: aborted ? 'timeout' : 'network' }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** 换绑成功后同步抵达档案里的邮箱，避免下次本地登录仍匹配旧地址 */
+export async function syncArrivalAccountEmail(email: string): Promise<void> {
+  if (activeAccount) activeAccount = { ...activeAccount, email }
+  try {
+    const state = await import('./legacy/js/state')
+    state.updateLocalEmail(email)
+  } catch {
+    // 本地存储不可用时只影响本机登录提示，不影响服务端账号
+  }
+}
+
 export function createArrivalBridge(): ArrivalBridge {
   return {
-    async accountCreated(account, password) {
+    async accountCreated(account, password, emailTicket) {
       activeAccount = account
       activePassword = password
+      activeEmailTicket = emailTicket || ''
     },
 
     accountLoggedIn(account, password) {
       activeAccount = account
       activePassword = password
+      // 注册后未立即联机就重启客户端时，仍可从本地档案恢复注册票据
+      const ticket = (account as { emailTicket?: string }).emailTicket
+      const expiresAt = (account as { emailTicketExpiresAt?: number }).emailTicketExpiresAt
+      activeEmailTicket = ticket && Number(expiresAt) > Date.now() ? ticket : ''
+    },
+
+    async requestEmailCode(input) {
+      const locale = useGameStore().locale
+      const result = await emailApi('/api/account/email/code', {
+        email: input.email,
+        purpose: input.purpose,
+        locale
+      })
+      if (!result.ok) return { ok: false, error: String(result.error || 'request_failed') }
+      return {
+        ok: true,
+        maskedEmail: String(result.maskedEmail || input.email),
+        cooldownSec: Number(result.cooldownSec) || 60,
+        expiresInSec: Number(result.expiresInSec) || 600
+      }
+    },
+
+    async verifyEmailCode(input) {
+      const result = await emailApi('/api/account/email/verify', {
+        email: input.email,
+        purpose: input.purpose,
+        code: input.code
+      })
+      if (!result.ok) return { ok: false, error: String(result.error || 'code_invalid') }
+      return {
+        ok: true,
+        ticket: String(result.ticket || ''),
+        expiresAt: Number(result.expiresAt) || 0
+      }
+    },
+
+    async resetPassword(input) {
+      const result = await emailApi('/api/account/password/reset', {
+        email: input.email,
+        ticket: input.ticket,
+        password: input.password
+      })
+      if (!result.ok) return { ok: false, error: String(result.error || 'request_failed') }
+      try {
+        const state = await import('./legacy/js/state')
+        await state.resetLocalPassword(input.email, input.password)
+      } catch {
+        // 本地摘要同步失败时，仍可用新密码向服务器登录
+      }
+      return { ok: true }
     },
 
     async recoverRemoteAccount(identifier, password) {

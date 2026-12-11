@@ -43,6 +43,9 @@ export const ADMIN_SCRIPT = String.raw`
     progressionSource: '',
     progressionBackups: [],
     progressionLbQuery: null,
+    mail: null,
+    mailBusy: false,
+    mailTestTo: '',
     events: [],
     unread: 0,
     sseOk: false,
@@ -247,6 +250,10 @@ export const ADMIN_SCRIPT = String.raw`
         renderSaves(state.saves);
       } else if (view === 'progression') {
         await loadProgression();
+      } else if (view === 'mail') {
+        var mail = await api('/api/mail');
+        state.mail = mail;
+        renderMailView(mail);
       } else if (view === 'accounts') {
         var accounts = await api('/api/accounts');
         state.accounts = accounts.accounts || [];
@@ -324,8 +331,17 @@ export const ADMIN_SCRIPT = String.raw`
   function statCard(k, v, s, tone) {
     return '<div class="card stat ' + tone + '"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(s) + '</div></div>';
   }
-  function infoRows(rows) {
-    var html = '';
+  /* 后台账号列表只展示掩码邮箱，完整地址只在玩家自己的账号页出现 */
+  function maskEmail(value) {
+    var text = String(value || '');
+    var at = text.indexOf('@');
+    if (at <= 0) return text;
+    var name = text.slice(0, at);
+    var head = name.slice(0, Math.min(2, name.length));
+    return head + '***' + text.slice(at);
+  }
+
+  function infoRows(rows) {    var html = '';
     rows.forEach(function (row) {
       html += '<div class="kv">';
       html += '<span class="k">' + esc(row[0]) + '</span><span class="v mono">' + esc(row[1]) + '</span></div>';
@@ -483,13 +499,13 @@ export const ADMIN_SCRIPT = String.raw`
       if (status === 'disabled' && account.status !== 'disabled') return false;
       if (status === 'active' && account.status === 'disabled') return false;
       if (!query) return true;
-      if ((account.name + ' ' + account.id).toLowerCase().indexOf(query) >= 0) return true;
+      if ((account.name + ' ' + account.id + ' ' + (account.email || '')).toLowerCase().indexOf(query) >= 0) return true;
       return account.devices.some(function (device) {
         return (device.label + ' ' + device.id).toLowerCase().indexOf(query) >= 0;
       });
     });
     var html = '<div class="card"><div class="card-head"><h3>账号</h3><div class="right">' +
-      '<input type="search" id="account-search" value="' + esc(state.groupQuery || '') + '" placeholder="昵称 / ID / 设备" style="width:180px" />' +
+      '<input type="search" id="account-search" value="' + esc(state.groupQuery || '') + '" placeholder="昵称 / ID / 邮箱 / 设备" style="width:180px" />' +
       '<select id="account-status" style="width:112px">' +
         '<option value=""' + (status === '' ? ' selected' : '') + '>全部状态</option>' +
         '<option value="online"' + (status === 'online' ? ' selected' : '') + '>在线</option>' +
@@ -497,8 +513,8 @@ export const ADMIN_SCRIPT = String.raw`
         '<option value="disabled"' + (status === 'disabled' ? ' selected' : '') + '>已禁用</option></select>' +
       '<span class="badge">' + list.length + ' / ' + accounts.length + '</span>' +
       '<button class="btn sm" id="accounts-refresh">刷新</button></div></div>';
-    html += '<div class="table-wrap"><table><thead><tr><th>账号</th><th>状态</th><th>设备</th><th>存档</th><th>创建 / 最近</th><th></th></tr></thead><tbody>';
-    if (!list.length) html += '<tr><td colspan="6"><div class="empty">没有匹配的账号</div></td></tr>';
+    html += '<div class="table-wrap"><table><thead><tr><th>账号</th><th>邮箱</th><th>状态</th><th>设备</th><th>存档</th><th>创建 / 最近</th><th></th></tr></thead><tbody>';
+    if (!list.length) html += '<tr><td colspan="7"><div class="empty">没有匹配的账号</div></td></tr>';
     list.forEach(function (account) {
       var statusBadge = account.status === 'disabled' ? '<span class="badge err">已禁用</span>' : '<span class="badge ok">正常</span>';
       var devices = '';
@@ -511,6 +527,8 @@ export const ADMIN_SCRIPT = String.raw`
       if (account.duplicateName) accountFlags += ' <span class="badge warn">同名 ' + esc(account.duplicateCount || 2) + '</span>';
       html += '<tr data-account="' + esc(account.id) + '">';
       html += '<td><div><b>' + esc(account.name) + '</b> ' + (account.role === 'admin' ? '<span class="badge accent">admin</span>' : '') + accountFlags + '</div><div class="mono dim">' + esc(account.id) + '</div></td>';
+      html += '<td><div class="mono">' + (account.email ? esc(maskEmail(account.email)) : '<span class="dim">未绑定</span>') + '</div>' +
+        (account.email ? (account.emailVerified ? '<span class="badge ok">已验证</span>' : '<span class="badge warn">待验证</span>') : '') + '</td>';
       html += '<td>' + statusBadge + '</td>';
       html += '<td class="col-devices">' + devices + '</td>';
       html += '<td class="mono">' + (account.player ? (account.player.online ? '<span class="badge ok">在线</span> ' : '') + fmtSize(account.player.saveSize) : '<span class="dim">无</span>') + '</td>';

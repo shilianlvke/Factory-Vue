@@ -5,13 +5,16 @@
  */
 import type { AccountRequestMessage, AccountResultMessage } from '@/core/protocol'
 import type { AccountService } from './accounts'
+import { normalizeEmail } from './accounts'
 import type { ServerState } from './state'
 import type { SessionRegistry } from './sessionRegistry'
+import type { MailService } from './mail/mailService'
 
 export interface AccountGatewayHost {
   readonly state: ServerState
   readonly accounts: AccountService
   readonly sessions: SessionRegistry
+  readonly mail: MailService | null
   isTicking(): boolean
   markDirty(): void
   broadcast(now: number): void
@@ -31,7 +34,10 @@ export class AccountGateway {
    *
    * @returns `disconnect` 为 true 时，调用方在发送结果后关闭连接（解绑当前设备 / 注销）。
    */
-  handle(playerId: string, request: AccountRequestMessage): { result: AccountResultMessage; disconnect: boolean } {
+  handle(
+    playerId: string,
+    request: AccountRequestMessage
+  ): { result: AccountResultMessage; disconnect: boolean } | Promise<{ result: AccountResultMessage; disconnect: boolean }> {
     const account = this.host.state.accounts[playerId]
     const session = this.host.sessions.get(playerId)
     if (!account || !session) {
@@ -48,6 +54,16 @@ export class AccountGateway {
       result: { t: 'account', requestId: request.requestId, action: request.action, ...result },
       disconnect: false
     })
+
+    switch (request.action) {
+      case 'email_code':
+      case 'email':
+        // 换绑/补验依赖设备指纹（验证码票据绑定设备），无设备会话一律拒绝
+        if (!currentDeviceId) return respond({ ok: false, error: 'not_found' })
+        return this.handleEmailAction(account.id, request, currentDeviceId, respond)
+      default:
+        break
+    }
 
     switch (request.action) {
       case 'get':
@@ -140,5 +156,49 @@ export class AccountGateway {
       default:
         return respond({ ok: false, error: 'not_found' })
     }
+  }
+
+  /** 账号页的「补验 / 换绑」：发码需要真实投递，因此单独走异步分支 */
+  private async handleEmailAction(
+    accountId: string,
+    request: AccountRequestMessage,
+    currentDeviceId: string,
+    respond: (
+      result: Omit<AccountResultMessage, 't' | 'action' | 'requestId'>
+    ) => { result: AccountResultMessage; disconnect: boolean }
+  ): Promise<{ result: AccountResultMessage; disconnect: boolean }> {
+    const account = this.host.state.accounts[accountId]
+    if (!account) return respond({ ok: false, error: 'not_found' })
+    const email = normalizeEmail(request.email)
+    if (!email) return respond({ ok: false, error: 'email_invalid' })
+
+    if (request.action === 'email_code') {
+      const mail = this.host.mail
+      if (!mail) return respond({ ok: false, error: 'email_verification_unavailable' })
+      const owner = this.host.accounts.findByEmail(email)
+      if (owner && owner.id !== account.id) return respond({ ok: false, error: 'email_taken' })
+      const delivered = await mail.requestAccountCode({
+        accountId: account.id,
+        email,
+        currentEmail: account.email,
+        locale: account.locale
+      })
+      if (!delivered.ok) return respond({ ok: false, error: delivered.error })
+      return respond({
+        ok: true,
+        message: `验证码已发送至 ${delivered.maskedEmail}`,
+        emailDelivery: {
+          maskedEmail: delivered.maskedEmail,
+          cooldownSec: delivered.cooldownSec,
+          expiresInSec: delivered.expiresInSec
+        }
+      })
+    }
+
+    const updated = await this.host.accounts.changeEmail(accountId, email, request.code ?? '', currentDeviceId)
+    if (!updated.ok) return respond({ ok: false, error: updated.error })
+    this.host.markDirty()
+    this.host.persistNow()
+    return respond({ ok: true, account: updated.account, message: '邮箱已更新' })
   }
 }

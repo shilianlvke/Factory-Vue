@@ -303,6 +303,48 @@
   color: var(--ink);
 }
 
+/* 邮箱验证码：输入框尾部的发送按钮与状态文字 */
+.input-shell .code-send {
+  flex: 0 0 auto;
+  height: 34px;
+  margin-right: 7px;
+  padding: 0 12px;
+  border: 1px solid rgba(224, 160, 97, 0.45);
+  background: rgba(224, 160, 97, 0.1);
+  color: var(--amber);
+  font-family: var(--font-m);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+}
+
+.input-shell .code-send:hover:not(:disabled) {
+  border-color: rgba(224, 160, 97, 0.8);
+  background: rgba(224, 160, 97, 0.18);
+}
+
+.input-shell .code-send:disabled {
+  border-color: rgba(220, 232, 242, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.input-shell .code-state {
+  flex: 0 0 auto;
+  padding-right: 14px;
+  color: var(--ink-3);
+  font-family: var(--font-m);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.input-shell input[readonly] {
+  color: var(--ink-2);
+}
+
 .field.has-error .input-shell {
   border-color: rgba(224, 122, 112, 0.58);
   background: rgba(224, 122, 112, 0.045);

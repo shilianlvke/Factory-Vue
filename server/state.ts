@@ -47,6 +47,8 @@ export interface Account {
   name: string
   /** 统一账号邮箱；旧账号在首次带邮箱登录时补绑 */
   email?: string
+  /** 邮箱通过验证码确认归属的时间；缺失表示未验证（旧账号 / 换绑前） */
+  emailVerifiedAt?: number
   /** 旧版单令牌（v2 及以前）；首次登录后迁移到 tokens[deviceId]，然后清空 */
   token?: string
   /** 旧版单令牌的 SHA-256；加载迁移后代替明文 token 参与校验 */
@@ -217,6 +219,9 @@ export const normalizeAccount = (account: Account): Account => {
     else delete account.email
   } else {
     delete account.email
+  }
+  if (typeof account.emailVerifiedAt !== 'number' || !Number.isFinite(account.emailVerifiedAt) || !account.email) {
+    delete account.emailVerifiedAt
   }
   if (!account.deviceBindings || typeof account.deviceBindings !== 'object' || Array.isArray(account.deviceBindings)) {
     account.deviceBindings = {}

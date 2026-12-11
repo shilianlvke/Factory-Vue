@@ -22,6 +22,8 @@ import type { SessionRegistry } from './sessionRegistry'
 export interface JoinInput {
   name?: string
   email?: string
+  /** 注册票据：邮箱验证码通过后由 HTTP 接口下发 */
+  emailTicket?: string
   profile?: Partial<AccountProfile>
   password?: string
   token?: string
@@ -40,6 +42,11 @@ export type JoinFailure =
   | 'name_invalid'
   | 'email_taken'
   | 'email_invalid'
+  | 'email_required'
+  | 'email_verification_required'
+  | 'email_ticket_invalid'
+  | 'email_ticket_expired'
+  | 'email_verification_unavailable'
   | 'wrong_password'
   | 'invalid_credentials'
   | 'too_many_attempts'
@@ -148,6 +155,7 @@ export class JoinService {
     const auth = await accounts.authenticate({
       name: input.name,
       email: input.email,
+      emailTicket: input.emailTicket,
       profile: input.profile,
       password: input.password,
       token: input.token,

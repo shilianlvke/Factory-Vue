@@ -20,6 +20,7 @@ import * as gameLogic from '@/logic/gameLogic'
 import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
 import { AccountService } from './accounts'
 import type { AccountAuditEvent } from './accounts'
+import type { MailService } from './mail/mailService'
 import type { ServerConfigStore } from './config'
 import type { ServerState } from './state'
 import type { ClientConnection, Session } from './session'
@@ -46,12 +47,16 @@ export interface RoomOptions {
   accountTokenTtlMs?: number
   /** 显式内容/插件上下文；未提供时回退进程级单例（迁移期兼容） */
   context?: GameContext
+  /** 邮件服务：验证码、票据与安全通知；未传入时邮箱相关功能不可用 */
+  mail?: MailService | null
 }
 
 export class Room {
   readonly state: ServerState
   readonly world: World
   readonly accounts: AccountService
+  /** 邮件服务；未配置 dataDir 的测试环境可以为 null */
+  readonly mail: MailService | null
   /** 房间持有的内容/插件上下文；tick、存档与后台操作统一从这里读取 */
   readonly context: GameContext
   /** 非配置类的房间运行参数；所有联机配置统一从 configStore 读取 */
@@ -86,12 +91,16 @@ export class Room {
           registrationMode: config.registrationMode,
           maxAccounts: config.maxAccounts,
           maxDevicesPerAccount: config.maxDevicesPerAccount,
-          allowDeviceSelfUnbind: config.allowDeviceSelfUnbind
+          allowDeviceSelfUnbind: config.allowDeviceSelfUnbind,
+          requireEmailVerification: config.requireEmailVerification
         }
       },
       audit: options.audit,
-      tokenTtlMs: () => this.options.accountTokenTtlMs
+      tokenTtlMs: () => this.options.accountTokenTtlMs,
+      emailVerifier: options.mail ?? undefined,
+      mailNotifier: options.mail ?? undefined
     })
+    this.mail = options.mail ?? null
 
     const players = Object.values(state.players)
     this.world = createWorld({
@@ -113,6 +122,7 @@ export class Room {
       state: this.state,
       world: this.world,
       accounts: this.accounts,
+      mail: this.mail,
       context: this.context,
       maxEventsPerSession: this.options.maxEventsPerSession,
       dataDir: this.options.dataDir,
@@ -204,10 +214,10 @@ export class Room {
     await this.services.joinService.settleServerRestart(seconds, this.restartAt)
   }
 
-  handleAccountRequest(
+  async handleAccountRequest(
     playerId: string,
     request: AccountRequestMessage
-  ): { result: AccountResultMessage; disconnect: boolean } {
+  ): Promise<{ result: AccountResultMessage; disconnect: boolean }> {
     return this.services.accountGateway.handle(playerId, request)
   }
 

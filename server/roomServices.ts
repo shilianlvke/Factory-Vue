@@ -10,6 +10,7 @@ import type { Player } from '@/types/game'
 import type { VisibilityMode } from '@/core/protocol'
 import type { Account } from './state'
 import type { AccountService } from './accounts'
+import type { MailService } from './mail/mailService'
 import { SessionRegistry } from './sessionRegistry'
 import { CommandQueue } from './commandQueue'
 import { TickLoop } from './tickLoop'
@@ -23,6 +24,7 @@ export interface RoomRuntime {
   readonly state: ServerState
   readonly world: World
   readonly accounts: AccountService
+  readonly mail: MailService | null
   readonly context: GameContext
   readonly maxEventsPerSession: number
   readonly dataDir: string
@@ -120,6 +122,7 @@ export const createRoomServices = (runtime: RoomRuntime): RoomServices => {
     state: runtime.state,
     accounts: runtime.accounts,
     sessions,
+    mail: runtime.mail,
     isTicking: () => ticker.isTicking,
     markDirty: () => runtime.markDirty(),
     broadcast: now => broadcaster.broadcast(now),

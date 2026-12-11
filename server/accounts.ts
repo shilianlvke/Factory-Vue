@@ -48,6 +48,11 @@ export type AccountAuthError =
   | 'name_invalid'
   | 'email_taken'
   | 'email_invalid'
+  | 'email_required'
+  | 'email_verification_required'
+  | 'email_ticket_invalid'
+  | 'email_ticket_expired'
+  | 'email_verification_unavailable'
   | 'wrong_password'
   /** 登录失败统一文案：不区分账号不存在 / 密码错误 / 旧账号无密码 */
   | 'invalid_credentials'
@@ -70,6 +75,14 @@ export type AccountActionError =
   | 'name_invalid'
   | 'email_taken'
   | 'email_invalid'
+  | 'email_not_directly_editable'
+  | 'email_not_verified'
+  | 'email_code_invalid'
+  | 'email_code_expired'
+  | 'email_code_attempts_exceeded'
+  | 'email_verification_unavailable'
+  | 'ticket_invalid'
+  | 'ticket_expired'
   | 'bio_too_long'
   | 'avatar_invalid'
   | 'avatar_too_large'
@@ -87,6 +100,26 @@ export interface AccountPolicy {
   /** 每个账号最多绑定几台设备，>=1 */
   maxDevicesPerAccount: number
   allowDeviceSelfUnbind: boolean
+  /** 新账号落库必须提供已验证邮箱（默认开启，由后台开关控制） */
+  requireEmailVerification?: boolean
+}
+
+/** 账号服务只依赖这一层邮箱验证能力，避免与邮件实现互相 import */
+export interface AccountEmailVerifier {
+  consumeRegisterTicket(email: string, deviceId: string, ticket: string): 'ok' | 'invalid' | 'expired'
+  consumeResetTicket(email: string, ticket: string): 'ok' | 'invalid' | 'expired'
+  verifyAccountCode(
+    accountId: string,
+    email: string,
+    code: string
+  ): 'ok' | 'invalid' | 'expired' | 'attempts' | 'missing'
+  pendingAccountEmail(accountId: string): string | undefined
+}
+
+/** 账号变更后的安全通知（邮件实现可选注入） */
+export interface AccountMailNotifier {
+  sendPasswordChanged(account: Account): void | Promise<void>
+  sendEmailChanged(account: Account, oldEmail: string): void | Promise<void>
 }
 
 export interface AccountAuditEvent {
@@ -101,6 +134,8 @@ export interface AccountAuditEvent {
 export interface AccountAuthInput {
   name?: string
   email?: string
+  /** 注册票据：邮箱验证码通过后由 HTTP 接口下发，hello 时带回 */
+  emailTicket?: string
   profile?: Partial<AccountProfile>
   password?: string
   token?: string
@@ -155,6 +190,10 @@ export interface AccountServiceOptions {
   tokenTtlMs?: () => number
   /** 登录失败延迟（毫秒）；测试可设为 0，生产默认 300 */
   failureDelayMs?: number
+  /** 邮箱验证码 / 票据服务；未接入时为 undefined（相关功能返回不可用） */
+  emailVerifier?: AccountEmailVerifier
+  /** 账号安全通知（密码重置、邮箱变更）；可选 */
+  mailNotifier?: AccountMailNotifier
 }
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g
@@ -179,6 +218,12 @@ export const normalizeEmail = (value?: string): string => {
   const email = (value ?? '').trim().toLowerCase()
   if (!email || email.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.test(email)) return ''
   return email
+}
+
+/** 审计日志里的邮箱掩码：a***@domain，避免后台明文堆积 */
+const maskEmailForAudit = (email: string): string => {
+  const at = email.indexOf('@')
+  return at > 0 ? `${email.slice(0, 1)}***${email.slice(at)}` : '***'
 }
 
 export const sanitizeDeviceLabel = (value?: string): string => {
@@ -237,7 +282,8 @@ export class AccountService {
       registrationMode: policy.registrationMode === 'closed' ? 'closed' : 'open',
       maxAccounts: Math.max(0, Math.floor(policy.maxAccounts) || 0),
       maxDevicesPerAccount: Math.max(1, Math.floor(policy.maxDevicesPerAccount) || 1),
-      allowDeviceSelfUnbind: policy.allowDeviceSelfUnbind !== false
+      allowDeviceSelfUnbind: policy.allowDeviceSelfUnbind !== false,
+      requireEmailVerification: policy.requireEmailVerification !== false
     }
   }
 
@@ -345,6 +391,7 @@ export class AccountService {
       id: account.id,
       name: account.name,
       ...(account.email ? { email: account.email } : {}),
+      emailVerified: Boolean(account.email && account.emailVerifiedAt),
       role: account.role === 'admin' ? 'admin' : 'player',
       status: account.status === 'disabled' ? 'disabled' : 'active',
       createdAt: account.createdAt,
@@ -618,7 +665,21 @@ export class AccountService {
     if (!name) return { ok: false, error: 'name_invalid' }
     if (this.findByName(name)) return { ok: false, error: 'name_taken' }
 
+    // 强制邮箱注册：密码/昵称/邮箱查重都通过后再消费票据，避免无效注册把票据烧掉
+    let emailVerified = false
+    if (policy.requireEmailVerification) {
+      if (!input.email || !inputEmail) return { ok: false, error: 'email_required' }
+      const verifier = this.options.emailVerifier
+      if (!verifier) return { ok: false, error: 'email_verification_unavailable' }
+      if (!input.emailTicket) return { ok: false, error: 'email_verification_required' }
+      const ticket = verifier.consumeRegisterTicket(inputEmail, deviceId, input.emailTicket)
+      if (ticket === 'expired') return { ok: false, error: 'email_ticket_expired' }
+      if (ticket !== 'ok') return { ok: false, error: 'email_ticket_invalid' }
+      emailVerified = true
+    }
+
     const newAccount = this.createAccount(name, input.locale ?? 'zh-CN', input.password, deviceId, inputEmail, input.profile)
+    if (emailVerified) newAccount.emailVerifiedAt = Date.now()
     const bound = this.bindDevice(newAccount, deviceId, deviceLabel, input.address)
     const token = this.rotateToken(newAccount, deviceId)
     this.audit({
@@ -833,14 +894,8 @@ export class AccountService {
     }
     const nextAvatar = patch.avatarUrl !== undefined ? patch.avatarUrl.trim() : (account.profile?.avatarUrl ?? '')
 
-    let nextEmail = account.email
-    if (patch.email !== undefined) {
-      const email = normalizeEmail(patch.email)
-      if (!email) return { ok: false, error: 'email_invalid' }
-      const owner = this.findByEmail(email)
-      if (owner && owner.id !== account.id) return { ok: false, error: 'email_taken' }
-      nextEmail = email
-    }
+    // 邮箱必须走 changeEmail + 验证码，资料接口不允许直接改，避免绕过验证
+    if (patch.email !== undefined) return { ok: false, error: 'email_not_directly_editable' }
 
     const currentProfile = normalizeAccountProfile(account.profile)
     let nextDisplayName = currentProfile.displayName ?? ''
@@ -862,7 +917,6 @@ export class AccountService {
     }
 
     account.name = nextName
-    if (nextEmail) account.email = nextEmail
     account.profile = {
       bio: nextBio,
       avatarUrl: nextAvatar,
@@ -881,6 +935,94 @@ export class AccountService {
       accountName: account.name
     })
     return { ok: true, account: this.summary(account, currentDeviceId) }
+  }
+
+  /**
+   * 验证并更新邮箱（补验当前邮箱 / 换绑新邮箱共用）。
+   * 验证码由账号页通过 WS 申请，服务端按 accountId 暂存，不依赖票据。
+   */
+  async changeEmail(
+    accountId: string,
+    email: string,
+    code: string,
+    currentDeviceId?: string
+  ): Promise<AccountActionResult> {
+    const account = this.state.accounts[accountId]
+    if (!account) return { ok: false, error: 'not_found' }
+    if (account.status === 'disabled') return { ok: false, error: 'account_disabled' }
+    const nextEmail = normalizeEmail(email)
+    if (!nextEmail) return { ok: false, error: 'email_invalid' }
+    const owner = this.findByEmail(nextEmail)
+    if (owner && owner.id !== account.id) return { ok: false, error: 'email_taken' }
+    const verifier = this.options.emailVerifier
+    if (!verifier) return { ok: false, error: 'email_verification_unavailable' }
+
+    const verified = verifier.verifyAccountCode(accountId, nextEmail, code)
+    if (verified === 'expired') return { ok: false, error: 'email_code_expired' }
+    if (verified === 'attempts') return { ok: false, error: 'email_code_attempts_exceeded' }
+    if (verified !== 'ok') return { ok: false, error: 'email_code_invalid' }
+
+    const oldEmail = account.email
+    const oldVerified = Boolean(oldEmail && account.emailVerifiedAt)
+    account.email = nextEmail
+    account.emailVerifiedAt = Date.now()
+    this.audit({
+      type: 'account.email_changed',
+      accountId: account.id,
+      accountName: account.name,
+      detail: `email=${maskEmailForAudit(nextEmail)}`
+    })
+    // 旧邮箱只收到「已变更」通知，不含验证码；发送失败不影响换绑结果
+    if (oldEmail && oldEmail !== nextEmail && oldVerified) {
+      void this.options.mailNotifier?.sendEmailChanged(account, oldEmail)
+    }
+    return { ok: true, account: this.summary(account, currentDeviceId), message: '邮箱已更新' }
+  }
+
+  /**
+   * 忘记密码：用邮箱验证码票据重置。
+   * 只对已验证邮箱生效；未验证邮箱不允许找回，避免抢注他人邮箱接管账号。
+   */
+  async resetPasswordByEmail(input: {
+    email: string
+    ticket: string
+    password: string
+  }): Promise<{ ok: true; accountId: string } | { ok: false; error: AccountActionError }> {
+    const email = normalizeEmail(input.email)
+    if (!email) return { ok: false, error: 'email_invalid' }
+    const verifier = this.options.emailVerifier
+    if (!verifier) return { ok: false, error: 'email_verification_unavailable' }
+    const ticket = verifier.consumeResetTicket(email, input.ticket)
+    if (ticket === 'expired') return { ok: false, error: 'ticket_expired' }
+    if (ticket !== 'ok') return { ok: false, error: 'ticket_invalid' }
+
+    const account = this.findByEmail(email)
+    // 票据只可能由真实发过码的邮箱获得；这里统一按无效处理，避免枚举账号
+    if (!account) return { ok: false, error: 'ticket_invalid' }
+    if (account.status === 'disabled') return { ok: false, error: 'account_disabled' }
+    if (!account.emailVerifiedAt) return { ok: false, error: 'email_not_verified' }
+    if (!input.password || input.password.length < MIN_PASSWORD_LENGTH) {
+      return { ok: false, error: 'password_too_short' }
+    }
+    if (input.password.length > MAX_PASSWORD_LENGTH) return { ok: false, error: 'password_too_long' }
+
+    const { hash, salt } = hashPassword(input.password)
+    account.passwordHash = hash
+    account.passwordSalt = salt
+    account.failedAttempts = 0
+    delete account.lockedUntil
+    delete account.passwordWeak
+    // 全部设备令牌失效：忘记密码通常意味着凭据可能已泄露
+    account.tokens = {}
+    delete account.token
+    delete account.legacyTokenHash
+    this.audit({
+      type: 'account.password_reset_email',
+      accountId: account.id,
+      accountName: account.name
+    })
+    void this.options.mailNotifier?.sendPasswordChanged(account)
+    return { ok: true, accountId: account.id }
   }
 
   changePassword(accountId: string, current: string, next: string, currentDeviceId?: string): AccountActionResult {

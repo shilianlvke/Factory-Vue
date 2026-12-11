@@ -31,7 +31,18 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 
-export const DEPLOY_ACTIONS = ['deploy', 'update', 'start', 'stop', 'restart', 'status', 'logs'] as const
+export const DEPLOY_ACTIONS = [
+  'deploy',
+  'update',
+  'start',
+  'stop',
+  'restart',
+  'status',
+  'logs',
+  'git_fetch',
+  'git_pull',
+  'git_reset'
+] as const
 export type DeployAction = (typeof DEPLOY_ACTIONS)[number]
 
 export const DEPLOY_ACTION_LABEL: Record<DeployAction, string> = {
@@ -41,7 +52,10 @@ export const DEPLOY_ACTION_LABEL: Record<DeployAction, string> = {
   stop: '停止',
   restart: '重启',
   status: '查看状态',
-  logs: '拉取日志'
+  logs: '拉取日志',
+  git_fetch: '拉取远端',
+  git_pull: '快进更新',
+  git_reset: '强制同步'
 }
 
 export type DeployState = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled'
@@ -94,6 +108,8 @@ export interface DeployAgentInfo {
   repo: string
   branch: string
   commit: string
+  branches: string[]
+  branchesAt: number | null
   tag: string
   image: string
   docker: string
@@ -293,6 +309,7 @@ export interface NormalizedDeployRequest {
   china: boolean
   force: boolean
   clear: boolean
+  clean: boolean
   note: string
 }
 
@@ -316,6 +333,7 @@ export const normalizeDeployRequest = (
     china: false,
     force: false,
     clear: false,
+    clean: false,
     note
   }
 
@@ -324,6 +342,8 @@ export const normalizeDeployRequest = (
     for (const key of ['tree', 'port', 'adminPort', 'registry', 'baseImage', 'china', 'force']) allowed.add(key)
   } else if (action === 'start') {
     for (const key of ['port', 'adminPort', 'china']) allowed.add(key)
+  } else if (action === 'git_reset') {
+    allowed.add('clean')
   }
   for (const key of Object.keys(options)) {
     if (!allowed.has(key)) return { ok: false, error: `unsupported_option:${key}` }
@@ -376,16 +396,25 @@ export const normalizeDeployRequest = (
     if (typeof options.force !== 'boolean') return { ok: false, error: 'invalid_force' }
     request.force = options.force
   }
+  if (options.clean !== undefined) {
+    if (typeof options.clean !== 'boolean') return { ok: false, error: 'invalid_clean' }
+    request.clean = options.clean
+  }
 
-  const clearConfirm = body.confirm
-  if (clearConfirm !== undefined && clearConfirm !== null && typeof clearConfirm !== 'string') {
+  const confirmRaw = body.confirm
+  if (confirmRaw !== undefined && confirmRaw !== null && typeof confirmRaw !== 'string') {
     return { ok: false, error: 'invalid_confirm' }
   }
-  // clear 只作为部署/更新的修饰符；后台页面把输入口令放在 confirm 里做二次确认
-  const wantsClear = typeof clearConfirm === 'string' && clearConfirm.trim() !== ''
-  if (wantsClear) {
+  const confirmText = typeof confirmRaw === 'string' ? confirmRaw.trim() : ''
+  // 强制同步会丢弃本地改动，必须输入口令并填写备注；清档沿用原有确认流程。
+  if (action === 'git_reset') {
+    if (confirmText !== '强制同步') return { ok: false, error: 'confirm_mismatch' }
+    if (!note) return { ok: false, error: 'note_required' }
+    return { ok: true, request }
+  }
+  if (confirmText) {
     if (action !== 'deploy' && action !== 'update') return { ok: false, error: 'clear_not_supported' }
-    if (clearConfirm !== '清空存档') return { ok: false, error: 'confirm_mismatch' }
+    if (confirmText !== '清空存档') return { ok: false, error: 'confirm_mismatch' }
     if (!note) return { ok: false, error: 'note_required' }
     request.clear = true
   }
@@ -483,6 +512,12 @@ export class DeployService {
       repo: data.repo ?? '',
       branch: data.branch ?? '',
       commit: data.commit ?? '',
+      branches: (data.branches ?? '')
+        .split('\t')
+        .map(name => name.trim())
+        .filter(Boolean)
+        .slice(0, 200),
+      branchesAt: secondsToMs(data.branches_at),
       tag: data.tag ?? '',
       image: data.image ?? '',
       docker: data.docker ?? '',
@@ -613,7 +648,8 @@ export class DeployService {
       adminPort: numberOrNull(data.admin_port) ?? agent?.adminPort ?? this.options.adminPort,
       registry: data.registry ?? '',
       baseImage: data.base_image ?? '',
-      china: data.china === '1',
+      // 没有历史选择时默认开启国内加速；用户上次主动取消则保留 false。
+      china: data.china !== '0',
       force: false
     }
   }
@@ -672,6 +708,7 @@ export class DeployService {
 
     const id = jobId()
     const createdAt = Date.now()
+    const confirm = request.clear ? '清空存档' : request.action === 'git_reset' ? '强制同步' : ''
     const lines = [
       'v=1',
       `id=${encodeValue(id)}`,
@@ -684,7 +721,8 @@ export class DeployService {
       `china=${encodeValue(request.china ? 1 : 0)}`,
       `force=${encodeValue(request.force ? 1 : 0)}`,
       `clear=${encodeValue(request.clear ? 1 : 0)}`,
-      `confirm=${encodeValue(request.clear ? '清空存档' : '')}`,
+      `clean=${encodeValue(request.clean ? 1 : 0)}`,
+      `confirm=${encodeValue(confirm)}`,
       `note=${encodeValue(request.note)}`,
       `actor=${encodeValue(actor)}`,
       `created_at=${encodeValue(createdAt)}`

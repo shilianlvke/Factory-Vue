@@ -12,7 +12,7 @@
  */
 import './node-shims'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { startServer } from '../server/app'
@@ -95,10 +95,17 @@ interface DeployJobShape {
 }
 
 interface DeployPayload {
-  agent: { online: boolean; state: string; repo: string; commit: string } | null
+  agent: {
+    online: boolean
+    state: string
+    repo: string
+    commit: string
+    branch: string
+    branches: string[]
+  } | null
   jobs: DeployJobShape[]
   current: DeployJobShape | null
-  defaults: { port: number | null; adminPort: number | null; tree: string }
+  defaults: { port: number | null; adminPort: number | null; tree: string; china: boolean }
   limits: { queue: number }
   local: { deployDir: string }
 }
@@ -162,6 +169,12 @@ const main = async (): Promise<void> => {
     assert.ok(pageHtml.includes('data-view="deploy"'), '后台页面缺少部署导航')
     assert.ok(pageHtml.includes("view === 'deploy'"), '后台页面缺少部署视图分发')
     assert.ok(pageHtml.includes('dep-status-card'), '后台页面缺少部署状态卡')
+    assert.ok(pageHtml.includes('id="dep-tree"'), '部署高级参数缺少分支下拉框')
+    assert.ok(pageHtml.includes('data-branch-key'), '部署页缺少分支列表刷新标记')
+    assert.ok(pageHtml.includes('deployBranchOptions('), '部署页缺少分支列表渲染逻辑')
+    assert.ok(pageHtml.includes('data-deploy-action="git_reset"'), '部署页缺少强制同步操作')
+    assert.ok(!pageHtml.includes('id="dep-registry"'), '部署页不应再提供 npm 源输入')
+    assert.ok(!pageHtml.includes('id="dep-base-image"'), '部署页不应再提供基础镜像输入')
 
     const call = async <T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<CallResult<T>> => {
       const method = init.method ?? 'GET'
@@ -393,6 +406,41 @@ const main = async (): Promise<void> => {
     })
     assert.equal(clearCancel.status, 200)
 
+    const gitPullQueued = await call<DeployJobPayload>('/api/deploy/jobs', {
+      method: 'POST',
+      body: { action: 'git_pull', note: '冒烟快进' }
+    })
+    assert.equal(gitPullQueued.status, 202)
+    assert.equal(gitPullQueued.json.job.action, 'git_pull')
+    await call<DeployJobPayload>(`/api/deploy/jobs/${gitPullQueued.json.job.id}/cancel`, { method: 'POST', body: {} })
+
+    const gitResetNoConfirm = await call<{ error?: string }>('/api/deploy/jobs', {
+      method: 'POST',
+      body: { action: 'git_reset', note: '冒烟强制同步' }
+    })
+    assert.equal(gitResetNoConfirm.status, 400)
+    assert.equal(gitResetNoConfirm.json.error, 'confirm_mismatch')
+
+    const gitResetNoNote = await call<{ error?: string }>('/api/deploy/jobs', {
+      method: 'POST',
+      body: { action: 'git_reset', confirm: '强制同步' }
+    })
+    assert.equal(gitResetNoNote.status, 400)
+    assert.equal(gitResetNoNote.json.error, 'note_required')
+
+    const gitResetQueued = await call<DeployJobPayload>('/api/deploy/jobs', {
+      method: 'POST',
+      body: { action: 'git_reset', confirm: '强制同步', options: { clean: true }, note: '冒烟强制同步' }
+    })
+    assert.equal(gitResetQueued.status, 202)
+    const gitRequest = readFileSync(
+      join(dataDir, 'deploy', 'requests', `${gitResetQueued.json.job.id}.req`),
+      'utf8'
+    )
+    assert.ok(gitRequest.includes('action=git_reset'), '强制同步请求缺少动作')
+    assert.ok(gitRequest.includes('clean=1'), '强制同步请求缺少清理标记')
+    await call<DeployJobPayload>(`/api/deploy/jobs/${gitResetQueued.json.job.id}/cancel`, { method: 'POST', body: {} })
+
     const queuedIds: string[] = []
     for (let index = 0; index < 5; index += 1) {
       const result = await call<DeployJobPayload>('/api/deploy/jobs', {
@@ -427,6 +475,8 @@ const main = async (): Promise<void> => {
         'repo=/vol1/docker/factory-vue',
         'branch=main',
         'commit=abc1234',
+        'branches=main\tFactory\tcodex/multiplayer-phase-one',
+        `branches_at=${Date.now() - 1000}`,
         'tag=noskyman:latest',
         'image=sha256:1234567890abcdef',
         'docker=27.1.1',
@@ -445,6 +495,8 @@ const main = async (): Promise<void> => {
     assert.equal(deployOnline.json.agent?.online, true, '代理心跳应判在线')
     assert.equal(deployOnline.json.agent?.repo, '/vol1/docker/factory-vue')
     assert.equal(deployOnline.json.agent?.commit, 'abc1234')
+    assert.deepEqual(deployOnline.json.agent?.branches, ['main', 'Factory', 'codex/multiplayer-phase-one'])
+    assert.equal(deployOnline.json.defaults.china, true, '无历史选择时国内加速应默认勾选')
 
     writeFileSync(agentFile, agentLines(Date.now() - 60_000))
     const deployOffline = await call<DeployPayload>('/api/deploy')

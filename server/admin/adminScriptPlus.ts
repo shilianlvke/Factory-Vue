@@ -1309,7 +1309,10 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     restart: { label: '重启', desc: '重启当前容器' },
     stop: { label: '停止', desc: '停止并移除容器' },
     status: { label: '查看状态', desc: '容器、版本、端口与磁盘' },
-    logs: { label: '拉取日志', desc: '最近 200 行容器日志' }
+    logs: { label: '拉取日志', desc: '最近 200 行容器日志' },
+    git_fetch: { label: '拉取远端', desc: '只更新远端引用，不改工作区' },
+    git_pull: { label: '快进更新', desc: '拉取并快进当前分支' },
+    git_reset: { label: '强制同步', desc: '丢弃本地修改并重置到上游' }
   };
 
   var DEPLOY_STATE_META = {
@@ -1387,7 +1390,7 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     html += statCard(
       '最近部署',
       agent && agent.deployedAt ? fmtDate(agent.deployedAt) : '—',
-      agent && agent.deployedAt ? deployAge(Date.now() - agent.deployedAt) + '前' : '尚无成功部署',
+      agent && agent.deployedAt ? deployAge(Date.now() - agent.deployedAt) : '尚无成功部署',
       ''
     );
     html += statCard('容器', '运行中', '当前页面由该容器提供', 'ok');
@@ -1415,8 +1418,38 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     return html + '</div></div>';
   }
 
+  function deployBranchKey(data) {
+    var agent = data.agent || {};
+    return encodeURIComponent((agent.branches || []).join('\n')) + '|' + (agent.branch || '');
+  }
+
+  function deployBranchOptions(data, selectedOverride) {
+    var agent = data.agent || {};
+    var defaults = data.defaults || {};
+    var current = agent.branch && agent.branch !== 'HEAD' && agent.branch !== 'unknown' ? agent.branch : '';
+    var names = (agent.branches || []).slice();
+    var selected = selectedOverride !== undefined ? selectedOverride : (defaults.tree || '');
+    if (current && names.indexOf(current) < 0) names.unshift(current);
+    if (selected && names.indexOf(selected) < 0) names.unshift(selected);
+    names.sort(function (a, b) {
+      if (a === current) return -1;
+      if (b === current) return 1;
+      return a.localeCompare(b);
+    });
+    var html = '<option value="">保持当前分支' + (current ? '（' + esc(current) + '）' : '') + '</option>';
+    names.forEach(function (name) {
+      html += '<option value="' + esc(name) + '"' + (name === selected ? ' selected' : '') + '>' +
+        esc(name) + (name === current ? '（当前）' : '') + '</option>';
+    });
+    return html;
+  }
+
   function deployActions(data) {
     var defaults = data.defaults || {};
+    var agent = data.agent || {};
+    var branchHint = agent.branches && agent.branches.length
+      ? '代理空闲时每 15 秒从仓库刷新一次分支列表，最多显示 200 个。'
+      : '代理尚未上报分支列表；启动代理后会自动读取，离线时只能保持当前分支。';
     var html = '<div class="card deploy-actions-card"><div class="card-head"><h3>部署操作</h3>' +
       '<div class="right"><span class="badge">宿主机代理串行执行</span></div></div><div class="card-body">';
 
@@ -1451,24 +1484,28 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
       '<button class="btn danger" data-deploy-action="deploy" data-deploy-clear="1">清空存档并部署</button>' +
       '</div></div>';
 
+    html += '<div class="deploy-action deploy-action--wide"><div class="t">Git 维护</div>' +
+      '<p>拉取远端引用或快进当前分支；强制同步用于本地改动导致无法更新时，会丢弃本地修改。</p>' +
+      '<div class="actions deploy-action-buttons">' +
+      '<button class="btn" data-deploy-action="git_fetch">拉取远端</button>' +
+      '<button class="btn" data-deploy-action="git_pull">快进更新</button>' +
+      '<button class="btn danger" data-deploy-action="git_reset">强制同步</button>' +
+      '</div></div>';
+
     html += '</div>';
 
-    html += '<details class="deploy-advanced"><summary>高级参数（分支 / 端口 / 源）</summary>' +
+    html += '<details class="deploy-advanced"><summary>高级参数（分支 / 端口 / 国内加速）</summary>' +
       '<div class="form-grid" style="margin-top:10px">' +
-      '<div class="field"><label for="dep-tree">分支 / 标签</label>' +
-      '<input id="dep-tree" type="text" value="' + esc(defaults.tree || '') + '" placeholder="留空保持当前分支" /></div>' +
+      '<div class="field"><label for="dep-tree">分支</label>' +
+      '<select id="dep-tree" data-branch-key="' + esc(deployBranchKey(data)) + '">' + deployBranchOptions(data) + '</select></div>' +
       '<div class="field"><label for="dep-port">游戏端口</label>' +
       '<input id="dep-port" type="number" min="1" max="65535" value="' + esc(defaults.port || '') + '" /></div>' +
       '<div class="field"><label for="dep-admin-port">后台端口</label>' +
       '<input id="dep-admin-port" type="number" min="1" max="65535" value="' + esc(defaults.adminPort || '') + '" /></div>' +
-      '<div class="field span-2"><label for="dep-registry">npm 源</label>' +
-      '<input id="dep-registry" type="text" value="' + esc(defaults.registry || '') + '" placeholder="默认 https://registry.npmjs.org" /></div>' +
-      '<div class="field"><label for="dep-base-image">基础镜像</label>' +
-      '<input id="dep-base-image" type="text" value="' + esc(defaults.baseImage || '') + '" placeholder="默认 node:22-alpine" /></div>' +
       '<div class="field span-3"><label class="toggle"><input id="dep-china" type="checkbox"' +
       (defaults.china ? ' checked' : '') + ' /><span>国内加速（npm 源 + 基础镜像）</span></label></div>' +
       '</div>' +
-      '<p class="form-note">分支留空表示保持当前分支；改端口会改变宿主机映射，后台端口变更后当前地址会失效。</p>' +
+      '<p class="form-note">' + branchHint + '改端口会改变宿主机映射，后台端口变更后当前地址会失效。</p>' +
       '</details>';
 
     return html + '</div></div>';
@@ -1544,6 +1581,10 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
       ['状态', './deploy-fnos.sh --status'],
       ['日志', './deploy-fnos.sh --logs'],
       ['切换分支', './deploy-fnos.sh --update --tree "Factory"'],
+      ['拉取远端', './deploy-fnos.sh --git-fetch'],
+      ['快进更新', './deploy-fnos.sh --git-pull'],
+      ['强制同步', './deploy-fnos.sh --git-reset --yes'],
+      ['强制同步并清理', './deploy-fnos.sh --git-reset --yes --git-clean'],
       ['清空存档', './deploy-fnos.sh --clear --yes'],
       ['常驻代理', './deploy-fnos.sh --agent'],
       ['单次代理', './deploy-fnos.sh --agent-once']
@@ -1563,6 +1604,8 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     state.deployJobs = data.jobs || [];
     state.deployCurrent = data.current || null;
     state.deployKey = deployDataKey(data);
+    state.deployCurrentKey = deployJobKey(data.current);
+    state.deployJobsKey = deployJobsKey(data.jobs);
     var html = deployHero(data) + deployActions(data) +
       '<div id="dep-current-card">' + deployCurrentCard(data) + '</div>' +
       '<div id="dep-history-card">' + deployHistoryCard(data) + '</div>' +
@@ -1579,6 +1622,7 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     var jobs = data.jobs || [];
     return JSON.stringify({
       agent: [agent.online, agent.state, agent.lastSeen, agent.repo, agent.branch, agent.commit, agent.tag,
+        (agent.branches || []).join('\t'),
         agent.image, agent.docker, agent.compose, agent.hostname, agent.currentJob, agent.lastResult,
         agent.gamePort, agent.adminPort, agent.deployedAt],
       local: [local.inContainer, local.version, local.buildTime, local.serverPort, local.adminPort,
@@ -1590,6 +1634,19 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
         return [job.id, job.state, job.message, job.logSize, job.pending, job.finishedAt, job.exitCode];
       })
     });
+  }
+
+  function deployJobKey(job) {
+    if (!job) return '';
+    return JSON.stringify([job.id, job.state, job.message, job.logBytes,
+      job.log ? job.log.length : 0, job.logTruncated, job.finishedAt, job.exitCode,
+      job.pending, job.note, job.actor, job.createdAt]);
+  }
+
+  function deployJobsKey(jobs) {
+    return JSON.stringify((jobs || []).map(function (job) {
+      return [job.id, job.state, job.message, job.logSize, job.pending, job.finishedAt, job.exitCode, job.note];
+    }));
   }
 
   function updateDeployLive(data) {
@@ -1609,9 +1666,25 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     var status = $('dep-status-card');
     if (status) status.outerHTML = deployHero(data);
     var currentHost = $('dep-current-card');
-    if (currentHost) currentHost.innerHTML = deployCurrentCard(data);
+    var currentKey = deployJobKey(data.current);
+    if (currentHost && currentKey !== state.deployCurrentKey) {
+      currentHost.innerHTML = deployCurrentCard(data);
+      state.deployCurrentKey = currentKey;
+    }
     var historyHost = $('dep-history-card');
-    if (historyHost) historyHost.innerHTML = deployHistoryCard(data);
+    var historyKey = deployJobsKey(data.jobs);
+    if (historyHost && historyKey !== state.deployJobsKey) {
+      historyHost.innerHTML = deployHistoryCard(data);
+      state.deployJobsKey = historyKey;
+    }
+    var branchSelect = $('dep-tree');
+    var branchKey = deployBranchKey(data);
+    if (branchSelect && branchSelect.getAttribute('data-branch-key') !== branchKey) {
+      var selectedBranch = branchSelect.value;
+      branchSelect.innerHTML = deployBranchOptions(data, selectedBranch);
+      branchSelect.value = selectedBranch || '';
+      branchSelect.setAttribute('data-branch-key', branchKey);
+    }
 
     var nextLog = $('dep-log');
     if (nextLog && (atBottom || !oldLog)) nextLog.scrollTop = nextLog.scrollHeight;
@@ -1674,12 +1747,10 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     var tree = ($('dep-tree') ? $('dep-tree').value : '').trim();
     var portText = ($('dep-port') ? $('dep-port').value : '').trim();
     var adminText = ($('dep-admin-port') ? $('dep-admin-port').value : '').trim();
-    var registry = ($('dep-registry') ? $('dep-registry').value : '').trim();
-    var baseImage = ($('dep-base-image') ? $('dep-base-image').value : '').trim();
     var china = $('dep-china') ? $('dep-china').checked : false;
 
     if (tree && (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/.test(tree) || tree.indexOf('..') >= 0)) {
-      toast('分支 / 标签格式不合法', 'err');
+      toast('分支格式不合法', 'err');
       return null;
     }
     var port = portText ? Number(portText) : null;
@@ -1696,14 +1767,6 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
       toast('游戏端口与后台端口不能相同', 'err');
       return null;
     }
-    if (registry && !/^https?:\/\/[A-Za-z0-9._:/-]{1,200}$/.test(registry)) {
-      toast('npm 源必须是 http(s) 地址', 'err');
-      return null;
-    }
-    if (baseImage && !/^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,199}$/.test(baseImage)) {
-      toast('基础镜像格式不合法', 'err');
-      return null;
-    }
 
     if (action === 'start') {
       if (port) options.port = port;
@@ -1714,8 +1777,6 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     if (tree) options.tree = tree;
     if (port) options.port = port;
     if (adminPort) options.adminPort = adminPort;
-    if (registry) options.registry = registry;
-    if (baseImage) options.baseImage = baseImage;
     options.china = china;
     return options;
   }
@@ -1728,12 +1789,14 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     else if (action === 'stop') command += ' --stop';
     else if (action === 'status') command += ' --status';
     else if (action === 'logs') command += ' --logs';
+    else if (action === 'git_fetch') command += ' --git-fetch';
+    else if (action === 'git_pull') command += ' --git-pull';
+    else if (action === 'git_reset') command += ' --git-reset';
     if (options && options.tree) command += ' --tree "' + options.tree + '"';
     if (options && options.port) command += ' --port ' + options.port;
     if (options && options.adminPort) command += ' --admin-port ' + options.adminPort;
-    if (options && options.registry) command += ' --registry ' + options.registry;
-    if (options && options.baseImage) command += ' --base-image ' + options.baseImage;
     if (options && options.china) command += ' --china';
+    if (options && options.clean) command += ' --git-clean';
     if (options && options.force) command += ' --force';
     if (clear) command += ' --clear --yes';
     return command;
@@ -1755,15 +1818,17 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     var action = button.getAttribute('data-deploy-action');
     var force = button.getAttribute('data-deploy-force') === '1';
     var clear = button.getAttribute('data-deploy-clear') === '1';
+    var reset = action === 'git_reset';
     var options = deployOptionsFromForm(action);
     if (options === null) return;
     if (force) options.force = true;
+    if (reset) options.clean = false;
 
     var label = deployActionLabel(action);
     var command = deployCommand(action, options, clear);
     var offline = !(state.deploy && state.deploy.agent && state.deploy.agent.online);
     var body = '<div class="dialog-text">将把 <b>' + esc(label) + '</b> 加入部署队列，由宿主机代理串行执行。</div>' +
-      '<pre class="deploy-cmd-block">' + esc(command) + '</pre>';
+      '<pre class="deploy-cmd-block" id="dep-command-preview">' + esc(command) + '</pre>';
 
     if (offline) body += '<div class="warn-box">代理当前离线：任务会排队，代理上线后才开始执行。</div>';
     if (action === 'stop') {
@@ -1780,40 +1845,70 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
         '<div class="field"><label for="dep-clear-confirm">输入“清空存档”确认</label>' +
         '<input id="dep-clear-confirm" type="text" autocomplete="off" placeholder="清空存档" /></div>';
     }
-    body += '<div class="field"><label for="dep-note">备注' + (clear ? '（必填，写入审计）' : '（可选）') + '</label>' +
-      '<input id="dep-note" type="text" maxlength="160" placeholder="例如：升级到 Factory 分支" /></div>';
+    if (reset) {
+      body += '<div class="danger-box">会执行 git fetch，并把当前分支强制重置到上游；本地未提交的修改会丢失。' +
+        '勾选清理后还会删除未跟踪文件（.gitignore 忽略的 data/ 不会删除）。同步完成后请再执行“更新部署”。</div>' +
+        '<div class="field"><label for="dep-reset-confirm">输入“强制同步”确认</label>' +
+        '<input id="dep-reset-confirm" type="text" autocomplete="off" placeholder="强制同步" /></div>' +
+        '<label class="toggle"><input id="dep-git-clean" type="checkbox" />' +
+        '<span>同时清理未跟踪文件（git clean -fd）</span></label>';
+    }
+    var needsNote = clear || reset;
+    var notePlaceholder = reset ? '例如：本地改动阻塞更新，丢弃后重试'
+      : action === 'git_fetch' || action === 'git_pull' ? '例如：同步远端后再更新部署'
+        : '例如：升级到 Factory 分支';
+    body += '<div class="field"><label for="dep-note">备注' + (needsNote ? '（必填，写入审计）' : '（可选）') + '</label>' +
+      '<input id="dep-note" type="text" maxlength="160" placeholder="' + esc(notePlaceholder) + '" /></div>';
 
     var footer = '<button class="btn" data-close>取消</button>' +
-      '<button class="btn ' + (clear || action === 'stop' ? 'danger' : 'primary') + '" id="dep-submit"' +
-      (clear ? ' disabled' : '') + '>确认' + esc(label) + '</button>';
+      '<button class="btn ' + (clear || reset || action === 'stop' ? 'danger' : 'primary') + '" id="dep-submit"' +
+      (clear || reset ? ' disabled' : '') + '>确认' + esc(label) + '</button>';
     openModal('部署操作 · ' + label, body, footer, true);
 
-    var confirmInput = $('dep-clear-confirm');
+    var confirmInput = clear ? $('dep-clear-confirm') : reset ? $('dep-reset-confirm') : null;
     var noteInput = $('dep-note');
+    var cleanInput = $('dep-git-clean');
     var submit = $('dep-submit');
-    if (clear && submit) {
-      var syncClearSubmit = function () {
-        submit.disabled = !confirmInput || confirmInput.value.trim() !== '清空存档' ||
+    var expectedConfirm = clear ? '清空存档' : reset ? '强制同步' : '';
+
+    if (needsNote && submit) {
+      var syncDangerSubmit = function () {
+        submit.disabled = !confirmInput || confirmInput.value.trim() !== expectedConfirm ||
           !noteInput || !noteInput.value.trim();
       };
-      if (confirmInput) confirmInput.addEventListener('input', syncClearSubmit);
-      if (noteInput) noteInput.addEventListener('input', syncClearSubmit);
-      syncClearSubmit();
+      if (confirmInput) confirmInput.addEventListener('input', syncDangerSubmit);
+      if (noteInput) noteInput.addEventListener('input', syncDangerSubmit);
+      syncDangerSubmit();
     }
+    if (cleanInput) {
+      cleanInput.addEventListener('change', function () {
+        options.clean = cleanInput.checked;
+        var preview = $('dep-command-preview');
+        if (preview) preview.textContent = deployCommand(action, options, clear);
+      });
+    }
+
     submit.addEventListener('click', async function () {
       var note = $('dep-note') ? $('dep-note').value.trim() : '';
-      if (clear && (!confirmInput || confirmInput.value.trim() !== '清空存档')) {
+      var confirmValue = confirmInput ? confirmInput.value.trim() : '';
+      if (clear && confirmValue !== '清空存档') {
         toast('请输入“清空存档”确认', 'err');
         return;
       }
-      if (clear && !note) {
-        toast('清空存档必须填写备注', 'err');
+      if (reset && confirmValue !== '强制同步') {
+        toast('请输入“强制同步”确认', 'err');
+        return;
+      }
+      if (needsNote && !note) {
+        toast(clear ? '清空存档必须填写备注' : '强制同步必须填写备注', 'err');
         return;
       }
       submit.disabled = true;
       try {
+        if (reset) options.clean = Boolean(cleanInput && cleanInput.checked);
         var payload = { action: action, options: options, note: note };
         if (clear) payload.confirm = '清空存档';
+        if (reset) payload.confirm = '强制同步';
         var result = await api('/api/deploy/jobs', { method: 'POST', body: payload });
         closeModal();
         toast('已加入部署队列：' + deployActionLabel(result.job.action), 'ok');

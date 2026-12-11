@@ -112,6 +112,7 @@ export const HIGH_RISK_AUDIT_TYPES = [
   'admin.deploy.stop',
   'admin.deploy.restart',
   'admin.deploy.clear',
+  'admin.deploy.git_reset',
   'admin.password_change'
 ] as const
 

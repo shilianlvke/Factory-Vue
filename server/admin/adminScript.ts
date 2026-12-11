@@ -28,6 +28,8 @@ export const ADMIN_SCRIPT = String.raw`
     deployTimer: null,
     deployLastState: '',
     deployKey: '',
+    deployCurrentKey: '',
+    deployJobsKey: '',
     alerts: null,
     alertsActive: [],
     audit: [],

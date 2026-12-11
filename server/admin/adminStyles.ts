@@ -942,6 +942,7 @@ ${tokensCss}
     border-radius: var(--r-ctl);
     background: var(--surface-2);
   }
+  .deploy-action--wide { grid-column: 1 / -1; }
   .deploy-action .t { color: var(--text-1); font-size: var(--fs-12); font-weight: 600; }
   .deploy-action p {
     margin: 0;

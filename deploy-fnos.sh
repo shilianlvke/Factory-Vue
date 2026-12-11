@@ -38,6 +38,7 @@ ADMIN_PORT="25123"
 ADMIN_PASSWORD="${FACTORY_ADMIN_PASSWORD:-}"
 TREE=""
 CLEAR_DATA=0
+GIT_CLEAN=0
 ASSUME_YES=0
 FOLLOW=1
 AGENT_INTERVAL=2
@@ -62,6 +63,12 @@ usage() {
 停止：       ./deploy-fnos.sh --stop
 部署代理：   ./deploy-fnos.sh --agent
 单次代理：   ./deploy-fnos.sh --agent-once
+
+Git 维护：
+  --git-fetch                      只拉取远端引用，不改工作区
+  --git-pull                       拉取并快进当前分支（git pull --ff-only）
+  --git-reset                      强制同步当前分支到上游（丢弃本地改动；需 --yes 跳过交互确认）
+  --git-clean                      配合 --git-reset 清理未跟踪文件
 
 可选参数：
   --tree "Factory"                 部署前切换到指定分支 / 标签
@@ -88,6 +95,10 @@ while [[ $# -gt 0 ]]; do
     --status)     ACTION="status"; shift ;;
     --agent)      ACTION="agent"; shift ;;
     --agent-once) ACTION="agent_once"; shift ;;
+    --git-fetch)  ACTION="git_fetch"; shift ;;
+    --git-pull)   ACTION="git_pull"; shift ;;
+    --git-reset)  ACTION="git_reset"; shift ;;
+    --git-clean)  GIT_CLEAN=1; shift ;;
     --force|-f)   FORCE_BUILD=1; shift ;;
     --clear)      CLEAR_DATA=1; shift ;;
     --yes|-y)     ASSUME_YES=1; shift ;;
@@ -329,6 +340,69 @@ switch_tree() {
   echo "==> 当前版本：$(git rev-parse --short HEAD)（$(git rev-parse --abbrev-ref HEAD)）"
 }
 
+# ---------- 简单 Git 维护（后台“Git 维护”组） ----------
+require_git_repo() {
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    echo "错误：当前目录不是 git 仓库，无法执行 Git 操作"
+    exit 1
+  fi
+}
+
+do_git_fetch() {
+  require_git_repo
+  echo "==> git fetch origin --prune --tags"
+  git fetch origin --prune --tags
+  echo "==> 已拉取远端引用：$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)@$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+}
+
+do_git_pull() {
+  require_git_repo
+  do_git_fetch
+  if ! git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+    echo "错误：当前分支没有上游分支，无法快进；请先切换分支或使用 --git-reset"
+    exit 1
+  fi
+  echo "==> git pull --ff-only"
+  git pull --ff-only
+  echo "==> 当前版本：$(git rev-parse --short HEAD)（$(git rev-parse --abbrev-ref HEAD)）"
+}
+
+do_git_reset() {
+  require_git_repo
+  local branch upstream target
+  branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo HEAD)"
+  if [[ "$branch" == "HEAD" ]]; then
+    echo "错误：当前为 detached HEAD，请先切换到分支后再强制同步"
+    exit 1
+  fi
+  echo "警告：强制同步会丢弃当前分支的本地修改，分支：$branch"
+  if (( ASSUME_YES == 0 )); then
+    if [[ ! -t 0 ]]; then
+      echo "错误：非交互环境使用 --git-reset 时必须同时加 --yes"
+      exit 1
+    fi
+    read -r -p "确认丢弃本地改动并同步？输入 yes 继续：" answer
+    if [[ "$answer" != "yes" ]]; then
+      echo "已取消"
+      exit 1
+    fi
+  fi
+  do_git_fetch
+  upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
+  target="${upstream:-origin/$branch}"
+  if ! git rev-parse --verify --quiet "$target^{commit}" >/dev/null; then
+    echo "错误：找不到上游 $target，无法强制同步"
+    exit 1
+  fi
+  echo "==> git reset --hard $target"
+  git reset --hard "$target"
+  if [[ "$GIT_CLEAN" == "1" ]]; then
+    echo "==> git clean -fd"
+    git clean -fd
+  fi
+  echo "==> 当前版本：$(git rev-parse --short HEAD)（$(git rev-parse --abbrev-ref HEAD)）"
+}
+
 wait_for_health() {
   local cid status
   cid="$($COMPOSE ps -q noskyman 2>/dev/null | head -n 1)"
@@ -482,6 +556,8 @@ LAST_DEPLOY_AT="$DEPLOY_ROOT/last-deploy-at"
 LAST_RESULT_FILE="$DEPLOY_ROOT/last-result"
 
 AGENT_STARTED_AT=""
+BRANCHES=""
+BRANCHES_AT=0
 CURRENT_JOB_ID=""
 LAST_JOB_ID=""
 LAST_RESULT="idle"
@@ -494,6 +570,7 @@ JOB_BASE_IMAGE=""
 JOB_CHINA="0"
 JOB_FORCE="0"
 JOB_CLEAR="0"
+JOB_CLEAN="0"
 JOB_CONFIRM=""
 JOB_NOTE=""
 JOB_ACTOR=""
@@ -547,11 +624,33 @@ release_agent_lock() {
   fi
 }
 
+refresh_branches() {
+  local force="${1:-0}" now tmp
+  now="$(now_ms)"
+  if (( force == 0 && BRANCHES_AT > 0 && now - BRANCHES_AT < 15000 )); then
+    return
+  fi
+  BRANCHES_AT="$now"
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    BRANCHES=""
+    return
+  fi
+  tmp="$DEPLOY_ROOT/.branches.$$"
+  : > "$tmp"
+  git for-each-ref --format='%(refname:short)' refs/heads >> "$tmp" 2>/dev/null || true
+  git for-each-ref --format='%(refname:short)' refs/remotes/origin 2>/dev/null |
+    sed -e 's#^origin/##' -e '/^HEAD$/d' -e '/^origin$/d' >> "$tmp" || true
+  BRANCHES="$(awk 'NF && !seen[$0]++ { print; if (++count >= 200) exit }' "$tmp" | tr '\n' '\t')"
+  BRANCHES="${BRANCHES%$'\t'}"
+  rm -f "$tmp"
+}
+
 refresh_runtime_info() {
   CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
   CURRENT_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
   CURRENT_IMAGE="$($DOCKER image inspect --format '{{.Id}}' "$TAG" 2>/dev/null | cut -c1-19 || true)"
   [[ -n "$CURRENT_IMAGE" ]] || CURRENT_IMAGE="missing"
+  refresh_branches 1
 }
 
 write_agent_state() {
@@ -570,6 +669,8 @@ write_agent_state() {
     printf 'repo=%s\n' "$PWD"
     printf 'branch=%s\n' "$CURRENT_BRANCH"
     printf 'commit=%s\n' "$CURRENT_COMMIT"
+    printf 'branches=%s\n' "$BRANCHES"
+    printf 'branches_at=%s\n' "$BRANCHES_AT"
     printf 'tag=%s\n' "$TAG"
     printf 'image=%s\n' "$CURRENT_IMAGE"
     printf 'docker=%s\n' "$DOCKER_VERSION"
@@ -642,6 +743,8 @@ load_job_globals() {
   JOB_CHINA="$($reader "$file" china)"
   JOB_FORCE="$($reader "$file" force)"
   JOB_CLEAR="$($reader "$file" clear)"
+  JOB_CLEAN="$($reader "$file" clean)"
+  JOB_CLEAN="${JOB_CLEAN:-0}"
   JOB_CONFIRM="$($reader "$file" confirm)"
   JOB_NOTE="$($reader "$file" note)"
   JOB_ACTOR="$($reader "$file" actor)"
@@ -650,7 +753,7 @@ load_job_globals() {
 
 validate_job() {
   case "$JOB_ACTION" in
-    deploy|update|start|stop|restart|status|logs) ;;
+    deploy|update|start|stop|restart|status|logs|git_fetch|git_pull|git_reset) ;;
     *) echo "invalid_action"; return 1 ;;
   esac
   if [[ -n "$JOB_TREE" ]] && ! valid_tree "$JOB_TREE"; then echo "invalid_tree"; return 1; fi
@@ -664,10 +767,18 @@ validate_job() {
   case "$JOB_CHINA" in 0|1) ;; *) echo "invalid_china"; return 1 ;; esac
   case "$JOB_FORCE" in 0|1) ;; *) echo "invalid_force"; return 1 ;; esac
   case "$JOB_CLEAR" in 0|1) ;; *) echo "invalid_clear"; return 1 ;; esac
+  case "$JOB_CLEAN" in 0|1) ;; *) echo "invalid_clean"; return 1 ;; esac
+  if [[ "$JOB_CLEAN" == "1" && "$JOB_ACTION" != "git_reset" ]]; then
+    echo "clean_not_supported"; return 1
+  fi
   if [[ "$JOB_CLEAR" == "1" ]]; then
     if [[ "$JOB_CONFIRM" != "清空存档" ]]; then echo "confirm_mismatch"; return 1; fi
     if [[ -z "$JOB_NOTE" ]]; then echo "note_required"; return 1; fi
     if [[ "$JOB_ACTION" != "deploy" && "$JOB_ACTION" != "update" ]]; then echo "clear_not_supported"; return 1; fi
+  fi
+  if [[ "$JOB_ACTION" == "git_reset" ]]; then
+    if [[ "$JOB_CONFIRM" != "强制同步" ]]; then echo "confirm_mismatch"; return 1; fi
+    if [[ -z "$JOB_NOTE" ]]; then echo "note_required"; return 1; fi
   fi
   return 0
 }
@@ -680,6 +791,7 @@ apply_job_env() {
   REG="${JOB_REGISTRY:-$BASE_REG}"
   BASE_IMAGE="${JOB_BASE_IMAGE:-$BASE_BASE_IMAGE}"
   CLEAR_DATA="$JOB_CLEAR"
+  GIT_CLEAN="$JOB_CLEAN"
   FORCE_BUILD="$JOB_FORCE"
   ASSUME_YES=1
   FOLLOW=0
@@ -722,6 +834,9 @@ run_action() {
     restart) do_restart ;;
     status) do_status ;;
     logs) do_logs ;;
+    git_fetch) do_git_fetch ;;
+    git_pull) do_git_pull ;;
+    git_reset) do_git_reset ;;
   esac
 }
 
@@ -905,6 +1020,7 @@ run_agent() {
   fi
 
   while :; do
+    refresh_branches 0
     write_agent_state idle
     if process_one; then
       continue
@@ -936,6 +1052,15 @@ case "$ACTION" in
     ;;
   status)
     do_status
+    ;;
+  git_fetch)
+    do_git_fetch
+    ;;
+  git_pull)
+    do_git_pull
+    ;;
+  git_reset)
+    do_git_reset
     ;;
   agent)
     run_agent 0

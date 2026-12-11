@@ -117,7 +117,7 @@ PORT=8080 ADMIN_PORT=8081 STATIC_DIR=docs DATA_DIR=data pnpm start:server
 
 启动后：游戏页面 `http://localhost:25122`，后台管理 `http://127.0.0.1:25123`（默认仅本机可访问），健康检查 `/health`，WebSocket `ws://localhost:25122/ws`。后台监听回环且未设置 `ADMIN_PASSWORD` 时，首次启动会生成随机后台密码并打印到控制台；Docker 首次部署（无 `data/admin.json`）由 `deploy-fnos.sh` 自动生成并输出初始密码。远程管理需显式设置 `ADMIN_HOST` 与强密码。
 
-后台侧栏的「部署」页可查看宿主机部署代理状态，并排队执行部署、更新、启停、重启、状态、日志与清档；宿主机需常驻运行 `./deploy-fnos.sh --agent`。配置步骤与安全边界见 [飞牛 fnOS Docker 部署](.codex/项目文档/运维/飞牛容器部署.md#后台部署管理可选)。
+后台侧栏的「部署」页可查看宿主机部署代理状态，并排队执行部署、更新、启停、重启、状态、日志、清档与简单 Git 维护；分支下拉由代理从仓库实时上报，国内加速默认勾选。宿主机需常驻运行 `./deploy-fnos.sh --agent`。配置步骤与安全边界见 [飞牛 fnOS Docker 部署](.codex/项目文档/运维/飞牛容器部署.md#后台部署管理可选)。
 
 > 生产环境请使用 HTTPS/WSS，并自行完成访问控制、备份与安全加固。环境要求、脚本与测试详见 [开发与测试](.codex/项目文档/开发指南/开发与测试.md)。
 

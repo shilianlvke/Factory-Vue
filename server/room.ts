@@ -7,9 +7,11 @@
  */
 import type { Locale } from '@/locales'
 import type { TranslateFn, World } from '@/core/types'
-import { createWorld } from '@/core/world'
+import { createWorld, cycleOfPlanet } from '@/core/world'
+import { normalizeSiteAddress } from '@/core/siteAddress'
+import { systemIdAt } from '@/core/galaxyContext'
 import { legacyGameContext, type GameContext } from '@/core/context'
-import type { Player } from '@/types/game'
+import type { Player, Position } from '@/types/game'
 import type { VisibilityMode, WorldSnapshot } from '@/core/protocol'
 import type { AccountRequestMessage, AccountResultMessage } from '@/core/protocol'
 import type { GameCommand } from '@/core/commands'
@@ -283,6 +285,24 @@ export class Room {
 
   profileOf(playerId: string): Player | undefined {
     return this.state.players[playerId]
+  }
+
+  /** 只定位本人的基地或已经扫描过的同周目地点。 */
+  locateSite(playerId: string, input: unknown): Position | null {
+    const address = normalizeSiteAddress(input)
+    const viewer = this.profileOf(playerId)
+    if (!address || !viewer) return null
+    const cycle = viewer.cycle ?? 1
+    for (const owner of Object.values(this.state.players)) {
+      if ((owner.cycle ?? 1) !== cycle) continue
+      const planet = owner.planets.find(candidate => candidate.siteAddress === address)
+      if (!planet || cycleOfPlanet(planet) !== cycle) continue
+      if (owner.id === viewer.id) return planet.position
+      const systemId = systemIdAt({ ...this.world, cycle }, planet.position)
+      if (viewer.discoveredSystems?.[systemId]) return planet.position
+      return null
+    }
+    return null
   }
 
   snapshotFor(playerId: string): WorldSnapshot | null {

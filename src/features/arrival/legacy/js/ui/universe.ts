@@ -2,6 +2,7 @@
    ui · 04 universe array
    ============================================================ */
 
+import { isStartingBodyId, STARTING_BODIES } from '@/core/arrivalHomeworld'
 import { UNIVERSES } from '../data'
 import { drawOrb, icon, statusPill, toast } from './components'
 
@@ -27,6 +28,12 @@ export function createUniverse(ctx: any) {
       <div class="universe-cards" data-cards></div>
       <div class="universe-dock">
         <div class="dock-info" data-dock></div>
+        <label class="starting-body">
+          联机出生点（首次入驻）
+          <select data-starting-body>
+            ${Object.entries(STARTING_BODIES).map(([id, body]) => `<option value="${id}">${body.name}</option>`).join('')}
+          </select>
+        </label>
         <button class="btn btn-amber btn-lg btn-connect" type="button" data-connect>${icon('ship', 16)} 跃迁至该宇宙</button>
       </div>
       <div class="universe-hint">CLICK TO SELECT · DOUBLE CLICK TO JUMP</div>
@@ -37,6 +44,7 @@ export function createUniverse(ctx: any) {
   const address = el.querySelector('[data-address]')
   const dock = el.querySelector('[data-dock]')
   const connect = el.querySelector('[data-connect]')
+  const birth = el.querySelector('[data-starting-body]') as HTMLSelectElement
 
   function renderCards() {
     cardsRoot.innerHTML = universes
@@ -99,8 +107,10 @@ export function createUniverse(ctx: any) {
       <span>SELECTED</span><b>${u.code} · ${u.name}</b><span class="sep"></span>
       <span>${u.status === 'online' ? 'READY TO JUMP' : u.status === 'locked' ? 'ACCESS DENIED' : 'MAINTENANCE'}</span>
     `
+    const hasJoined = ctx.bridge?.hasJoinedUniverse(u, ctx.account) === true
+    birth.closest('label')?.classList.toggle('is-hidden', hasJoined)
     connect.disabled = u.status !== 'online'
-    connect.innerHTML = `${icon('ship', 16)} ${u.status === 'online' ? '跃迁至该宇宙' : u.status === 'locked' ? '需要邀请函' : '宇宙维护中'}`
+    connect.innerHTML = `${icon('ship', 16)} ${u.status === 'online' ? (hasJoined ? '继续联机' : '跃迁至该宇宙') : u.status === 'locked' ? '需要邀请函' : '宇宙维护中'}`
   }
 
   /**
@@ -141,13 +151,19 @@ export function createUniverse(ctx: any) {
 
   async function jump() {
     const u = current()
+    const hasJoined = ctx.bridge?.hasJoinedUniverse(u, ctx.account) === true
+    const startingBody = birth.value
     if (u.status !== 'online' || connect.disabled) return
+    if (!hasJoined && !isStartingBodyId(startingBody)) {
+      toast({ title: '请选择联机出生点', tone: 'red', icon: 'alert' })
+      return
+    }
     ctx.audio.open()
     connect.disabled = true
     connect.innerHTML = `${icon('refresh', 15)} 正在建立光链路`
     try {
       if (ctx.bridge?.connectUniverse) {
-        await ctx.bridge.connectUniverse(u, ctx.account)
+        await ctx.bridge.connectUniverse(u, ctx.account, !hasJoined && isStartingBodyId(startingBody) ? startingBody : undefined)
       }
       // 宇宙页会比相机转场更早可交互；必须等场景时间轴释放 navLock，
       // 否则 startVoyage 会静默拒绝，按钮会永远停在“正在建立光链路”。

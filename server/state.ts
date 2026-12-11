@@ -1,6 +1,8 @@
 /**
  * 服务端世界状态：定义、创建、序列化
  */
+import { randomBytes } from 'node:crypto'
+import { isStartingBodyId } from '@/core/arrivalHomeworld'
 import type { DebrisField, Planet, Player } from '@/types/game'
 import type { Locale } from '@/locales'
 import type {
@@ -90,6 +92,7 @@ export interface DeviceBinding {
 export interface ServerState {
   version: number
   createdAt: number
+  addressPrefix?: string
   gameSpeed: number
   locale: Locale
   accounts: Record<string, Account>
@@ -126,6 +129,7 @@ export const createState = (options: CreateStateOptions = {}): ServerState => {
   return {
     version: STATE_VERSION,
     createdAt: Date.now(),
+    addressPrefix: randomBytes(6).toString('hex'),
     gameSpeed: options.gameSpeed ?? 1,
     locale,
     accounts: {},
@@ -167,7 +171,8 @@ export const normalizeHomeworld = (raw: unknown): HomeworldSelection | undefined
     system: source.system,
     orbit: source.orbit,
     planetType: source.planetType as ArrivalPlanetType,
-    ...(label ? { label } : {})
+    ...(label ? { label } : {}),
+    ...(isStartingBodyId(source.startingBody) ? { startingBody: source.startingBody } : {})
   }
 }
 

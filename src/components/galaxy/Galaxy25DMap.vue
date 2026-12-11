@@ -57,12 +57,14 @@
   import {
     primaryTrait,
     starImageForClass,
+    getVisualById,
     visualForPlanet,
     visualForRegion,
     visualForSystem
   } from '@/config/planetVisuals'
   import type { PlanetResourceKey, PlanetVisual } from '@/config/planetVisuals'
   import { buildCycleLayout } from '@/logic/galaxyGen'
+  import { formatStellarBearing } from '@/logic/stellarBearing'
   import { generateRegionName, generateStellarName } from '@/logic/nameGenerator'
   import type { Planet } from '@/types/game'
   import type { RegionLayout, StarSystem } from '@/types/galaxy'
@@ -405,6 +407,7 @@
   }
 
   const slotLabel = (slot: GalaxyMapSlot): string => {
+    if (slot.solarBody) return t(slot.solarBody.nameKey)
     if (!slot.planet) return `${t('galaxyMap.orbit')} ${slot.position}`
     const scanned = !!discoveredOf(slot.planet.position.galaxy, slot.planet.position.system)
     if (isOwnPlanet(slot.planet)) return slot.planet.name
@@ -719,16 +722,20 @@
     const cameraZoom = 1 + focusProgress * 1.35
     const baseOrbit = size * 0.47 * zoom.value
     const star = currentStar.value
-    const slots = props.slots.length > 0 ? props.slots : Array.from({ length: 10 }, (_, i) => ({ position: i + 1, planet: null, moon: null }))
+    const slots: GalaxyMapSlot[] = props.slots.length > 0 ? props.slots : Array.from({ length: 10 }, (_, i) => ({ position: i + 1, planet: null, moon: null }))
     const slotByPosition = new Map(slots.map(slot => [slot.position, slot]))
-    const visuals = orbitVisuals.value
+    const isSolarSystem = slots.some(slot => slot.solarBody)
+    const visuals = isSolarSystem
+      ? orbitVisuals.value.filter(visual => slotByPosition.has(visual.position))
+      : orbitVisuals.value
     const scanned = !!discoveredOf(state.galaxy, state.system)
     const homePlanetId = gameStore.player.planets[0]?.id
     const positioned = visuals.map(visual => {
       const slot = slotByPosition.get(visual.position)
       const angle = visual.startAngle + elapsed * visual.speed
       const radius = baseOrbit * visual.radiusFactor
-      const planetVisual =
+      const solarBody = slot?.solarBody
+      const planetVisual = solarBody ? getVisualById(solarBody.visualId) :
         slot?.planet && (isOwnPlanet(slot.planet) || scanned)
           ? visualForPlanet(slot.planet, homePlanetId)
           : null
@@ -760,11 +767,12 @@
     ctx.fill()
 
     // 星体与日冕：优先使用恒星素材，加载前回退到程序化光球
-    drawStarBody(starX, starY, starRadius, star?.starClass, now)
+    drawStarBody(starX, starY, starRadius, isSolarSystem ? 'yellow' : star?.starClass, now)
 
     const starLabelX = starX
     const starLabelY = starY + starRadius + Math.max(18, size * 0.03)
-    drawCenteredLabel(star ? systemName(star) : `${state.galaxy}:${state.system}`, starLabelX, starLabelY, 15, COLORS.starLabel, '600')
+    const starLabel = isSolarSystem ? t('solarSystem.sun') : star ? systemName(star) : `${state.galaxy}:${state.system}`
+    drawCenteredLabel(starLabel, starLabelX, starLabelY, 15, COLORS.starLabel, '600')
     ctx.fillStyle = COLORS.labelMuted
     ctx.font = '11px ui-sans-serif, system-ui, sans-serif'
     ctx.textAlign = 'center'
@@ -807,7 +815,7 @@
 
       const x = starX + orbitX
       const y = starY + orbitY
-      const showLabel = !!slot?.planet && (isOwnPlanet(slot.planet) || scanned || isSelected)
+      const showLabel = planetVisual || (!!slot?.planet && (isOwnPlanet(slot.planet) || scanned || isSelected))
       const color = planetVisual?.accent ?? (slot?.planet ? ownerColor(slot.planet) : COLORS.emptyDot)
       const pulse = 1 + Math.sin(now / 900 + visual.position) * 0.06
       const ownedBoost = slot?.planet && isOwnPlanet(slot.planet) ? 1.35 : 1
@@ -816,16 +824,29 @@
         visual.size * 2 * Math.min(1.3, size / 1100) * pulse * (isSelected ? 1.25 : 1) * ownedBoost
       )
 
-      if (slot?.planet) {
-        if (planetVisual) {
-          drawPlanetDisc(planetVisual, x, y, planetRadius, isSelected)
-        } else {
-          drawUnknownPlanet(x, y, planetRadius * 0.82, isSelected)
+      if (planetVisual) drawPlanetDisc(planetVisual, x, y, planetRadius, isSelected)
+      else drawUnknownPlanet(x, y, planetRadius * (slot?.planet ? 0.82 : 0.7), isSelected)
+
+      slot?.solarBody?.moonKeys?.forEach((key, index) => {
+        const orbit = planetRadius + 8 + index * 9
+        const angle = elapsed * (0.45 - index * 0.08) + index * 1.7
+        const moonX = x + Math.cos(angle) * orbit
+        const moonY = y + Math.sin(angle) * orbit * 0.65
+        ctx.strokeStyle = COLORS.orbit
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.ellipse(x, y, orbit, orbit * 0.65, 0, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.fillStyle = COLORS.moon
+        ctx.beginPath()
+        ctx.arc(moonX, moonY, 3, 0, Math.PI * 2)
+        ctx.fill()
+        if (isSelected) {
+          ctx.font = '11px ui-sans-serif, system-ui, sans-serif'
+          ctx.textAlign = 'right'
+          ctx.fillText(t(key), moonX - 5, moonY - 5)
         }
-      } else {
-        // 即使当前没有星球数据，也保留一颗暗色“未探索星球”，形成完整十星系统
-        drawUnknownPlanet(x, y, planetRadius * 0.7, isSelected)
-      }
+      })
 
       if (slot?.moon) {
         ctx.fillStyle = COLORS.moon
@@ -975,7 +996,7 @@
         ctx.fillStyle = isCurrent ? COLORS.currentLabel : isHome ? COLORS.homeLabel : discovered ? COLORS.label : COLORS.labelMuted
         ctx.font = isCurrent ? '600 11px ui-sans-serif, system-ui, sans-serif' : '11px ui-sans-serif, system-ui, sans-serif'
         ctx.textAlign = 'left'
-        ctx.fillText(systemName(system), p.x + radius + 6, p.y + 3)
+        ctx.fillText(formatStellarBearing(system).short, p.x + radius + 6, p.y + 3)
       }
 
       if (interactive) hitTargets.push({ kind: 'system', x: p.x, y: p.y, radius: Math.max(16, radius + 9), system })
@@ -1139,7 +1160,7 @@
     if (target.kind === 'slot') {
       const { slot } = target
       const scanned = slot.planet ? !!discoveredOf(slot.planet.position.galaxy, slot.planet.position.system) : false
-      const visual = slot.planet && (isOwnPlanet(slot.planet) || scanned) ? visualForPlanet(slot.planet, gameStore.player.planets[0]?.id) : null
+      const visual = slot.solarBody ? getVisualById(slot.solarBody.visualId) : slot.planet && (isOwnPlanet(slot.planet) || scanned) ? visualForPlanet(slot.planet, gameStore.player.planets[0]?.id) : null
       const primary = primaryTrait(visual)
       const owner = isOwnPlanet(slot.planet)
         ? t('galaxyView.mine')

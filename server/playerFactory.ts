@@ -1,23 +1,41 @@
 /**
  * 新玩家/母星创建：把坐标分配与初始存档构造从 Room 中拆出。
  */
+import { randomBytes } from 'node:crypto'
 import type { Planet, Position, Player } from '@/types/game'
 import type { World } from '@/core/types'
 import { getWorldLayout } from '@/core/galaxyContext'
 import { positionKey, replaceArray } from '@/core/world'
 import { getPlanetProfile } from '@/logic/galaxyGen'
 import { generatePlanetName } from '@/logic/nameGenerator'
-import { positionOfHomeworld, visualForArrivalPlanet } from '@/core/arrivalHomeworld'
+import { positionOfHomeworld, STARTING_BODIES, visualForArrivalPlanet } from '@/core/arrivalHomeworld'
 import * as gameLogic from '@/logic/gameLogic'
 import * as planetLogic from '@/logic/planetLogic'
 import type { Account, ServerState } from './state'
+
+/** 星图没有完整空置的起始恒星系。 */
+export class StartingSystemUnavailable extends Error {}
+
+const systemKey = ({ galaxy, system }: Position): string => galaxy + ':' + system
+
+const allocateStartingSystem = (state: ServerState, world: World, orbit: number): Position => {
+  const occupied = new Set(Object.values(state.planets).map(planet => systemKey(planet.position)))
+  for (const player of Object.values(state.players)) {
+    for (const planet of player.planets) occupied.add(systemKey(planet.position))
+  }
+  const available = getWorldLayout(world).regions.flatMap(region => region.systems)
+    .filter(system => !occupied.has(system.galaxy + ':' + system.index))
+  const system = available.find(candidate => candidate.danger === 1) ?? available[0]
+  if (!system) throw new StartingSystemUnavailable()
+  return { galaxy: system.galaxy, system: system.index, position: orbit }
+}
 
 const isPositionOccupied = (state: ServerState, position: Position): boolean => {
   const key = positionKey(position)
   if (state.planets[key]) return true
   for (const player of Object.values(state.players)) {
     for (const planet of player.planets) {
-      if (positionKey(planet.position) === key) return true
+      if (systemKey(planet.position) === systemKey(position)) return true
     }
   }
   return false
@@ -52,12 +70,24 @@ const allocateHomePosition = (state: ServerState): Position => {
       }
     }
   }
-  // 兜底（理论上 900 个坐标足够）
-  return { galaxy: 1, system: 1, position: 1 }
+  throw new StartingSystemUnavailable()
 }
 
 const createHomePlanet = (state: ServerState, world: World, account: Account): Planet => {
   const selected = account.profile?.homeworld
+  if (selected?.startingBody) {
+    const body = STARTING_BODIES[selected.startingBody]
+    const planet = planetLogic.createInitialPlanet(account.id, body.name, {
+      position: allocateStartingSystem(state, world, body.orbit),
+      visualId: visualForArrivalPlanet(body.planetType)
+    })
+    state.addressPrefix ??= randomBytes(6).toString('hex')
+    const systemCode = randomBytes(8).toString('hex')
+    const orbitCode = body.orbit.toString(16).padStart(4, '0')
+    planet.systemTemplate = 'solar'
+    planet.siteAddress = `${state.addressPrefix}:0001:${systemCode}:${orbitCode}:0001`
+    return planet
+  }
   const selectedPosition = selected ? positionOfHomeworld(selected) : null
   const useSelection = Boolean(selectedPosition && !isPositionOccupied(state, selectedPosition))
   const position = useSelection && selectedPosition ? selectedPosition : allocateParadisePosition(state, world) ?? allocateHomePosition(state)
@@ -67,7 +97,6 @@ const createHomePlanet = (state: ServerState, world: World, account: Account): P
     ...(useSelection && selected ? { visualId: visualForArrivalPlanet(selected.planetType) } : {}),
     position
   })
-  planet.id = `planet_${account.id}_1`
   return planet
 }
 
@@ -97,7 +126,9 @@ export const createPlayerForAccount = (
   // 账号资料是权威来源；新档（含删除存档后重建）也要带上头像/简介
   player.profile = { ...(account.profile ?? { bio: '', avatarUrl: '' }) }
   player.lastSeenAt = Date.now()
-  player.planets = [createHomePlanet(state, world, account)]
+  const home = createHomePlanet(state, world, account)
+  home.id = `planet_${account.id}_1`
+  player.planets = [home]
   player.points = 0
   state.players[player.id] = player
   onCreated?.(player)

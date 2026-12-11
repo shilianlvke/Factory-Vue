@@ -59,7 +59,10 @@ export type ArrivalPlanetType = 'verdant' | 'pelagic' | 'arid' | 'cryo' | 'volca
  * 坐标使用游戏世界的真实区间：galaxy 1..192、system 1..64、orbit 1..10。
  * 入口原型只展示少量候选，但保存的是可直接写入单机存档的坐标。
  */
+export type StartingBodyId = 'earth' | 'mars'
+
 export interface HomeworldSelection {
+  startingBody?: StartingBodyId
   galaxy: number
   system: number
   orbit: number
@@ -277,6 +280,7 @@ export type ClientMessage =
   | ResumeMessage
   | FocusMessage
   | AccountRequestMessage
+  | { t: 'site.lookup'; requestId: number; address: string }
 
 /* -------------------------------------------------------------------------- */
 /*                                    服务端                                   */
@@ -409,6 +413,12 @@ export interface ErrorMessage {
   message: string
 }
 
+export interface SiteLookupResultMessage {
+  t: 'site.lookup'
+  requestId: number
+  position: import('@/types/game').Position | null
+}
+
 export type ServerMessage =
   | WelcomeMessage
   | SnapshotMessage
@@ -418,6 +428,7 @@ export type ServerMessage =
   | PongMessage
   | ScanMessage
   | AccountResultMessage
+  | SiteLookupResultMessage
   | ProgressionCatalogMessage
   | ErrorMessage
 
@@ -433,6 +444,7 @@ export const toPublicPlanet = (planet: Planet): Planet => ({
   id: planet.id,
   name: planet.name,
   ownerId: planet.ownerId,
+  ...(planet.systemTemplate ? { systemTemplate: planet.systemTemplate } : {}),
   position: planet.position
 })
 

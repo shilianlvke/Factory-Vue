@@ -679,6 +679,11 @@ export const useNetStore = defineStore('net', {
       return Boolean(result?.ok)
     },
 
+    async locateSite(address: string) {
+      if (!client || !this.isOnline) return null
+      return client.locateSite(address)
+    },
+
     async deleteAccount(password: string): Promise<boolean> {
       const result = await this.performAccountRequest({ action: 'delete', password })
       if (result?.ok) this.closeAccountSession()

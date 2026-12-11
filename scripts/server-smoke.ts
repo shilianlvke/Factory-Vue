@@ -113,7 +113,8 @@ const connectAndJoin = async (
   protocolVersion: number = PROTOCOL_VERSION,
   locale?: 'zh-CN',
   password?: string,
-  deviceId: string = `smoke-device-${name.toLowerCase()}`
+  deviceId: string = `smoke-device-${name.toLowerCase()}`,
+  profile?: Extract<ClientMessage, { t: 'hello' }>['profile']
 ): Promise<{ client: TestClient; playerId: string; token: string; snapshot: WorldSnapshot }> => {
   const client = new TestClient(`ws://127.0.0.1:${port}/ws`)
   await client.ready()
@@ -124,6 +125,7 @@ const connectAndJoin = async (
     name,
     deviceId,
     deviceLabel: `Smoke ${name}`,
+    profile,
     // 有令牌时默认不带密码；显式传入密码时总是带上（用于「令牌与昵称不匹配」场景）
     password: password ?? (token ? undefined : DEFAULT_PASSWORD),
     token,
@@ -197,24 +199,35 @@ const main = async () => {
     client.close()
   }
 
-  // 3) 两个玩家登录（Bob 使用英文，顺带验证服务端按玩家语言生成名称）
-  const alice = await connectAndJoin(server.port, 'Alice')
-  const bob = await connectAndJoin(server.port, 'Bob', undefined, PROTOCOL_VERSION)
-  assert(alice.snapshot.self.planets.length === 1, '玩家没有初始母星')
-  assert(alice.snapshot.self.planets[0].ownerId === alice.playerId, '母星归属错误')
-  assert(bob.snapshot.self.planets[0].position !== alice.snapshot.self.planets[0].position, '两个玩家母星坐标冲突')
-  assert(alice.snapshot.self.planets[0].name !== 'planet.homePlanet', '中文母星名称未翻译')
-  assert(bob.snapshot.self.planets[0].name !== 'planet.homePlanet', '英文母星名称未翻译')
+  // 两个账号确认同一出生点，服务端要兑现母星并分配不同恒星系。
+  const earthProfile = {
+    bio: '',
+    avatarUrl: '',
+    homeworld: { galaxy: 1, system: 1, orbit: 2, planetType: 'verdant', startingBody: 'earth' }
+  } as const
+  const [alice, bob] = await Promise.all([
+    connectAndJoin(server.port, 'Alice', undefined, PROTOCOL_VERSION, undefined, undefined, undefined, earthProfile),
+    connectAndJoin(server.port, 'Bob', undefined, PROTOCOL_VERSION, undefined, undefined, undefined, earthProfile)
+  ])
+  const aliceEarth = alice.snapshot.self.planets[0]
+  const bobEarth = bob.snapshot.self.planets[0]
+  for (const [home, playerId] of [[aliceEarth, alice.playerId], [bobEarth, bob.playerId]] as const) {
+    assert(home.name === '地球', '母星名称应为地球')
+    assert(home.ownerId === playerId, '母星归属错误')
+    assert(home.position.position === 3, '地球应在第三轨道')
+  }
   assert(
-    alice.snapshot.self.planets[0].name !== bob.snapshot.self.planets[0].name,
-    '不同语言的母星名称相同（语言未生效）'
+    aliceEarth.position.galaxy !== bobEarth.position.galaxy || aliceEarth.position.system !== bobEarth.position.system,
+    '同选地球的两个账号不应落在同一个恒星系'
   )
-  // Bob 上线后，Alice 必须立刻收到在线状态补丁
-  await alice.client.next(
-    m => m.t === 'patch' && !!m.players?.some(player => player.id === bob.playerId && player.online === true),
-    5000,
-    '玩家上线补丁'
-  )
+  console.log('[spawn] 双账号同选地球，已分配不同恒星系')
+  if (!alice.snapshot.players?.some(player => player.id === bob.playerId && player.online)) {
+    await alice.client.next(
+      m => m.t === 'patch' && !!m.players?.some(player => player.id === bob.playerId && player.online === true),
+      5000,
+      '玩家上线补丁'
+    )
+  }
   console.log('[players] 玩家上线实时推送正常')
 
   // 3.5) 账号体系：密码注册 / 密码错误 / 无密码 / 换设备登录
@@ -442,6 +455,7 @@ const main = async () => {
   const aliceAgain = await connectAndJoin(server.port, 'Alice', alice.token)
   assert(aliceAgain.playerId === alice.playerId, '令牌重连没有回到同一个玩家')
   assert(aliceAgain.snapshot.self.planets[0].id === aliceHomeRef.id, '重连后数据丢失')
+  assert(JSON.stringify(aliceAgain.snapshot.self.planets[0].position) === JSON.stringify(aliceEarth.position), '母星位置发生变化')
 
   // 8) 存档 + 重启
   const offlinePlayer = server.room.profileOf(alice.playerId)!
@@ -475,6 +489,7 @@ const main = async () => {
   const resumed = await connectAndJoin(server.port, 'Alice', alice.token)
   assert(resumed.playerId === alice.playerId, '重启后令牌失效')
   assert(resumed.snapshot.self.planets.length === 1, '重启后星球丢失')
+  assert(JSON.stringify(resumed.snapshot.self.planets[0].position) === JSON.stringify(aliceEarth.position), '母星位置发生变化')
   assert((resumed.snapshot.self.factory.factory.stock.ironOre ?? 0) > 0, '服务端停机后的离线快进没有产出')
   console.log('[offline] 服务端停机 1 小时后，重启快进正常')
 

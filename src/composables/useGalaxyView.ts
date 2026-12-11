@@ -13,6 +13,7 @@ import { useI18n } from '@/composables/useI18n'
 import Galaxy25DMap from '@/components/galaxy/Galaxy25DMap.vue'
 import type { GalaxyMapSlot, GalaxyMapView } from '@/components/galaxy/types'
 import {
+  getVisualById,
   RESOURCE_META,
   RESOURCE_ORDER,
   primaryTrait,
@@ -24,6 +25,7 @@ import {
 import type { PlanetResourceKey, PlanetVisual } from '@/config/planetVisuals'
 import { DEFAULT_LAYOUT_SEED, GALAXY_CONFIG, regionOfGalaxy } from '@/config/galaxyConfig'
 import { buildCycleLayout, getPlanetProfile } from '@/logic/galaxyGen'
+import { solarBodyAt } from '@/config/solarSystem'
 import { generateRegionName, generateStellarName } from '@/logic/nameGenerator'
 import { buildGateInfos } from '@/logic/gateLogic'
 import { signalOf } from '@/logic/signalLogic'
@@ -91,6 +93,7 @@ export function useGalaxyView() {
     () => !!selectedSlot.value?.planet && !isOwnPlanet(selectedSlot.value.planet) && !systemScan.value
   )
   const slotDisplayName = computed(() => {
+    if (selectedSlot.value?.solarBody) return t(selectedSlot.value.solarBody.nameKey)
     if (!selectedSlot.value?.planet) return t('galaxyMap.unknownOrbit')
     if (isOwnPlanet(selectedSlot.value.planet) || systemScan.value) return selectedSlot.value.planet.name
     return `${t('galaxyMap.orbit')} ${selectedSlot.value.position} · ${t('galaxyMap.unscanned')}`
@@ -107,7 +110,10 @@ export function useGalaxyView() {
     if (selectedSystemId.value) return layout.value.systemIndex.get(selectedSystemId.value) ?? null
     return currentStar.value ?? null
   })
-  const selectedSystemName = computed(() => (selectedSystem.value ? systemName(selectedSystem.value) : ''))
+  const selectedSystemName = computed(() => {
+    if (mapView.value === 'system' && systemSlots.value.some(slot => slot.solarBody)) return t('solarSystem.name')
+    return selectedSystem.value ? systemName(selectedSystem.value) : ''
+  })
   const selectedSystemScan = computed(() =>
     selectedSystem.value ? gameStore.player.discoveredSystems?.[selectedSystem.value.id] : undefined
   )
@@ -162,6 +168,7 @@ export function useGalaxyView() {
 
   const selectedPlanetVisual = computed<PlanetVisual | null>(() => {
     const slot = selectedSlot.value
+    if (slot?.solarBody) return getVisualById(slot.solarBody.visualId)
     if (!slot?.planet || slotIsUnknown.value) return null
     return visualForPlanet(slot.planet, homePlanetId.value)
   })
@@ -176,6 +183,7 @@ export function useGalaxyView() {
 
   const selectedPlanetProfile = computed(() => {
     const slot = selectedSlot.value
+    if (slot?.solarBody) return slot.solarBody.profile
     if (!slot?.planet || !selectedPlanetVisual.value) return null
     const position = slot.planet.position
     return getPlanetProfile(
@@ -193,14 +201,14 @@ export function useGalaxyView() {
     systemSlots.value.map(slot => {
       const planet = slot.planet
       const revealed = !!planet && (planet.ownerId === gameStore.player.id || !!systemScan.value)
-      const visual = revealed && planet ? visualForPlanet(planet, homePlanetId.value) : null
+      const visual = slot.solarBody ? getVisualById(slot.solarBody.visualId) : revealed && planet ? visualForPlanet(planet, homePlanetId.value) : null
       const primary = primaryTrait(visual)
       return {
         slot,
         visual,
-        name: !planet ? t('galaxyResources.emptyOrbit') : revealed ? planet.name : t('galaxyResources.unknownPlanet'),
+        name: slot.solarBody ? t(slot.solarBody.nameKey) : !planet ? t('galaxyResources.emptyOrbit') : revealed ? planet.name : t('galaxyResources.unknownPlanet'),
         meta: `${t('galaxyMap.orbit')} ${String(slot.position).padStart(2, '0')}`,
-        traitLabel: !planet ? '—' : primary ? resourceLabel(primary.key, true) : t('galaxyResources.encrypted'),
+        traitLabel: primary ? resourceLabel(primary.key, true) : planet ? t('galaxyResources.encrypted') : '—',
         traitColor: primary ? resourceColor(primary.key) : 'var(--text-3)'
       }
     })
@@ -252,7 +260,7 @@ export function useGalaxyView() {
 
   const getSystemPlanets = (galaxy: number, system: number): GalaxyMapSlot[] => {
     const positions = gameLogic.generateSystemPositions(galaxy, system)
-    return positions.map(pos => {
+    const slots = positions.map(pos => {
       const key = gameLogic.generatePositionKey(galaxy, system, pos.position)
       const planet =
         gameStore.player.planets.find(
@@ -264,6 +272,11 @@ export function useGalaxyView() {
         universeStore.planets[key] ||
         null
       return { position: pos.position, planet, moon: null }
+    })
+    if (!slots.some(slot => slot.planet?.systemTemplate === 'solar')) return slots
+    return slots.flatMap(slot => {
+      const solarBody = solarBodyAt(slot.position)
+      return solarBody ? [{ ...slot, solarBody }] : slot.planet ? [slot] : []
     })
   }
 

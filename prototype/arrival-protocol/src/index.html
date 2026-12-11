@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN" data-scene="brand" data-quality="high">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<meta name="theme-color" content="#05070b" />
+<title>FACTORIO VUE TS · 抵达协议</title>
+<meta name="description" content="FACTORIO VUE TS 抵达协议 —— 建立指挥官档案，选择你的母星与宇宙。" />
+<link rel="icon" href="__FAVICON__" />
+<style>__CSS__</style>
+</head>
+<body>
+  <div class="stage-shell" aria-hidden="true">
+    <canvas id="stage"></canvas>
+    <div class="stage-fallback"></div>
+    <div class="stage-grade"></div>
+    <div class="stage-scan"></div>
+    <div class="stage-grain"></div>
+    <div class="stage-vignette"></div>
+    <div class="cursor-light" id="cursor-light"></div>
+  </div>
+
+  <main id="app" class="app"></main>
+
+  <div id="hud" class="hud" aria-hidden="true"></div>
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+  <div id="modal-root" class="modal-root"></div>
+  <div id="veil" class="veil"></div>
+
+  <div id="boot" class="boot">
+    <div class="boot-grid"></div>
+    <div class="boot-inner">
+      <div class="boot-mark">
+        <img src="__LOGO__" alt="" />
+        <span class="boot-ring"></span>
+        <span class="boot-ring boot-ring--2"></span>
+      </div>
+      <div class="boot-brand">FACTORIO <span>VUE TS</span></div>
+      <div class="boot-sub">ARRIVAL PROTOCOL <i>/</i> 正在建立光链路</div>
+      <div class="boot-track"><span class="boot-fill"></span></div>
+      <div class="boot-row"><span id="boot-status">校准深空阵列</span><span id="boot-pct">00</span></div>
+    </div>
+  </div>
+
+  <noscript>
+    <div class="noscript">需要启用 JavaScript 才能进入抵达协议。</div>
+  </noscript>
+
+  <script>__JS__</script>
+</body>
+</html>

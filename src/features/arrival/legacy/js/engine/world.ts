@@ -6,7 +6,7 @@ import * as THREE from 'three'
 import { Post } from './post'
 import { Background } from './background'
 import { createPlanet, SUN_DIR } from './planets'
-import { createGate, createDeck, createUniverseOrb, createOrbitalBelt, createSatellite } from './props'
+import { createGate, createDeck, createUniverseOrb, createOrbitalBelt, createSatellite, createAuthConsole } from './props'
 import { EventManager } from './events'
 import { Director } from './director'
 import { planetById } from '../state'
@@ -68,6 +68,12 @@ export class World {
     this.buildLights()
     this.buildObjects()
     this.buildAnchors()
+
+    this.authConsole = createAuthConsole()
+    this.authPanelRect = null
+    this.authPanelReveal = 0
+    this.authPanelTarget = 0
+    this.scene.add(this.authConsole)
 
     this.director = new Director({
       camera: this.camera,
@@ -329,6 +335,66 @@ export class World {
     this.background.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr))
   }
 
+  setAuthPanelRect(rect: any) {
+    this.authPanelRect = rect && rect.w > 1 && rect.h > 1 ? { ...rect } : null
+  }
+
+  updateAuthPanel(dt: any, time: any) {
+    const panel = this.authConsole
+    if (!panel) return
+    const target = this.authPanelTarget
+    const k = 1 - Math.exp(-dt * (target > 0 ? 3.6 : 7.5))
+    this.authPanelReveal += (target - this.authPanelReveal) * k
+    if (this.authPanelReveal < 0.002 && target === 0) {
+      panel.visible = false
+      this.authPanelRect = null
+      return
+    }
+    if (!this.authPanelRect) {
+      panel.visible = false
+      this.authPanelReveal = 0
+      return
+    }
+    panel.visible = true
+
+    const rect = this.authPanelRect
+    const vw = Math.max(1, window.innerWidth)
+    const vh = Math.max(1, window.innerHeight)
+    const cx = ((rect.x + rect.w * 0.5) / vw) * 2 - 1
+    const cy = -(((rect.y + rect.h * 0.5) / vh) * 2 - 1)
+    const dist = 18
+    const halfH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) * dist
+    const halfW = halfH * this.camera.aspect
+    const worldW = (rect.w / vw) * 2 * halfW
+    const worldH = (rect.h / vh) * 2 * halfH
+    const center = new THREE.Vector3(cx * halfW, cy * halfH, -dist)
+      .applyQuaternion(this.camera.quaternion)
+      .add(this.camera.position)
+    const reveal = this.authPanelReveal
+    const scale = 0.94 + reveal * 0.06
+
+    panel.position.copy(center)
+    panel.quaternion.copy(this.camera.quaternion)
+    panel.scale.set(worldW * scale, worldH * scale, 1)
+
+    const ud = panel.userData
+    ud.panelMat.uniforms.uTime.value = time
+    ud.panelMat.uniforms.uReveal.value = reveal
+    ud.panelMat.uniforms.uAspect.value = rect.w / Math.max(rect.h, 1)
+    ud.backMat.opacity = 0.82 * reveal
+    ud.barMat.opacity = 0.8 * reveal
+    ud.tickMat.opacity = 0.42 * reveal
+    ud.scanMat.opacity = 0.5 * reveal
+    ud.halo.material.opacity = 0.12 * reveal
+    ud.particleMat.opacity = 0.32 * reveal
+    ud.scan.position.y = -0.5 + ((time * 0.11) % 1)
+    const attr = ud.particles.geometry.attributes.position
+    for (let i = 0; i < ud.particleSeed.length; i++) {
+      attr.array[i * 3 + 1] = ud.particleBase[i] + Math.sin(time * 0.8 + ud.particleSeed[i]) * 0.014
+    }
+    attr.needsUpdate = true
+  }
+
   setScene(scene: any) {
     const map = {
       brand: [this.hero.group, this.moon.group, this.satHero],
@@ -337,14 +403,33 @@ export class World {
       universe: [...this.universeOrbs],
       preview: [this.previewPlanet.group]
     }
+    const previous = this.sceneKey
     for (const [key, objects] of Object.entries(map)) {
       for (const obj of objects) {
-        if (obj) obj.visible = key === scene
+        if (obj) obj.visible = key === scene || key === previous
       }
     }
     if (this.backdropPlanet) this.backdropPlanet.group.visible = false
     if (this.universePlanet) this.universePlanet.group.visible = false
     this.sceneKey = scene
+    this.authPanelTarget = scene === 'auth' ? 1 : 0
+    if (scene === 'auth' && this.authConsole) this.authConsole.visible = true
+  }
+
+  commitScene(scene: any) {
+    const map = {
+      brand: [this.hero.group, this.moon.group, this.satHero],
+      auth: [this.gate, this.authPlanet.group, this.authMoon.group, this.satAuth],
+      hub: [this.deck, this.deckPlanet.group, this.deckSat],
+      universe: [...this.universeOrbs],
+      preview: [this.previewPlanet.group]
+    }
+    for (const [key, objects] of Object.entries(map)) {
+      if (key === scene) continue
+      for (const obj of objects) {
+        if (obj) obj.visible = false
+      }
+    }
   }
 
   setAuthPlanet(typeId: any) {
@@ -399,6 +484,7 @@ export class World {
 
       this.director.update(dt, this.time)
       this.background.update(dt, this.time)
+      this.updateAuthPanel(dt, this.time)
       this.hero.update(dt, this.time)
       this.moon.update(dt, this.time)
       this.authPlanet.update(dt, this.time)

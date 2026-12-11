@@ -279,6 +279,26 @@ body.has-pointer .cursor-light {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.72s var(--ease), transform 0.9s var(--ease);
+}
+
+.view.is-entering {
+  opacity: 0;
+}
+
+.view.is-entering.is-live {
+  opacity: 1;
+}
+
+.view.is-leaving {
+  opacity: 0;
+  transform: translateY(10px) scale(0.996);
+}
+
+.view.is-entering:not(.is-live) * {
+  pointer-events: none !important;
 }
 
 .view button,

@@ -455,6 +455,199 @@ export function createOrbitalBelt(_planetRadius: any = 420, radius: any = 560, c
   return g
 }
 
+const AUTH_CONSOLE_FRAG = /* glsl */ `
+uniform float uTime;
+uniform float uReveal;
+uniform float uAspect;
+uniform vec3 uAccent;
+varying vec2 vUv;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+void main() {
+  vec2 p = vUv;
+  vec2 q = (p - 0.5) * vec2(uAspect, 1.0);
+  float edge = smoothstep(0.49, 0.5, max(abs(q.x), abs(q.y)));
+  float gridX = smoothstep(0.992, 1.0, abs(sin(p.x * 84.0)));
+  float gridY = smoothstep(0.992, 1.0, abs(sin(p.y * 54.0)));
+  float grid = max(gridX, gridY);
+  float scan = smoothstep(0.0, 0.012, abs(fract(p.y - uTime * 0.045) - 0.5));
+  scan = 1.0 - scan;
+  float grain = hash21(p * 480.0 + floor(uTime * 8.0));
+  vec3 col = mix(vec3(0.028, 0.039, 0.060), vec3(0.008, 0.012, 0.022), p.y);
+  col += uAccent * edge * 0.16;
+  col += uAccent * grid * 0.035;
+  col += uAccent * scan * 0.026;
+  col += vec3(grain) * 0.006;
+  float alpha = (0.62 + edge * 0.16 + grid * 0.06) * uReveal;
+  gl_FragColor = vec4(col, alpha);
+}
+`
+
+/**
+ * 认证场景的全息控制台载体。
+ *
+ * 只把“材质、边框、扫描线、深度和光晕”放进 Three.js；
+ * 输入框/文件选择/密码管理器仍由 DOM 承担，避免把中文输入法、
+ * 可访问性和文本清晰度一起塞进 WebGL 纹理。
+ */
+export function createAuthConsole() {
+  const g = new THREE.Group()
+  g.renderOrder = 12
+
+  const accent = new THREE.Color(0xffb877)
+  const panelMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uReveal: { value: 0 },
+      uAspect: { value: 1.35 },
+      uAccent: { value: accent }
+    },
+    vertexShader: QUAD_UV_VERT,
+    fragmentShader: AUTH_CONSOLE_FRAG,
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    side: THREE.DoubleSide
+  })
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), panelMat)
+  panel.renderOrder = 13
+  panel.frustumCulled = false
+  g.add(panel)
+
+  const backMat = new THREE.MeshBasicMaterial({
+    color: 0x05080d,
+    transparent: true,
+    opacity: 0.82,
+    depthWrite: false,
+    depthTest: false
+  })
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(1.055, 1.055), backMat)
+  back.position.z = -0.018
+  back.renderOrder = 12
+  g.add(back)
+
+  const bars: Array<{ mesh: THREE.Mesh; base: number }> = []
+  const barMat = new THREE.MeshBasicMaterial({
+    color: 0xffb877,
+    transparent: true,
+    opacity: 0.8,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: false
+  })
+  const tickMat = new THREE.MeshBasicMaterial({
+    color: 0x8fe6ff,
+    transparent: true,
+    opacity: 0.42,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: false
+  })
+
+  const bar = (w: number, h: number, x: number, y: number, mat: THREE.Material = barMat, base = 0.8) => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat)
+    mesh.position.set(x, y, 0.012)
+    mesh.renderOrder = 14
+    g.add(mesh)
+    bars.push({ mesh, base })
+    return mesh
+  }
+
+  // 主边框
+  bar(1.07, 0.012, 0, 0.518)
+  bar(1.07, 0.012, 0, -0.518)
+  bar(0.012, 1.07, 0.522, 0)
+  bar(0.012, 1.07, -0.522, 0)
+
+  // 四角 L 形卡扣
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      bar(0.17, 0.016, sx * 0.465, sy * 0.508, barMat, 1)
+      bar(0.016, 0.17, sx * 0.522, sy * 0.425, barMat, 1)
+    }
+  }
+
+  // 外侧刻度：读起来像舰载终端，而不是普通网页卡片
+  for (let i = 0; i < 7; i++) {
+    const y = -0.39 + i * 0.13
+    bar(i % 3 === 0 ? 0.05 : 0.026, 0.004, 0.556, y, tickMat, 0.38)
+    bar(i % 3 === 0 ? 0.05 : 0.026, 0.004, -0.556, y, tickMat, 0.38)
+  }
+
+  const scanMat = new THREE.MeshBasicMaterial({
+    color: 0xffc58d,
+    transparent: true,
+    opacity: 0.5,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: false
+  })
+  const scan = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 0.004), scanMat)
+  scan.position.z = 0.018
+  scan.renderOrder = 15
+  g.add(scan)
+
+  const halo = glowSprite(1.5, '#ffb877')
+  halo.position.z = -0.04
+  halo.scale.set(1.42, 1.12, 1)
+  halo.material.opacity = 0.12
+  halo.renderOrder = 11
+  g.add(halo)
+
+  const particleCount = 24
+  const particleGeo = new THREE.BufferGeometry()
+  const particlePos = new Float32Array(particleCount * 3)
+  const particleSeed: number[] = []
+  const particleBase: number[] = []
+  for (let i = 0; i < particleCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1
+    const y = (Math.random() - 0.5) * 0.94
+    particlePos[i * 3] = side * (0.55 + Math.random() * 0.16)
+    particlePos[i * 3 + 1] = y
+    particlePos[i * 3 + 2] = -0.02 - Math.random() * 0.06
+    particleSeed.push(Math.random() * Math.PI * 2)
+    particleBase.push(y)
+  }
+  particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePos, 3))
+  const particleMat = new THREE.PointsMaterial({
+    color: 0xffc58d,
+    size: 2.2,
+    sizeAttenuation: false,
+    transparent: true,
+    opacity: 0.32,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: false
+  })
+  const particles = new THREE.Points(particleGeo, particleMat)
+  particles.renderOrder = 15
+  g.add(particles)
+
+  g.visible = false
+  g.userData = {
+    panelMat,
+    backMat,
+    barMat,
+    tickMat,
+    scanMat,
+    scan,
+    halo,
+    particles,
+    particleMat,
+    particleSeed,
+    particleBase,
+    bars,
+    reveal: 0,
+    _time: 0
+  }
+  return g
+}
+
 export function createSatellite() {
   const g = new THREE.Group()
   const metal = METAL()

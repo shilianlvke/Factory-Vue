@@ -69,6 +69,8 @@ const nullWorld = {
   setAuthPlanet: () => {},
   setHomeworld: () => {},
   setScene: () => {},
+  setAuthPanelRect: () => {},
+  commitScene: () => {},
   setUniverseFocus: () => {},
   addFrameHook: () => () => {},
   project: () => ({ x: 0, y: 0, visible: false }),
@@ -160,6 +162,7 @@ const ctx: any = {
 
 function mount(scene: any, opts: any = {}) {
   const factory = FACTORIES[scene] || createBrand
+  const previous = current
   if (current) current.destroy?.()
   let inst: any
   try {
@@ -175,9 +178,21 @@ function mount(scene: any, opts: any = {}) {
   }
   current = inst
   currentScene = scene
-  app.replaceChildren(inst.el)
+  inst.el.removeAttribute('aria-hidden')
+  inst.el.inert = false
+  if (previous && opts.transition) {
+    // 旧场景保留一小段退场 ghost，新场景叠在上方，避免 replaceChildren 硬切。
+    app.appendChild(inst.el)
+  } else {
+    app.replaceChildren(inst.el)
+  }
   if (bodyEl) bodyEl.dataset.scene = scene
-  if (world !== nullWorld) world.setScene(scene)
+  if (world !== nullWorld) {
+    world.setScene(scene)
+    // 直接挂载（如跃迁完成后进入预览）没有相机过渡，立即收敛旧场景物体；
+    // go() 的过渡路径会等相机到位后再 commitScene。
+    if (!opts.transition) world.commitScene(scene)
+  }
   hydrateAvatars(inst.el)
   hydratePlanets(inst.el)
   void inst.el.offsetWidth
@@ -194,14 +209,32 @@ async function go(scene: any, opts: any = {}) {
   if (opts.delay) await wait(opts.delay)
   const previous = current
   if (previous) {
+    previous.el.classList.add('is-leaving')
     previous.el.style.pointerEvents = 'none'
-    previous.el.style.transition = 'opacity .5s ease, transform .65s cubic-bezier(.16,1,.3,1)'
-    previous.el.style.opacity = '0'
-    previous.el.style.transform = 'translateY(10px)'
+    previous.el.setAttribute('aria-hidden', 'true')
+    previous.el.inert = true
   }
-  if (world !== nullWorld) world.director.moveTo(scene)
-  await wait(opts.fast ? 180 : 400)
-  mount(scene, opts)
+  const move = world !== nullWorld
+    ? world.director.moveTo(scene, { duration: opts.fast ? 1.15 : undefined }).catch((err: any) => {
+        console.warn('[arrival] camera move interrupted', err)
+      })
+    : Promise.resolve()
+  mount(scene, { ...opts, reveal: false, transition: true })
+  const next = current
+  if (next) {
+    next.el.classList.add('is-entering')
+    void next.el.offsetWidth
+    await wait(opts.fast ? 40 : 90)
+    next.el.classList.add('is-live')
+    window.setTimeout(() => next.el?.classList.remove('is-entering'), 1400)
+  }
+  await Promise.all([move, wait(opts.fast ? 760 : 1100)])
+  if (world !== nullWorld) world.commitScene(scene)
+  if (next) {
+    next.el.classList.add('is-live')
+    next.el.classList.remove('is-entering')
+  }
+  if (previous?.el?.isConnected) previous.el.remove()
   navLock = false
 }
 

@@ -105,10 +105,39 @@ export function createAuth(ctx: any, opts: any = {}) {
 
   const rail = el.querySelector('[data-rail]')
   const head = el.querySelector('[data-console-head]')
+  const consoleEl = el.querySelector('.auth-console')
   const body = el.querySelector('[data-body]')
   const foot = el.querySelector('[data-foot]')
   const progress = el.querySelector('[data-progress]')
   const fileInput = el.querySelector('[data-avatar-file]')
+
+  /* ---------- 3D console alignment ---------- */
+
+  let panelObserver: ResizeObserver | null = null
+
+  function syncPanelRect() {
+    if (!el.isConnected) return
+    const r = consoleEl.getBoundingClientRect()
+    if (!r.width || !r.height) return
+    // 3D 载体比 DOM 面板略大，玻璃边缘与灯带从 DOM 后面露出来。
+    // 窄屏收紧外扩，避免全息边框被视口裁掉。
+    const compact = window.innerWidth < 820
+    const mx = compact ? 6 : 17
+    const my = compact ? 8 : 15
+    ctx.world?.setAuthPanelRect?.({
+      x: r.x - mx,
+      y: r.y - my,
+      w: r.width + mx * 2,
+      h: r.height + my * 2
+    })
+  }
+
+  if (typeof ResizeObserver !== 'undefined') {
+    panelObserver = new ResizeObserver(syncPanelRect)
+    panelObserver.observe(consoleEl)
+  }
+  window.addEventListener('resize', syncPanelRect)
+  window.addEventListener('scroll', syncPanelRect, { passive: true })
 
   /* ---------- rail ---------- */
 
@@ -587,6 +616,9 @@ export function createAuth(ctx: any, opts: any = {}) {
     bindBody()
     if (mode === 'login') bindLogin()
     if (mode === 'register' && step >= 2) ctx.world.setAuthPlanet(draft.homeworld.planet)
+    syncPanelRect()
+    requestAnimationFrame(syncPanelRect)
+    window.setTimeout(syncPanelRect, 120)
   }
 
   /* ---------- binding ---------- */
@@ -1075,6 +1107,10 @@ export function createAuth(ctx: any, opts: any = {}) {
     el,
     destroy() {
       el.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', syncPanelRect)
+      window.removeEventListener('scroll', syncPanelRect)
+      panelObserver?.disconnect()
+      panelObserver = null
     }
   }
 }

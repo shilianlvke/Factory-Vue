@@ -23,5 +23,5 @@ Thumbs.db
 .github/
 
 # 本地文档（不影响构建）
-doc/
+.codex/
 *.log

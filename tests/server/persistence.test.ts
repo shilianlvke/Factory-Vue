@@ -40,6 +40,26 @@ describe('server persistence', () => {
     const reclaimed = acquireServerLock(dir)
     expect(reclaimed.file).toContain('server.lock')
     reclaimed.release()
+
+    // 兼容旧版锁：容器重启后 PID 可能相同，但旧锁没有 procStart。
+    writeFileSync(join(dir, 'server.lock'), JSON.stringify({ pid: process.pid, startedAt: 0 }))
+    const legacyReclaimed = acquireServerLock(dir)
+    legacyReclaimed.release()
+  })
+
+  it.skipIf(process.platform !== 'linux')('同 PID 复用但进程 starttime 不同时接管锁', () => {
+    const dir = tempDir()
+    const first = acquireServerLock(dir)
+    first.release()
+
+    // 模拟上一次容器留下的锁：PID 相同，但记录的是另一个进程实例。
+    writeFileSync(
+      join(dir, 'server.lock'),
+      JSON.stringify({ pid: process.pid, startedAt: Date.now(), procStart: -1 })
+    )
+    const reclaimed = acquireServerLock(dir)
+    expect(reclaimed.file).toContain('server.lock')
+    reclaimed.release()
   })
 
   it('存档写入后无事务标记，读档可恢复玩家', () => {
@@ -170,6 +190,21 @@ describe('server persistence', () => {
     const first = await startServer(options)
     await expect(startServer(options)).rejects.toThrow(ServerLockError)
     await first.close()
+  })
+
+  it('启动时接管旧版同 PID 的陈旧锁', async () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'server.lock'), JSON.stringify({ pid: process.pid, startedAt: 0 }))
+    const server = await startServer({
+      port: 0,
+      host: '127.0.0.1',
+      staticDir: 'docs',
+      dataDir: dir,
+      serveStatic: false,
+      tickMs: 60_000,
+      autosaveMs: 60_000
+    })
+    await server.close()
   })
 
   it('备份按保留策略清理旧档', () => {

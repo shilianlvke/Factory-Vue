@@ -1,0 +1,489 @@
+/* ============================================================
+   engine · world assembly
+   ============================================================ */
+
+import * as THREE from 'three'
+import { Post } from './post'
+import { Background } from './background'
+import { createPlanet, SUN_DIR } from './planets'
+import { createGate, createDeck, createUniverseOrb, createOrbitalBelt, createSatellite } from './props'
+import { EventManager } from './events'
+import { Director } from './director'
+import { planetById } from '../state'
+import { UNIVERSES } from '../data'
+
+const QUALITY = {
+  ultra: { dpr: 2.0, scale: 1.0, samples: 4 },
+  high: { dpr: 1.75, scale: 0.9, samples: 4 },
+  balanced: { dpr: 1.4, scale: 0.8, samples: 2 },
+  saver: { dpr: 1.1, scale: 0.68, samples: 0 }
+}
+
+const MOON_TYPE = {
+  id: 'moon',
+  colors: {
+    ocean: '#2e3338',
+    land: '#7f8588',
+    high: '#c2c8ca',
+    ice: '#e1e8ea',
+    cloud: '#9ba3a7',
+    atmo: '#8aa6ae'
+  }
+}
+
+export class World {
+  [key: string]: any
+  constructor(canvas: any) {
+    this.canvas = canvas
+    this.quality = 'high'
+    this.paused = false
+    this.frameHooks = []
+    this.onEvent = null
+    this.fps = 60
+    this._fpsAccum = 0
+    this._fpsFrames = 0
+    this._last = performance.now()
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: false,
+      alpha: false,
+      powerPreference: 'high-performance',
+      stencil: false,
+      preserveDrawingBuffer: false
+    })
+    this.renderer.setClearColor(0x03050a, 1)
+    this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace
+    this.renderer.toneMapping = THREE.NoToneMapping
+    this.renderer.shadowMap.enabled = false
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY.high.dpr))
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false)
+
+    this.scene = new THREE.Scene()
+    this.camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.4, 16000)
+
+    this.post = new Post(this.renderer)
+    this.background = new Background(this.scene, this.renderer)
+
+    this.buildLights()
+    this.buildObjects()
+    this.buildAnchors()
+
+    this.director = new Director({
+      camera: this.camera,
+      anchors: this.anchors,
+      post: this.post,
+      background: this.background
+    })
+    this.director.gate = this.gate
+
+    this.events = new EventManager({
+      scene: this.scene,
+      camera: this.camera,
+      post: this.post,
+      background: this.background,
+      onEvent: (e: any) => this.onEvent?.(e),
+      getFrequency: () => this.events.frequency
+    })
+
+    this.resize()
+    this.applyQuality(this.quality)
+    this.bind()
+  }
+
+  buildLights() {
+    this.scene.add(new THREE.AmbientLight(0x2a3644, 0.7))
+    this.scene.add(new THREE.HemisphereLight(0x3b4b5c, 0x080a0e, 0.45))
+
+    const key = new THREE.DirectionalLight(0xffefd6, 3.0)
+    key.position.copy(SUN_DIR).multiplyScalar(1600)
+    this.scene.add(key)
+    this.keyLight = key
+
+    const rim = new THREE.DirectionalLight(0x6fb4cc, 0.55)
+    rim.position.set(-900, 500, 900)
+    this.scene.add(rim)
+
+    const gateLight = new THREE.PointLight(0xffa968, 900, 420, 2)
+    gateLight.position.set(-500, 58, -380)
+    this.scene.add(gateLight)
+
+    const deckLight = new THREE.PointLight(0x7fd8e6, 480, 300, 2)
+    deckLight.position.set(176, 22, -448)
+    this.scene.add(deckLight)
+
+    const previewLight = new THREE.PointLight(0xffb877, 700, 900, 2)
+    previewLight.position.set(520, 120, 420)
+    this.scene.add(previewLight)
+  }
+
+  buildObjects() {
+    // hero world
+    this.hero = createPlanet({
+      radius: 58,
+      type: planetById('verdant'),
+      seed: 1.7,
+      segments: 112,
+      ring: [1.34, 1.94],
+      ringColor: '#cba474',
+      ringOpacity: 0.3,
+      cloudOpacity: 0.32
+    })
+    this.hero.group.position.set(168, 52, -300)
+    this.hero.group.rotation.set(0.27, 0.34, 0.18)
+    this.scene.add(this.hero.group)
+
+    this.moon = createPlanet({
+      radius: 4.4,
+      type: MOON_TYPE,
+      seed: 2.1,
+      segments: 32,
+      cloudOpacity: 0.06
+    })
+    this.moon.group.position.set(55, 26, -210)
+    this.scene.add(this.moon.group)
+
+    this.satHero = createSatellite()
+    this.satHero.position.set(246, 96, -278)
+    this.satHero.scale.setScalar(0.9)
+    this.scene.add(this.satHero)
+
+    // gate / auth
+    this.gate = createGate(42)
+    this.gate.position.set(-560, 58, -380)
+    this.gate.rotation.set(0.03, 0.06, -0.05)
+    this.scene.add(this.gate)
+
+    this.authPlanet = createPlanet({
+      radius: 24,
+      type: planetById('verdant'),
+      seed: 3.4,
+      segments: 80,
+      cloudOpacity: 0.34
+    })
+    this.authPlanet.group.position.set(-500, 62, -300)
+    this.authPlanet.group.rotation.set(0.16, 0.4, 0.12)
+    this.scene.add(this.authPlanet.group)
+
+    this.authMoon = createPlanet({
+      radius: 2.4,
+      type: MOON_TYPE,
+      seed: 4.8,
+      segments: 24,
+      cloudOpacity: 0.02
+    })
+    this.authMoon.group.position.set(-446, 142, -314)
+    this.scene.add(this.authMoon.group)
+
+    this.backdropPlanet = createPlanet({
+      radius: 96,
+      type: planetById('arid'),
+      seed: 6.9,
+      segments: 72,
+      cloudOpacity: 0.16,
+      atmosphere: 0.7
+    })
+    this.backdropPlanet.group.position.set(-1120, 178, -860)
+    this.scene.add(this.backdropPlanet.group)
+
+    this.satAuth = createSatellite()
+    this.satAuth.position.set(-548, 46, -336)
+    this.satAuth.rotation.set(0.2, 0.6, 0.1)
+    this.scene.add(this.satAuth)
+
+    // command deck
+    this.deck = createDeck()
+    this.deck.position.set(150, 0, -430)
+    this.deck.rotation.y = -0.12
+    this.scene.add(this.deck)
+
+    this.deckPlanet = createPlanet({
+      radius: 104,
+      type: planetById('pelagic'),
+      seed: 8.1,
+      segments: 96,
+      ring: [1.25, 1.62],
+      ringColor: '#7fa9ba',
+      ringOpacity: 0.22,
+      cloudOpacity: 0.5
+    })
+    this.deckPlanet.group.position.set(388, 62, -828)
+    this.deckPlanet.group.rotation.set(0.1, 0.2, 0.1)
+    this.scene.add(this.deckPlanet.group)
+
+    this.deckSat = createSatellite()
+    this.deckSat.position.set(266, 66, -560)
+    this.deckSat.scale.setScalar(1.3)
+    this.scene.add(this.deckSat)
+
+    // universe array
+    this.universeOrbs = []
+    const orbPos = [
+      [-762, 66, 142],
+      [-600, 74, 62],
+      [-438, 64, -18]
+    ]
+    UNIVERSES.forEach((u: any, i: any) => {
+      const orb = createUniverseOrb(i === 0 ? '#e0a061' : i === 1 ? '#8adbe6' : '#a99ad6', u.status)
+      orb.position.set(...(orbPos[i] as [number, number, number]))
+      orb.userData.index = i
+      this.scene.add(orb)
+      this.universeOrbs.push(orb)
+    })
+
+    this.universePlanet = createPlanet({
+      radius: 150,
+      type: planetById('relic'),
+      seed: 9.7,
+      segments: 80,
+      cloudOpacity: 0.18,
+      atmosphere: 0.8
+    })
+    this.universePlanet.group.position.set(-930, 220, -420)
+    this.scene.add(this.universePlanet.group)
+
+    // preview: low orbit colony
+    this.previewPlanet = createPlanet({
+      radius: 320,
+      type: planetById('verdant'),
+      seed: 2.2,
+      segments: 128,
+      cloudOpacity: 0.1,
+      atmosphere: 1.2
+    })
+    this.previewPlanet.group.position.set(250, -520, 0)
+    this.previewPlanet.group.rotation.set(0.1, 0.2, 0.05)
+    this.scene.add(this.previewPlanet.group)
+
+    this.belt = createOrbitalBelt(330, 420, 80)
+    this.belt.position.copy(this.previewPlanet.group.position)
+    this.belt.visible = false
+    this.scene.add(this.belt)
+
+    this.previewSat = createSatellite()
+    this.previewSat.position.set(560, 96, 320)
+    this.previewSat.scale.setScalar(2.4)
+    this.previewSat.rotation.set(0.2, 0.7, 0.1)
+    this.previewSat.visible = false
+    this.scene.add(this.previewSat)
+  }
+
+  buildAnchors() {
+    const V = (x: any, y: any, z: any) => new THREE.Vector3(x, y, z)
+    this.anchors = {
+      brand: { pos: V(0, 28, 210), target: V(24, 34, -120), fov: 40, drift: 1 },
+      auth: { pos: V(-290, 62, -30), target: V(-455, 56, -330), fov: 40, drift: 0.7 },
+      hub: { pos: V(250, 92, -250), target: V(40, 34, -540), fov: 42, drift: 0.6 },
+      universe: { pos: V(-600, 90, 520), target: V(-600, 66, 160), fov: 42, drift: 0.5 },
+      preview: { pos: V(600, 100, 560), target: V(380, 40, 220), fov: 46, drift: 0.4 }
+    }
+
+    this.labelPoints = {
+      planet: this.deckPlanet.group.position.clone(),
+      deck: this.deck.position.clone().add(new THREE.Vector3(20, 10, 0)),
+      holo: this.deck.position.clone().add(new THREE.Vector3(78, 12, -70))
+    }
+  }
+
+  bind() {
+    this._onResize = () => this.resize()
+    window.addEventListener('resize', this._onResize)
+    this._onVisibility = () => {
+      this.paused = document.hidden
+      this._last = performance.now()
+    }
+    document.addEventListener('visibilitychange', this._onVisibility)
+  }
+
+  resize() {
+    const w = window.innerWidth
+    const h = window.innerHeight
+    const q = (QUALITY as Record<string, any>)[this.quality] || QUALITY.high
+    const dpr = Math.min(window.devicePixelRatio || 1, q.dpr)
+    this.renderer.setPixelRatio(dpr)
+    this.renderer.setSize(w, h, false)
+    this.camera.aspect = w / h
+    this.camera.updateProjectionMatrix()
+    this.post.resize(w, h, dpr, q.scale, q.samples)
+    this.background.setPixelRatio(dpr)
+    // short laptop screens: keep the command-deck rim below the HUD stack
+    if (this.deck) this.deck.position.y = h < 740 ? -45 : 0
+    // and keep the preview horizon below the dashboard, not through it
+    if (this.previewPlanet) this.previewPlanet.group.position.y = h < 780 ? -570 : -520
+  }
+
+  applyQuality(quality: any) {
+    this.quality = (QUALITY as Record<string, any>)[quality] ? quality : 'high'
+    const q = (QUALITY as Record<string, any>)[this.quality]
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr))
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false)
+    this.post.setQuality(this.quality)
+    this.post.resize(
+      window.innerWidth,
+      window.innerHeight,
+      Math.min(window.devicePixelRatio || 1, q.dpr),
+      q.scale,
+      q.samples
+    )
+    this.background.setQuality(this.quality)
+    this.background.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr))
+  }
+
+  setScene(scene: any) {
+    const map = {
+      brand: [this.hero.group, this.moon.group, this.satHero],
+      auth: [this.gate, this.authPlanet.group, this.authMoon.group, this.satAuth],
+      hub: [this.deck, this.deckPlanet.group, this.deckSat],
+      universe: [...this.universeOrbs],
+      preview: [this.previewPlanet.group]
+    }
+    for (const [key, objects] of Object.entries(map)) {
+      for (const obj of objects) {
+        if (obj) obj.visible = key === scene
+      }
+    }
+    if (this.backdropPlanet) this.backdropPlanet.group.visible = false
+    if (this.universePlanet) this.universePlanet.group.visible = false
+    this.sceneKey = scene
+  }
+
+  setAuthPlanet(typeId: any) {
+    const type = planetById(typeId)
+    this.authPlanet.setType(type)
+    this.authPlanet.group.scale.setScalar(0.92)
+    this.authPulse = 1
+  }
+
+  setHomeworld(hw: any) {
+    if (!hw) return
+    const type = planetById(hw.planet)
+    this.previewPlanet.setType(type)
+  }
+
+  setUniverseFocus(index: any) {
+    this.universeOrbs.forEach((orb: any, i: any) => {
+      orb.userData.selected = i === index
+    })
+  }
+
+  addFrameHook(fn: any) {
+    this.frameHooks.push(fn)
+    return () => {
+      this.frameHooks = this.frameHooks.filter((f: any) => f !== fn)
+    }
+  }
+
+  project(vec: any) {
+    const v = vec.clone().project(this.camera)
+    return {
+      x: (v.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+      visible: v.z > -1 && v.z < 1 && Math.abs(v.x) < 1.15 && Math.abs(v.y) < 1.15
+    }
+  }
+
+  spawnEvent(type: any = null) {
+    return this.events.spawn(type)
+  }
+
+  start() {
+    this._last = performance.now()
+    const loop = () => {
+      this.raf = requestAnimationFrame(loop)
+      if (this.paused) return
+      const now = performance.now()
+      let dt = (now - this._last) / 1000
+      this._last = now
+      dt = Math.min(dt, 0.05)
+      this.time = (this.time || 0) + dt
+
+      this.director.update(dt, this.time)
+      this.background.update(dt, this.time)
+      this.hero.update(dt, this.time)
+      this.moon.update(dt, this.time)
+      this.authPlanet.update(dt, this.time)
+      this.authMoon.update(dt, this.time)
+      this.backdropPlanet.update(dt, this.time)
+      this.deckPlanet.update(dt, this.time)
+      this.universePlanet.update(dt, this.time)
+      this.previewPlanet.update(dt, this.time)
+
+      if (this.authPulse) {
+        this.authPulse = Math.max(0, this.authPulse - dt * 1.4)
+        const s = 0.92 + Math.sin((1 - this.authPulse) * Math.PI) * 0.12
+        this.authPlanet.group.scale.setScalar(s)
+      }
+
+      // deck hologram
+      const holo = this.deck.userData
+      if (holo.holoPlanet) {
+        holo.holoPlanet.rotation.y += dt * 0.25
+        holo.holoPlanet.rotation.x += dt * 0.05
+        holo.holoMat.uniforms.uTime.value = this.time
+        holo.holoGlow.material.opacity = 0.25 + Math.sin(this.time * 2.1) * 0.05
+      }
+
+      // satellites
+      this.satHero.rotation.y += dt * 0.06
+      this.satAuth.rotation.y += dt * 0.09
+      this.deckSat.rotation.y += dt * 0.05
+      this.previewSat.rotation.y += dt * 0.03
+
+      // universe orbs
+      this.universeOrbs.forEach((orb: any, i: any) => {
+        const u = orb.userData
+        u.shellMat.uniforms.uTime.value = this.time
+        orb.rotation.y += dt * (0.08 + i * 0.015)
+        u.pts.rotation.y -= dt * 0.05
+        u.ring.rotation.z += dt * 0.04
+        const targetScale = u.selected ? 1.14 : 1.0
+        orb.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), Math.min(1, dt * 3))
+        const glowTarget = (u.selected ? 0.8 : 0.45) * u.active
+        u.glow.material.opacity += (glowTarget - u.glow.material.opacity) * Math.min(1, dt * 3)
+      })
+
+      // orbital belt ships
+      if (this.belt?.userData?.ships) {
+        for (const ship of this.belt.userData.ships) {
+          const d = ship.userData
+          d.angle += dt * d.speed
+          const x = Math.cos(d.angle) * d.radius
+          const z = Math.sin(d.angle) * d.radius
+          ship.position.set(x, d.y, z)
+          ship.rotation.y = -d.angle + Math.PI / 2
+        }
+      }
+
+      // gate energy idle
+      this.gate.userData.energyMat.uniforms.uTime.value = this.time
+      const beacons = this.gate.userData.beacons
+      beacons.forEach((b: any, i: any) => {
+        b.material.opacity = 0.55 + Math.sin(this.time * 2.2 + i * 0.7) * 0.35
+      })
+
+      this.events.update(dt, this.time)
+
+      for (const fn of this.frameHooks) fn(dt, this.time, this)
+
+      this.post.render(this.scene, this.camera, this.time)
+
+      // fps
+      this._fpsAccum += dt
+      this._fpsFrames++
+      if (this._fpsAccum > 0.5) {
+        this.fps = Math.round(this._fpsFrames / this._fpsAccum)
+        this._fpsAccum = 0
+        this._fpsFrames = 0
+      }
+    }
+    this.raf = requestAnimationFrame(loop)
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.raf)
+    window.removeEventListener('resize', this._onResize)
+    document.removeEventListener('visibilitychange', this._onVisibility)
+    this.post.base?.dispose()
+    this.renderer.dispose()
+  }
+}

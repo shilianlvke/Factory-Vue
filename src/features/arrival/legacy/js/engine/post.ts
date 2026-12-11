@@ -2,7 +2,7 @@
    engine · post processing (bloom + grade + warp)
    ============================================================ */
 
-import * as THREE from 'three';
+import * as THREE from 'three'
 
 const QUAD_VERT = /* glsl */ `
 varying vec2 vUv;
@@ -10,7 +10,7 @@ void main() {
   vUv = uv;
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }
-`;
+`
 
 const BRIGHT_FRAG = /* glsl */ `
 uniform sampler2D tDiffuse;
@@ -24,7 +24,7 @@ void main() {
   soft = soft * soft * (3.0 - 2.0 * soft);
   gl_FragColor = vec4(c * soft, 1.0);
 }
-`;
+`
 
 const BLUR_FRAG = /* glsl */ `
 uniform sampler2D tDiffuse;
@@ -38,7 +38,7 @@ void main() {
   c += texture2D(tDiffuse, vUv - uStep * 3.2307692308).rgb * 0.0702702703;
   gl_FragColor = vec4(c, 1.0);
 }
-`;
+`
 
 const COMPOSITE_FRAG = /* glsl */ `
 uniform sampler2D tDiffuse;
@@ -126,7 +126,7 @@ void main() {
 
   gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
 }
-`;
+`
 
 const COPY_FRAG = /* glsl */ `
 uniform sampler2D tDiffuse;
@@ -134,9 +134,9 @@ varying vec2 vUv;
 void main() {
   gl_FragColor = texture2D(tDiffuse, vUv);
 }
-`;
+`
 
-function makeRT(w, h, { depth = false, samples = 0 } = {}) {
+function makeRT(w: any, h: any, { depth = false, samples = 0 }: any = {}) {
   const rt = new THREE.WebGLRenderTarget(Math.max(2, w), Math.max(2, h), {
     type: THREE.HalfFloatType,
     format: THREE.RGBAFormat,
@@ -144,55 +144,56 @@ function makeRT(w, h, { depth = false, samples = 0 } = {}) {
     magFilter: THREE.LinearFilter,
     depthBuffer: depth,
     stencilBuffer: false,
-    samples,
-  });
-  rt.texture.generateMipmaps = false;
-  rt.texture.colorSpace = THREE.NoColorSpace;
-  return rt;
+    samples
+  })
+  rt.texture.generateMipmaps = false
+  rt.texture.colorSpace = THREE.NoColorSpace
+  return rt
 }
 
 export class Post {
-  constructor(renderer) {
-    this.renderer = renderer;
-    this.scene = new THREE.Scene();
-    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), null);
-    this.quad.frustumCulled = false;
-    this.scene.add(this.quad);
+  [key: string]: any
+  constructor(renderer: any) {
+    this.renderer = renderer
+    this.scene = new THREE.Scene()
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), undefined)
+    this.quad.frustumCulled = false
+    this.scene.add(this.quad)
 
-    this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
-    this.black.needsUpdate = true;
+    this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1)
+    this.black.needsUpdate = true
 
     this.brightMat = new THREE.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: null },
         uThreshold: { value: 0.82 },
-        uKnee: { value: 0.18 },
+        uKnee: { value: 0.18 }
       },
       vertexShader: QUAD_VERT,
       fragmentShader: BRIGHT_FRAG,
       depthTest: false,
-      depthWrite: false,
-    });
+      depthWrite: false
+    })
 
     this.blurMat = new THREE.ShaderMaterial({
       uniforms: {
         tDiffuse: { value: null },
-        uStep: { value: new THREE.Vector2() },
+        uStep: { value: new THREE.Vector2() }
       },
       vertexShader: QUAD_VERT,
       fragmentShader: BLUR_FRAG,
       depthTest: false,
-      depthWrite: false,
-    });
+      depthWrite: false
+    })
 
     this.copyMat = new THREE.ShaderMaterial({
       uniforms: { tDiffuse: { value: null } },
       vertexShader: QUAD_VERT,
       fragmentShader: COPY_FRAG,
       depthTest: false,
-      depthWrite: false,
-    });
+      depthWrite: false
+    })
 
     this.compositeMat = new THREE.ShaderMaterial({
       uniforms: {
@@ -210,121 +211,121 @@ export class Post {
         uVignette: { value: 0.78 },
         uWarp: { value: 0 },
         uFlash: { value: 0 },
-        uDesat: { value: 0 },
+        uDesat: { value: 0 }
       },
       vertexShader: QUAD_VERT,
       fragmentShader: COMPOSITE_FRAG,
       depthTest: false,
-      depthWrite: false,
-    });
+      depthWrite: false
+    })
 
-    this.levels = 4;
-    this.base = null;
-    this.bright = null;
-    this.bloom = [];
-    this.tmp = [];
-    this.width = 2;
-    this.height = 2;
-    this.quality = 'high';
-    this.renderer.autoClear = false;
+    this.levels = 4
+    this.base = null
+    this.bright = null
+    this.bloom = []
+    this.tmp = []
+    this.width = 2
+    this.height = 2
+    this.quality = 'high'
+    this.renderer.autoClear = false
   }
 
-  setQuality(quality) {
-    this.quality = quality;
-    const levels = quality === 'ultra' ? 4 : quality === 'high' ? 4 : quality === 'balanced' ? 3 : 2;
-    this.levels = levels;
-    if (this.width > 2) this.resize(this.cssW, this.cssH, this.dpr, this.scale, this.samples);
+  setQuality(quality: any) {
+    this.quality = quality
+    const levels = quality === 'ultra' ? 4 : quality === 'high' ? 4 : quality === 'balanced' ? 3 : 2
+    this.levels = levels
+    if (this.width > 2) this.resize(this.cssW, this.cssH, this.dpr, this.scale, this.samples)
   }
 
-  resize(cssW, cssH, dpr, scale, samples = 4) {
-    this.cssW = cssW;
-    this.cssH = cssH;
-    this.dpr = dpr;
-    this.scale = scale;
-    this.samples = samples;
+  resize(cssW: any, cssH: any, dpr: any, scale: any, samples: any = 4) {
+    this.cssW = cssW
+    this.cssH = cssH
+    this.dpr = dpr
+    this.scale = scale
+    this.samples = samples
 
-    const w = Math.max(2, Math.floor(cssW * dpr * scale));
-    const h = Math.max(2, Math.floor(cssH * dpr * scale));
-    this.width = w;
-    this.height = h;
+    const w = Math.max(2, Math.floor(cssW * dpr * scale))
+    const h = Math.max(2, Math.floor(cssH * dpr * scale))
+    this.width = w
+    this.height = h
 
-    const maxSamples = Math.min(samples, this.renderer.capabilities.maxSamples || 0);
-    if (this.base) this.base.dispose();
-    this.base = makeRT(w, h, { depth: true, samples: maxSamples });
+    const maxSamples = Math.min(samples, this.renderer.capabilities.maxSamples || 0)
+    if (this.base) this.base.dispose()
+    this.base = makeRT(w, h, { depth: true, samples: maxSamples })
 
-    const disposeAll = (arr) => arr.forEach((t) => t && t.dispose());
-    disposeAll(this.bloom);
-    disposeAll(this.tmp);
-    disposeAll([this.bright]);
-    this.bloom = [];
-    this.tmp = [];
+    const disposeAll = (arr: any) => arr.forEach((t: any) => t && t.dispose())
+    disposeAll(this.bloom)
+    disposeAll(this.tmp)
+    disposeAll([this.bright])
+    this.bloom = []
+    this.tmp = []
 
-    this.bright = makeRT(Math.floor(w / 2), Math.floor(h / 2));
+    this.bright = makeRT(Math.floor(w / 2), Math.floor(h / 2))
     for (let i = 0; i < this.levels; i++) {
-      const sw = Math.max(2, Math.floor(w / Math.pow(2, i + 1)));
-      const sh = Math.max(2, Math.floor(h / Math.pow(2, i + 1)));
-      this.bloom.push(makeRT(sw, sh));
-      this.tmp.push(makeRT(sw, sh));
+      const sw = Math.max(2, Math.floor(w / Math.pow(2, i + 1)))
+      const sh = Math.max(2, Math.floor(h / Math.pow(2, i + 1)))
+      this.bloom.push(makeRT(sw, sh))
+      this.tmp.push(makeRT(sw, sh))
     }
-    this.compositeMat.uniforms.uResolution.value.set(w, h);
+    this.compositeMat.uniforms.uResolution.value.set(w, h)
   }
 
-  pass(material, target) {
-    this.quad.material = material;
-    this.renderer.setRenderTarget(target);
-    this.renderer.render(this.scene, this.camera);
+  pass(material: any, target: any) {
+    this.quad.material = material
+    this.renderer.setRenderTarget(target)
+    this.renderer.render(this.scene, this.camera)
   }
 
-  blurPass(src, dst, dirX, dirY) {
-    const w = dst.width;
-    const h = dst.height;
-    this.blurMat.uniforms.tDiffuse.value = src.texture;
-    this.blurMat.uniforms.uStep.value.set((dirX * 1.0) / w, (dirY * 1.0) / h);
-    this.pass(this.blurMat, dst);
+  blurPass(src: any, dst: any, dirX: any, dirY: any) {
+    const w = dst.width
+    const h = dst.height
+    this.blurMat.uniforms.tDiffuse.value = src.texture
+    this.blurMat.uniforms.uStep.value.set((dirX * 1.0) / w, (dirY * 1.0) / h)
+    this.pass(this.blurMat, dst)
   }
 
-  render(scene, camera, time) {
-    const r = this.renderer;
-    r.setRenderTarget(this.base);
-    r.clear(true, true, true);
-    r.render(scene, camera);
+  render(scene: any, camera: any, time: any) {
+    const r = this.renderer
+    r.setRenderTarget(this.base)
+    r.clear(true, true, true)
+    r.render(scene, camera)
 
-    this.brightMat.uniforms.tDiffuse.value = this.base.texture;
+    this.brightMat.uniforms.tDiffuse.value = this.base.texture
     if (this.quality === 'saver') {
-      this.brightMat.uniforms.uThreshold.value = 0.92;
+      this.brightMat.uniforms.uThreshold.value = 0.92
     } else {
-      this.brightMat.uniforms.uThreshold.value = 0.72;
+      this.brightMat.uniforms.uThreshold.value = 0.72
     }
-    this.pass(this.brightMat, this.bright);
+    this.pass(this.brightMat, this.bright)
 
-    let src = this.bright;
+    let src = this.bright
     for (let i = 0; i < this.levels; i++) {
-      this.blurPass(src, this.tmp[i], 1, 0);
-      this.blurPass(this.tmp[i], this.bloom[i], 0, 1);
-      src = this.bloom[i];
+      this.blurPass(src, this.tmp[i], 1, 0)
+      this.blurPass(this.tmp[i], this.bloom[i], 0, 1)
+      src = this.bloom[i]
     }
 
-    const c = this.compositeMat.uniforms;
-    c.tDiffuse.value = this.base.texture;
-    c.tBloom0.value = this.bloom[0]?.texture || this.black;
-    c.tBloom1.value = this.bloom[1]?.texture || this.black;
-    c.tBloom2.value = this.bloom[2]?.texture || this.black;
-    c.tBloom3.value = this.bloom[3]?.texture || this.black;
-    c.uTime.value = time;
+    const c = this.compositeMat.uniforms
+    c.tDiffuse.value = this.base.texture
+    c.tBloom0.value = this.bloom[0]?.texture || this.black
+    c.tBloom1.value = this.bloom[1]?.texture || this.black
+    c.tBloom2.value = this.bloom[2]?.texture || this.black
+    c.tBloom3.value = this.bloom[3]?.texture || this.black
+    c.uTime.value = time
 
-    this.pass(this.compositeMat, null);
-    r.setRenderTarget(null);
+    this.pass(this.compositeMat, null)
+    r.setRenderTarget(null)
   }
 
-  setWarp(v) {
-    this.compositeMat.uniforms.uWarp.value = v;
+  setWarp(v: any) {
+    this.compositeMat.uniforms.uWarp.value = v
   }
 
-  setFlash(v) {
-    this.compositeMat.uniforms.uFlash.value = v;
+  setFlash(v: any) {
+    this.compositeMat.uniforms.uFlash.value = v
   }
 
-  setTime(t) {
-    this.compositeMat.uniforms.uTime.value = t;
+  setTime(t: any) {
+    this.compositeMat.uniforms.uTime.value = t
   }
 }

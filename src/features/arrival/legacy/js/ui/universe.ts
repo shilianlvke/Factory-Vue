@@ -2,17 +2,16 @@
    ui · 04 universe array
    ============================================================ */
 
-import { UNIVERSES } from '../data.js';
-import { escapeHTML } from '../state.js';
-import { drawOrb, icon, statusPill, toast } from './components.js';
+import { UNIVERSES } from '../data'
+import { drawOrb, icon, statusPill, toast } from './components'
 
-export function createUniverse(ctx) {
-  const universes = ctx.bridge?.listUniverses?.() || UNIVERSES;
-  let selected = universes.find((u) => u.status === 'online')?.id || universes[0]?.id;
-  const current = () => universes.find((u) => u.id === selected) || universes[0];
+export function createUniverse(ctx: any) {
+  const universes = ctx.bridge?.listUniverses?.() || UNIVERSES
+  let selected = universes.find((u: any) => u.status === 'online')?.id || universes[0]?.id
+  const current = () => universes.find((u: any) => u.id === selected) || universes[0]
 
-  const el = document.createElement('section');
-  el.className = 'view universe-view';
+  const el: any = document.createElement('section')
+  el.className = 'view universe-view'
   el.innerHTML = `
     <header class="universe-head" data-reveal style="--d:0">
       <div class="universe-head-left">
@@ -32,17 +31,18 @@ export function createUniverse(ctx) {
       </div>
       <div class="universe-hint">CLICK TO SELECT · DOUBLE CLICK TO JUMP</div>
     </div>
-  `;
+  `
 
-  const cardsRoot = el.querySelector('[data-cards]');
-  const address = el.querySelector('[data-address]');
-  const dock = el.querySelector('[data-dock]');
-  const connect = el.querySelector('[data-connect]');
+  const cardsRoot = el.querySelector('[data-cards]')
+  const address = el.querySelector('[data-address]')
+  const dock = el.querySelector('[data-dock]')
+  const connect = el.querySelector('[data-connect]')
 
   function renderCards() {
-    cardsRoot.innerHTML = universes.map((u) => {
-      const locked = u.status !== 'online';
-      return `
+    cardsRoot.innerHTML = universes
+      .map((u: any) => {
+        const locked = u.status !== 'online'
+        return `
         <button class="universe-card ${selected === u.id ? 'is-selected' : ''} ${locked ? 'is-locked' : ''}"
           type="button" data-universe="${u.id}" style="--uglow:${u.id === 'origin' ? 'rgba(224,160,97,.14)' : u.id === 'nexus' ? 'rgba(138,219,230,.12)' : 'rgba(169,154,214,.12)'}"
           aria-pressed="${selected === u.id}">
@@ -65,25 +65,26 @@ export function createUniverse(ctx) {
           </div>
           ${locked ? `<span class="u-lock">${icon(u.status === 'locked' ? 'lock' : 'clock', 11)} ${u.lock}</span>` : ''}
         </button>
-      `;
-    }).join('');
+      `
+      })
+      .join('')
 
-    cardsRoot.querySelectorAll('canvas[data-orb]').forEach((c) => {
-      const u = universes.find((x) => x.id === c.dataset.orb) || universes[0];
-      drawOrb(c, u.id === 'origin' ? '#e0a061' : u.id === 'nexus' ? '#8adbe6' : '#a99ad6', u.id, 96);
-    });
+    cardsRoot.querySelectorAll('canvas[data-orb]').forEach((c: any) => {
+      const u = universes.find((x: any) => x.id === c.dataset.orb) || universes[0]
+      drawOrb(c, u.id === 'origin' ? '#e0a061' : u.id === 'nexus' ? '#8adbe6' : '#a99ad6', u.id, 96)
+    })
 
-    cardsRoot.querySelectorAll('[data-universe]').forEach((b) => {
-      b.addEventListener('click', () => select(b.dataset.universe));
+    cardsRoot.querySelectorAll('[data-universe]').forEach((b: any) => {
+      b.addEventListener('click', () => select(b.dataset.universe))
       b.addEventListener('dblclick', () => {
-        select(b.dataset.universe);
-        if (current().status === 'online') jump();
-      });
-    });
+        select(b.dataset.universe)
+        if (current().status === 'online') jump()
+      })
+    })
   }
 
   function renderMeta() {
-    const u = current();
+    const u = current()
     address.innerHTML = `
       <div class="addr-head"><span>UNIVERSE ADDRESS</span>${statusPill(u.status)}</div>
       <div class="addr-value">${u.address}</div>
@@ -92,76 +93,76 @@ export function createUniverse(ctx) {
         <span>POP <b>${u.status === 'online' ? `${u.pop}/${u.cap}` : '--'}</b></span>
         <span>REGION <b>LOCAL</b></span>
       </div>
-    `;
+    `
     dock.innerHTML = `
       <span>SELECTED</span><b>${u.code} · ${u.name}</b><span class="sep"></span>
       <span>${u.status === 'online' ? 'READY TO JUMP' : u.status === 'locked' ? 'ACCESS DENIED' : 'MAINTENANCE'}</span>
-    `;
-    connect.disabled = u.status !== 'online';
-    connect.innerHTML = `${icon('ship', 16)} ${u.status === 'online' ? '跃迁至该宇宙' : u.status === 'locked' ? '需要邀请函' : '宇宙维护中'}`;
+    `
+    connect.disabled = u.status !== 'online'
+    connect.innerHTML = `${icon('ship', 16)} ${u.status === 'online' ? '跃迁至该宇宙' : u.status === 'locked' ? '需要邀请函' : '宇宙维护中'}`
   }
 
-  function select(id) {
-    const u = universes.find((x) => x.id === id);
-    if (!u) return;
+  function select(id: any) {
+    const u = universes.find((x: any) => x.id === id)
+    if (!u) return
     if (u.status !== 'online') {
-      ctx.audio.error();
-      const card = cardsRoot.querySelector(`[data-universe="${id}"]`);
-      card?.classList.add('is-shaking');
-      setTimeout(() => card?.classList.remove('is-shaking'), 500);
+      ctx.audio.error()
+      const card = cardsRoot.querySelector(`[data-universe="${id}"]`)
+      card?.classList.add('is-shaking')
+      setTimeout(() => card?.classList.remove('is-shaking'), 500)
       toast({
         title: u.status === 'locked' ? '该宇宙尚未开放' : '该宇宙正在维护',
         kicker: u.code,
         desc: u.lock || '请选择可用的宇宙。',
         tone: 'red',
-        icon: u.status === 'locked' ? 'lock' : 'clock',
-      });
-      return;
+        icon: u.status === 'locked' ? 'lock' : 'clock'
+      })
+      return
     }
-    if (selected === id) return;
-    selected = id;
-    ctx.audio.click();
-    ctx.world.setUniverseFocus(universes.findIndex((x) => x.id === id));
-    renderCards();
-    renderMeta();
+    if (selected === id) return
+    selected = id
+    ctx.audio.click()
+    ctx.world.setUniverseFocus(universes.findIndex((x: any) => x.id === id))
+    renderCards()
+    renderMeta()
   }
 
   async function jump() {
-    const u = current();
-    if (u.status !== 'online' || connect.disabled) return;
-    ctx.audio.open();
-    connect.disabled = true;
-    connect.innerHTML = `${icon('refresh', 15)} 正在建立光链路`;
+    const u = current()
+    if (u.status !== 'online' || connect.disabled) return
+    ctx.audio.open()
+    connect.disabled = true
+    connect.innerHTML = `${icon('refresh', 15)} 正在建立光链路`
     try {
       if (ctx.bridge?.connectUniverse) {
-        await ctx.bridge.connectUniverse(u, ctx.account);
+        await ctx.bridge.connectUniverse(u, ctx.account)
       }
-      ctx.startVoyage({ mode: 'multi', universe: u });
+      ctx.startVoyage({ mode: 'multi', universe: u })
     } catch (err) {
-      console.error('[arrival] universe connect failed', err);
-      connect.disabled = false;
-      renderMeta();
-      ctx.audio.error();
+      console.error('[arrival] universe connect failed', err)
+      connect.disabled = false
+      renderMeta()
+      ctx.audio.error()
       toast({
         title: '无法接入该宇宙',
         kicker: u.code,
-        desc: String(err?.message || err || '服务器不可达，请稍后重试。'),
+        desc: String((err as any)?.message || err || '服务器不可达，请稍后重试。'),
         tone: 'red',
         icon: 'alert',
-        duration: 7600,
-      });
+        duration: 7600
+      })
     }
   }
 
   el.querySelector('[data-back]').addEventListener('click', () => {
-    ctx.audio.click();
-    ctx.go('hub');
-  });
-  connect.addEventListener('click', jump);
+    ctx.audio.click()
+    ctx.go('hub')
+  })
+  connect.addEventListener('click', jump)
 
-  renderCards();
-  renderMeta();
-  ctx.world.setUniverseFocus(universes.findIndex((x) => x.id === selected));
+  renderCards()
+  renderMeta()
+  ctx.world.setUniverseFocus(universes.findIndex((x: any) => x.id === selected))
 
-  return { el, destroy() {} };
+  return { el, destroy() {} }
 }

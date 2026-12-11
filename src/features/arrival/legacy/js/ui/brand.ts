@@ -2,12 +2,12 @@
    ui · 01 brand
    ============================================================ */
 
-import { icon, orbitMark } from './components.js';
-import { accountsList } from '../state.js';
+import { icon } from './components'
+import { accountsList } from '../state'
 
-export function createBrand(ctx) {
-  const el = document.createElement('section');
-  el.className = 'view brand-view';
+export function createBrand(ctx: any) {
+  const el: any = document.createElement('section')
+  el.className = 'view brand-view'
   el.innerHTML = `
     <div class="view-inner brand-copy">
       <div class="brand-mark" data-reveal style="--d:0">
@@ -44,24 +44,24 @@ export function createBrand(ctx) {
       <span>© 2026 FACTORIO VUE TS</span>
       <span class="build"><i></i>BUILD 0.9.4</span>
     </footer>
-  `;
+  `
 
-  const cta = el.querySelector('[data-start]');
-  cta.addEventListener('mouseenter', () => ctx.audio.hover());
+  const cta = el.querySelector('[data-start]')
+  cta.addEventListener('mouseenter', () => ctx.audio.hover())
   cta.addEventListener('click', () => {
-    if (cta.classList.contains('is-launching')) return;
-    cta.classList.add('is-launching');
-    ctx.audio.click();
-    ctx.audio.open();
-    ctx.go('auth', { mode: accountsList().length ? 'login' : 'register', delay: 260 });
-  });
+    if (cta.classList.contains('is-launching')) return
+    cta.classList.add('is-launching')
+    ctx.audio.click()
+    ctx.audio.open()
+    ctx.go('auth', { mode: accountsList().length ? 'login' : 'register', delay: 260 })
+  })
 
-  el.querySelectorAll('[data-legal]').forEach((a) => {
-    a.addEventListener('click', (e) => {
-      e.preventDefault();
-      ctx.openLegal(a.dataset.legal);
-    });
-  });
+  el.querySelectorAll('[data-legal]').forEach((a: any) => {
+    a.addEventListener('click', (e: any) => {
+      e.preventDefault()
+      ctx.openLegal(a.dataset.legal)
+    })
+  })
 
-  return { el, destroy() {} };
+  return { el, destroy() {} }
 }

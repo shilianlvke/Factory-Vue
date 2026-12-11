@@ -52,7 +52,7 @@
     `
     shadow.innerHTML = `<style>${css}\n${extra}</style>${templateHtml.replace(/__LOGO__/g, logoUrl)}`
 
-    const { startArrival, stopArrival } = await import('./legacy/js/ui/app.js')
+    const { startArrival, stopArrival } = await import('./legacy/js/ui/app')
     if (disposed) return
     void startArrival(shadow, createArrivalBridge())
     cleanup = stopArrival

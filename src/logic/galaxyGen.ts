@@ -4,7 +4,7 @@
  * 同一个 `layoutSeed` + `cycle` 在任何环境（浏览器 / Node / 服务端）都会得到
  * 完全相同的星区位置、恒星系坐标与属性——这是"服务端权威、客户端本地推演"的前提。
  *
- * 算法见 doc/design/galaxy/DESIGN_GALAXY_MAP.md §3：
+ * 算法见 .codex/项目文档/设计/星系/星图与航线设计.md §3：
  *   黄金角螺旋铺星区 → 松弛去重叠 → 每区 8×8 网格拒绝采样铺恒星系。
  */
 import { GALAXY_CONFIG, LAYOUT_CONFIG, galaxyOf } from '@/config/galaxyConfig'
@@ -250,7 +250,7 @@ export const clearLayoutCache = (): void => {
 /**
  * 构建一个周目的完整星图
  *
- * @param layoutSeed 该周目的布局种子（由 worldSeed 派生，见 doc/design/galaxy/DESIGN_GALAXY_CYCLES.md）
+ * @param layoutSeed 该周目的布局种子（由 worldSeed 派生，见 .codex/项目文档/设计/星系/周目系统设计.md）
  * @param cycle 周目号（1..12）
  */
 export const buildCycleLayout = (

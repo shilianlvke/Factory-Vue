@@ -13,7 +13,7 @@
 [![Vue 3](https://img.shields.io/badge/Vue-3-42b883?style=flat-square&logo=vue.js&logoColor=white)](https://vuejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License: CC BY-NC 4.0](https://img.shields.io/badge/License-CC%20BY--NC%204.0-lightgrey?style=flat-square)](https://creativecommons.org/licenses/by-nc/4.0)
-[![Docker: fnOS](https://img.shields.io/badge/Deploy-fnOS%20Docker-2496ED?style=flat-square&logo=docker&logoColor=white)](doc/ops/OPS_DEPLOY_DOCKER.md)
+[![Docker: fnOS](https://img.shields.io/badge/Deploy-fnOS%20Docker-2496ED?style=flat-square&logo=docker&logoColor=white)](.codex/项目文档/运维/飞牛容器部署.md)
 
 [简体中文](README.md)
 
@@ -25,7 +25,7 @@
 >
 > 项目在技术架构与玩法设计上参考了经典工厂经营与太空策略游戏的开源实现，并经过大规模重写与扩展，并非任何项目的官方分支或官方版本。游戏内图标为项目定制素材，不含 **Factorio** 官方美术或图标文件；Factorio 名称仅用于描述玩法参考，相关商标归 **Wube Software** 所有。
 >
-> 本项目仅用于学习、研究和个人娱乐，**禁止任何形式的商业使用**。完整声明见 [来源、许可与法律声明](doc/guides/GUIDE_LEGAL.md)。
+> 本项目仅用于学习、研究和个人娱乐，**禁止任何形式的商业使用**。完整声明见 [来源、许可与法律声明](.codex/项目文档/开发指南/来源许可与法律声明.md)。
 
 ---
 
@@ -117,25 +117,26 @@ PORT=8080 ADMIN_PORT=8081 STATIC_DIR=docs DATA_DIR=data pnpm start:server
 
 启动后：游戏页面 `http://localhost:25122`，后台管理 `http://127.0.0.1:25123`（默认仅本机可访问），健康检查 `/health`，WebSocket `ws://localhost:25122/ws`。首次部署且未设置 `ADMIN_PASSWORD` 时会生成随机后台密码并打印到控制台，登录后请立即修改；远程管理需显式设置 `ADMIN_HOST` 与强密码。
 
-> 生产环境请使用 HTTPS/WSS，并自行完成访问控制、备份与安全加固。环境要求、脚本与测试详见 [开发与测试](doc/guides/GUIDE_DEVELOPMENT.md)。
+> 生产环境请使用 HTTPS/WSS，并自行完成访问控制、备份与安全加固。环境要求、脚本与测试详见 [开发与测试](.codex/项目文档/开发指南/开发与测试.md)。
 
 ## 文档导航
 
 | 文档 | 内容 |
 | --- | --- |
-| [文档索引](doc/README.md) | 全部文档的分类导航、状态与维护约定 |
-| [玩法概览](doc/guides/GUIDE_GAMEPLAY.md) | 核心循环、基地、星门、POI、星系与联机玩法 |
-| [项目架构](doc/guides/GUIDE_ARCHITECTURE.md) | 分层、单机 / 联机链路、内容与插件运行时 |
-| [功能与代码地图](doc/guides/GUIDE_FEATURE_MAP.md) | 功能到入口文件的对照表与快捷键说明 |
-| [开发与测试](doc/guides/GUIDE_DEVELOPMENT.md) | 环境要求、构建、脚本、测试与调试 |
-| [联机架构](doc/ops/OPS_MULTIPLAYER.md) | 服务端权威世界、协议、可见性与持久化 |
-| [账号与后台](doc/ops/OPS_ACCOUNT_ADMIN.md) | 账号与设备、账号资料、存档/模组管理、后台 API 与验收 |
-| [飞牛 fnOS Docker 部署](doc/ops/OPS_DEPLOY_DOCKER.md) | 一键部署、镜像导入、环境变量与反代 |
-| [内容包与插件](doc/modding/MOD_OVERVIEW.md) | 模组分层、目录结构、构建命令与安全边界 |
-| [插件 SDK](doc/modding/MOD_PLUGIN_SDK.md) | ABI v1、能力、Host imports、UI 与签名 |
-| [《星火》规划书](doc/design/DESIGN_FACTORY.md) | 材料、建筑、配方、科技、战役与数值设计 |
-| [配方清单](doc/design/DESIGN_RECIPES.md) | 67 条配方的输入、产出、时间与解锁条件 |
-| [来源、许可与法律声明](doc/guides/GUIDE_LEGAL.md) | 许可证、素材来源、商标与免责声明 |
+| [项目地图](.codex/项目地图.md) | 按目录定位项目模块 |
+| [文档索引](.codex/项目文档/文档索引.md) | 全部文档的分类导航、状态与维护约定 |
+| [玩法概览](.codex/项目文档/开发指南/玩法概览.md) | 核心循环、基地、星门、POI、星系与联机玩法 |
+| [项目架构](.codex/项目文档/开发指南/项目架构.md) | 分层、单机 / 联机链路、内容与插件运行时 |
+| [功能与代码地图](.codex/项目文档/开发指南/功能与代码地图.md) | 功能到入口文件的对照表与快捷键说明 |
+| [开发与测试](.codex/项目文档/开发指南/开发与测试.md) | 环境要求、构建、脚本、测试与调试 |
+| [联机架构](.codex/项目文档/运维/联机架构与运维.md) | 服务端权威世界、协议、可见性与持久化 |
+| [账号与后台](.codex/项目文档/运维/账号设备与后台.md) | 账号与设备、账号资料、存档/模组管理、后台 API 与验收 |
+| [飞牛 fnOS Docker 部署](.codex/项目文档/运维/飞牛容器部署.md) | 一键部署、镜像导入、环境变量与反代 |
+| [内容包与插件](.codex/项目文档/模组/内容包与插件.md) | 模组分层、目录结构、构建命令与安全边界 |
+| [插件 SDK](.codex/项目文档/模组/插件开发工具包.md) | ABI v1、能力、Host imports、UI 与签名 |
+| [《星火》规划书](.codex/项目文档/设计/星火规划书.md) | 材料、建筑、配方、科技、战役与数值设计 |
+| [配方清单](.codex/项目文档/设计/配方清单.md) | 67 条配方的输入、产出、时间与解锁条件 |
+| [来源、许可与法律声明](.codex/项目文档/开发指南/来源许可与法律声明.md) | 许可证、素材来源、商标与免责声明 |
 
 ## 项目状态
 
@@ -147,19 +148,19 @@ PORT=8080 ADMIN_PORT=8081 STATIC_DIR=docs DATA_DIR=data pnpm start:server
 - 联机存档：服务端 `data/world.json`（全局）+ `data/players/<id>.json`（玩家分片）；
 - Docker 部署：挂载的 `./data` 目录。
 
-材料、配方、建筑、科技与任务的当前数量以 `src/content/packs/core/*.json` 和 `src/content/progression/quests/*.json` 为准；玩法与数值设计见 [《星火》规划书](doc/design/DESIGN_FACTORY.md)。
+材料、配方、建筑、科技与任务的当前数量以 `src/content/packs/core/*.json` 和 `src/content/progression/quests/*.json` 为准；玩法与数值设计见 [《星火》规划书](.codex/项目文档/设计/星火规划书.md)。
 
 ## 参与贡献
 
 欢迎提交 Issue 和 Pull Request。提交前请先在本仓库 Issue 中说明问题或方案；涉及联机、安全、存档格式、内容包或插件协议的改动，请同时补充测试与文档。
 
-- 贡献流程与代码要求：[参与贡献](doc/guides/GUIDE_CONTRIBUTING.md)
+- 贡献流程与代码要求：[参与贡献](.codex/项目文档/开发指南/参与贡献.md)
 - 问题反馈：<https://github.com/shilianlvke/Factory-Vue/issues>
 - QQ 交流群：1053031064
 
 ## 许可
 
-本项目采用 **[Creative Commons Attribution-NonCommercial 4.0 International（CC BY-NC 4.0）](https://creativecommons.org/licenses/by-nc/4.0/)**，**禁止任何形式的商业使用**。完整条款、素材说明、商标声明与免责声明见 [来源、许可与法律声明](doc/guides/GUIDE_LEGAL.md)。
+本项目采用 **[Creative Commons Attribution-NonCommercial 4.0 International（CC BY-NC 4.0）](https://creativecommons.org/licenses/by-nc/4.0/)**，**禁止任何形式的商业使用**。完整条款、素材说明、商标声明与免责声明见 [来源、许可与法律声明](.codex/项目文档/开发指南/来源许可与法律声明.md)。
 
 ## 致谢
 

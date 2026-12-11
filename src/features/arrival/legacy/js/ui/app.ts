@@ -145,6 +145,7 @@ const ctx: any = {
   bridge: null,
   go,
   startVoyage,
+  waitForNavReady,
   completeAuth,
   setAccount: (a: any) => {
     ctx.account = a
@@ -203,8 +204,14 @@ function mount(scene: any, opts: any = {}) {
 /* ---------- router ---------- */
 
 async function go(scene: any, opts: any = {}) {
-  if (!FACTORIES[scene]) return
-  if (navLock && !opts.force) return
+  if (!FACTORIES[scene]) return false
+  if (currentScene === scene && !opts.force) return true
+  // 新场景在相机移动结束前就已经可交互；此时点击入口不能静默丢弃。
+  // 等到当前转场释放 navLock 后再进入，避免“点了没反应”。
+  while (navLock && !opts.force) {
+    const ready = await waitForNavReady()
+    if (!ready) return false
+  }
   navLock = true
   if (opts.delay) await wait(opts.delay)
   const previous = current
@@ -236,6 +243,20 @@ async function go(scene: any, opts: any = {}) {
   }
   if (previous?.el?.isConnected) previous.el.remove()
   navLock = false
+  return true
+}
+
+/**
+ * 等待场景相机/入场时间轴结束。宇宙页在相机移动完成前就会展示，
+ * 用户此时点击跃迁时 startVoyage 不能静默返回，否则按钮会一直停在
+ * “正在建立光链路”，没有任何跃迁或错误反馈。
+ */
+async function waitForNavReady(timeoutMs = 6000): Promise<boolean> {
+  const started = Date.now()
+  while (navLock && Date.now() - started < timeoutMs) {
+    await wait(60)
+  }
+  return !navLock
 }
 
 /* ---------- warp ---------- */
@@ -273,14 +294,21 @@ async function enterHost(voyage: any) {
   await ctx.bridge.enterGame(voyage, ctx.account)
 }
 
-async function startVoyage(voyage: any) {
-  if (navLock) return
+async function startVoyage(voyage: any): Promise<boolean> {
+  // 甲板/宇宙页可能在相机转场完成前就接受点击。先等转场结束，
+  // 而不是直接 return，否则按钮会停在“正在建立光链路”且没有任何反馈。
+  if (navLock) {
+    const ready = await waitForNavReady()
+    if (!ready) return false
+  }
+  if (navLock) return false
   navLock = true
   ctx.voyage = voyage
   const instant = world === nullWorld || world.director.reduced || world.director.static
   if (instant) {
     try {
       await enterHost(voyage)
+      return true
     } catch (err) {
       console.error('[arrival] failed to enter game', err)
       toast({
@@ -291,10 +319,10 @@ async function startVoyage(voyage: any) {
         icon: 'alert',
         duration: 6200
       })
+      return false
     } finally {
       navLock = false
     }
-    return
   }
 
   audio.warp()
@@ -309,6 +337,7 @@ async function startVoyage(voyage: any) {
   try {
     await p
     await enterHost(voyage)
+    return true
   } catch (err) {
     console.error('[arrival] warp failed', err)
     toast({
@@ -323,6 +352,7 @@ async function startVoyage(voyage: any) {
       previous.el.style.pointerEvents = ''
       previous.el.style.opacity = ''
     }
+    return false
   } finally {
     hud.classList.add('is-out')
     setTimeout(() => hud.remove(), 500)

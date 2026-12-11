@@ -85,6 +85,7 @@ export function createUniverse(ctx: any) {
 
   function renderMeta() {
     const u = current()
+    dock.classList.remove('is-error')
     address.innerHTML = `
       <div class="addr-head"><span>UNIVERSE ADDRESS</span>${statusPill(u.status)}</div>
       <div class="addr-value">${u.address}</div>
@@ -100,6 +101,17 @@ export function createUniverse(ctx: any) {
     `
     connect.disabled = u.status !== 'online'
     connect.innerHTML = `${icon('ship', 16)} ${u.status === 'online' ? '跃迁至该宇宙' : u.status === 'locked' ? '需要邀请函' : '宇宙维护中'}`
+  }
+
+  /**
+   * 宇宙页为了不遮住卡片会隐藏全局 toast；跃迁失败必须落在按钮旁，
+   * 否则用户只能看到按钮从“正在建立光链路”变回来，误以为没有反应。
+   */
+  function showJumpError(message: string) {
+    dock.classList.add('is-error')
+    dock.innerHTML = '<span>LINK FAILED</span><span class="sep"></span><b></b>'
+    const target = dock.querySelector('b')
+    if (target) target.textContent = message
   }
 
   function select(id: any) {
@@ -137,16 +149,29 @@ export function createUniverse(ctx: any) {
       if (ctx.bridge?.connectUniverse) {
         await ctx.bridge.connectUniverse(u, ctx.account)
       }
-      ctx.startVoyage({ mode: 'multi', universe: u })
+      // 宇宙页会比相机转场更早可交互；必须等场景时间轴释放 navLock，
+      // 否则 startVoyage 会静默拒绝，按钮会永远停在“正在建立光链路”。
+      if (ctx.waitForNavReady) {
+        const ready = await ctx.waitForNavReady()
+        if (!ready) throw new Error('场景切换尚未完成，请稍后重试。')
+      }
+      const started = await ctx.startVoyage({ mode: 'multi', universe: u })
+      if (!started) {
+        connect.disabled = false
+        renderMeta()
+        showJumpError('跃迁未能启动，请重试。')
+      }
     } catch (err) {
       console.error('[arrival] universe connect failed', err)
       connect.disabled = false
       renderMeta()
       ctx.audio.error()
+      const message = String((err as any)?.message || err || '服务器不可达，请稍后重试。')
+      showJumpError(message)
       toast({
         title: '无法接入该宇宙',
         kicker: u.code,
-        desc: String((err as any)?.message || err || '服务器不可达，请稍后重试。'),
+        desc: message,
         tone: 'red',
         icon: 'alert',
         duration: 7600

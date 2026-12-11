@@ -840,9 +840,8 @@ body[data-scene='auth'] .toasts {
   bottom: 32px;
 }
 
-/* The universe cards already carry status and population. A toast over the
-   third card hides its only actionable surface, so keep this scene quiet and
-   let the 3D event itself be the feedback. */
+/* The universe cards already carry status and population. Errors are rendered
+   inline in the universe dock instead, so a toast is not needed here. */
 body[data-scene='universe'] .toasts {
   display: none;
 }

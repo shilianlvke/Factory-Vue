@@ -3054,6 +3054,18 @@
   letter-spacing: 0.04em;
 }
 
+.dock-info.is-error,
+.dock-info.is-error b {
+  color: var(--red);
+}
+
+.dock-info.is-error b {
+  max-width: min(46ch, 48vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dock-info .sep {
   width: 1px;
   height: 16px;

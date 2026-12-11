@@ -9,7 +9,8 @@ import type {
   AccountRequestMessage,
   AccountResultMessage,
   ClientMessage,
-  ServerMessage
+  ServerMessage,
+  SiteLookupResultMessage
 } from '@/core/protocol'
 import type { CommandResult, GameCommand } from '@/core/commands'
 import type { Locale } from '@/locales'
@@ -62,6 +63,10 @@ export class OnlineClient {
   /** 当前打开的建筑；服务端只为它下发槽位 progress */
   private focusBuildingId: string | undefined
   private readonly commandWaiters = new Map<number, (result: CommandResult) => void>()
+  private siteLookup?: {
+    requestId: number
+    finish: (result: SiteLookupResultMessage | null) => void
+  }
   private accountSeq = 0
   private readonly accountWaiters = new Map<
     string,
@@ -169,6 +174,9 @@ export class OnlineClient {
           this.options.onAccount?.(message)
           break
         }
+        case 'site.lookup':
+          if (this.siteLookup?.requestId === message.requestId) this.siteLookup.finish(message)
+          break
         case 'error':
           this.options.onError(message.message)
           break
@@ -183,6 +191,7 @@ export class OnlineClient {
       for (const finish of this.commandWaiters.values()) finish({ ok: false, reason: 'connection_lost' })
       this.stopPing()
       this.ws = null
+      this.siteLookup?.finish(null)
       this.rejectAccountWaiters('connection_closed')
       if (this.manuallyClosed) {
         this.options.onStatus('idle')
@@ -222,6 +231,7 @@ export class OnlineClient {
     this.manuallyClosed = true
     this.clearReconnect()
     this.stopPing()
+    this.siteLookup?.finish(null)
     this.rejectAccountWaiters('client_closed')
     if (this.ws) {
       try {
@@ -254,6 +264,22 @@ export class OnlineClient {
         this.accountWaiters.delete(requestId)
         reject(new Error('not_connected'))
       }
+    })
+  }
+
+  /** 查询地址对应的已知地点。空响应表示断线或超时。 */
+  locateSite(address: string): Promise<SiteLookupResultMessage | null> {
+    this.siteLookup?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: SiteLookupResultMessage | null): void => {
+        clearTimeout(timer)
+        if (this.siteLookup?.requestId === requestId) this.siteLookup = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.siteLookup = { requestId, finish }
+      if (!this.send({ t: 'site.lookup', requestId, address })) finish(null)
     })
   }
 

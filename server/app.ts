@@ -446,6 +446,9 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       // 已登录：命令 / 心跳 / 菜单暂停 / 账号管理
       if (message.t === 'cmd') {
         room.enqueueCommandFor(playerId, message.seq, message.command)
+      } else if (message.t === 'site.lookup') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        connection.send({ t: 'site.lookup', requestId: message.requestId, position: room.locateSite(playerId, message.address) })
       } else if (message.t === 'ping') {
         connection.send({ t: 'pong', time: message.time })
       } else if (message.t === 'pause') {

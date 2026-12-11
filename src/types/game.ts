@@ -499,6 +499,10 @@ export interface WaitingQueueItem {
 // 星球（工厂版只保留身份/坐标；资源与生产在 Player.factory）
 export interface Planet {
   id: string
+  /** 服务器分配的联机母星地点地址。 */
+  siteAddress?: string
+  /** 母星所属恒星系的天体模板。 */
+  systemTemplate?: 'solar'
   name: string
   ownerId?: string
   /** 创建时随机分配的视觉/地貌类型；旧存档没有该字段时由视觉层按玩家稳定推导。 */

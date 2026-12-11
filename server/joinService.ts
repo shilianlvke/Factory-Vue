@@ -13,6 +13,8 @@ import { tickFactoryAccountAsync } from '@/logic/factory/account'
 import { factoryScoreOf } from '@/logic/factory/leaderboard'
 import { allPlayers } from '@/core/world'
 import type { Account, ServerState } from './state'
+import { normalizeHomeworld } from './state'
+import { StartingSystemUnavailable } from './playerFactory'
 import type { AccountService } from './accounts'
 import type { ClientConnection, Session } from './session'
 import type { SessionRegistry } from './sessionRegistry'
@@ -47,6 +49,8 @@ export type JoinFailure =
   | 'device_verification_failed'
   | 'registration_closed'
   | 'server_full'
+  | 'homeworld_invalid'
+  | 'starting_system_unavailable'
   | 'account_disabled'
   | 'account_locked'
   | 'token_expired'
@@ -135,6 +139,12 @@ export class JoinService {
     const locale = input.locale ?? this.host.defaultLocale()
     await this.host.ensureTranslator(locale)
 
+    const selection = input.profile?.homeworld
+    const homeworld = normalizeHomeworld(selection)
+    if (selection?.startingBody !== undefined && !homeworld?.startingBody) {
+      return { ok: false, error: 'homeworld_invalid' }
+    }
+
     const auth = await accounts.authenticate({
       name: input.name,
       email: input.email,
@@ -154,7 +164,16 @@ export class JoinService {
 
     let player = state.players[resolvedAccount.id]
     if (!player) {
-      player = this.host.createPlayer(resolvedAccount)
+      const accountForSpawn = homeworld?.startingBody
+        ? { ...resolvedAccount, profile: { bio: '', avatarUrl: '', ...resolvedAccount.profile, homeworld } }
+        : resolvedAccount
+      try {
+        player = this.host.createPlayer(accountForSpawn)
+      } catch (error) {
+        if (error instanceof StartingSystemUnavailable) return { ok: false, error: 'starting_system_unavailable' }
+        throw error
+      }
+      resolvedAccount.profile = accountForSpawn.profile
     } else {
       // 账号资料是昵称/头像/简介的权威来源；旧玩家分片登录时补齐
       player.name = resolvedAccount.profile?.displayName?.trim() || resolvedAccount.name

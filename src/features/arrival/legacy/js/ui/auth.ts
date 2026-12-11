@@ -347,7 +347,7 @@ export function createAuth(ctx: any, opts: any = {}) {
           <div>
             <span class="idx">STEP 03 / HOMEWORLD</span>
             <h2>选择你的第一颗母星</h2>
-            <p>星系决定资源气候，轨道决定光照与物流，星球类型决定你的第一条产业链。</p>
+            <p>这里配置单机母星。联机出生点在指挥甲板进入「联机游戏」后选择。</p>
           </div>
           <span class="pill">${icon('globe', 10)} ${escapeHTML(info.name)}</span>
         </div>

@@ -63,6 +63,17 @@
       </div>
 
       <div class="galaxy-controls">
+        <button
+          v-if="netStore.isOnline"
+          type="button"
+          class="galaxy-icon-btn"
+          :title="t('galaxyMap.locateSite')"
+          :aria-label="t('galaxyMap.locateSite')"
+          :aria-expanded="showAddressLookup"
+          @click="showAddressLookup = !showAddressLookup"
+        >
+          <Search class="h-4 w-4" />
+        </button>
         <button type="button" class="galaxy-icon-btn" :title="t('galaxyMap.zoomIn')" :aria-label="t('galaxyMap.zoomIn')" @click="mapRef?.zoomIn()">
           <Plus class="h-4 w-4" />
         </button>
@@ -75,6 +86,11 @@
         </button>
       </div>
     </header>
+
+    <form v-if="showAddressLookup && netStore.isOnline" class="galaxy-address-lookup" @submit.prevent="locateSite">
+      <Input v-model="lookupAddress" :aria-label="t('galaxyMap.siteAddress')" maxlength="80" autocomplete="off" />
+      <Button type="submit" :disabled="isLocating || !lookupAddress.trim()">{{ t('galaxyMap.locateSite') }}</Button>
+    </form>
 
     <aside
       v-if="mapView === 'system'"
@@ -141,6 +157,9 @@
           <div class="min-w-0">
             <div class="galaxy-panel-title">{{ panelTitle }}</div>
             <div class="galaxy-panel-sub">{{ panelSubtitle }}</div>
+            <div v-if="selectedBearing && mapView !== 'galaxy'" class="galaxy-panel-sub">
+              {{ t('galaxyMap.stellarBearing') }} {{ selectedBearing }}
+            </div>
           </div>
           <div class="galaxy-panel-tools">
             <button
@@ -184,7 +203,7 @@
                     {{ selectedPlanetVisual?.biome ?? t('galaxyResources.encrypted') }}
                   </div>
                   <div class="galaxy-dossier-title">
-                    {{ selectedPlanetVisual?.label ?? (selectedSlot.planet ? t('galaxyResources.unknownPlanet') : t('galaxyResources.emptyOrbit')) }}
+                    {{ selectedSlot.solarBody ? t(selectedSlot.solarBody.nameKey) : selectedPlanetVisual?.label ?? (selectedSlot.planet ? t('galaxyResources.unknownPlanet') : t('galaxyResources.emptyOrbit')) }}
                   </div>
                   <p class="galaxy-dossier-desc">
                     {{ selectedPlanetVisual?.description ?? t('galaxyResources.scanToReveal') }}
@@ -200,6 +219,11 @@
                     </span>
                   </div>
                 </div>
+              </div>
+
+              <div v-if="selectedSlot.solarBody?.moonKeys?.length" class="galaxy-profile-row">
+                <span>{{ t('solarSystem.moons') }}</span>
+                <strong>{{ selectedSlot.solarBody.moonKeys.map(key => t(key)).join(' · ') }}</strong>
               </div>
 
               <section v-if="selectedSlot.planet" class="galaxy-resource-panel" :class="{ 'is-locked': !selectedPlanetVisual }">
@@ -235,7 +259,14 @@
                   <i class="galaxy-chip-dot" :class="{ 'is-ok': systemScan }" />
                   {{ systemScan ? t('galaxyMap.scanned') : t('galaxyMap.unscanned') }}
                 </span>
-                <span class="galaxy-chip">{{ slotOwnerLabel }}</span>
+                <span class="galaxy-chip">{{ selectedSlot.solarBody && !selectedSlot.planet ? t('solarSystem.noBase') : slotOwnerLabel }}</span>
+              </div>
+
+              <div v-if="ownSiteAddress" class="galaxy-profile-row">
+                <code class="break-all">{{ ownSiteAddress }}</code>
+                <Button variant="outline" size="sm" @click="copySiteAddress">
+                  {{ t('galaxyMap.copySiteAddress') }}
+                </Button>
               </div>
 
               <div class="galaxy-actions">
@@ -400,11 +431,65 @@ import { Input } from '@/components/ui/input'
 import FactoryIcon from '@/components/factory/FactoryIcon.vue'
 import Galaxy25DMap from '@/components/galaxy/Galaxy25DMap.vue'
 import PlanetOrb from '@/components/galaxy/PlanetOrb.vue'
+import { computed, nextTick, ref } from 'vue'
+import { normalizeSiteAddress } from '@/core/siteAddress'
+import { regionOfGalaxy } from '@/config/galaxyConfig'
+import { toast } from 'vue-sonner'
+import { copyText } from '@/features/profile/clipboard'
+import { formatStellarBearing } from '@/logic/stellarBearing'
 import { generateGalaxyName } from '@/logic/nameGenerator'
-import { ArrowLeft, Home, Maximize2, Minus, Moon, Navigation, Pencil, Plus, Radar, X } from 'lucide-vue-next'
+import { ArrowLeft, Home, Maximize2, Minus, Moon, Navigation, Pencil, Plus, Radar, Search, X } from 'lucide-vue-next'
 import { useGalaxyView } from '../composables/useGalaxyView'
 
-const { t, mapRef, mapView, currentGalaxy, currentSystem, selectedSlotPosition, selectedSystemId, selectedRegion, focusKind, renameDraft, renameOpen, scanInFlight, contextOpen, currentCycle, currentRegionName, systemSlots, selectedSlot, slotOwnerLabel, systemScan, selectedSystem, selectedSystemName, selectedSystemScan, selectedGate, selectedSignal, signalClaimed, lairCleared, isTradeSold, signalKindLabel, selectedRegionInfo, selectedRegionScanned, resourceLegend, resourceColor, resourceLabel, selectedPlanetVisual, selectedPlanetTraits, selectedSystemVisual, selectedRegionVisual, selectedPlanetProfile, occupiedSlots, rosterEntries, panelTitle, panelSubtitle, viewTabs, regionName, isOwnPlanet, closeFocus, exitGalaxy, setView, onSelectSlot, onSelectSystem, onSelectRegion, enterSelectedSystem, enterSelectedRegion, goToSlotPlanet, goToSlotMoon, scanSelectedSystem, renameSelectedSystem, handleSignal, handleTrade, handleLair } = useGalaxyView()
+const { netStore, t, mapRef, mapView, currentGalaxy, currentSystem, selectedSlotPosition, selectedSystemId, selectedRegion, focusKind, renameDraft, renameOpen, scanInFlight, contextOpen, currentCycle, currentRegionName, systemSlots, selectedSlot, slotOwnerLabel, systemScan, selectedSystem, selectedSystemName, selectedSystemScan, selectedGate, selectedSignal, signalClaimed, lairCleared, isTradeSold, signalKindLabel, selectedRegionInfo, selectedRegionScanned, resourceLegend, resourceColor, resourceLabel, selectedPlanetVisual, selectedPlanetTraits, selectedSystemVisual, selectedRegionVisual, selectedPlanetProfile, occupiedSlots, rosterEntries, panelTitle, panelSubtitle, viewTabs, regionName, isOwnPlanet, closeFocus, exitGalaxy, setView, onSelectSlot, onSelectSystem, onSelectRegion, enterSelectedSystem, enterSelectedRegion, goToSlotPlanet, goToSlotMoon, scanSelectedSystem, renameSelectedSystem, handleSignal, handleTrade, handleLair } = useGalaxyView()
+
+const showAddressLookup = ref(false)
+const lookupAddress = ref('')
+const isLocating = ref(false)
+
+async function locateSite(): Promise<void> {
+  if (isLocating.value) return
+  const address = normalizeSiteAddress(lookupAddress.value)
+  if (!address) {
+    toast.error(t('galaxyMap.siteAddressInvalid'))
+    return
+  }
+  isLocating.value = true
+  try {
+    const result = await netStore.locateSite(address)
+    if (!result) {
+      toast.error(t('galaxyMap.siteLookupInterrupted'))
+      return
+    }
+    if (!result.position) {
+      toast.error(t('galaxyMap.siteUnavailable'))
+      return
+    }
+    const { galaxy, system, position } = result.position
+    currentGalaxy.value = galaxy
+    currentSystem.value = system
+    selectedSystemId.value = `${currentCycle.value}:${regionOfGalaxy(galaxy)}:${system}`
+    mapView.value = 'system'
+    await nextTick()
+    selectedSlotPosition.value = position
+    focusKind.value = 'planet'
+    showAddressLookup.value = false
+  } finally {
+    isLocating.value = false
+  }
+}
+
+const selectedBearing = computed(() => selectedSystem.value ? formatStellarBearing(selectedSystem.value).full : null)
+const ownSiteAddress = computed(() => {
+  const planet = selectedSlot.value?.planet
+  return planet && isOwnPlanet(planet) ? planet.siteAddress : undefined
+})
+
+async function copySiteAddress(): Promise<void> {
+  if (!ownSiteAddress.value) return
+  if (await copyText(ownSiteAddress.value)) toast.success(t('galaxyMap.siteAddressCopied'))
+  else toast.error(t('galaxyMap.siteAddressCopyFailed'))
+}
 </script>
 
 <style scoped src="./GalaxyView.css"></style>

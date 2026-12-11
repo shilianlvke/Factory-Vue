@@ -34,6 +34,10 @@
       </div>
 
       <div class="deck-actions">
+        <button type="button" class="deck-fullscreen" @click="openFactoryGuide">
+          <CircleHelp aria-hidden="true" />
+          <span>{{ t(isGuideRunning || hasRunningRecord ? 'guide.sidebarResume' : 'guide.sidebarEntry') }}</span>
+        </button>
         <span class="deck-chip deck-chip--accent">
           <ShieldCheck />
           造物主视角
@@ -299,6 +303,7 @@
   import {
     Boxes,
     CheckCircle2,
+    CircleHelp,
     Cpu,
     Crown,
     Gift,
@@ -312,6 +317,8 @@
   import { toast } from 'vue-sonner'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import PlanetOrb from '@/components/galaxy/PlanetOrb.vue'
+  import { useGuide } from '@/composables/useGuide'
+  import { useI18n } from '@/composables/useI18n'
   import { getVisualById, visualForPlanet } from '@/config/planetVisuals'
   import { BUILDINGS, MATERIALS, TECH_MAP } from '@/config/legacyGameConfig'
   import { activeAchievements, activeCampaignQuests, catalogRevisionTick } from '@/logic/progression/runtime'
@@ -326,6 +333,13 @@
   const gameStore = useGameStore()
   const store = useFactoryStore()
   const profile = useProfileStore()
+  const { t } = useI18n()
+  const { isGuideRunning, hasRunningRecord, startGuide, resumeGuide } = useGuide()
+
+  function openFactoryGuide(): void {
+    if (isGuideRunning.value || hasRunningRecord.value) void resumeGuide()
+    else void startGuide('restart')
+  }
 
   const planet = computed(() => gameStore.currentPlanet)
   const homePlanetId = computed(() => gameStore.player.planets[0]?.id ?? null)

@@ -7,6 +7,15 @@
 import type { ArrivalPlanetType, HomeworldSelection } from './protocol'
 import type { PlanetVisualId } from '@/config/planetVisualIds'
 
+export const STARTING_BODIES = {
+  earth: { name: '地球', orbit: 3, planetType: 'verdant' },
+  mars: { name: '火星', orbit: 4, planetType: 'arid' }
+} as const
+
+/** 判断联机出生点是否开放。 */
+export const isStartingBodyId = (value: unknown): value is keyof typeof STARTING_BODIES =>
+  value === 'earth' || value === 'mars'
+
 export const ARRIVAL_PLANET_VISUAL: Record<ArrivalPlanetType, PlanetVisualId> = {
   verdant: 'verdant-home',
   pelagic: 'void-tide',

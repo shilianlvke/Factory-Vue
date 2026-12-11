@@ -740,7 +740,38 @@ export default {
     renewFailed: '续约失败',
     insufficientResources: '资源不足！'
   },
+  solarSystem: {
+    name: '太阳系',
+    sun: '太阳',
+    mercury: '水星',
+    venus: '金星',
+    earth: '地球',
+    mars: '火星',
+    jupiter: '木星',
+    saturn: '土星',
+    uranus: '天王星',
+    neptune: '海王星',
+    moon: '月球',
+    phobos: '火卫一',
+    deimos: '火卫二',
+    europa: '木卫二',
+    ganymede: '木卫三',
+    titan: '土卫六',
+    enceladus: '土卫二',
+    triton: '海卫一',
+    moons: '主要卫星',
+    noBase: '暂无玩家基地',
+  },
   galaxyMap: {
+    locateSite: '按地址定位',
+    siteAddress: '地点地址',
+    siteAddressInvalid: '地址格式有误，请粘贴完整地点地址',
+    siteLookupInterrupted: '连接已中断或请求超时，请重试',
+    siteUnavailable: '地点不存在，或当前不可查看。外部地点需先扫描所在恒星系。',
+    stellarBearing: '星图方位',
+    copySiteAddress: '复制地点地址',
+    siteAddressCopied: '地点地址已复制',
+    siteAddressCopyFailed: '复制失败，请选中地址手动复制',
     subtitle: '拖动平移 · 滚轮缩放 · 点击选择目标',
     rightClickHint: '右键任意区域退出聚焦',
     systemView: '当前恒星系',
@@ -2115,7 +2146,7 @@ export default {
     sidebarResume: '继续引导',
     welcome: {
       title: '欢迎，工程师',
-      content: '这是一座会自己运转的工厂。先花 60 秒认一遍主界面：任务在哪看、产线在哪建、科技在哪点。'
+      content: '先看看怎么采矿、炼出第一批铁板，以及什么时候需要供电。现在可以跳过，以后从星球总览或设置重新打开。'
     },
     quest: {
       title: '任务指挥台',
@@ -2138,12 +2169,12 @@ export default {
       title: '36×36 生产区',
       content:
         '双击任意空格打开建筑库，选中的建筑会直接落地；也可以先框选多个空格，再点上方「新建」批量建造。左键拖动平移、滚轮缩放、双击已有建筑改配方。',
-      tip: '第一座建议建「矿井」，旁边配「石炉」，就能开始炼铁。'
+      tip: '先把「矿井」建在铁矿脉上，再建「石炉」并选铁板配方。留一点煤炭给矿井和石炉。'
     },
     tools: {
-      title: '状态栏的工具坞',
+      title: '查看生产与供电',
       content:
-        '状态栏右侧的工具坞收纳生产统计、进度、配方图鉴与工程服装备，快捷键 T / J / R 可直接打开，也可以到设置里改键。'
+        '在工具坞打开「生产统计」，可以查看矿石、铁板和耗电。起步时矿井和石炉可以烧煤。建用电设备前，先解锁发电；火力发电厂需要水、燃料和装入槽位的蒸汽机。'
     },
     finish: {
       title: '可以开工了',
@@ -2152,7 +2183,7 @@ export default {
       primary: '去建第一座矿井'
     },
     toast: {
-      skipped: '已跳过新手引导，可在账户菜单或设置中重新观看',
+      skipped: '已跳过新手引导，可在星球总览、账户菜单或设置中重新观看',
       completed: '新手引导已完成'
     },
     settings: {

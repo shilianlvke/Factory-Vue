@@ -1075,3 +1075,16 @@
       animation: none;
     }
   }
+
+.galaxy-address-lookup {
+  position: absolute;
+  z-index: 30;
+  top: 82px;
+  right: 16px;
+  display: flex;
+  gap: 8px;
+  width: min(420px, calc(100% - 32px));
+  padding: 10px;
+  border-radius: 8px;
+  background: hsl(var(--background));
+}

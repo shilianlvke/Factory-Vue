@@ -231,7 +231,56 @@ const enUS = {
     researchFailed: 'Research failed',
     researchFailedMessage: 'Check resources, requirements, or other research tasks.'
   },
+  guide: {
+    sidebarEntry: 'Factory guide',
+    sidebarResume: 'Continue guide',
+    welcome: {
+      title: 'Welcome, engineer',
+      content: 'Learn how to mine, smelt your first iron plates and check power. You can skip now and replay from the overview or settings.'
+    },
+    canvas: {
+      tip: 'Build a mine on an iron deposit, then build a stone furnace and select the iron plate recipe. Keep coal available for both.'
+    },
+    tools: {
+      title: 'Check production and power',
+      content: 'Open Production Statistics from the tools dock to see ore, iron plates and power demand. Start with coal-fired mines and furnaces. Unlock power before using electric machines. A thermal plant needs water, fuel and an installed steam engine.'
+    },
+    toast: {
+      skipped: 'Guide skipped. You can replay it from the overview, account menu or settings.'
+    }
+  },
+  solarSystem: {
+    name: 'Solar System',
+    sun: 'Sun',
+    mercury: 'Mercury',
+    venus: 'Venus',
+    earth: 'Earth',
+    mars: 'Mars',
+    jupiter: 'Jupiter',
+    saturn: 'Saturn',
+    uranus: 'Uranus',
+    neptune: 'Neptune',
+    moon: 'Moon',
+    phobos: 'Phobos',
+    deimos: 'Deimos',
+    europa: 'Europa',
+    ganymede: 'Ganymede',
+    titan: 'Titan',
+    enceladus: 'Enceladus',
+    triton: 'Triton',
+    moons: 'Major moons',
+    noBase: 'No player base',
+  },
   galaxyMap: {
+    locateSite: 'Locate by address',
+    siteAddress: 'Site address',
+    siteAddressInvalid: 'Paste a complete site address.',
+    siteLookupInterrupted: 'Connection interrupted or timed out. Try again.',
+    siteUnavailable: 'This site is unavailable. Scan its system before locating a remote site.',
+    stellarBearing: 'Stellar bearing',
+    copySiteAddress: 'Copy site address',
+    siteAddressCopied: 'Site address copied',
+    siteAddressCopyFailed: 'Copy failed. Select and copy the address manually.',
     subtitle: 'Drag to pan · Scroll to zoom · Click to select',
     rightClickHint: 'Right-click anywhere to exit focus',
     systemView: 'Current system',

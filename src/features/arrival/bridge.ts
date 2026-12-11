@@ -16,7 +16,7 @@ import { useUiStore } from '@/stores/uiStore'
 import { loadLocalGame, readLocalSaveSummary } from '@/services/gamePersistence'
 import { flushSaveStorage, saveStorage } from '@/services/saveStorage'
 import { APP_ID } from '@/config/brand'
-import type { ArrivalFactionId, ArrivalPlanetType, HomeworldSelection } from '@/core/protocol'
+import type { ArrivalFactionId, ArrivalPlanetType, HomeworldSelection, StartingBodyId } from '@/core/protocol'
 import { visualForArrivalPlanet } from '@/core/arrivalHomeworld'
 
 export interface ArrivalHomeworld {
@@ -85,7 +85,8 @@ export interface ArrivalBridge {
   applySettings(settings: { quality?: string; motion?: string; events?: string; fps?: boolean }): void
   getSaves(accountId: string): ArrivalSaveSummary[]
   listUniverses(): ArrivalUniverse[]
-  connectUniverse(universe: ArrivalUniverse, account: ArrivalAccount): Promise<void>
+  hasJoinedUniverse(universe: ArrivalUniverse, account: ArrivalAccount): boolean
+  connectUniverse(universe: ArrivalUniverse, account: ArrivalAccount, startingBody?: StartingBodyId): Promise<void>
   enterGame(voyage: ArrivalVoyage, account: ArrivalAccount): Promise<void>
   openDataManager(account: ArrivalAccount): Promise<void>
   resetLocalData(): void
@@ -199,7 +200,10 @@ async function waitForOnline(timeoutMs = 18_000): Promise<void> {
       if (error === 'auth:email_taken') throw new Error('该邮箱已绑定其他账号。')
       if (error === 'auth:invalid_credentials') throw new Error('该呼号或邮箱已存在，但通行密钥不匹配。')
       if (error === 'auth:password_required') throw new Error('该账号需要密码才能在新设备登录。')
-      if (error === 'auth:too_many_attempts') throw new Error('登录失败次数过多，请稍后再试。')
+      if (error === 'auth:account_locked') throw new Error('通行密钥连续输错，联机账号暂时锁定。请等待锁定期结束后用正确的密钥重试。')
+      if (error === 'auth:too_many_attempts') throw new Error('登录失败次数过多，请暂停重试，稍后再试。')
+      if (error === 'auth:starting_system_unavailable') throw new Error('当前宇宙已没有可分配的起始太阳系。')
+      if (error === 'auth:homeworld_invalid') throw new Error('所选出生点不可用。')
       if (error === 'connection_failed' || error === 'invalid_url') throw new Error('服务器不可达，请检查宇宙地址与网络。')
       throw new Error(error)
     }
@@ -218,16 +222,21 @@ function buildProfile(account: ArrivalAccount, avatarUrl: string) {
   }
 }
 
-async function attemptConnect(account: ArrivalAccount, identity: string): Promise<void> {
+async function attemptConnect(account: ArrivalAccount, startingBody?: StartingBodyId): Promise<void> {
   const netStore = useNetStore()
   netStore.enabled = true
-  netStore.name = identity
+  netStore.name = account.callsign
   netStore.email = account.email
   netStore.password = activePassword
-  netStore.pendingProfile = buildProfile(account, await resolveAvatar(account))
+  const profile = buildProfile(account, await resolveAvatar(account))
+  netStore.pendingProfile = startingBody ? { ...profile, homeworld: { ...profile.homeworld, startingBody } } : profile
   netStore.accountName = account.callsign
   netStore.connect()
   await waitForOnline()
+}
+
+function joinedUniverseKey(universe: ArrivalUniverse, account: ArrivalAccount): string {
+  return `factory-vue.arrival.joined:${universe.address}:${account.id}`
 }
 
 export function createArrivalBridge(): ArrivalBridge {
@@ -330,7 +339,15 @@ export function createArrivalBridge(): ArrivalBridge {
       ]
     },
 
-    async connectUniverse(universe, account) {
+    hasJoinedUniverse(universe, account) {
+      try {
+        return localStorage.getItem(joinedUniverseKey(universe, account)) === '1'
+      } catch {
+        return false
+      }
+    },
+
+    async connectUniverse(universe, account, startingBody) {
       activeAccount = account
       const netStore = useNetStore()
       if (universe.status !== 'online') throw new Error(universe.lock || '该宇宙当前不可接入。')
@@ -343,17 +360,12 @@ export function createArrivalBridge(): ArrivalBridge {
         throw new Error('本次会话没有可用的通行密钥。请退出后重新登录，再接入宇宙。')
       }
       netStore.serverUrl = universe.address === '—' ? defaultServerUrl() : universe.address
+      // 服务端已通过呼号和邮箱查找账号，同一密钥只提交一次。
+      await attemptConnect(account, startingBody)
       try {
-        await attemptConnect(account, account.callsign)
-        return
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        const canRetryByEmail = activePassword && (message.includes('呼号已被') || message.includes('密钥不匹配'))
-        if (!canRetryByEmail) throw error
-        clearNetSession()
-        await nextTick()
-        await attemptConnect(account, account.email)
-        return
+        localStorage.setItem(joinedUniverseKey(universe, account), '1')
+      } catch {
+        // 浏览器限制本地存储时，仍可继续联机。
       }
     },
 

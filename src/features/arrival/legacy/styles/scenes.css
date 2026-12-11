@@ -3036,6 +3036,25 @@
   max-width: 100%;
 }
 
+.starting-body {
+  display: grid;
+  gap: 4px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.starting-body.is-hidden {
+  display: none;
+}
+
+.starting-body select {
+  color: inherit;
+  background: #17202a;
+  border: 1px solid #61727d;
+  border-radius: 4px;
+  padding: 4px 8px;
+}
+
 .dock-info {
   display: flex;
   align-items: center;
@@ -3078,6 +3097,7 @@
 
 .universe-hint {
   position: absolute;
+  pointer-events: none;
   right: 0;
   bottom: 24px;
   font-family: var(--font-m);

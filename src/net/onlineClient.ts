@@ -4,7 +4,13 @@
  * 只负责「连接 / 重连 / 收发消息」，不碰任何游戏状态，便于单独测试与复用。
  */
 import { PROTOCOL_VERSION } from '@/core/protocol'
-import type { AccountRequestMessage, AccountResultMessage, ClientMessage, ServerMessage } from '@/core/protocol'
+import type {
+  AccountProfile,
+  AccountRequestMessage,
+  AccountResultMessage,
+  ClientMessage,
+  ServerMessage
+} from '@/core/protocol'
 import type { CommandResult, GameCommand } from '@/core/commands'
 import type { Locale } from '@/locales'
 import { contentMetaOf, getActiveContent } from '@/content/active'
@@ -15,6 +21,10 @@ export type NetStatus = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'err
 export interface OnlineClientOptions {
   url: string
   name: string
+  /** 统一账号邮箱 */
+  email?: string
+  /** 新账号注册时提交的抵达档案 */
+  profile?: Partial<AccountProfile>
   /** 密码（新账号注册 / 换设备登录） */
   password?: string
   locale: Locale
@@ -91,6 +101,8 @@ export class OnlineClient {
         t: 'hello',
         protocolVersion: PROTOCOL_VERSION,
         name: this.options.name,
+        email: this.options.email,
+        profile: this.options.profile,
         password: this.options.password,
         locale: this.options.locale,
         token: this.token,

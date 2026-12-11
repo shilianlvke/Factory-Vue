@@ -6,7 +6,7 @@
 import type { Locale } from '@/locales'
 import type { TranslateFn, World } from '@/core/types'
 import { buildSnapshot, createPatchState, seedPatchState } from '@/core/protocol'
-import type { VisibilityMode, WorldSnapshot } from '@/core/protocol'
+import type { AccountProfile, AccountSummary, VisibilityMode, WorldSnapshot } from '@/core/protocol'
 import type { Player } from '@/types/game'
 import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
 import { tickFactoryAccountAsync } from '@/logic/factory/account'
@@ -14,12 +14,13 @@ import { factoryScoreOf } from '@/logic/factory/leaderboard'
 import { allPlayers } from '@/core/world'
 import type { Account, ServerState } from './state'
 import type { AccountService } from './accounts'
-import type { AccountSummary } from '@/core/protocol'
 import type { ClientConnection, Session } from './session'
 import type { SessionRegistry } from './sessionRegistry'
 
 export interface JoinInput {
   name?: string
+  email?: string
+  profile?: Partial<AccountProfile>
   password?: string
   token?: string
   locale?: Locale
@@ -34,6 +35,9 @@ export interface JoinInput {
 /** 登录失败原因（客户端据此提示） */
 export type JoinFailure =
   | 'name_taken'
+  | 'name_invalid'
+  | 'email_taken'
+  | 'email_invalid'
   | 'wrong_password'
   | 'invalid_credentials'
   | 'too_many_attempts'
@@ -133,6 +137,8 @@ export class JoinService {
 
     const auth = await accounts.authenticate({
       name: input.name,
+      email: input.email,
+      profile: input.profile,
       password: input.password,
       token: input.token,
       locale,
@@ -151,7 +157,7 @@ export class JoinService {
       player = this.host.createPlayer(resolvedAccount)
     } else {
       // 账号资料是昵称/头像/简介的权威来源；旧玩家分片登录时补齐
-      player.name = resolvedAccount.name
+      player.name = resolvedAccount.profile?.displayName?.trim() || resolvedAccount.name
       player.profile = { ...(resolvedAccount.profile ?? { bio: '', avatarUrl: '' }) }
     }
     // 旧存档登录时按当前战役版本迁移，新增章节不会被旧进度跳过

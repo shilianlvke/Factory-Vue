@@ -83,6 +83,7 @@
   },
   "dependencies": {
     "fflate": "^0.8.3",
+    "three": "0.180.0",
     "ws": "^8.22.0"
   },
   "devDependencies": {

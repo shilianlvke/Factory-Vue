@@ -1,0 +1,439 @@
+/**
+ * 抵达协议 ↔ 真实项目 的唯一桥接层。
+ *
+ * 入口原型保留自己成熟的 DOM/Three 场景实现；账号、存档、联机、路由与游戏运行时
+ * 全部从这里进入 Pinia / 服务端，避免两套业务状态互相覆盖。
+ */
+import { nextTick } from 'vue'
+import router from '@/router'
+import { enterGameSession, leaveGameSession } from '@/core/gameSession'
+import { configureArrivalLaunch } from '@/composables/useGameRuntime'
+import { useGameStore } from '@/stores/gameStore'
+import { useNetStore } from '@/stores/netStore'
+import { defaultServerUrl } from '@/stores/netStore'
+import { useProfileStore } from '@/stores/profileStore'
+import { useUiStore } from '@/stores/uiStore'
+import { loadLocalGame, readLocalSaveSummary } from '@/services/gamePersistence'
+import { flushSaveStorage, saveStorage } from '@/services/saveStorage'
+import { APP_ID } from '@/config/brand'
+import type { ArrivalFactionId, ArrivalPlanetType, HomeworldSelection } from '@/core/protocol'
+import { visualForArrivalPlanet } from '@/core/arrivalHomeworld'
+
+export interface ArrivalHomeworld {
+  galaxy: string
+  system: string
+  orbit: string
+  planet: string
+  label?: string
+}
+
+export interface ArrivalAccount {
+  id: string
+  callsign: string
+  email: string
+  profile: {
+    displayName: string
+    faction: ArrivalFactionId
+    bio: string
+    avatar: string
+  }
+  homeworld: ArrivalHomeworld
+  createdAt: number
+  lastLogin?: number
+}
+
+export interface ArrivalSaveSummary {
+  id: string
+  name: string
+  day: number
+  planet: string
+  playtime: string
+  updated: number
+  planetId?: string
+  cycle?: number
+}
+
+export interface ArrivalUniverse {
+  id: string
+  code: string
+  name: string
+  en: string
+  status: 'online' | 'locked' | 'maintenance'
+  builtin?: boolean
+  address: string
+  pop: number
+  cap: number
+  latency: string
+  cycle: string
+  desc: string
+  tags: string[]
+  lock?: string
+}
+
+export interface ArrivalVoyage {
+  mode: 'single' | 'multi'
+  save?: ArrivalSaveSummary | null
+  universe?: ArrivalUniverse
+}
+
+export interface ArrivalBridge {
+  accountCreated(account: ArrivalAccount, password: string): Promise<void>
+  accountLoggedIn(account: ArrivalAccount, password: string): void
+  accountAuthenticated(account: ArrivalAccount): Promise<void>
+  loggedOut(): void
+  accountUpdated(account: ArrivalAccount): void
+  applySettings(settings: { quality?: string; motion?: string; events?: string; fps?: boolean }): void
+  getSaves(accountId: string): ArrivalSaveSummary[]
+  listUniverses(): ArrivalUniverse[]
+  connectUniverse(universe: ArrivalUniverse, account: ArrivalAccount): Promise<void>
+  enterGame(voyage: ArrivalVoyage, account: ArrivalAccount): Promise<void>
+  openDataManager(account: ArrivalAccount): Promise<void>
+  resetLocalData(): void
+}
+
+const GALAXY_INDEX: Record<string, number> = { orion: 1, perseus: 2, cygnus: 3 }
+const SYSTEM_INDEX: Record<string, number> = {
+  solaris: 1,
+  anvil: 2,
+  longnight: 3,
+  echo: 1,
+  mare: 2,
+  refraction: 3,
+  tomb: 1,
+  ashen: 2,
+  abyss: 3
+}
+const ORBIT_INDEX: Record<string, number> = { inner: 1, habitable: 2, outer: 3, fringe: 4 }
+const SYSTEM_NAME: Record<string, string> = {
+  solaris: '索拉里斯',
+  anvil: '铁砧',
+  longnight: '长夜',
+  echo: '回声',
+  mare: '静海',
+  refraction: '折光',
+  tomb: '墓碑',
+  ashen: '灰烬',
+  abyss: '深渊'
+}
+const ORBIT_NAME: Record<string, string> = {
+  inner: 'I',
+  habitable: 'II',
+  outer: 'III',
+  fringe: 'IV'
+}
+const PLANET_NAME: Record<ArrivalPlanetType, string> = {
+  verdant: '苍翠',
+  pelagic: '蔚蓝',
+  arid: '赤砂',
+  cryo: '冰封',
+  volcanic: '熔火',
+  gas: '气态',
+  crystal: '晶簇',
+  relic: '遗迹'
+}
+
+let activeAccount: ArrivalAccount | null = null
+let activePassword = ''
+
+const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+
+function readSavesFor(account: ArrivalAccount | null): ArrivalSaveSummary[] {
+  if (!account) return []
+  const summary = readLocalSaveSummary()
+  if (!summary) return []
+  return [
+    {
+      ...summary,
+      planetId: account.homeworld.planet,
+      cycle: summary.cycle
+    }
+  ]
+}
+
+export const homeworldLabel = (homeworld: ArrivalHomeworld): string => {
+  if (homeworld.label) return homeworld.label
+  const planet = PLANET_NAME[homeworld.planet as ArrivalPlanetType] || '未知'
+  const system = SYSTEM_NAME[homeworld.system] || homeworld.system
+  const orbit = ORBIT_NAME[homeworld.orbit] || ''
+  return `${planet}·${system}${orbit ? ` ${orbit}` : ''}`
+}
+
+export const toHomeworldSelection = (homeworld: ArrivalHomeworld): HomeworldSelection => ({
+  galaxy: GALAXY_INDEX[homeworld.galaxy] || 1,
+  system: SYSTEM_INDEX[homeworld.system] || 1,
+  orbit: ORBIT_INDEX[homeworld.orbit] || 2,
+  planetType: (homeworld.planet as ArrivalPlanetType) || 'verdant',
+  label: homeworldLabel(homeworld)
+})
+
+/** 程序化徽记 → 服务端头像 data URL；用户上传的 data URL 原样保留。 */
+async function resolveAvatar(account: ArrivalAccount): Promise<string> {
+  const avatar = account.profile.avatar || ''
+  if (avatar.startsWith('data:image/')) return avatar
+  try {
+    const { sigilDataUrl } = await import('./legacy/js/ui/components.js')
+    return sigilDataUrl(avatar, 192)
+  } catch {
+    return ''
+  }
+}
+
+function clearNetSession(): void {
+  const netStore = useNetStore()
+  if (netStore.enabled || netStore.status !== 'idle') {
+    netStore.disconnect()
+  }
+}
+
+async function waitForOnline(timeoutMs = 18_000): Promise<void> {
+  const netStore = useNetStore()
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    if (netStore.status === 'online' && netStore.account) return
+    if (netStore.modSync?.status === 'needed') {
+      throw new Error('服务器模组清单与本地不一致。请先确认模组同步，同步完成后会自动刷新。')
+    }
+    if (netStore.status === 'error' || netStore.error) {
+      const error = netStore.error || '服务器拒绝连接'
+      if (error === 'auth:name_taken') throw new Error('该呼号已被其他账号使用。')
+      if (error === 'auth:email_taken') throw new Error('该邮箱已绑定其他账号。')
+      if (error === 'auth:invalid_credentials') throw new Error('该呼号或邮箱已存在，但通行密钥不匹配。')
+      if (error === 'auth:password_required') throw new Error('该账号需要密码才能在新设备登录。')
+      if (error === 'auth:too_many_attempts') throw new Error('登录失败次数过多，请稍后再试。')
+      if (error === 'connection_failed' || error === 'invalid_url') throw new Error('服务器不可达，请检查宇宙地址与网络。')
+      throw new Error(error)
+    }
+    await sleep(120)
+  }
+  throw new Error('连接宇宙服务器超时，请稍后重试。')
+}
+
+function buildProfile(account: ArrivalAccount, avatarUrl: string) {
+  return {
+    bio: account.profile.bio || '',
+    avatarUrl,
+    displayName: account.profile.displayName || account.callsign,
+    faction: account.profile.faction,
+    homeworld: toHomeworldSelection(account.homeworld)
+  }
+}
+
+async function attemptConnect(account: ArrivalAccount, identity: string): Promise<void> {
+  const netStore = useNetStore()
+  netStore.enabled = true
+  netStore.name = identity
+  netStore.email = account.email
+  netStore.password = activePassword
+  netStore.pendingProfile = buildProfile(account, await resolveAvatar(account))
+  netStore.accountName = account.callsign
+  netStore.connect()
+  await waitForOnline()
+}
+
+export function createArrivalBridge(): ArrivalBridge {
+  return {
+    async accountCreated(account, password) {
+      activeAccount = account
+      activePassword = password
+    },
+
+    accountLoggedIn(account, password) {
+      activeAccount = account
+      activePassword = password
+    },
+
+    async accountAuthenticated(account) {
+      activeAccount = account
+      const profileStore = useProfileStore()
+      profileStore.init()
+      profileStore.syncAccountLink(account.id, account.callsign)
+      profileStore.applyLocalAccount({
+        nickname: account.profile.displayName || account.callsign,
+        bio: account.profile.bio || '',
+        avatarUrl: await resolveAvatar(account)
+      })
+    },
+
+    loggedOut() {
+      activeAccount = null
+      activePassword = ''
+      clearNetSession()
+      leaveGameSession()
+      void router.replace('/')
+    },
+
+    accountUpdated(account) {
+      if (activeAccount?.id === account.id) activeAccount = account
+    },
+
+    applySettings() {
+      // 入口原型的画质/动效设置由 legacy 层自己消费；这里保留接口，
+      // 未来同步到 prefsStore 时不需要再改场景代码。
+    },
+
+    getSaves(accountId) {
+      if (!activeAccount || activeAccount.id !== accountId) return []
+      return readSavesFor(activeAccount)
+    },
+
+    listUniverses() {
+      const netStore = useNetStore()
+      const info = netStore.serverInfo
+      const online = info?.online ?? 0
+      const players = info?.players ?? 0
+      return [
+        {
+          id: 'origin',
+          code: 'ORIGIN-01',
+          name: '起源',
+          en: 'THE ORIGIN',
+          status: 'online',
+          builtin: true,
+          address: defaultServerUrl(),
+          pop: online,
+          cap: players || 64,
+          latency: netStore.status === 'online' ? 'LINKED' : '—',
+          cycle: '01',
+          desc: '本机配置的内置服务器宇宙。星图、市场与产线由服务器实时推进，是当前唯一可跃迁的共享世界。',
+          tags: ['内置', '实时', '长周期']
+        },
+        {
+          id: 'nexus',
+          code: 'NEXUS-02',
+          name: '星环',
+          en: 'THE NEXUS',
+          status: 'locked',
+          address: '—',
+          pop: 0,
+          cap: 64,
+          latency: '—',
+          cycle: '—',
+          desc: '高密度工业宇宙。所有产线共享一份全局市场；需要议会邀请函后才能写入地址。',
+          tags: ['邀请制', '市场', '未开放'],
+          lock: '尚未开放 · 需要邀请函'
+        },
+        {
+          id: 'echo',
+          code: 'ECHO-03',
+          name: '回声',
+          en: 'THE ECHO',
+          status: 'maintenance',
+          address: '—',
+          pop: 0,
+          cap: 32,
+          latency: '—',
+          cycle: '—',
+          desc: '镜像宇宙，等待下一轮周期结算。当前不接受新的跃迁请求。',
+          tags: ['镜像', '维护中', '未开放'],
+          lock: '尚未开放 · 维护中'
+        }
+      ]
+    },
+
+    async connectUniverse(universe, account) {
+      activeAccount = account
+      const netStore = useNetStore()
+      if (universe.status !== 'online') throw new Error(universe.lock || '该宇宙当前不可接入。')
+      if (netStore.status === 'online') {
+        if (netStore.account?.name === account.callsign || netStore.account?.email === account.email) return
+        clearNetSession()
+        await nextTick()
+      }
+      if (!activePassword && !netStore.token) {
+        throw new Error('本次会话没有可用的通行密钥。请退出后重新登录，再接入宇宙。')
+      }
+      netStore.serverUrl = universe.address === '—' ? defaultServerUrl() : universe.address
+      try {
+        await attemptConnect(account, account.callsign)
+        return
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        const canRetryByEmail = activePassword && (message.includes('呼号已被') || message.includes('密钥不匹配'))
+        if (!canRetryByEmail) throw error
+        clearNetSession()
+        await nextTick()
+        await attemptConnect(account, account.email)
+        return
+      }
+    },
+
+    async enterGame(voyage, account) {
+      activeAccount = account
+      const gameStore = useGameStore()
+      const netStore = useNetStore()
+      const displayName = account.profile.displayName || account.callsign
+
+      if (voyage.mode === 'multi') {
+        if (netStore.status !== 'online') throw new Error('联机链路尚未建立，请重新选择宇宙。')
+        // 联机模式同样属于“已确认进入游戏”；否则路由守卫会把 /overview 退回入口页，
+        // 跃迁动画结束后只剩星空背景。
+        gameStore.player.privacyAgreed = true
+        enterGameSession('online')
+        await router.replace('/overview')
+        return
+      }
+
+      if (netStore.enabled || netStore.status === 'online') {
+        clearNetSession()
+        gameStore.$reset()
+        loadLocalGame(gameStore)
+      }
+
+      const hasSave = gameStore.player.planets.length > 0 && !gameStore.isUnstartedLocalGame
+      gameStore.player.privacyAgreed = true
+      gameStore.player.name = displayName
+      gameStore.player.profile = {
+        bio: account.profile.bio || '',
+        avatarUrl: await resolveAvatar(account)
+      }
+
+      if (!hasSave) {
+        const hw = toHomeworldSelection(account.homeworld)
+        configureArrivalLaunch({
+          playerName: displayName,
+          bio: account.profile.bio,
+          avatarUrl: await resolveAvatar(account),
+          planetName: homeworldLabel(account.homeworld),
+          visualId: visualForArrivalPlanet(hw.planetType),
+          position: { galaxy: hw.galaxy, system: hw.system, position: hw.orbit }
+        })
+        gameStore.isUnstartedLocalGame = true
+      }
+
+      leaveGameSession()
+      enterGameSession('single')
+      await router.replace('/overview')
+    },
+
+    async openDataManager(account) {
+      const voyage: ArrivalVoyage = { mode: 'single' }
+      if (!activeAccount) activeAccount = account
+      if (!useGameStore().player.planets.length) {
+        await this.enterGame(voyage, account)
+      } else if (useNetStore().enabled) {
+        clearNetSession()
+        await this.enterGame(voyage, account)
+      } else {
+        enterGameSession('single')
+        await router.replace('/overview')
+      }
+      await nextTick()
+      useUiStore().openSettings('data')
+    },
+
+    resetLocalData() {
+      // 入口档案由 legacy 层立即清空；这里同步清掉真实游戏存档，
+      // 否则“清空本地档案”会留下一个仍能被新账号继承的旧殖民地。
+      clearNetSession()
+      leaveGameSession()
+      saveStorage.clear()
+      try {
+        localStorage.removeItem(APP_ID)
+      } catch {
+        // 隐私模式下 localStorage 可能不可用，忽略即可
+      }
+      useGameStore().$reset()
+      void flushSaveStorage()
+    }
+  }
+}

@@ -391,6 +391,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           const result = await room.join(
             {
               name: message.name,
+              email: message.email,
+              profile: message.profile,
               password: message.password,
               token: message.token,
               locale: message.locale,

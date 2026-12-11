@@ -25,3 +25,7 @@ Thumbs.db
 # 本地文档（不影响构建）
 .codex/
 *.log
+
+# 设计原型与镜像导出包
+prototype/
+*.tar

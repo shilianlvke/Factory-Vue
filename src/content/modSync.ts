@@ -9,6 +9,7 @@
  * 不在用户同意前下载任何内容；服务端没有分发接口时静默跳过（兼容旧服务端）。
  */
 import { getActivePlugins } from '@/plugins/active'
+import { getActiveContent } from './active'
 import { installPackFromFile, listInstalledPacks, setPackEnabled } from './loaderBrowser'
 
 export interface ServerModPackage {
@@ -90,10 +91,18 @@ export const fetchModManifest = async (
 }
 
 export const collectLocalModState = async (): Promise<LocalModState> => {
-  const packs = await listInstalledPacks()
+  const installed = await listInstalledPacks()
   const supervisor = getActivePlugins()
+  const packs = new Map<string, LocalModPack>()
+  // 构建期 / 开发期内置的内容包同样属于“本地已有”，否则开发环境会误判缺包并反复要求下载。
+  for (const pack of getActiveContent().packs) {
+    packs.set(pack.id, { id: pack.id, version: pack.version, enabled: true })
+  }
+  for (const pack of installed) {
+    packs.set(pack.id, { id: pack.id, version: pack.manifest.version, enabled: pack.enabled })
+  }
   return {
-    packs: packs.map(pack => ({ id: pack.id, version: pack.manifest.version, enabled: pack.enabled })),
+    packs: [...packs.values()],
     plugins:
       supervisor?.diagnostics().map(item => ({
         id: item.pluginId,
@@ -142,7 +151,11 @@ export const planModSync = (manifest: ServerModManifest, local: LocalModState): 
     }
   }
   const disable = local.packs.filter(
-    pack => pack.enabled && !required.has(pack.id) && !manifest.packages.some(pkg => pkg.id === pack.id)
+    pack =>
+      pack.id !== 'core' &&
+      pack.enabled &&
+      !required.has(pack.id) &&
+      !manifest.packages.some(pkg => pkg.id === pack.id)
   )
   const upToDate = need.length === 0 && enable.length === 0 && disable.length === 0 && unavailable.length === 0
   return { manifest, need, enable, disable, unavailable, upToDate }

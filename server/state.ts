@@ -3,7 +3,14 @@
  */
 import type { DebrisField, Planet, Player } from '@/types/game'
 import type { Locale } from '@/locales'
-import type { AccountProfile, ContentHandshake } from '@/core/protocol'
+import type {
+  AccountProfile,
+  ArrivalFactionId,
+  ArrivalPlanetType,
+  ContentHandshake,
+  HomeworldSelection
+} from '@/core/protocol'
+import { ARRIVAL_FACTION_IDS, ARRIVAL_PLANET_TYPES, HOMEWORLD_LIMITS } from '@/core/protocol'
 import { contentMetaOf } from '@/content/active'
 import { sanitizeFactoryAccount } from '@/content/saveCompat'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
@@ -12,8 +19,8 @@ import { resolveContent, resolvePlugins, type GameContext, type GameContextRef }
 import { applyStateMigrations } from './migrations'
 import { hashToken } from './auth'
 
-/** 存档格式版本（v4：设备绑定归属账号，不再有全局设备→账号独占表） */
-export const STATE_VERSION = 4
+/** 存档格式版本（v5：统一账号邮箱与抵达档案） */
+export const STATE_VERSION = 5
 
 /** 每个设备独立的重连令牌；换设备登录不会踢掉其它已绑定设备 */
 export interface AccountToken {
@@ -36,6 +43,8 @@ export interface AccountToken {
 export interface Account {
   id: string
   name: string
+  /** 统一账号邮箱；旧账号在首次带邮箱登录时补绑 */
+  email?: string
   /** 旧版单令牌（v2 及以前）；首次登录后迁移到 tokens[deviceId]，然后清空 */
   token?: string
   /** 旧版单令牌的 SHA-256；加载迁移后代替明文 token 参与校验 */
@@ -130,7 +139,37 @@ export const createState = (options: CreateStateOptions = {}): ServerState => {
 }
 
 /** 账号资料默认值 */
-export const defaultAccountProfile = (): AccountProfile => ({ bio: '', avatarUrl: '' })
+export const defaultAccountProfile = (): AccountProfile => ({
+  bio: '',
+  avatarUrl: '',
+  displayName: '',
+  homeworld: undefined
+})
+
+const inRange = (value: unknown, [min, max]: readonly [number, number]): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+
+/** 服务端只接受协议内的枚举和合法坐标，避免旧/恶意客户端写入脏资料。 */
+export const normalizeHomeworld = (raw: unknown): HomeworldSelection | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined
+  const source = raw as Partial<HomeworldSelection>
+  if (
+    !inRange(source.galaxy, HOMEWORLD_LIMITS.galaxy) ||
+    !inRange(source.system, HOMEWORLD_LIMITS.system) ||
+    !inRange(source.orbit, HOMEWORLD_LIMITS.orbit) ||
+    !ARRIVAL_PLANET_TYPES.includes(source.planetType as ArrivalPlanetType)
+  ) {
+    return undefined
+  }
+  const label = typeof source.label === 'string' ? Array.from(source.label.trim()).slice(0, 48).join('') : ''
+  return {
+    galaxy: source.galaxy,
+    system: source.system,
+    orbit: source.orbit,
+    planetType: source.planetType as ArrivalPlanetType,
+    ...(label ? { label } : {})
+  }
+}
 
 /**
  * 把旧账号补成 v3 结构（幂等）。
@@ -160,7 +199,19 @@ export const normalizeAccount = (account: Account): Account => {
   const rawProfile = (account.profile ?? {}) as Partial<AccountProfile>
   account.profile = {
     bio: typeof rawProfile.bio === 'string' ? rawProfile.bio : '',
-    avatarUrl: typeof rawProfile.avatarUrl === 'string' ? rawProfile.avatarUrl : ''
+    avatarUrl: typeof rawProfile.avatarUrl === 'string' ? rawProfile.avatarUrl : '',
+    displayName: typeof rawProfile.displayName === 'string' ? rawProfile.displayName : '',
+    ...(ARRIVAL_FACTION_IDS.includes(rawProfile.faction as ArrivalFactionId)
+      ? { faction: rawProfile.faction as ArrivalFactionId }
+      : {}),
+    ...(normalizeHomeworld(rawProfile.homeworld) ? { homeworld: normalizeHomeworld(rawProfile.homeworld) } : {})
+  }
+  if (typeof account.email === 'string') {
+    const email = account.email.trim().toLowerCase()
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 120) account.email = email
+    else delete account.email
+  } else {
+    delete account.email
   }
   if (!account.deviceBindings || typeof account.deviceBindings !== 'object' || Array.isArray(account.deviceBindings)) {
     account.deviceBindings = {}

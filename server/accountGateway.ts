@@ -58,8 +58,12 @@ export class AccountGateway {
           account.id,
           {
             nickname: request.nickname,
+            email: request.email,
             bio: request.bio,
-            avatarUrl: request.avatarUrl
+            avatarUrl: request.avatarUrl,
+            displayName: request.displayName,
+            faction: request.faction,
+            homeworld: request.homeworld
           },
           currentDeviceId
         )

@@ -47,11 +47,56 @@ export const PROTOCOL_VERSION = 9
  */
 export type VisibilityMode = 'full' | 'public'
 
+/** 抵达协议阵营 ID（与入口原型保持一致） */
+export type ArrivalFactionId = 'industry' | 'frontier' | 'council'
+
+/** 抵达协议星球类型 ID（与入口原型保持一致） */
+export type ArrivalPlanetType = 'verdant' | 'pelagic' | 'arid' | 'cryo' | 'volcanic' | 'gas' | 'crystal' | 'relic'
+
+/**
+ * 新指挥官的母星选择。
+ *
+ * 坐标使用游戏世界的真实区间：galaxy 1..192、system 1..64、orbit 1..10。
+ * 入口原型只展示少量候选，但保存的是可直接写入单机存档的坐标。
+ */
+export interface HomeworldSelection {
+  galaxy: number
+  system: number
+  orbit: number
+  planetType: ArrivalPlanetType
+  /** 入口展示用名称，例如“苍穹·索拉里斯 II”；不参与身份判定 */
+  label?: string
+}
+
+export const ARRIVAL_FACTION_IDS: readonly ArrivalFactionId[] = ['industry', 'frontier', 'council']
+export const ARRIVAL_PLANET_TYPES: readonly ArrivalPlanetType[] = [
+  'verdant',
+  'pelagic',
+  'arid',
+  'cryo',
+  'volcanic',
+  'gas',
+  'crystal',
+  'relic'
+]
+/** 与 GALAXY_CONFIG 保持一致；协议层只做边界校验，不反向依赖服务端配置。 */
+export const HOMEWORLD_LIMITS = {
+  galaxy: [1, 192],
+  system: [1, 64],
+  orbit: [1, 10]
+} as const
+
 /** 联机账号资料（服务端权威，随账号保存） */
 export interface AccountProfile {
   bio: string
   /** data:image/... 头像；空字符串表示未设置 */
   avatarUrl: string
+  /** 指挥官展示名；空字符串表示回退到账号昵称 */
+  displayName?: string
+  /** 抵达协议选择的阵营 */
+  faction?: ArrivalFactionId
+  /** 新指挥官母星；旧账号为空 */
+  homeworld?: HomeworldSelection
 }
 
 /** 账号绑定的设备摘要 */
@@ -68,6 +113,8 @@ export interface AccountDeviceSummary {
 export interface AccountSummary {
   id: string
   name: string
+  /** 统一账号邮箱；旧账号或未绑定邮箱时为空 */
+  email?: string
   role: 'player' | 'admin'
   status: 'active' | 'disabled'
   createdAt: number
@@ -119,8 +166,12 @@ export interface HelloMessage {
   t: 'hello'
   protocolVersion: number
   name: string
+  /** 统一账号邮箱：注册时绑定，或在旧账号首次登录时补绑 */
+  email?: string
   /** 密码：新账号注册时设置；老账号换设备登录时校验 */
   password?: string
+  /** 新账号注册时一并写入的指挥官资料；旧账号忽略 */
+  profile?: Partial<AccountProfile>
   /** 重连令牌：服务端在 welcome 中下发 */
   token?: string
   locale?: Locale
@@ -196,10 +247,18 @@ export interface AccountRequestMessage {
   action: 'get' | 'profile' | 'password' | 'unbind' | 'delete' | 'logout_all'
   /** profile：新昵称 */
   nickname?: string
+  /** profile：统一账号邮箱 */
+  email?: string
   /** profile：简介 */
   bio?: string
   /** profile：头像 data URL */
   avatarUrl?: string
+  /** profile：指挥官展示名 */
+  displayName?: string
+  /** profile：抵达协议阵营 */
+  faction?: ArrivalFactionId
+  /** profile：母星选择 */
+  homeworld?: HomeworldSelection
   /** password：当前密码 */
   current?: string
   /** password：新密码 */

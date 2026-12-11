@@ -126,6 +126,38 @@ export const STATE_MIGRATIONS: StateMigration[] = [
         }
       }
     }
+  },
+  {
+    from: 4,
+    to: 5,
+    description: '统一账号邮箱与抵达协议档案字段',
+    up: (state, ctx) => {
+      for (const account of Object.values(state.accounts)) {
+        ctx.normalizeAccount(account)
+        if (typeof account.email === 'string' && account.email) {
+          account.email = account.email.trim().toLowerCase()
+        } else {
+          delete account.email
+        }
+      }
+      for (const player of Object.values(state.players ?? {})) {
+        const account = state.accounts[player.id]
+        if (!account) continue
+        account.profile ??= ctx.defaultProfile()
+        player.profile = { ...account.profile }
+      }
+    },
+    down: state => {
+      // 降级保留邮箱/档案字段，避免回滚造成账号资料丢失。
+      for (const account of Object.values(state.accounts)) {
+        delete account.email
+        if (account.profile) {
+          delete account.profile.displayName
+          delete account.profile.faction
+          delete account.profile.homeworld
+        }
+      }
+    }
   }
 ]
 

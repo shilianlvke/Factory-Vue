@@ -13,12 +13,16 @@
 # ============================================================
 
 # ---------- build stage ----------
-FROM node:22-alpine AS build
+# 允许部署脚本通过 --base-image / --china 替换基础镜像。
+# 注意：ARG 必须声明在第一个 FROM 之前，才能用于 FROM 指令。
+ARG BASE_IMAGE=node:22-alpine
+FROM ${BASE_IMAGE} AS build
 WORKDIR /app
 
 # NPM_REGISTRY can be overridden: https://registry.npmmirror.com
 ARG NPM_REGISTRY=https://registry.npmjs.org
-RUN npm install -g pnpm@10.13.1 \
+RUN npm config set registry "$NPM_REGISTRY" \
+ && npm install -g pnpm@10.13.1 \
  && pnpm config set registry "$NPM_REGISTRY"
 
 COPY package.json pnpm-lock.yaml ./
@@ -34,7 +38,7 @@ RUN pnpm run build \
  && pnpm run build:node-server
 
 # ---------- runtime stage ----------
-FROM node:22-alpine AS runtime
+FROM ${BASE_IMAGE} AS runtime
 WORKDIR /app
 
 ENV NODE_ENV=production \

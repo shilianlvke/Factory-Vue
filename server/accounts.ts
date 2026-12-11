@@ -10,8 +10,14 @@
  */
 import { createToken, hashPassword, hashToken, verifyPassword } from './auth'
 import type { Account, AccountToken, DeviceBinding, ServerState } from './state'
-import { defaultAccountProfile, ensureAccountDeviceBindings, normalizeAccount } from './state'
-import type { AccountProfile, AccountSummary } from '@/core/protocol'
+import { defaultAccountProfile, ensureAccountDeviceBindings, normalizeAccount, normalizeHomeworld } from './state'
+import type {
+  AccountProfile,
+  AccountSummary,
+  ArrivalFactionId,
+  HomeworldSelection
+} from '@/core/protocol'
+import { ARRIVAL_FACTION_IDS } from '@/core/protocol'
 import type { Locale } from '@/locales'
 
 export const MAX_NAME_LENGTH = 24
@@ -19,8 +25,10 @@ export const MAX_NAME_LENGTH = 24
 export const MIN_PASSWORD_LENGTH = 8
 export const MAX_PASSWORD_LENGTH = 64
 export const MAX_BIO_LENGTH = 80
+export const MAX_EMAIL_LENGTH = 120
 /** 头像 data URL 上限（约 120KB base64，512px JPEG 足够） */
 export const MAX_AVATAR_CHARS = 160_000
+export const MAX_DISPLAY_NAME_LENGTH = 24
 const MAX_FAILED_ATTEMPTS = 5
 const LOCK_MS = 5 * 60_000
 /** 同一连接地址在窗口内的失败上限（IP + 账号双限流） */
@@ -37,6 +45,9 @@ export type AccountAuthError =
   | 'device_bound'
   | 'device_verification_failed'
   | 'name_taken'
+  | 'name_invalid'
+  | 'email_taken'
+  | 'email_invalid'
   | 'wrong_password'
   /** 登录失败统一文案：不区分账号不存在 / 密码错误 / 旧账号无密码 */
   | 'invalid_credentials'
@@ -57,9 +68,13 @@ export type AccountActionError =
   | 'password_too_long'
   | 'name_taken'
   | 'name_invalid'
+  | 'email_taken'
+  | 'email_invalid'
   | 'bio_too_long'
   | 'avatar_invalid'
   | 'avatar_too_large'
+  | 'faction_invalid'
+  | 'homeworld_invalid'
   | 'device_not_found'
   | 'self_unbind_disabled'
   | 'account_disabled'
@@ -85,6 +100,8 @@ export interface AccountAuditEvent {
 
 export interface AccountAuthInput {
   name?: string
+  email?: string
+  profile?: Partial<AccountProfile>
   password?: string
   token?: string
   locale?: Locale
@@ -111,8 +128,12 @@ export type AccountAuthResult = AccountAuthSuccess | { ok: false; error: Account
 
 export type ProfilePatch = {
   nickname?: string
+  email?: string
   bio?: string
   avatarUrl?: string
+  displayName?: string
+  faction?: ArrivalFactionId
+  homeworld?: HomeworldSelection
 }
 
 export type AccountActionResult<T = AccountSummary> =
@@ -143,6 +164,15 @@ export const sanitizeDeviceId = (value?: string): string => {
   return /^[a-zA-Z0-9:_-]{8,80}$/.test(cleaned) ? cleaned : ''
 }
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** 邮箱只做格式/长度校验并转小写；不尝试 RFC 全量校验。 */
+export const normalizeEmail = (value?: string): string => {
+  const email = (value ?? '').trim().toLowerCase()
+  if (!email || email.length > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.test(email)) return ''
+  return email
+}
+
 export const sanitizeDeviceLabel = (value?: string): string => {
   const cleaned = (value ?? '').replace(CONTROL_CHARS, '').trim()
   if (!cleaned) return '未知设备'
@@ -155,7 +185,21 @@ export const normalizeAccountProfile = (raw: Partial<AccountProfile> | undefined
       ? Array.from(raw.bio.replace(CONTROL_CHARS, '').trim()).slice(0, MAX_BIO_LENGTH).join('')
       : ''
   const avatarUrl = typeof raw?.avatarUrl === 'string' ? raw.avatarUrl.trim() : ''
-  return { bio, avatarUrl }
+  const displayName =
+    typeof raw?.displayName === 'string'
+      ? Array.from(raw.displayName.replace(CONTROL_CHARS, '').trim()).slice(0, MAX_DISPLAY_NAME_LENGTH).join('')
+      : ''
+  const faction = ARRIVAL_FACTION_IDS.includes(raw?.faction as ArrivalFactionId)
+    ? (raw?.faction as ArrivalFactionId)
+    : undefined
+  const homeworld = normalizeHomeworld(raw?.homeworld)
+  return {
+    bio,
+    avatarUrl,
+    displayName,
+    ...(faction ? { faction } : {}),
+    ...(homeworld ? { homeworld } : {})
+  }
 }
 
 const isValidAvatar = (value: string): boolean => {
@@ -227,6 +271,12 @@ export class AccountService {
     return Object.values(this.state.accounts).find(account => sanitizeName(account.name).toLowerCase() === normalized)
   }
 
+  findByEmail(email: string): Account | undefined {
+    const normalized = normalizeEmail(email)
+    if (!normalized) return undefined
+    return Object.values(this.state.accounts).find(account => account.email === normalized)
+  }
+
   /** 令牌有效期（毫秒） */
   private tokenTtlMs(): number {
     const raw = this.options.tokenTtlMs?.()
@@ -286,13 +336,20 @@ export class AccountService {
     return {
       id: account.id,
       name: account.name,
+      ...(account.email ? { email: account.email } : {}),
       role: account.role === 'admin' ? 'admin' : 'player',
       status: account.status === 'disabled' ? 'disabled' : 'active',
       createdAt: account.createdAt,
       lastSeenAt: account.lastSeenAt,
       hasPassword: Boolean(account.passwordHash && account.passwordSalt),
       passwordWeak: Boolean(account.passwordWeak),
-      profile: { bio: profile.bio, avatarUrl: profile.avatarUrl },
+      profile: {
+        bio: profile.bio,
+        avatarUrl: profile.avatarUrl,
+        displayName: profile.displayName ?? '',
+        ...(profile.faction ? { faction: profile.faction } : {}),
+        ...(profile.homeworld ? { homeworld: profile.homeworld } : {})
+      },
       devices
     }
   }
@@ -330,8 +387,14 @@ export class AccountService {
     const deviceLabel = sanitizeDeviceLabel(input.deviceLabel)
 
     let tokenAccount = this.findAccountByToken(input.token)
-    // 令牌与请求昵称不一致：同一浏览器多窗口共享令牌时，按新登录处理
-    if (tokenAccount && input.name && sanitizeName(input.name) !== tokenAccount.name) {
+    // 令牌与请求身份不一致：同一浏览器多窗口共享令牌时，按新登录处理
+    const tokenIdentity = (input.name ?? '').trim()
+    const tokenIdentityMatches =
+      !tokenIdentity ||
+      (tokenAccount &&
+        (sanitizeName(tokenIdentity) === tokenAccount.name ||
+          Boolean(tokenAccount.email) && normalizeEmail(tokenIdentity) === tokenAccount.email))
+    if (tokenAccount && !tokenIdentityMatches) {
       tokenAccount = undefined
     }
 
@@ -397,7 +460,11 @@ export class AccountService {
     }
 
     const name = sanitizeName(input.name)
-    const existing = this.findByName(name)
+    const inputEmail = normalizeEmail(input.email) || (String(input.name ?? '').includes('@') ? normalizeEmail(input.name) : '')
+    if (input.email && !normalizeEmail(input.email)) {
+      return { ok: false, error: 'email_invalid' }
+    }
+    const existing = this.findByName(name) ?? (inputEmail ? this.findByEmail(inputEmail) : undefined)
     if (existing) {
       const blocked = this.assertAccountUsable(existing)
       if (blocked) return { ok: false, error: blocked }
@@ -423,6 +490,13 @@ export class AccountService {
       }
       existing.failedAttempts = 0
       delete existing.lockedUntil
+      if (inputEmail && !existing.email) {
+        const emailOwner = this.findByEmail(inputEmail)
+        if (emailOwner && emailOwner.id !== existing.id) return { ok: false, error: 'email_taken' }
+        existing.email = inputEmail
+      }
+      // 旧账号第一次从新入口登录时补全抵达档案；已有资料不覆盖。
+      if (input.profile) this.mergeInitialProfile(existing, input.profile)
       // 旧账号短密码允许登录，但标记为弱密码，由客户端提示改密
       if (input.password.length < MIN_PASSWORD_LENGTH) existing.passwordWeak = true
       else delete existing.passwordWeak
@@ -470,8 +544,14 @@ export class AccountService {
     if (input.password.length > MAX_PASSWORD_LENGTH) {
       return { ok: false, error: 'password_required' }
     }
+    if (input.email) {
+      if (!inputEmail) return { ok: false, error: 'email_invalid' }
+      if (this.findByEmail(inputEmail)) return { ok: false, error: 'email_taken' }
+    }
+    if (!name) return { ok: false, error: 'name_invalid' }
+    if (this.findByName(name)) return { ok: false, error: 'name_taken' }
 
-    const newAccount = this.createAccount(name, input.locale ?? 'zh-CN', input.password, deviceId)
+    const newAccount = this.createAccount(name, input.locale ?? 'zh-CN', input.password, deviceId, inputEmail, input.profile)
     const bound = this.bindDevice(newAccount, deviceId, deviceLabel, input.address)
     const token = this.rotateToken(newAccount, deviceId)
     this.audit({
@@ -505,7 +585,14 @@ export class AccountService {
     }
   }
 
-  private createAccount(name: string, locale: Locale, password: string, deviceId: string): Account {
+  private createAccount(
+    name: string,
+    locale: Locale,
+    password: string,
+    deviceId: string,
+    email?: string,
+    profile?: Partial<AccountProfile>
+  ): Account {
     let id = ''
     do {
       id = `p_${createToken(6)}`
@@ -514,6 +601,7 @@ export class AccountService {
     const account: Account = {
       id,
       name,
+      ...(email ? { email } : {}),
       tokens: {},
       deviceBindings: {},
       locale,
@@ -521,13 +609,26 @@ export class AccountService {
       lastSeenAt: Date.now(),
       passwordHash: hash,
       passwordSalt: salt,
-      profile: defaultAccountProfile(),
+      profile: normalizeAccountProfile({ ...defaultAccountProfile(), ...profile }),
       status: 'active',
       role: 'player',
       lastDeviceId: deviceId
     }
     this.state.accounts[id] = account
     return account
+  }
+
+  /** 登录时补全旧账号的空档案；服务端已有值优先。 */
+  private mergeInitialProfile(account: Account, profile: Partial<AccountProfile>): void {
+    const incoming = normalizeAccountProfile({ ...defaultAccountProfile(), ...profile })
+    const current = account.profile ?? defaultAccountProfile()
+    account.profile = {
+      bio: current.bio || incoming.bio,
+      avatarUrl: current.avatarUrl || incoming.avatarUrl,
+      displayName: current.displayName || incoming.displayName,
+      faction: current.faction || incoming.faction,
+      homeworld: current.homeworld || incoming.homeworld
+    }
   }
 
   /**
@@ -665,11 +766,46 @@ export class AccountService {
     }
     const nextAvatar = patch.avatarUrl !== undefined ? patch.avatarUrl.trim() : (account.profile?.avatarUrl ?? '')
 
+    let nextEmail = account.email
+    if (patch.email !== undefined) {
+      const email = normalizeEmail(patch.email)
+      if (!email) return { ok: false, error: 'email_invalid' }
+      const owner = this.findByEmail(email)
+      if (owner && owner.id !== account.id) return { ok: false, error: 'email_taken' }
+      nextEmail = email
+    }
+
+    const currentProfile = normalizeAccountProfile(account.profile)
+    let nextDisplayName = currentProfile.displayName ?? ''
+    if (patch.displayName !== undefined) {
+      if (Array.from(patch.displayName).length > MAX_DISPLAY_NAME_LENGTH) {
+        return { ok: false, error: 'name_invalid' }
+      }
+      nextDisplayName = Array.from(patch.displayName.replace(CONTROL_CHARS, '').trim())
+        .slice(0, MAX_DISPLAY_NAME_LENGTH)
+        .join('')
+    }
+    if (patch.faction !== undefined && !ARRIVAL_FACTION_IDS.includes(patch.faction)) {
+      return { ok: false, error: 'faction_invalid' }
+    }
+    const nextFaction = patch.faction !== undefined ? patch.faction : currentProfile.faction
+    const nextHomeworld = patch.homeworld !== undefined ? normalizeHomeworld(patch.homeworld) : currentProfile.homeworld
+    if (patch.homeworld !== undefined && !nextHomeworld) {
+      return { ok: false, error: 'homeworld_invalid' }
+    }
+
     account.name = nextName
-    account.profile = { bio: nextBio, avatarUrl: nextAvatar }
+    if (nextEmail) account.email = nextEmail
+    account.profile = {
+      bio: nextBio,
+      avatarUrl: nextAvatar,
+      displayName: nextDisplayName,
+      ...(nextFaction ? { faction: nextFaction } : {}),
+      ...(nextHomeworld ? { homeworld: nextHomeworld } : {})
+    }
     const player = this.state.players[account.id]
     if (player) {
-      player.name = nextName
+      player.name = nextDisplayName || nextName
       player.profile = { ...account.profile }
     }
     this.audit({

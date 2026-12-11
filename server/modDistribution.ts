@@ -135,7 +135,9 @@ function buildPackage(dirName: string, dir: string): CachedPackage | null {
     if (total > MAX_PACKAGE_BYTES) return null
     entries[rel] = bytes
   }
-  const zip = zipSync(entries, { level: 6 })
+  // zip 头里的 mtime 必须固定，否则每次重建都会得到不同字节与 SHA-256，
+  // 导致客户端拿到的清单哈希和下载包哈希永远对不上。
+  const zip = zipSync(entries, { level: 6, mtime: 315532800000 })
   if (zip.byteLength > MAX_PACKAGE_BYTES) return null
   const sha256 = sha256hex(zip)
   const result: CachedPackage = {

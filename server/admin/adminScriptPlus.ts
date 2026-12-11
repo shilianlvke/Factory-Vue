@@ -415,6 +415,7 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
   function paletteActionCommands() {
     return [
       { group: '动作', label: '刷新当前视图', hint: 'R', run: function () { loadView(state.view); } },
+      { group: '动作', label: '打开部署管理', hint: 'P', run: function () { switchView('deploy'); } },
       { group: '动作', label: '打开事件流', hint: 'E', run: openEventCenter },
       {
         group: '动作',
@@ -1299,10 +1300,592 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     return parts.join('&');
   }
 
+  /* ------------------------------ 部署管理 ------------------------------ */
+
+  var DEPLOY_ACTION_META = {
+    deploy: { label: '部署', desc: '构建镜像并启动' },
+    update: { label: '更新部署', desc: '拉取代码、按需重建并启动' },
+    start: { label: '启动', desc: '启动已有镜像' },
+    restart: { label: '重启', desc: '重启当前容器' },
+    stop: { label: '停止', desc: '停止并移除容器' },
+    status: { label: '查看状态', desc: '容器、版本、端口与磁盘' },
+    logs: { label: '拉取日志', desc: '最近 200 行容器日志' }
+  };
+
+  var DEPLOY_STATE_META = {
+    queued: { label: '排队中', tone: 'accent' },
+    running: { label: '执行中', tone: 'warn' },
+    succeeded: { label: '成功', tone: 'ok' },
+    failed: { label: '失败', tone: 'err' },
+    canceled: { label: '已取消', tone: '' }
+  };
+
+  function deployStateMeta(value) {
+    return DEPLOY_STATE_META[value] || { label: value || '未知', tone: '' };
+  }
+
+  function deployStateBadge(value) {
+    var meta = deployStateMeta(value);
+    return '<span class="badge ' + meta.tone + '">' + esc(meta.label) + '</span>';
+  }
+
+  function deployActionLabel(value) {
+    var meta = DEPLOY_ACTION_META[value];
+    return meta ? meta.label : (value || '—');
+  }
+
+  function deployDuration(job) {
+    if (!job || !job.startedAt) return '—';
+    var end = job.finishedAt || Date.now();
+    var seconds = Math.max(0, Math.round((end - job.startedAt) / 1000));
+    return fmtDuration(seconds);
+  }
+
+  function deployAge(ms) {
+    if (ms === null || ms === undefined) return '—';
+    if (ms < 0) return '刚刚';
+    return fmtDuration(Math.round(ms / 1000)) + '前';
+  }
+
+  function deployAgentOffline() {
+    var command = './deploy-fnos.sh --agent';
+    return '<div class="warn-box deploy-agent-box">' +
+      '<div><b>宿主机代理未连接</b>：任务只会排队，不会执行。</div>' +
+      '<div class="deploy-cmd"><code>' + esc(command) + '</code>' +
+      '<button class="btn sm" data-deploy-copy="' + esc(command) + '">复制</button></div>' +
+      '<div class="dim">在仓库目录常驻运行上面的命令；没有 systemd 时，可用飞牛任务计划定时执行 ' +
+      '<code>./deploy-fnos.sh --agent-once</code>。代理每 5 秒写一次心跳，20 秒收不到就判离线。</div>' +
+      '</div>';
+  }
+
+  function deployHero(data) {
+    var agent = data.agent;
+    var online = Boolean(agent && agent.online);
+    var local = data.local || {};
+    var html = '<div class="card" id="dep-status-card">';
+    html += '<div class="card-head"><h3>部署状态</h3><div class="right">' +
+      (online
+        ? '<span class="badge ok" id="dep-agent-badge">代理在线</span>'
+        : '<span class="badge warn" id="dep-agent-badge">代理离线</span>') +
+      (agent && agent.state === 'busy' ? '<span class="badge warn">执行中</span>' : '') +
+      (local.inContainer ? '<span class="badge">容器内</span>' : '<span class="badge">宿主机</span>') +
+      '</div></div><div class="card-body">';
+
+    html += '<div class="grid-4">';
+    html += statCard(
+      '部署代理',
+      online ? (agent.state === 'busy' ? '执行中' : '在线') : '离线',
+      online ? '心跳 ' + deployAge(agent.ageMs) : '等待宿主机启动',
+      online ? 'ok' : 'warn'
+    );
+    html += statCard(
+      '运行版本',
+      agent && agent.commit ? agent.commit : (local.version || '—'),
+      agent && agent.branch ? agent.branch : '未连接代理',
+      ''
+    );
+    html += statCard(
+      '最近部署',
+      agent && agent.deployedAt ? fmtDate(agent.deployedAt) : '—',
+      agent && agent.deployedAt ? deployAge(Date.now() - agent.deployedAt) + '前' : '尚无成功部署',
+      ''
+    );
+    html += statCard('容器', '运行中', '当前页面由该容器提供', 'ok');
+    html += '</div>';
+
+    html += '<div class="grid-2" style="margin-top:12px">';
+    html += '<div>' + infoRows([
+      ['仓库', agent && agent.repo ? agent.repo : '—'],
+      ['分支 / 提交', agent && agent.branch ? agent.branch + ' @ ' + (agent.commit || '—') : '—'],
+      ['镜像', agent && agent.tag ? agent.tag + (agent.image && agent.image !== 'missing' ? ' · ' + shortHash(agent.image) : '') : '—'],
+      ['代理主机', agent && agent.hostname ? agent.hostname : '—'],
+      ['Docker / Compose', agent ? (agent.docker || '—') + ' / ' + (agent.compose || '—') : '—']
+    ]) + '</div>';
+    html += '<div>' + infoRows([
+      ['游戏端口', String((agent && agent.gamePort) || local.serverPort || '—')],
+      ['后台端口', String((agent && agent.adminPort) || local.adminPort || '—')],
+      ['数据目录', local.dataDir || '—'],
+      ['部署队列', data.paths ? data.paths.deployDir : '—'],
+      ['构建版本', local.version
+        ? local.version + (local.buildTime ? ' · ' + fmtDate(Date.parse(local.buildTime)) : '')
+        : '—']
+    ]) + '</div></div>';
+
+    if (!online) html += deployAgentOffline();
+    return html + '</div></div>';
+  }
+
+  function deployActions(data) {
+    var defaults = data.defaults || {};
+    var html = '<div class="card deploy-actions-card"><div class="card-head"><h3>部署操作</h3>' +
+      '<div class="right"><span class="badge">宿主机代理串行执行</span></div></div><div class="card-body">';
+
+    html += '<div class="deploy-action-grid">';
+
+    html += '<div class="deploy-action"><div class="t">发布</div>' +
+      '<p>拉取当前分支并按需重建镜像；提交与构建参数未变化时自动跳过构建。</p>' +
+      '<div class="actions deploy-action-buttons">' +
+      '<button class="btn primary" data-deploy-action="update">更新部署</button>' +
+      '<button class="btn" data-deploy-action="deploy">重新部署</button>' +
+      '<button class="btn" data-deploy-action="deploy" data-deploy-force="1">强制重建</button>' +
+      '</div></div>';
+
+    html += '<div class="deploy-action"><div class="t">容器</div>' +
+      '<p>启停与重启当前 compose 服务；停止后页面会立即断开。</p>' +
+      '<div class="actions deploy-action-buttons">' +
+      '<button class="btn" data-deploy-action="start">启动</button>' +
+      '<button class="btn" data-deploy-action="restart">重启</button>' +
+      '<button class="btn danger" data-deploy-action="stop">停止</button>' +
+      '</div></div>';
+
+    html += '<div class="deploy-action"><div class="t">诊断</div>' +
+      '<p>只读查看容器、版本、端口与磁盘，或拉取最近 200 行容器日志。</p>' +
+      '<div class="actions deploy-action-buttons">' +
+      '<button class="btn" data-deploy-action="status">查看状态</button>' +
+      '<button class="btn" data-deploy-action="logs">拉取日志</button>' +
+      '</div></div>';
+
+    html += '<div class="deploy-action"><div class="t">危险操作</div>' +
+      '<p>删除 data/ 下的世界存档、玩家分片、账号与备份，然后重新部署。不可恢复。</p>' +
+      '<div class="actions deploy-action-buttons">' +
+      '<button class="btn danger" data-deploy-action="deploy" data-deploy-clear="1">清空存档并部署</button>' +
+      '</div></div>';
+
+    html += '</div>';
+
+    html += '<details class="deploy-advanced"><summary>高级参数（分支 / 端口 / 源）</summary>' +
+      '<div class="form-grid" style="margin-top:10px">' +
+      '<div class="field"><label for="dep-tree">分支 / 标签</label>' +
+      '<input id="dep-tree" type="text" value="' + esc(defaults.tree || '') + '" placeholder="留空保持当前分支" /></div>' +
+      '<div class="field"><label for="dep-port">游戏端口</label>' +
+      '<input id="dep-port" type="number" min="1" max="65535" value="' + esc(defaults.port || '') + '" /></div>' +
+      '<div class="field"><label for="dep-admin-port">后台端口</label>' +
+      '<input id="dep-admin-port" type="number" min="1" max="65535" value="' + esc(defaults.adminPort || '') + '" /></div>' +
+      '<div class="field span-2"><label for="dep-registry">npm 源</label>' +
+      '<input id="dep-registry" type="text" value="' + esc(defaults.registry || '') + '" placeholder="默认 https://registry.npmjs.org" /></div>' +
+      '<div class="field"><label for="dep-base-image">基础镜像</label>' +
+      '<input id="dep-base-image" type="text" value="' + esc(defaults.baseImage || '') + '" placeholder="默认 node:22-alpine" /></div>' +
+      '<div class="field span-3"><label class="toggle"><input id="dep-china" type="checkbox"' +
+      (defaults.china ? ' checked' : '') + ' /><span>国内加速（npm 源 + 基础镜像）</span></label></div>' +
+      '</div>' +
+      '<p class="form-note">分支留空表示保持当前分支；改端口会改变宿主机映射，后台端口变更后当前地址会失效。</p>' +
+      '</details>';
+
+    return html + '</div></div>';
+  }
+
+  function deployCurrentCard(data) {
+    var job = data.current;
+    var html = '<div class="card"><div class="card-head"><h3>当前任务</h3><div class="right">' +
+      (job ? deployStateBadge(job.state) : '<span class="badge">空闲</span>') +
+      '<button class="btn sm" data-deploy-refresh="1">刷新</button></div></div><div class="card-body">';
+    if (!job) {
+      return html + '<div class="empty">还没有部署任务。上方发起后会在这里显示进度与日志。</div></div></div>';
+    }
+    html += '<div class="deploy-job-meta">' +
+      '<span><b>' + esc(deployActionLabel(job.action)) + '</b></span>' +
+      '<span class="mono">' + esc(job.id) + '</span>' +
+      '<span class="dim">' + fmtDate(job.createdAt) + '</span>' +
+      (job.actor ? '<span class="dim">' + esc(job.actor) + '</span>' : '') +
+      '<span class="dim">耗时 ' + deployDuration(job) + '</span>' +
+      (job.clear ? '<span class="badge err">清空存档</span>' : '') +
+      '</div>';
+    if (job.note) html += '<div class="dim" style="margin-top:4px">备注：' + esc(job.note) + '</div>';
+
+    if (job.state === 'queued') {
+      html += '<div class="warn-box" style="margin-top:10px">等待代理领取任务。代理离线时任务会一直排队。' +
+        (job.pending ? ' <button class="btn sm" data-deploy-cancel="' + esc(job.id) + '">取消任务</button>' : '') +
+        '</div>';
+    } else if (job.state === 'running') {
+      html += '<div class="dim" style="margin-top:8px">代理执行中，日志每 2.5 秒刷新；容器重启时页面会短暂断开。</div>';
+    } else if (job.state === 'failed') {
+      html += '<div class="danger-box" style="margin-top:8px">' + esc(job.message || '任务失败') + '</div>';
+    } else if (job.state === 'succeeded') {
+      html += '<div class="dim" style="margin-top:8px">' + esc(job.message || '完成') + '</div>';
+    }
+
+    html += '<pre class="deploy-log" id="dep-log">' + esc(job.log || '（任务尚未产生输出）') + '</pre>';
+    html += '<div class="actions" style="margin-top:8px;justify-content:flex-start">' +
+      '<button class="btn sm" data-deploy-log="' + esc(job.id) + '">查看完整日志</button>' +
+      (job.logTruncated ? '<span class="dim">仅显示末尾日志</span>' : '') +
+      '</div>';
+    return html + '</div></div>';
+  }
+
+  function deployHistoryCard(data) {
+    var jobs = data.jobs || [];
+    var html = '<div class="card"><div class="card-head"><h3>历史任务</h3><div class="right">' +
+      '<span class="badge">最近 ' + jobs.length + ' 条</span></div></div><div class="card-body">';
+    if (!jobs.length) return html + '<div class="empty">暂无部署记录</div></div></div>';
+    html += '<div class="table-wrap"><table><thead><tr><th>时间</th><th>操作</th><th>状态</th><th>耗时</th><th>结果</th><th>备注</th><th></th></tr></thead><tbody>';
+    jobs.forEach(function (job) {
+      html += '<tr>' +
+        '<td class="nowrap">' + fmtDate(job.createdAt) + '</td>' +
+        '<td><b>' + esc(deployActionLabel(job.action)) + '</b>' +
+        (job.clear ? ' <span class="badge err">清空</span>' : '') + '</td>' +
+        '<td>' + deployStateBadge(job.state) + '</td>' +
+        '<td class="nowrap">' + deployDuration(job) + '</td>' +
+        '<td class="dim">' + esc((job.message || '').slice(0, 80) || '—') + '</td>' +
+        '<td class="dim">' + esc((job.note || '').slice(0, 40) || '—') + '</td>' +
+        '<td class="actions"><button class="btn sm" data-deploy-log="' + esc(job.id) + '">日志</button>' +
+        (job.pending ? '<button class="btn sm danger" data-deploy-cancel="' + esc(job.id) + '">取消</button>' : '') +
+        '</td></tr>';
+    });
+    return html + '</tbody></table></div></div></div>';
+  }
+
+  function deployReferenceCard() {
+    var rows = [
+      ['首次部署', './deploy-fnos.sh'],
+      ['更新部署', './deploy-fnos.sh --update'],
+      ['只启动', './deploy-fnos.sh --start'],
+      ['重启', './deploy-fnos.sh --restart'],
+      ['停止', './deploy-fnos.sh --stop'],
+      ['状态', './deploy-fnos.sh --status'],
+      ['日志', './deploy-fnos.sh --logs'],
+      ['切换分支', './deploy-fnos.sh --update --tree "Factory"'],
+      ['清空存档', './deploy-fnos.sh --clear --yes'],
+      ['常驻代理', './deploy-fnos.sh --agent'],
+      ['单次代理', './deploy-fnos.sh --agent-once']
+    ];
+    var html = '<details class="card deploy-ref"><summary>命令对照 · deploy-fnos.sh</summary><div class="card-body">' +
+      '<div class="table-wrap"><table><thead><tr><th>动作</th><th>命令</th></tr></thead><tbody>';
+    rows.forEach(function (row) {
+      html += '<tr><td><b>' + esc(row[0]) + '</b></td><td><code class="deploy-inline-cmd">' + esc(row[1]) + '</code></td></tr>';
+    });
+    return html + '</tbody></table></div>' +
+      '<p class="form-note">后台队列与上面命令共用同一套参数与校验；代理只执行白名单动作，不执行任意命令。</p>' +
+      '</div></details>';
+  }
+
+  function renderDeployView(data) {
+    state.deploy = data;
+    state.deployJobs = data.jobs || [];
+    state.deployCurrent = data.current || null;
+    state.deployKey = deployDataKey(data);
+    var html = deployHero(data) + deployActions(data) +
+      '<div id="dep-current-card">' + deployCurrentCard(data) + '</div>' +
+      '<div id="dep-history-card">' + deployHistoryCard(data) + '</div>' +
+      deployReferenceCard();
+    $('view').innerHTML = html;
+    var log = $('dep-log');
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+
+  function deployDataKey(data) {
+    var agent = data.agent || {};
+    var local = data.local || {};
+    var current = data.current || null;
+    var jobs = data.jobs || [];
+    return JSON.stringify({
+      agent: [agent.online, agent.state, agent.lastSeen, agent.repo, agent.branch, agent.commit, agent.tag,
+        agent.image, agent.docker, agent.compose, agent.hostname, agent.currentJob, agent.lastResult,
+        agent.gamePort, agent.adminPort, agent.deployedAt],
+      local: [local.inContainer, local.version, local.buildTime, local.serverPort, local.adminPort,
+        local.dataDir, local.contentDir, local.deployDir],
+      current: current ? [current.id, current.state, current.message, current.logBytes,
+        current.log ? current.log.length : 0, current.logTruncated, current.finishedAt,
+        current.exitCode] : null,
+      jobs: jobs.map(function (job) {
+        return [job.id, job.state, job.message, job.logSize, job.pending, job.finishedAt, job.exitCode];
+      })
+    });
+  }
+
+  function updateDeployLive(data) {
+    var key = deployDataKey(data);
+    if (key === state.deployKey) return;
+    state.deployKey = key;
+    var oldLog = $('dep-log');
+    var atBottom = true;
+    if (oldLog) atBottom = oldLog.scrollTop + oldLog.clientHeight >= oldLog.scrollHeight - 30;
+    var previousOnline = state.deploy && state.deploy.agent ? state.deploy.agent.online : null;
+    var previousState = state.deployLastState;
+
+    state.deploy = data;
+    state.deployJobs = data.jobs || [];
+    state.deployCurrent = data.current || null;
+
+    var status = $('dep-status-card');
+    if (status) status.outerHTML = deployHero(data);
+    var currentHost = $('dep-current-card');
+    if (currentHost) currentHost.innerHTML = deployCurrentCard(data);
+    var historyHost = $('dep-history-card');
+    if (historyHost) historyHost.innerHTML = deployHistoryCard(data);
+
+    var nextLog = $('dep-log');
+    if (nextLog && (atBottom || !oldLog)) nextLog.scrollTop = nextLog.scrollHeight;
+
+    var online = Boolean(data.agent && data.agent.online);
+    if (previousOnline !== null && previousOnline !== online) {
+      toast(online ? '部署代理已连接' : '部署代理已断开', online ? 'ok' : 'err');
+    }
+
+    var currentState = data.current ? data.current.state : '';
+    if (currentState && currentState !== previousState &&
+      (currentState === 'succeeded' || currentState === 'failed' || currentState === 'canceled')) {
+      toast('部署任务' + deployStateMeta(currentState).label + '：' + deployActionLabel(data.current.action),
+        currentState === 'failed' ? 'err' : 'ok');
+    }
+    state.deployLastState = currentState;
+  }
+
+  function stopDeployPoll() {
+    if (state.deployTimer) {
+      clearTimeout(state.deployTimer);
+      state.deployTimer = null;
+    }
+  }
+
+  function scheduleDeployPoll() {
+    stopDeployPoll();
+    if (state.view !== 'deploy') return;
+    state.deployTimer = setTimeout(async function () {
+      if (state.view !== 'deploy') return;
+      try {
+        var data = await api('/api/deploy');
+        if (state.view !== 'deploy') return;
+        updateDeployLive(data);
+      } catch (error) {
+        // 容器重启期间请求会失败，下一轮继续
+      }
+      scheduleDeployPoll();
+    }, 2500);
+  }
+
+  async function loadDeploy() {
+    stopDeployPoll();
+    var root = $('view');
+    root.innerHTML = '<div class="loading">读取部署状态…</div>';
+    try {
+      var data = await api('/api/deploy');
+      renderDeployView(data);
+      state.deployLastState = data.current ? data.current.state : '';
+      scheduleDeployPoll();
+    } catch (cause) {
+      root.innerHTML = '<div class="card"><div class="card-body dim">加载失败：' + esc(cause.message) + '</div></div>';
+    }
+  }
+
+  function deployOptionsFromForm(action) {
+    var options = {};
+    if (action !== 'deploy' && action !== 'update' && action !== 'start') return options;
+
+    var tree = ($('dep-tree') ? $('dep-tree').value : '').trim();
+    var portText = ($('dep-port') ? $('dep-port').value : '').trim();
+    var adminText = ($('dep-admin-port') ? $('dep-admin-port').value : '').trim();
+    var registry = ($('dep-registry') ? $('dep-registry').value : '').trim();
+    var baseImage = ($('dep-base-image') ? $('dep-base-image').value : '').trim();
+    var china = $('dep-china') ? $('dep-china').checked : false;
+
+    if (tree && (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/.test(tree) || tree.indexOf('..') >= 0)) {
+      toast('分支 / 标签格式不合法', 'err');
+      return null;
+    }
+    var port = portText ? Number(portText) : null;
+    var adminPort = adminText ? Number(adminText) : null;
+    if (portText && (!isFinite(port) || port < 1 || port > 65535)) {
+      toast('游戏端口必须是 1-65535 的整数', 'err');
+      return null;
+    }
+    if (adminText && (!isFinite(adminPort) || adminPort < 1 || adminPort > 65535)) {
+      toast('后台端口必须是 1-65535 的整数', 'err');
+      return null;
+    }
+    if (port && adminPort && port === adminPort) {
+      toast('游戏端口与后台端口不能相同', 'err');
+      return null;
+    }
+    if (registry && !/^https?:\/\/[A-Za-z0-9._:/-]{1,200}$/.test(registry)) {
+      toast('npm 源必须是 http(s) 地址', 'err');
+      return null;
+    }
+    if (baseImage && !/^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,199}$/.test(baseImage)) {
+      toast('基础镜像格式不合法', 'err');
+      return null;
+    }
+
+    if (action === 'start') {
+      if (port) options.port = port;
+      if (adminPort) options.adminPort = adminPort;
+      options.china = china;
+      return options;
+    }
+    if (tree) options.tree = tree;
+    if (port) options.port = port;
+    if (adminPort) options.adminPort = adminPort;
+    if (registry) options.registry = registry;
+    if (baseImage) options.baseImage = baseImage;
+    options.china = china;
+    return options;
+  }
+
+  function deployCommand(action, options, clear) {
+    var command = './deploy-fnos.sh';
+    if (action === 'update') command += ' --update';
+    else if (action === 'start') command += ' --start';
+    else if (action === 'restart') command += ' --restart';
+    else if (action === 'stop') command += ' --stop';
+    else if (action === 'status') command += ' --status';
+    else if (action === 'logs') command += ' --logs';
+    if (options && options.tree) command += ' --tree "' + options.tree + '"';
+    if (options && options.port) command += ' --port ' + options.port;
+    if (options && options.adminPort) command += ' --admin-port ' + options.adminPort;
+    if (options && options.registry) command += ' --registry ' + options.registry;
+    if (options && options.baseImage) command += ' --base-image ' + options.baseImage;
+    if (options && options.china) command += ' --china';
+    if (options && options.force) command += ' --force';
+    if (clear) command += ' --clear --yes';
+    return command;
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        toast('已复制', 'ok');
+      }).catch(function () {
+        toast('复制失败，请手动选择', 'err');
+      });
+    } else {
+      toast('复制失败，请手动选择', 'err');
+    }
+  }
+
+  function openDeployConfirm(button) {
+    var action = button.getAttribute('data-deploy-action');
+    var force = button.getAttribute('data-deploy-force') === '1';
+    var clear = button.getAttribute('data-deploy-clear') === '1';
+    var options = deployOptionsFromForm(action);
+    if (options === null) return;
+    if (force) options.force = true;
+
+    var label = deployActionLabel(action);
+    var command = deployCommand(action, options, clear);
+    var offline = !(state.deploy && state.deploy.agent && state.deploy.agent.online);
+    var body = '<div class="dialog-text">将把 <b>' + esc(label) + '</b> 加入部署队列，由宿主机代理串行执行。</div>' +
+      '<pre class="deploy-cmd-block">' + esc(command) + '</pre>';
+
+    if (offline) body += '<div class="warn-box">代理当前离线：任务会排队，代理上线后才开始执行。</div>';
+    if (action === 'stop') {
+      body += '<div class="danger-box">停止后当前后台页面会立即断开，容器不会自动恢复；需要重新启动时请在宿主机执行 ' +
+        '<code>./deploy-fnos.sh --start</code>，或等代理上线后发起启动任务。</div>';
+    } else if (action === 'restart') {
+      body += '<div class="warn-box">重启期间后台页面会短暂断开，登录会话失效，完成后需要重新登录。</div>';
+    } else if (action === 'deploy' || action === 'update' || action === 'start') {
+      body += '<div class="warn-box">执行期间容器可能重建或重启，后台页面会短暂断开；完成后需要重新登录。</div>';
+    }
+    if (clear) {
+      body += '<div class="danger-box">这会删除 data/ 下的世界存档、玩家分片、账号与备份，且不可恢复。' +
+        '清档会同时删除 data/admin.json，脚本将生成新的后台密码，明文只写在任务日志 data/deploy/jobs/&lt;id&gt;.log 中。</div>' +
+        '<div class="field"><label for="dep-clear-confirm">输入“清空存档”确认</label>' +
+        '<input id="dep-clear-confirm" type="text" autocomplete="off" placeholder="清空存档" /></div>';
+    }
+    body += '<div class="field"><label for="dep-note">备注' + (clear ? '（必填，写入审计）' : '（可选）') + '</label>' +
+      '<input id="dep-note" type="text" maxlength="160" placeholder="例如：升级到 Factory 分支" /></div>';
+
+    var footer = '<button class="btn" data-close>取消</button>' +
+      '<button class="btn ' + (clear || action === 'stop' ? 'danger' : 'primary') + '" id="dep-submit"' +
+      (clear ? ' disabled' : '') + '>确认' + esc(label) + '</button>';
+    openModal('部署操作 · ' + label, body, footer, true);
+
+    var confirmInput = $('dep-clear-confirm');
+    var noteInput = $('dep-note');
+    var submit = $('dep-submit');
+    if (clear && submit) {
+      var syncClearSubmit = function () {
+        submit.disabled = !confirmInput || confirmInput.value.trim() !== '清空存档' ||
+          !noteInput || !noteInput.value.trim();
+      };
+      if (confirmInput) confirmInput.addEventListener('input', syncClearSubmit);
+      if (noteInput) noteInput.addEventListener('input', syncClearSubmit);
+      syncClearSubmit();
+    }
+    submit.addEventListener('click', async function () {
+      var note = $('dep-note') ? $('dep-note').value.trim() : '';
+      if (clear && (!confirmInput || confirmInput.value.trim() !== '清空存档')) {
+        toast('请输入“清空存档”确认', 'err');
+        return;
+      }
+      if (clear && !note) {
+        toast('清空存档必须填写备注', 'err');
+        return;
+      }
+      submit.disabled = true;
+      try {
+        var payload = { action: action, options: options, note: note };
+        if (clear) payload.confirm = '清空存档';
+        var result = await api('/api/deploy/jobs', { method: 'POST', body: payload });
+        closeModal();
+        toast('已加入部署队列：' + deployActionLabel(result.job.action), 'ok');
+        await loadView('deploy');
+      } catch (cause) {
+        submit.disabled = false;
+        toast('提交失败：' + cause.message, 'err');
+      }
+    });
+  }
+
+  function cancelDeployJob(id) {
+    confirmDialog('取消部署任务', '任务 ' + id + ' 还在排队，取消后不会交给代理执行。', '取消任务', async function () {
+      try {
+        await api('/api/deploy/jobs/' + encodeURIComponent(id) + '/cancel', { method: 'POST', body: {} });
+        toast('已取消排队任务', 'ok');
+        await loadView('deploy');
+      } catch (cause) {
+        toast('取消失败：' + cause.message, 'err');
+      }
+    }, false);
+  }
+
+  async function showDeployLog(id) {
+    try {
+      var result = await api('/api/deploy/jobs/' + encodeURIComponent(id) + '?tail=2000');
+      var job = result.job;
+      var body = '<div class="deploy-job-meta">' + deployStateBadge(job.state) +
+        '<b>' + esc(deployActionLabel(job.action)) + '</b>' +
+        '<span class="mono">' + esc(job.id) + '</span>' +
+        '<span class="dim">' + fmtDate(job.createdAt) + '</span>' +
+        '<span class="dim">耗时 ' + deployDuration(job) + '</span></div>' +
+        (job.message ? '<div class="dialog-text">' + esc(job.message) + '</div>' : '') +
+        '<pre class="deploy-log deploy-log--modal" id="dep-modal-log">' + esc(job.log || '（没有日志）') + '</pre>';
+      openModal('任务日志 · ' + deployActionLabel(job.action), body,
+        '<button class="btn" data-close>关闭</button><button class="btn" id="dep-copy-log">复制日志</button>', true);
+      var copy = $('dep-copy-log');
+      if (copy) copy.addEventListener('click', function () { copyText(job.log || ''); });
+    } catch (cause) {
+      toast('读取日志失败：' + cause.message, 'err');
+    }
+  }
+
+  function onDeployAction(event) {
+    var copy = event.target.closest('[data-deploy-copy]');
+    if (copy) {
+      copyText(copy.getAttribute('data-deploy-copy'));
+      return;
+    }
+    var logButton = event.target.closest('[data-deploy-log]');
+    if (logButton) {
+      showDeployLog(logButton.getAttribute('data-deploy-log'));
+      return;
+    }
+    var refresh = event.target.closest('[data-deploy-refresh]');
+    if (refresh) {
+      loadView('deploy');
+      return;
+    }
+    var cancel = event.target.closest('[data-deploy-cancel]');
+    if (cancel) {
+      cancelDeployJob(cancel.getAttribute('data-deploy-cancel'));
+      return;
+    }
+    var action = event.target.closest('[data-deploy-action]');
+    if (action) openDeployConfirm(action);
+  }
+
   /* ------------------------------ 视图标题与初始化 ------------------------------ */
 
   function viewTitles() {
-    return { overview: '总览', alerts: '告警', config: '联机设置', saves: '在线存档', progression: '进度与排行榜', accounts: '账号', mods: '模组', audit: '审计日志' };
+    return { overview: '总览', deploy: '部署管理', alerts: '告警', config: '联机设置', saves: '在线存档', progression: '进度与排行榜', accounts: '账号', mods: '模组', audit: '审计日志' };
   }
 
   function initExtensions() {
@@ -1310,6 +1893,7 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
     // 行内操作统一委托一次：表格反复重渲染不会重复绑定，也不会重复触发
     $('view').addEventListener('click', onSaveAction);
     $('view').addEventListener('click', onAccountAction);
+    $('view').addEventListener('click', onDeployAction);
     var densityBtn = $('density-btn');
     if (densityBtn) densityBtn.addEventListener('click', toggleDensity);
     var paletteBtn = $('palette-btn');

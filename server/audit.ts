@@ -107,6 +107,11 @@ export const HIGH_RISK_AUDIT_TYPES = [
   'admin.mod_rollback',
   'admin.mod_enable',
   'admin.mod_upload',
+  'admin.deploy.deploy',
+  'admin.deploy.update',
+  'admin.deploy.stop',
+  'admin.deploy.restart',
+  'admin.deploy.clear',
   'admin.password_change'
 ] as const
 

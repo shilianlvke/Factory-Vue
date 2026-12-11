@@ -8,6 +8,10 @@
 #  查看日志：   ./deploy-fnos.sh --logs
 #  停止：       ./deploy-fnos.sh --stop
 #
+#  后台部署代理：
+#     ./deploy-fnos.sh --agent          常驻，执行后台“部署管理”排队的任务
+#     ./deploy-fnos.sh --agent-once     把当前队列执行完后退出（适合 cron / 定时任务）
+#
 #  可选参数：
 #    --tree "Factory"                 部署前切换到指定分支 / 标签
 #    --clear                          清空 data/ 存档（需确认；配合 --yes 跳过确认）
@@ -35,6 +39,8 @@ ADMIN_PASSWORD="${FACTORY_ADMIN_PASSWORD:-}"
 TREE=""
 CLEAR_DATA=0
 ASSUME_YES=0
+FOLLOW=1
+AGENT_INTERVAL=2
 
 require_value() {
   if [[ -z "${2:-}" || "${2}" == -* ]]; then
@@ -54,6 +60,8 @@ usage() {
 只启动：     ./deploy-fnos.sh --start
 查看日志：   ./deploy-fnos.sh --logs
 停止：       ./deploy-fnos.sh --stop
+部署代理：   ./deploy-fnos.sh --agent
+单次代理：   ./deploy-fnos.sh --agent-once
 
 可选参数：
   --tree "Factory"                 部署前切换到指定分支 / 标签
@@ -65,6 +73,7 @@ usage() {
   --registry https://registry.npmmirror.com   国内 npm 加速
   --base-image docker.m.daocloud.io/library/node:22-alpine   基础镜像换源
   --china                          一键切国内源（npm + 基础镜像）
+  --agent-interval 2               代理空闲轮询间隔（秒，默认 2）
 EOF
   exit 0
 }
@@ -77,6 +86,8 @@ while [[ $# -gt 0 ]]; do
     --restart)    ACTION="restart"; shift ;;
     --logs)       ACTION="logs"; shift ;;
     --status)     ACTION="status"; shift ;;
+    --agent)      ACTION="agent"; shift ;;
+    --agent-once) ACTION="agent_once"; shift ;;
     --force|-f)   FORCE_BUILD=1; shift ;;
     --clear)      CLEAR_DATA=1; shift ;;
     --yes|-y)     ASSUME_YES=1; shift ;;
@@ -123,6 +134,15 @@ while [[ $# -gt 0 ]]; do
       require_value "$1" "${2:-}"
       ADMIN_PORT="$2"
       valid_port "$ADMIN_PORT" || { echo "错误：后台端口必须是 1-65535 的整数" >&2; exit 1; }
+      shift 2
+      ;;
+    --agent-interval)
+      require_value "$1" "${2:-}"
+      AGENT_INTERVAL="$2"
+      if ! [[ "$AGENT_INTERVAL" =~ ^[0-9]+$ ]] || (( AGENT_INTERVAL < 1 || AGENT_INTERVAL > 300 )); then
+        echo "错误：--agent-interval 必须是 1-300 的整数" >&2
+        exit 1
+      fi
       shift 2
       ;;
     -h|--help)    usage ;;
@@ -180,30 +200,11 @@ export FACTORIO_PORT="$PORT"
 export FACTORY_ADMIN_PORT="$ADMIN_PORT"
 mkdir -p data
 
-# 清空 data/（世界存档、玩家分片、全局市场、账号）
-if [[ $CLEAR_DATA -eq 1 ]]; then
-  DATA_DIR="$PWD/data"
-  if [[ -z "$DATA_DIR" || "$DATA_DIR" != */data ]]; then
-    echo "错误：存档目录解析异常，已中止：$DATA_DIR"
-    exit 1
-  fi
-  echo "警告：即将删除存档目录：$DATA_DIR"
-  if [[ $ASSUME_YES -eq 0 ]]; then
-    if [[ ! -t 0 ]]; then
-      echo "错误：非交互环境使用 --clear 时必须同时加 --yes"
-      exit 1
-    fi
-    read -r -p "确认清空全部存档？输入 yes 继续：" answer
-    if [[ "$answer" != "yes" ]]; then
-      echo "已取消"
-      exit 1
-    fi
-  fi
-  $COMPOSE down >/dev/null 2>&1 || true
-  rm -rf -- "$DATA_DIR"
-  mkdir -p "$DATA_DIR"
-  echo "==> 已清空 $DATA_DIR"
-fi
+# 代理每轮从基准值重新套用请求参数，避免上一个任务的端口/分支污染下一个
+BASE_PORT="$PORT"
+BASE_ADMIN_PORT="$ADMIN_PORT"
+BASE_REG="$REG"
+BASE_BASE_IMAGE="$BASE_IMAGE"
 
 # ---------- 容器运行用户 ----------
 # 容器内默认使用 node(1000)。如果宿主机用户不是 1000，bind mount 的 data/
@@ -245,15 +246,57 @@ ensure_admin_password() {
   echo "    请登录后台后立即修改密码，并妥善保存。"
 }
 
-case "$ACTION" in
-  deploy|update|start|restart)
-    ensure_admin_password
-    ;;
-esac
-export FACTORY_ADMIN_PASSWORD="$ADMIN_PASSWORD"
+# ---------- 清空存档 ----------
+clear_data_dir() {
+  DATA_DIR="$PWD/data"
+  if [[ -z "$DATA_DIR" || "$DATA_DIR" != */data ]]; then
+    echo "错误：存档目录解析异常，已中止：$DATA_DIR"
+    exit 1
+  fi
+  echo "警告：即将删除存档目录：$DATA_DIR"
+  if [[ $ASSUME_YES -eq 0 ]]; then
+    if [[ ! -t 0 ]]; then
+      echo "错误：非交互环境使用 --clear 时必须同时加 --yes"
+      exit 1
+    fi
+    read -r -p "确认清空全部存档？输入 yes 继续：" answer
+    if [[ "$answer" != "yes" ]]; then
+      echo "已取消"
+      exit 1
+    fi
+  fi
 
-# 切换到指定分支 / 标签（--tree）
+  # data/deploy 是后台与代理的任务通道，清档时暂存到仓库根目录再放回；
+  # 否则正在写的任务日志、状态与心跳会随 data/ 一起被删掉。
+  $COMPOSE down >/dev/null 2>&1 || true
+
+  local deploy_backup="$PWD/.deploy-clear.$$"
+  local had_deploy=0
+  if [[ -d "$DATA_DIR/deploy" ]]; then
+    rm -rf -- "$deploy_backup"
+    if mv "$DATA_DIR/deploy" "$deploy_backup"; then
+      had_deploy=1
+    else
+      echo "错误：无法暂存 data/deploy，已中止清档" >&2
+      exit 1
+    fi
+  fi
+
+  rm -rf -- "$DATA_DIR"
+  mkdir -p "$DATA_DIR"
+
+  if [[ $had_deploy -eq 1 ]]; then
+    if ! mv "$deploy_backup" "$DATA_DIR/deploy"; then
+      echo "错误：data/deploy 未能放回，请手动从 $deploy_backup 恢复" >&2
+      exit 1
+    fi
+  fi
+  echo "==> 已清空 $DATA_DIR"
+}
+
+# ---------- 切换到指定分支 / 标签（--tree） ----------
 switch_tree() {
+  local mode="${1:-$ACTION}"
   if ! git rev-parse --git-dir >/dev/null 2>&1; then
     echo "错误：--tree 需要在 git 仓库中运行（当前目录不是 git 仓库）"
     exit 1
@@ -276,7 +319,7 @@ switch_tree() {
   # 有上游时快进到最新；部署时失败只提示，更新时失败直接退出
   if git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
     if ! git pull --ff-only; then
-      if [[ "$ACTION" == "update" ]]; then
+      if [[ "$mode" == "update" ]]; then
         echo "git pull 失败，请手动处理"
         exit 1
       fi
@@ -287,13 +330,13 @@ switch_tree() {
 }
 
 wait_for_health() {
-  local cid status i
+  local cid status
   cid="$($COMPOSE ps -q noskyman 2>/dev/null | head -n 1)"
   if [[ -z "$cid" ]]; then
     echo "警告：未找到 noskyman 容器，请执行 ./deploy-fnos.sh --status" >&2
     return 1
   fi
-  for i in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     status="$($DOCKER inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true)"
     case "$status" in
       healthy)
@@ -312,73 +355,602 @@ wait_for_health() {
   return 1
 }
 
+# ---------- 动作实现（CLI 与代理共用） ----------
+do_deploy() {
+  if [[ $CLEAR_DATA -eq 1 ]]; then
+    clear_data_dir
+  fi
+  ensure_admin_password
+  export FACTORY_ADMIN_PASSWORD="$ADMIN_PASSWORD"
+
+  if [[ -n "$TREE" ]]; then
+    switch_tree "$ACTION"
+  elif [[ "$ACTION" == "update" ]]; then
+    if git rev-parse --git-dir >/dev/null 2>&1; then
+      echo "==> 拉取最新代码"
+      git pull --ff-only || { echo "git pull 失败，请手动处理"; exit 1; }
+    else
+      echo "提示：当前目录不是 git 仓库，跳过拉取"
+    fi
+  fi
+
+  STAMP_FILE=".deploy-last-commit"
+  CURRENT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+  BUILD_KEY="$CURRENT|$REG|$BASE_IMAGE|$TAG"
+  IMAGE_EXISTS=0
+  $DOCKER image inspect "$TAG" >/dev/null 2>&1 && IMAGE_EXISTS=1
+
+  NEED_BUILD=1
+  if [[ $FORCE_BUILD -eq 0 && $IMAGE_EXISTS -eq 1 && -f "$STAMP_FILE" ]]; then
+    STAMP="$(cat "$STAMP_FILE")"
+    DIRTY=0
+    git diff --quiet 2>/dev/null || DIRTY=1
+    git diff --cached --quiet 2>/dev/null || DIRTY=1
+    if [[ "$STAMP" == "$BUILD_KEY" && $DIRTY -eq 0 ]]; then
+      NEED_BUILD=0
+      echo "==> 代码与构建参数未变化（$CURRENT），跳过构建（加 --force 可强制重建）"
+    fi
+  fi
+
+  if [[ $NEED_BUILD -eq 1 ]]; then
+    echo "==> 构建镜像 $TAG"
+    echo "    npm 源：$REG"
+    echo "    基础镜像：$BASE_IMAGE"
+    $DOCKER build \
+      --build-arg "NPM_REGISTRY=$REG" \
+      --build-arg "BASE_IMAGE=$BASE_IMAGE" \
+      -t "$TAG" .
+    echo "$BUILD_KEY" > "$STAMP_FILE"
+  fi
+  echo "==> 启动容器"
+  # shellcheck disable=SC2086  # 需要拆成 --pull never 两个参数
+  $COMPOSE up -d $PULL_FLAGS
+  wait_for_health
+}
+
+do_start() {
+  ensure_admin_password
+  export FACTORY_ADMIN_PASSWORD="$ADMIN_PASSWORD"
+  # shellcheck disable=SC2086  # 需要拆成 --pull never 两个参数
+  $COMPOSE up -d $PULL_FLAGS
+  wait_for_health
+}
+
+do_stop() {
+  $COMPOSE down
+}
+
+do_restart() {
+  ensure_admin_password
+  export FACTORY_ADMIN_PASSWORD="$ADMIN_PASSWORD"
+  $COMPOSE restart
+  wait_for_health
+}
+
+do_logs() {
+  if [[ $FOLLOW -eq 1 ]]; then
+    $COMPOSE logs -f --tail=200
+  else
+    $COMPOSE logs --tail=200
+  fi
+}
+
+do_status() {
+  echo "==> 容器状态"
+  $COMPOSE ps || true
+  echo ""
+  echo "==> 版本"
+  if git rev-parse --git-dir >/dev/null 2>&1; then
+    echo "分支：$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+    echo "提交：$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    DIRTY_COUNT="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ' || true)"
+    echo "工作区：${DIRTY_COUNT:-0} 个未提交改动"
+  else
+    echo "当前目录不是 git 仓库"
+  fi
+  echo ""
+  echo "==> 镜像"
+  $DOCKER image inspect --format 'ID={{.Id}} 创建={{.Created}}' "$TAG" 2>/dev/null || echo "镜像 $TAG 不存在"
+  echo ""
+  echo "==> 端口"
+  echo "游戏：$PORT → 容器 25122"
+  echo "后台：$ADMIN_PORT → 容器 25123（compose 默认只绑定宿主机回环）"
+  echo ""
+  echo "==> 数据目录"
+  du -sh data 2>/dev/null || echo "data/（大小未知）"
+  echo ""
+  echo "==> 最近部署标记"
+  if [[ -f .deploy-last-commit ]]; then
+    cat .deploy-last-commit
+  else
+    echo "尚未通过本脚本记录构建"
+  fi
+}
+
+# ============================================================
+#  部署代理
+# ============================================================
+AGENT_VERSION=1
+DEPLOY_ROOT="$PWD/data/deploy"
+REQUESTS_DIR="$DEPLOY_ROOT/requests"
+JOBS_DIR="$DEPLOY_ROOT/jobs"
+CANCEL_DIR="$DEPLOY_ROOT/cancel"
+AGENT_STATE="$DEPLOY_ROOT/agent.state"
+AGENT_LOCK="$DEPLOY_ROOT/agent.lock"
+LAST_OPTIONS="$DEPLOY_ROOT/last-options"
+LAST_DEPLOY_AT="$DEPLOY_ROOT/last-deploy-at"
+LAST_RESULT_FILE="$DEPLOY_ROOT/last-result"
+
+AGENT_STARTED_AT=""
+CURRENT_JOB_ID=""
+LAST_JOB_ID=""
+LAST_RESULT="idle"
+JOB_ACTION=""
+JOB_TREE=""
+JOB_PORT=""
+JOB_ADMIN_PORT=""
+JOB_REGISTRY=""
+JOB_BASE_IMAGE=""
+JOB_CHINA="0"
+JOB_FORCE="0"
+JOB_CLEAR="0"
+JOB_CONFIRM=""
+JOB_NOTE=""
+JOB_ACTOR=""
+JOB_CREATED=""
+JOB_STARTED=""
+JOB_FINISHED=""
+CURRENT_BRANCH=""
+CURRENT_COMMIT=""
+CURRENT_IMAGE=""
+DOCKER_VERSION=""
+COMPOSE_VERSION=""
+HOST_NAME=""
+MAX_KEEP_JOBS=40
+
+now_ms() {
+  echo $(( $(date +%s) * 1000 ))
+}
+
+sanitize_line() {
+  tr '\n\r' '  ' | tr -d '\000-\010\013\014\016-\037\177' | cut -c1-500
+}
+
+agent_log() {
+  printf '==> [agent] %s\n' "$1"
+}
+
+init_agent_dirs() {
+  mkdir -p "$DEPLOY_ROOT" "$REQUESTS_DIR" "$JOBS_DIR" "$CANCEL_DIR"
+}
+
+# 同一仓库只允许一个代理：两个代理会互相把对方正在跑的任务判成“代理重启中断”
+acquire_agent_lock() {
+  local other=""
+  if [[ -f "$AGENT_LOCK" ]]; then
+    other="$(tr -dc '0-9' < "$AGENT_LOCK" 2>/dev/null || true)"
+    if [[ -n "$other" ]] && kill -0 "$other" 2>/dev/null; then
+      echo "错误：已有部署代理在运行（PID $other）。同一仓库只允许一个代理。" >&2
+      echo "      确需替换时先停止旧代理，或删除 $AGENT_LOCK 后重试。" >&2
+      exit 1
+    fi
+    rm -f "$AGENT_LOCK"
+  fi
+  printf '%s\n' "$$" > "$AGENT_LOCK"
+}
+
+release_agent_lock() {
+  local other=""
+  other="$(tr -dc '0-9' < "$AGENT_LOCK" 2>/dev/null || true)"
+  if [[ "$other" == "$$" ]]; then
+    rm -f "$AGENT_LOCK"
+  fi
+}
+
+refresh_runtime_info() {
+  CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+  CURRENT_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  CURRENT_IMAGE="$($DOCKER image inspect --format '{{.Id}}' "$TAG" 2>/dev/null | cut -c1-19 || true)"
+  [[ -n "$CURRENT_IMAGE" ]] || CURRENT_IMAGE="missing"
+}
+
+write_agent_state() {
+  local state="$1"
+  local tmp="$AGENT_STATE.tmp"
+  local deploy_at=0
+  if [[ -f "$LAST_DEPLOY_AT" ]]; then
+    deploy_at="$(cat "$LAST_DEPLOY_AT" 2>/dev/null || echo 0)"
+  fi
+  {
+    printf 'v=%s\n' "$AGENT_VERSION"
+    printf 'pid=%s\n' "$$"
+    printf 'state=%s\n' "$state"
+    printf 'last_seen=%s\n' "$(now_ms)"
+    printf 'started_at=%s\n' "$AGENT_STARTED_AT"
+    printf 'repo=%s\n' "$PWD"
+    printf 'branch=%s\n' "$CURRENT_BRANCH"
+    printf 'commit=%s\n' "$CURRENT_COMMIT"
+    printf 'tag=%s\n' "$TAG"
+    printf 'image=%s\n' "$CURRENT_IMAGE"
+    printf 'docker=%s\n' "$DOCKER_VERSION"
+    printf 'compose=%s\n' "$COMPOSE_VERSION"
+    printf 'hostname=%s\n' "$HOST_NAME"
+    printf 'current_job=%s\n' "$CURRENT_JOB_ID"
+    printf 'last_result=%s\n' "$LAST_RESULT"
+    printf 'last_job=%s\n' "$LAST_JOB_ID"
+    printf 'game_port=%s\n' "$PORT"
+    printf 'admin_port=%s\n' "$ADMIN_PORT"
+    printf 'last_deploy_at=%s\n' "$deploy_at"
+    printf 'script_version=%s\n' "$AGENT_VERSION"
+  } > "$tmp"
+  mv "$tmp" "$AGENT_STATE"
+}
+
+write_last_options() {
+  {
+    printf 'tree=%s\n' "$TREE"
+    printf 'port=%s\n' "$PORT"
+    printf 'admin_port=%s\n' "$ADMIN_PORT"
+    printf 'registry=%s\n' "$REG"
+    printf 'base_image=%s\n' "$BASE_IMAGE"
+    printf 'china=%s\n' "$JOB_CHINA"
+  } > "$LAST_OPTIONS"
+}
+
+# 请求文件由后台 encodeURIComponent 编码；解码后写回任务日志或执行
+kv_read() {
+  local file="$1" key="$2" line raw
+  line="$(grep -m1 "^${key}=" "$file" 2>/dev/null || true)"
+  [[ -n "$line" ]] || return 0
+  raw="${line#*=}"
+  printf '%b' "${raw//%/\\x}" | tr -d '\000'
+}
+
+# 代理自己写的状态文件是原始 UTF-8，不做百分号解码
+kv_raw() {
+  local file="$1" key="$2" line
+  line="$(grep -m1 "^${key}=" "$file" 2>/dev/null || true)"
+  if [[ -n "$line" ]]; then
+    printf '%s' "${line#*=}"
+  fi
+  return 0
+}
+
+valid_tree() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$ ]] && [[ "$1" != *..* ]]
+}
+
+valid_registry() {
+  [[ "$1" =~ ^https?://[A-Za-z0-9._:/-]{1,200}$ ]]
+}
+
+valid_base_image() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,199}$ ]]
+}
+
+load_job_globals() {
+  local file="$1" encoded="$2" reader="kv_raw"
+  if [[ "$encoded" == "1" ]]; then
+    reader="kv_read"
+  fi
+  JOB_ACTION="$($reader "$file" action)"
+  JOB_TREE="$($reader "$file" tree)"
+  JOB_PORT="$($reader "$file" port)"
+  JOB_ADMIN_PORT="$($reader "$file" admin_port)"
+  JOB_REGISTRY="$($reader "$file" registry)"
+  JOB_BASE_IMAGE="$($reader "$file" base_image)"
+  JOB_CHINA="$($reader "$file" china)"
+  JOB_FORCE="$($reader "$file" force)"
+  JOB_CLEAR="$($reader "$file" clear)"
+  JOB_CONFIRM="$($reader "$file" confirm)"
+  JOB_NOTE="$($reader "$file" note)"
+  JOB_ACTOR="$($reader "$file" actor)"
+  JOB_CREATED="$($reader "$file" created_at)"
+}
+
+validate_job() {
+  case "$JOB_ACTION" in
+    deploy|update|start|stop|restart|status|logs) ;;
+    *) echo "invalid_action"; return 1 ;;
+  esac
+  if [[ -n "$JOB_TREE" ]] && ! valid_tree "$JOB_TREE"; then echo "invalid_tree"; return 1; fi
+  if [[ -n "$JOB_PORT" ]] && ! valid_port "$JOB_PORT"; then echo "invalid_port"; return 1; fi
+  if [[ -n "$JOB_ADMIN_PORT" ]] && ! valid_port "$JOB_ADMIN_PORT"; then echo "invalid_admin_port"; return 1; fi
+  if [[ -n "$JOB_PORT" && -n "$JOB_ADMIN_PORT" && "$JOB_PORT" == "$JOB_ADMIN_PORT" ]]; then
+    echo "port_conflict"; return 1
+  fi
+  if [[ -n "$JOB_REGISTRY" ]] && ! valid_registry "$JOB_REGISTRY"; then echo "invalid_registry"; return 1; fi
+  if [[ -n "$JOB_BASE_IMAGE" ]] && ! valid_base_image "$JOB_BASE_IMAGE"; then echo "invalid_base_image"; return 1; fi
+  case "$JOB_CHINA" in 0|1) ;; *) echo "invalid_china"; return 1 ;; esac
+  case "$JOB_FORCE" in 0|1) ;; *) echo "invalid_force"; return 1 ;; esac
+  case "$JOB_CLEAR" in 0|1) ;; *) echo "invalid_clear"; return 1 ;; esac
+  if [[ "$JOB_CLEAR" == "1" ]]; then
+    if [[ "$JOB_CONFIRM" != "清空存档" ]]; then echo "confirm_mismatch"; return 1; fi
+    if [[ -z "$JOB_NOTE" ]]; then echo "note_required"; return 1; fi
+    if [[ "$JOB_ACTION" != "deploy" && "$JOB_ACTION" != "update" ]]; then echo "clear_not_supported"; return 1; fi
+  fi
+  return 0
+}
+
+apply_job_env() {
+  ACTION="$JOB_ACTION"
+  TREE="$JOB_TREE"
+  PORT="${JOB_PORT:-$BASE_PORT}"
+  ADMIN_PORT="${JOB_ADMIN_PORT:-$BASE_ADMIN_PORT}"
+  REG="${JOB_REGISTRY:-$BASE_REG}"
+  BASE_IMAGE="${JOB_BASE_IMAGE:-$BASE_BASE_IMAGE}"
+  CLEAR_DATA="$JOB_CLEAR"
+  FORCE_BUILD="$JOB_FORCE"
+  ASSUME_YES=1
+  FOLLOW=0
+  if [[ "$JOB_CHINA" == "1" ]]; then
+    REG="https://registry.npmmirror.com"
+    BASE_IMAGE="docker.m.daocloud.io/library/node:22-alpine"
+  fi
+  export FACTORIO_PORT="$PORT"
+  export FACTORY_ADMIN_PORT="$ADMIN_PORT"
+}
+
+write_job_state() {
+  local id="$1" state="$2" exit_code="$3" message="$4"
+  local tmp="$JOBS_DIR/$id.job.tmp"
+  {
+    printf 'v=1\n'
+    printf 'id=%s\n' "$id"
+    printf 'action=%s\n' "$JOB_ACTION"
+    printf 'state=%s\n' "$state"
+    printf 'created_at=%s\n' "$JOB_CREATED"
+    printf 'started_at=%s\n' "$JOB_STARTED"
+    printf 'finished_at=%s\n' "$JOB_FINISHED"
+    printf 'exit_code=%s\n' "$exit_code"
+    printf 'message=%s\n' "$(printf '%s' "$message" | sanitize_line)"
+    printf 'note=%s\n' "$(printf '%s' "$JOB_NOTE" | sanitize_line)"
+    printf 'actor=%s\n' "$(printf '%s' "$JOB_ACTOR" | sanitize_line)"
+    printf 'tree=%s\n' "$(printf '%s' "$JOB_TREE" | sanitize_line)"
+    printf 'port=%s\n' "$JOB_PORT"
+    printf 'admin_port=%s\n' "$JOB_ADMIN_PORT"
+    printf 'clear=%s\n' "$JOB_CLEAR"
+  } > "$tmp"
+  mv "$tmp" "$JOBS_DIR/$id.job"
+}
+
+run_action() {
+  case "$JOB_ACTION" in
+    deploy|update) do_deploy ;;
+    start) do_start ;;
+    stop) do_stop ;;
+    restart) do_restart ;;
+    status) do_status ;;
+    logs) do_logs ;;
+  esac
+}
+
+truncate_job_log() {
+  local file="$1" size
+  [[ -f "$file" ]] || return 0
+  size="$(wc -c < "$file" 2>/dev/null || echo 0)"
+  if (( size > 4194304 )); then
+    tail -c 4000000 "$file" > "$file.tmp" && mv "$file.tmp" "$file"
+  fi
+}
+
+prune_jobs() {
+  local file
+  while IFS= read -r file; do
+    [[ -n "$file" ]] || continue
+    rm -f "$file" "${file%.job}.log" "${file%.job}.req"
+  done < <(find "$JOBS_DIR" -maxdepth 1 -name '*.job' -printf '%T@ %p\n' 2>/dev/null | sort -rn | tail -n +$((MAX_KEEP_JOBS + 1)) | cut -d' ' -f2-)
+}
+
+run_job() {
+  local id="$1" req="$2"
+  local log="$JOBS_DIR/$id.log"
+  local code=0 state message last_line heartbeat
+  : > "$log"
+
+  load_job_globals "$req" 1
+  JOB_CREATED="${JOB_CREATED:-$(now_ms)}"
+  CURRENT_JOB_ID="$id"
+  LAST_RESULT="running"
+  JOB_STARTED="$(now_ms)"
+  JOB_FINISHED=""
+
+  if ! validate_job >/tmp/deploy-agent-invalid.$$ 2>&1; then
+    local reason
+    reason="$(cat /tmp/deploy-agent-invalid.$$ 2>/dev/null || echo invalid_request)"
+    rm -f "/tmp/deploy-agent-invalid.$$"
+    JOB_FINISHED="$(now_ms)"
+    message="请求校验失败：$reason"
+    printf '==> [agent] 任务 %s 被拒绝：%s\n' "$id" "$reason" >> "$log"
+    write_job_state "$id" failed 2 "$message"
+    LAST_RESULT="failed"
+    LAST_JOB_ID="$id"
+    CURRENT_JOB_ID=""
+    return 0
+  fi
+  rm -f "/tmp/deploy-agent-invalid.$$"
+
+  write_job_state "$id" running "" ""
+  write_agent_state busy
+
+  agent_log "任务 $id 开始：$JOB_ACTION（tree=${JOB_TREE:-保持}，port=${JOB_PORT:-默认}，admin_port=${JOB_ADMIN_PORT:-默认}）"
+  {
+    printf '==> [agent] 任务 %s 开始：%s\n' "$id" "$JOB_ACTION"
+    printf '==> [agent] tree=%s port=%s admin_port=%s china=%s force=%s clear=%s\n' \
+      "${JOB_TREE:-保持}" "${JOB_PORT:-默认}" "${JOB_ADMIN_PORT:-默认}" "$JOB_CHINA" "$JOB_FORCE" "$JOB_CLEAR"
+    [[ -n "$JOB_NOTE" ]] && printf '==> [agent] 备注：%s\n' "$JOB_NOTE"
+  } >> "$log"
+
+  # 长构建期间保持心跳，避免后台把代理判成离线
+  ( while :; do sleep 5; write_agent_state busy 2>/dev/null || true; done ) &
+  heartbeat=$!
+
+  apply_job_env
+  ( run_action ) >> "$log" 2>&1 || code=$?
+
+  kill "$heartbeat" 2>/dev/null || true
+  wait "$heartbeat" 2>/dev/null || true
+
+  JOB_FINISHED="$(now_ms)"
+  last_line="$(tail -n 40 "$log" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-160 || true)"
+  if (( code == 0 )); then
+    state="succeeded"
+    message="完成"
+  else
+    state="failed"
+    message="退出码 $code"
+  fi
+  if [[ -n "$last_line" ]]; then
+    message="$message：$last_line"
+  fi
+  write_job_state "$id" "$state" "$code" "$message"
+  printf '==> [agent] 任务 %s 结束：%s（退出码 %s）\n' "$id" "$state" "$code" >> "$log"
+
+  LAST_RESULT="$state"
+  LAST_JOB_ID="$id"
+  CURRENT_JOB_ID=""
+  {
+    printf 'state=%s\n' "$state"
+    printf 'job=%s\n' "$id"
+    printf 'action=%s\n' "$JOB_ACTION"
+    printf 'finished_at=%s\n' "$JOB_FINISHED"
+    printf 'exit_code=%s\n' "$code"
+    printf 'message=%s\n' "$(printf '%s' "$message" | sanitize_line)"
+  } > "$LAST_RESULT_FILE"
+
+  if (( code == 0 )) && [[ "$JOB_ACTION" == "deploy" || "$JOB_ACTION" == "update" ]]; then
+    printf '%s\n' "$(now_ms)" > "$LAST_DEPLOY_AT"
+    write_last_options
+  fi
+
+  truncate_job_log "$log"
+  prune_jobs
+  refresh_runtime_info
+  write_agent_state idle
+}
+
+process_one() {
+  local req id
+  for req in "$REQUESTS_DIR"/*.req; do
+    [[ -e "$req" ]] || return 1
+    id="$(basename "$req" .req)"
+    if [[ ! "$id" =~ ^d[0-9]{14}-[a-f0-9]{6}$ ]]; then
+      rm -f "$req"
+      continue
+    fi
+    if ! mv "$req" "$JOBS_DIR/$id.req" 2>/dev/null; then
+      continue
+    fi
+    run_job "$id" "$JOBS_DIR/$id.req"
+    return 0
+  done
+  return 1
+}
+
+recover_stale_jobs() {
+  local file id state
+  # 代理在“领取请求”和“写 running”之间崩溃：保留请求副本，直接标记失败
+  for file in "$JOBS_DIR"/*.req; do
+    [[ -e "$file" ]] || continue
+    id="$(basename "$file" .req)"
+    [[ -f "$JOBS_DIR/$id.job" ]] && continue
+    load_job_globals "$file" 1
+    JOB_CREATED="${JOB_CREATED:-$(now_ms)}"
+    JOB_STARTED=""
+    JOB_FINISHED="$(now_ms)"
+    write_job_state "$id" failed 130 "代理重启，任务中断；请重新发起"
+  done
+  # 正在执行时代理退出：没有进程会再更新这条任务，统一标记失败
+  for file in "$JOBS_DIR"/*.job; do
+    [[ -e "$file" ]] || continue
+    state="$(kv_raw "$file" state)"
+    if [[ "$state" == "running" || "$state" == "queued" ]]; then
+      id="$(basename "$file" .job)"
+      load_job_globals "$file" 0
+      JOB_FINISHED="$(now_ms)"
+      write_job_state "$id" failed 130 "代理重启，任务中断；请重新发起"
+    fi
+  done
+}
+
+run_agent() {
+  local single="${1:-0}"
+  init_agent_dirs
+  acquire_agent_lock
+  trap release_agent_lock EXIT
+  AGENT_STARTED_AT="$(now_ms)"
+  DOCKER_VERSION="$($DOCKER version --format '{{.Server.Version}}' 2>/dev/null || echo unknown)"
+  COMPOSE_VERSION="$($COMPOSE version --short 2>/dev/null || echo unknown)"
+  HOST_NAME="$(hostname 2>/dev/null || echo unknown)"
+  if [[ -f "$LAST_RESULT_FILE" ]]; then
+    LAST_RESULT="$(kv_raw "$LAST_RESULT_FILE" state)"
+    LAST_JOB_ID="$(kv_raw "$LAST_RESULT_FILE" job)"
+    [[ -n "$LAST_RESULT" ]] || LAST_RESULT="idle"
+  fi
+  refresh_runtime_info
+  recover_stale_jobs
+  write_agent_state idle
+
+  trap 'echo ""; echo "==> 部署代理退出"; write_agent_state offline 2>/dev/null || true; exit 0' INT TERM
+
+  echo "==> 部署代理已启动"
+  echo "    仓库：$PWD"
+  echo "    队列：$REQUESTS_DIR"
+  echo "    版本：$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)@$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  echo "    后台「部署管理」页会显示代理在线状态与任务日志"
+  if [[ "$single" == "1" ]]; then
+    echo "    模式：单次执行，队列清空后退出"
+  else
+    echo "    模式：常驻（Ctrl+C 退出）"
+  fi
+
+  while :; do
+    write_agent_state idle
+    if process_one; then
+      continue
+    fi
+    if [[ "$single" == "1" ]]; then
+      break
+    fi
+    sleep "$AGENT_INTERVAL"
+  done
+  write_agent_state idle
+}
+
+# ---------- 执行 ----------
 case "$ACTION" in
   deploy|update)
-    if [[ -n "$TREE" ]]; then
-      switch_tree
-    elif [[ "$ACTION" == "update" ]]; then
-      if git rev-parse --git-dir >/dev/null 2>&1; then
-        echo "==> 拉取最新代码"
-        git pull --ff-only || { echo "git pull 失败，请手动处理"; exit 1; }
-      else
-        echo "提示：当前目录不是 git 仓库，跳过拉取"
-      fi
-    fi
-    STAMP_FILE=".deploy-last-commit"
-    CURRENT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
-    BUILD_KEY="$CURRENT|$REG|$BASE_IMAGE|$TAG"
-    IMAGE_EXISTS=0
-    $DOCKER image inspect "$TAG" >/dev/null 2>&1 && IMAGE_EXISTS=1
-
-    NEED_BUILD=1
-    if [[ $FORCE_BUILD -eq 0 && $IMAGE_EXISTS -eq 1 && -f "$STAMP_FILE" ]]; then
-      STAMP="$(cat "$STAMP_FILE")"
-      DIRTY=0
-      git diff --quiet 2>/dev/null || DIRTY=1
-      git diff --cached --quiet 2>/dev/null || DIRTY=1
-      if [[ "$STAMP" == "$BUILD_KEY" && $DIRTY -eq 0 ]]; then
-        NEED_BUILD=0
-        echo "==> 代码与构建参数未变化（$CURRENT），跳过构建（加 --force 可强制重建）"
-      fi
-    fi
-
-    if [[ $NEED_BUILD -eq 1 ]]; then
-      echo "==> 构建镜像 $TAG"
-      echo "    npm 源：$REG"
-      echo "    基础镜像：$BASE_IMAGE"
-      $DOCKER build \
-        --build-arg "NPM_REGISTRY=$REG" \
-        --build-arg "BASE_IMAGE=$BASE_IMAGE" \
-        -t "$TAG" .
-      echo "$BUILD_KEY" > "$STAMP_FILE"
-    fi
-    echo "==> 启动容器"
-    $COMPOSE up -d $PULL_FLAGS
-    wait_for_health
+    do_deploy
     ;;
   start)
-    $COMPOSE up -d $PULL_FLAGS
-    wait_for_health
+    do_start
     ;;
   stop)
-    $COMPOSE down
+    do_stop
     ;;
   restart)
-    $COMPOSE restart
-    wait_for_health
+    do_restart
     ;;
   logs)
-    $COMPOSE logs -f --tail=200
+    do_logs
     ;;
   status)
-    $COMPOSE ps
+    do_status
+    ;;
+  agent)
+    run_agent 0
+    ;;
+  agent_once)
+    run_agent 1
     ;;
 esac
 
-if [[ "$ACTION" != "logs" && "$ACTION" != "status" && "$ACTION" != "stop" ]]; then
-  IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
-  [[ -z "${IP:-}" ]] && IP="<本机IP>"
-  echo ""
-  echo "访问地址： http://$IP:$PORT"
-  echo "首次打开若显示旧界面：http://$IP:$PORT/reset-sw"
-fi
+case "$ACTION" in
+  deploy|update|start|restart)
+    IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+    [[ -z "${IP:-}" ]] && IP="<本机IP>"
+    echo ""
+    echo "访问地址： http://$IP:$PORT"
+    echo "首次打开若显示旧界面：http://$IP:$PORT/reset-sw"
+    ;;
+esac

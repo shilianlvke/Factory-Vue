@@ -22,6 +22,12 @@ export const ADMIN_SCRIPT = String.raw`
     groupQuery: '',
     accountStatus: '',
     mods: null,
+    deploy: null,
+    deployJobs: [],
+    deployCurrent: null,
+    deployTimer: null,
+    deployLastState: '',
+    deployKey: '',
     alerts: null,
     alertsActive: [],
     audit: [],
@@ -196,6 +202,7 @@ export const ADMIN_SCRIPT = String.raw`
   function setTitle(title) { $('view-title').textContent = title; }
 
   async function switchView(view) {
+    if (state.view === 'deploy' && view !== 'deploy') stopDeployPoll();
     state.view = view;
     var items = document.querySelectorAll('.nav-item');
     for (var i = 0; i < items.length; i++) {
@@ -220,6 +227,8 @@ export const ADMIN_SCRIPT = String.raw`
         state.unread = state.unread || 0;
         updateSidebarAlerts(data.alerts || []);
         renderOverview(data);
+      } else if (view === 'deploy') {
+        await loadDeploy();
       } else if (view === 'alerts') {
         var alerts = await api('/api/alerts');
         state.alertsActive = alerts.active || [];

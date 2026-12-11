@@ -317,6 +317,7 @@ if (env.ADMIN_ENABLED !== '0') {
           serverPort: running.port,
           startedAt: Date.now(),
           contentDir: modsDir,
+          staticDir: resolve(env.STATIC_DIR ?? 'docs'),
           domain: adminDomain,
           progression,
           leaderboard,

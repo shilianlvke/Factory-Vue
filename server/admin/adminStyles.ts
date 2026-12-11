@@ -927,6 +927,103 @@ ${tokensCss}
     .prog-tabs { margin-left: 0; }
   }
 
+  /* ---------- 部署管理：状态卡 + 动作块 + 任务日志 ---------- */
+  .deploy-action-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .deploy-action {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    background: var(--surface-2);
+  }
+  .deploy-action .t { color: var(--text-1); font-size: var(--fs-12); font-weight: 600; }
+  .deploy-action p {
+    margin: 0;
+    min-height: 30px;
+    color: var(--text-3);
+    font-size: var(--fs-10);
+    line-height: 1.5;
+  }
+  .deploy-action-buttons { justify-content: flex-start; }
+  .deploy-advanced {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .deploy-advanced summary {
+    cursor: pointer;
+    color: var(--text-2);
+    font-size: var(--fs-11);
+  }
+  .deploy-advanced summary:hover { color: var(--text-1); }
+  .deploy-agent-box { display: grid; gap: 6px; margin-top: 12px; }
+  .deploy-cmd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .deploy-cmd code,
+  .deploy-inline-cmd {
+    padding: 2px 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    background: var(--surface-3);
+    color: var(--text-1);
+    font-family: var(--admin-mono);
+    font-size: var(--fs-10);
+    overflow-wrap: anywhere;
+  }
+  .deploy-inline-cmd { display: inline-block; }
+  .deploy-cmd-block {
+    margin: 8px 0 12px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-family: var(--admin-mono);
+    font-size: var(--fs-10);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .deploy-log {
+    max-height: 320px;
+    overflow: auto;
+    margin: 10px 0 0;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-ctl);
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-family: var(--admin-mono);
+    font-size: var(--fs-10);
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .deploy-log--modal { max-height: 58vh; margin-top: 8px; }
+  .deploy-job-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-2);
+    font-size: var(--fs-11);
+  }
+  .deploy-ref { padding: 0; }
+  .deploy-ref summary {
+    padding: 10px 13px;
+    cursor: pointer;
+    color: var(--text-1);
+    font-size: var(--fs-12);
+    font-weight: 600;
+  }
+  .deploy-ref summary:hover { background: var(--hover); }
+  .deploy-ref[open] summary { border-bottom: 1px solid var(--line); }
+  .deploy-ref .card-body { padding-top: 8px; }
+
   /* ============================================================
    * 八、响应式（11.1 三档：1100 / 640 / 380）
    * ============================================================ */
@@ -976,6 +1073,9 @@ ${tokensCss}
     .statusbar { padding: 0 14px; gap: 10px; }
     .sb-hint { display: none; }
     .grid-4, .grid-2, .form-grid { grid-template-columns: minmax(0, 1fr); }
+    .deploy-action-grid { grid-template-columns: minmax(0, 1fr); }
+    .deploy-log { max-height: 240px; }
+    .deploy-job-meta { gap: 6px; }
     .form-grid .span-2, .form-grid .span-3 { grid-column: span 1; }
     .meter-strip, .health-grid, .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .filters .span-2 { grid-column: span 2; }

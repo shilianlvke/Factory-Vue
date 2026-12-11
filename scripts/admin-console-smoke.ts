@@ -12,7 +12,7 @@
  */
 import './node-shims'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { startServer } from '../server/app'
@@ -83,6 +83,30 @@ interface SaveAuditPayload {
   issueMeta: unknown
 }
 
+interface DeployJobShape {
+  id: string
+  action: string
+  state: string
+  pending: boolean
+  note: string
+  actor: string
+  clear: boolean
+  log?: string
+}
+
+interface DeployPayload {
+  agent: { online: boolean; state: string; repo: string; commit: string } | null
+  jobs: DeployJobShape[]
+  current: DeployJobShape | null
+  defaults: { port: number | null; adminPort: number | null; tree: string }
+  limits: { queue: number }
+  local: { deployDir: string }
+}
+
+interface DeployJobPayload {
+  job: DeployJobShape
+}
+
 const main = async (): Promise<void> => {
   const dataDir = mkdtempSync(join(tmpdir(), 'factory-admin-console-'))
   let server: RunningServer | null = null
@@ -108,6 +132,7 @@ const main = async (): Promise<void> => {
         serverPort: server.port,
         startedAt: Date.now(),
         contentDir: resolve('mods'),
+        staticDir: resolve('docs'),
         domain: new AdminDomainService(server.room, server.room.accounts, server.room.state),
         config: server.config,
         content: () => contentMetaOf(getActiveContent()),
@@ -129,6 +154,14 @@ const main = async (): Promise<void> => {
     const session = (await (await fetch(`${base}/api/session`, { headers: { cookie } })).json()) as { csrf: string }
     const csrf = session.csrf
     assert.ok(csrf, '未拿到 CSRF token')
+
+    // 后台页面应包含“部署”导航与视图入口（零构建单页，脚本内联在 HTML 里）
+    const pageResponse = await fetch(`${base}/`)
+    assert.equal(pageResponse.status, 200)
+    const pageHtml = await pageResponse.text()
+    assert.ok(pageHtml.includes('data-view="deploy"'), '后台页面缺少部署导航')
+    assert.ok(pageHtml.includes("view === 'deploy'"), '后台页面缺少部署视图分发')
+    assert.ok(pageHtml.includes('dep-status-card'), '后台页面缺少部署状态卡')
 
     const call = async <T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<CallResult<T>> => {
       const method = init.method ?? 'GET'
@@ -275,13 +308,187 @@ const main = async (): Promise<void> => {
     const csvText = new TextDecoder('utf-8').decode(csvBytes)
     assert.ok(csvText.includes('时间,类型,操作者'), 'CSV 缺少表头')
 
-    // 6) 全局搜索
+    // 6) 部署管理：排队 → 取消 → 参数校验 → 队列上限 → 代理心跳 → 任务日志
+    const deployBefore = await call<DeployPayload>('/api/deploy')
+    assert.equal(deployBefore.status, 200)
+    assert.equal(deployBefore.json.agent, null, '空数据目录不应有代理心跳')
+    assert.ok(deployBefore.json.local.deployDir.endsWith('deploy'), '部署目录不对')
+
+    const queued = await call<DeployJobPayload>('/api/deploy/jobs', {
+      method: 'POST',
+      body: { action: 'status', note: '冒烟状态查询' }
+    })
+    assert.equal(queued.status, 202)
+    assert.equal(queued.json.job.state, 'queued')
+    assert.equal(queued.json.job.pending, true)
+
+    const deployQueued = await call<DeployPayload>('/api/deploy')
+    assert.equal(deployQueued.json.current?.id, queued.json.job.id, '当前任务不是刚排队的任务')
+    assert.equal(deployQueued.json.current?.state, 'queued')
+
+    const canceled = await call<DeployJobPayload>(`/api/deploy/jobs/${queued.json.job.id}/cancel`, {
+      method: 'POST',
+      body: {}
+    })
+    assert.equal(canceled.status, 200)
+    assert.equal(canceled.json.job.state, 'canceled')
+    assert.equal(existsSync(join(dataDir, 'deploy', 'requests', `${queued.json.job.id}.req`)), false)
+
+    const canceledRead = await call<DeployJobPayload>(`/api/deploy/jobs/${queued.json.job.id}`)
+    assert.equal(canceledRead.status, 200)
+    assert.equal(canceledRead.json.job.note, '冒烟状态查询', '取消后备注被二次编码')
+    assert.ok(canceledRead.json.job.actor.startsWith('admin:'), '取消后操作者被二次编码')
+
+    const deployBadAction = await call<{ error?: string }>('/api/deploy/jobs', {
+      method: 'POST',
+      body: { action: 'rm -rf' }
+    })
+    assert.equal(deployBadAction.status, 400)
+    assert.equal(deployBadAction.json.error, 'unknown_action')
+
+    const deployBadPort = await call<{ error?: string }>('/api/deploy/jobs', {
+      method: 'POST',
+      body: { action: 'deploy', options: { port: 70000 } }
+    })
+    assert.equal(deployBadPort.status, 400)
+    assert.equal(deployBadPort.json.error, 'invalid_port')
+
+    const deployBadTree = await call<{ error?: string }>('/api/deploy/jobs', {
+      method: 'POST',
+      body: { action: 'deploy', options: { tree: '../etc' } }
+    })
+    assert.equal(deployBadTree.status, 400)
+    assert.equal(deployBadTree.json.error, 'invalid_tree')
+
+    const deployUnsupported = await call<{ error?: string }>('/api/deploy/jobs', {
+      method: 'POST',
+      body: { action: 'status', options: { port: 25122 } }
+    })
+    assert.equal(deployUnsupported.status, 400)
+    assert.equal(deployUnsupported.json.error, 'unsupported_option:port')
+
+    const deployClearNoNote = await call<{ error?: string }>('/api/deploy/jobs', {
+      method: 'POST',
+      body: { action: 'deploy', confirm: '清空存档' }
+    })
+    assert.equal(deployClearNoNote.status, 400)
+    assert.equal(deployClearNoNote.json.error, 'note_required')
+
+    const deployClearWrong = await call<{ error?: string }>('/api/deploy/jobs', {
+      method: 'POST',
+      body: { action: 'deploy', confirm: '清空', note: '冒烟' }
+    })
+    assert.equal(deployClearWrong.status, 400)
+    assert.equal(deployClearWrong.json.error, 'confirm_mismatch')
+
+    const clearQueued = await call<DeployJobPayload>('/api/deploy/jobs', {
+      method: 'POST',
+      body: { action: 'deploy', confirm: '清空存档', note: '冒烟清档' }
+    })
+    assert.equal(clearQueued.status, 202)
+    assert.equal(clearQueued.json.job.clear, true)
+    const clearCancel = await call<DeployJobPayload>(`/api/deploy/jobs/${clearQueued.json.job.id}/cancel`, {
+      method: 'POST',
+      body: {}
+    })
+    assert.equal(clearCancel.status, 200)
+
+    const queuedIds: string[] = []
+    for (let index = 0; index < 5; index += 1) {
+      const result = await call<DeployJobPayload>('/api/deploy/jobs', {
+        method: 'POST',
+        body: { action: 'status', note: `队列测试 ${index}` }
+      })
+      assert.equal(result.status, 202)
+      queuedIds.push(result.json.job.id)
+    }
+    const queueFull = await call<{ error?: string }>('/api/deploy/jobs', {
+      method: 'POST',
+      body: { action: 'status' }
+    })
+    assert.equal(queueFull.status, 429)
+    assert.equal(queueFull.json.error, 'queue_full')
+    for (const id of queuedIds) {
+      const result = await call<DeployJobPayload>(`/api/deploy/jobs/${id}/cancel`, { method: 'POST', body: {} })
+      assert.equal(result.status, 200)
+    }
+    assert.equal(readdirSync(join(dataDir, 'deploy', 'requests')).filter(name => name.endsWith('.req')).length, 0)
+
+    // 伪造宿主机代理心跳：在线 → 离线
+    const deployDir = join(dataDir, 'deploy')
+    const agentFile = join(deployDir, 'agent.state')
+    const agentLines = (lastSeen: number): string =>
+      [
+        'v=1',
+        'pid=4321',
+        'state=idle',
+        `last_seen=${lastSeen}`,
+        `started_at=${Date.now() - 5000}`,
+        'repo=/vol1/docker/factory-vue',
+        'branch=main',
+        'commit=abc1234',
+        'tag=noskyman:latest',
+        'image=sha256:1234567890abcdef',
+        'docker=27.1.1',
+        'compose=v2.29.1',
+        'hostname=fnos',
+        'current_job=',
+        'last_result=idle',
+        'last_job=',
+        'game_port=25122',
+        'admin_port=25123',
+        `last_deploy_at=${Date.now() - 3_600_000}`
+      ].join('\n') + '\n'
+    mkdirSync(deployDir, { recursive: true })
+    writeFileSync(agentFile, agentLines(Date.now()))
+    const deployOnline = await call<DeployPayload>('/api/deploy')
+    assert.equal(deployOnline.json.agent?.online, true, '代理心跳应判在线')
+    assert.equal(deployOnline.json.agent?.repo, '/vol1/docker/factory-vue')
+    assert.equal(deployOnline.json.agent?.commit, 'abc1234')
+
+    writeFileSync(agentFile, agentLines(Date.now() - 60_000))
+    const deployOffline = await call<DeployPayload>('/api/deploy')
+    assert.equal(deployOffline.json.agent?.online, false, '过期心跳应判离线')
+
+    // 伪造一条已完成任务：后台应能读到状态与日志尾部
+    const fakeId = 'd20261211120000-abcdef'
+    const jobsDir = join(deployDir, 'jobs')
+    mkdirSync(jobsDir, { recursive: true })
+    writeFileSync(
+      join(jobsDir, `${fakeId}.job`),
+      [
+        'v=1',
+        `id=${fakeId}`,
+        'action=status',
+        'state=succeeded',
+        `created_at=${Date.now()}`,
+        `started_at=${Date.now() - 2000}`,
+        `finished_at=${Date.now()}`,
+        'exit_code=0',
+        'message=完成',
+        'note=冒烟任务',
+        'actor=admin:test',
+        'tree=',
+        'port=',
+        'admin_port=',
+        'clear=0'
+      ].join('\n') + '\n'
+    )
+    writeFileSync(join(jobsDir, `${fakeId}.log`), 'stack line 1\nstack line 2\n')
+    const jobDetail = await call<DeployJobPayload>(`/api/deploy/jobs/${fakeId}?tail=50`)
+    assert.equal(jobDetail.status, 200)
+    assert.equal(jobDetail.json.job.state, 'succeeded')
+    assert.ok(jobDetail.json.job.log?.includes('stack line 2'), '任务日志尾部缺失')
+    const jobMissing = await call<{ error?: string }>('/api/deploy/jobs/d20261211120000-000000')
+    assert.equal(jobMissing.status, 404)
+
+    // 7) 全局搜索
     const search = await call<SearchPayload>(`/api/search?q=${encodeURIComponent('倍速')}`)
     assert.equal(search.status, 200)
     assert.equal(search.json.config.length, 1)
     assert.equal(search.json.config[0].key, 'gameSpeed')
 
-    // 7) 事件流：SSE 首帧
+    // 8) 事件流：SSE 首帧
     const stream = await fetch(`${base}/api/events/stream`, { headers: { cookie } })
     assert.equal(stream.status, 200)
     assert.ok(stream.headers.get('content-type')?.includes('text/event-stream'))
@@ -291,7 +498,7 @@ const main = async (): Promise<void> => {
     assert.ok(chunk.includes('"type":"hello"'), 'SSE 首帧不是 hello')
     assert.ok(chunk.includes('"alerts"'), 'SSE 首帧缺少告警快照')
     await reader.cancel()
-    console.log('[admin-console] 态势感知 / 告警 / 配置预演与回滚 / 存档体检 / 审计检索 / 搜索 / 事件流 全部正常')
+    console.log('[admin-console] 态势感知 / 告警 / 配置预演与回滚 / 存档体检 / 审计检索 / 部署排队与代理心跳 / 搜索 / 事件流 全部正常')
   } finally {
     if (admin) await admin.close()
     if (server) await server.close()

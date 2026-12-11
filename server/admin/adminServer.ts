@@ -54,6 +54,8 @@ import {
   buildDependencyHealth,
   SAVE_ISSUE_META
 } from './adminDiagnostics'
+import { DEPLOY_ACTION_LABEL, DeployService } from './adminDeploy'
+import type { DeployAction, DeployRequestInput } from './adminDeploy'
 import type { AdminDomainService } from './adminDomain'
 import { AdminEventBus, HIGH_RISK_LABELS, isHighRiskAuditType, MAX_EVENT_SUBSCRIBERS } from './adminEvents'
 import { handleProgressionRoute } from './adminProgressionRoutes'
@@ -65,6 +67,8 @@ export interface AdminContext {
   serverPort: number
   startedAt: number
   contentDir: string
+  /** 前端构建产物目录；部署页从这里读取 version.json，缺省时版本显示为空 */
+  staticDir?: string
   /** 领域服务：后台只能通过它读写世界与账号 */
   domain: AdminDomainService
   config: ServerConfigStore
@@ -247,6 +251,14 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
   const alertEngine = new AlertEngine(loadAlertRules(options.dataDir))
   const events = new AdminEventBus()
   const history = new ConfigHistory(options.dataDir)
+  // 部署任务只落文件：后台排队，宿主机 deploy-fnos.sh --agent 执行
+  const deploy = new DeployService({
+    dataDir: options.dataDir,
+    serverPort: context.serverPort,
+    adminPort: options.port,
+    contentDir: context.contentDir,
+    staticDir: context.staticDir
+  })
 
   /** 数据目录所在分区的余量；取不到时返回 -1，界面按"未知"处理 */
   const readDisk = (): { freeMb: number; totalMb: number } => {
@@ -307,6 +319,46 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
   // 后台自己盯着：没有页面打开时告警也要评估，事件流接到下次连接时补发
   const alertTimer = setInterval(evaluateAlerts, 5000)
   alertTimer.unref?.()
+
+  /**
+   * 部署代理与任务状态也接进事件流：任务完成 / 失败 / 代理掉线时，
+   * 页面不必盯着部署页也能收到提示。
+   */
+  const deployTimer = setInterval(() => {
+    for (const transition of deploy.pollTransitions()) {
+      if (transition.type === 'agent') {
+        events.publish({
+          kind: 'system',
+          level: transition.online ? 'info' : 'warn',
+          title: transition.online ? '部署代理已连接' : '部署代理已断开',
+          detail: transition.online
+            ? [transition.agent?.repo, transition.agent?.branch && `${transition.agent.branch}@${transition.agent.commit}`]
+                .filter(Boolean)
+                .join(' · ')
+            : '后台仍可排队，任务会在代理上线后执行'
+        })
+        continue
+      }
+      const job = transition.job
+      const label = DEPLOY_ACTION_LABEL[job.action as DeployAction] ?? job.action
+      if (job.state === 'running') {
+        events.publish({ kind: 'audit', level: 'info', title: `部署任务开始 · ${label}`, detail: job.note || undefined })
+        continue
+      }
+      if (job.state !== 'succeeded' && job.state !== 'failed' && job.state !== 'canceled') continue
+      const seconds =
+        job.startedAt !== null && job.finishedAt !== null
+          ? Math.max(0, Math.round((job.finishedAt - job.startedAt) / 1000))
+          : null
+      events.publish({
+        kind: 'audit',
+        level: job.state === 'failed' ? 'crit' : job.state === 'succeeded' ? 'info' : 'warn',
+        title: `部署任务${job.state === 'succeeded' ? '完成' : job.state === 'failed' ? '失败' : '取消'} · ${label}`,
+        detail: [job.message, seconds !== null ? `耗时 ${seconds}s` : '', job.note].filter(Boolean).join(' · ')
+      })
+    }
+  }, 3000)
+  deployTimer.unref?.()
 
   /**
    * 存档行：把账号名、分片体积、内容一致性、重名与缺模组都算好。
@@ -734,6 +786,69 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         value: context.config.get()[field.key]
       }))
       json(res, 200, { q: url.searchParams.get('q') ?? '', accounts, saves, mods, config })
+      return
+    }
+
+    // ------------------------------ 部署管理 ------------------------------
+    if (pathname === '/api/deploy' && method === 'GET') {
+      json(res, 200, { ok: true, ...deploy.snapshot() })
+      return
+    }
+
+    if (pathname === '/api/deploy/jobs' && method === 'POST') {
+      let body: DeployRequestInput
+      try {
+        body = (await readBody(req)) as DeployRequestInput
+      } catch (error) {
+        json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
+        return
+      }
+      const result = deploy.createRequest(body, `admin:${address}`)
+      if (!result.ok) {
+        json(res, result.error === 'queue_full' ? 429 : 400, result)
+        return
+      }
+      const job = result.job
+      const detail = [
+        `action=${job.action}`,
+        job.tree ? `tree=${job.tree}` : '',
+        job.port !== null ? `port=${job.port}` : '',
+        job.adminPort !== null ? `admin_port=${job.adminPort}` : '',
+        job.clear ? 'clear=1' : ''
+      ]
+        .filter(Boolean)
+        .join('；')
+      auditWithEvent({
+        type: job.clear ? 'admin.deploy.clear' : `admin.deploy.${job.action}`,
+        detail: withNote(detail, job.note)
+      })
+      json(res, 202, { ok: true, job })
+      return
+    }
+
+    const deployCancelMatch = pathname.match(/^\/api\/deploy\/jobs\/([^/]+)\/cancel$/)
+    if (deployCancelMatch && method === 'POST') {
+      const id = sanitizeId(deployCancelMatch[1]!)
+      const result = deploy.cancel(id)
+      if (!result.ok) {
+        json(res, result.error === 'job_already_started' ? 409 : 404, result)
+        return
+      }
+      auditWithEvent({ type: 'admin.deploy.cancel', detail: `job=${id}` })
+      json(res, 200, { ok: true, job: result.job })
+      return
+    }
+
+    const deployJobMatch = pathname.match(/^\/api\/deploy\/jobs\/([^/]+)$/)
+    if (deployJobMatch && method === 'GET') {
+      const id = sanitizeId(deployJobMatch[1]!)
+      const tail = Number(url.searchParams.get('tail') ?? 400)
+      const job = deploy.readJob(id, Number.isFinite(tail) ? tail : 400)
+      if (!job) {
+        json(res, 404, { ok: false, error: 'job_not_found' })
+        return
+      }
+      json(res, 200, { ok: true, job })
       return
     }
 
@@ -1666,8 +1781,9 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     port,
     generatedPassword: init.generatedPassword,
     close: async () => {
-      // 告警定时器不持有句柄，但关服务时一起停掉，避免测试里泄漏 interval
+      // 告警与部署轮询定时器不持有句柄，但关服务时一起停掉，避免测试里泄漏 interval
       clearInterval(alertTimer)
+      clearInterval(deployTimer)
       await new Promise<void>(resolve => server.close(() => resolve()))
     }
   }

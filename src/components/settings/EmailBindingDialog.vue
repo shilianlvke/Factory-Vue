@@ -68,7 +68,6 @@
   import { useI18n } from '@/composables/useI18n'
   import { useNetStore } from '@/stores/netStore'
   import { describeAccountError } from '@/net/messages'
-  import { syncArrivalAccountEmail } from '@/features/arrival/bridge'
   import SettingsDialog from './ui/SettingsDialog.vue'
   import SettingsButton from './ui/SettingsButton.vue'
 
@@ -185,7 +184,13 @@
         error.value = describeAccountError(netStore.accountError, t)
         return
       }
-      await syncArrivalAccountEmail(target)
+      // 抵达档案按需同步，避免设置页静态依赖首屏模块
+      try {
+        const { syncArrivalAccountEmail } = await import('@/features/arrival/bridge')
+        await syncArrivalAccountEmail(target)
+      } catch {
+        // 本地档案同步失败只影响下次本地登录匹配，不影响服务端邮箱
+      }
       toast.success(verifying ? t('online.account.emailVerifiedDone') : t('online.account.emailUpdated'))
       emit('updated', target)
       isOpen.value = false

@@ -152,6 +152,32 @@ describe('AccountService', () => {
     expect(locked).toEqual({ ok: false, error: 'account_locked' })
   })
 
+  it('注销账号后同一邮箱可以立即重新注册', async () => {
+    const { state, service } = setup()
+    const first = await service.authenticate({
+      ...credentials('ReuseMail', 'device-reuse'),
+      email: 'ReuseMail@example.com'
+    })
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(first.account.email).toBe('reusemail@example.com')
+
+    const removed = service.deleteAccount(first.account.id, 'password123')
+    expect(removed.ok).toBe(true)
+    expect(state.accounts[first.account.id]).toBeUndefined()
+    expect(service.findByEmail('reusemail@example.com')).toBeUndefined()
+
+    const second = await service.authenticate({
+      ...credentials('ReuseMail', 'device-reuse'),
+      email: 'reusemail@example.com'
+    })
+    expect(second.ok).toBe(true)
+    if (!second.ok) return
+    expect(second.isNew).toBe(true)
+    expect(second.account.id).not.toBe(first.account.id)
+    expect(second.account.email).toBe('reusemail@example.com')
+  })
+
   it('昵称清洗控制字符/零宽字符并截断', () => {
     expect(sanitizeName('  A\u200bli\u0000ce  ')).toBe('Alice')
     expect(Array.from(sanitizeName('x'.repeat(MAX_NAME_LENGTH + 10)))).toHaveLength(MAX_NAME_LENGTH)

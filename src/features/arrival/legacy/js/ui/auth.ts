@@ -10,8 +10,6 @@ import {
   factionById,
   galaxyById,
   homeworldInfo,
-  isCallsignTaken,
-  isEmailTaken,
   loginAccount,
   orbitById,
   planetById,
@@ -966,11 +964,6 @@ export function createAuth(ctx: any, opts: any = {}) {
         emailInput?.focus()
         return
       }
-      if (isEmailTaken(email)) {
-        setError('email', '该邮箱已绑定其他档案。')
-        emailInput?.focus()
-        return
-      }
       if (!ctx.bridge?.requestEmailCode) {
         setError('email', '邮件服务未接入，请更新客户端后重试。')
         return
@@ -1306,9 +1299,6 @@ export function createAuth(ctx: any, opts: any = {}) {
       } else if (!CALLSIGN_RE.test(callsign)) {
         setError('callsign', '3–16 位，以字母开头，仅限字母、数字、下划线与连字符。')
         ok = false
-      } else if (isCallsignTaken(callsign)) {
-        setError('callsign', '该呼号已被占用，请换一个。')
-        ok = false
       } else setError('callsign', '')
 
       if (!email) {
@@ -1316,9 +1306,6 @@ export function createAuth(ctx: any, opts: any = {}) {
         ok = false
       } else if (!EMAIL_RE.test(email)) {
         setError('email', '邮箱格式不正确。')
-        ok = false
-      } else if (isEmailTaken(email)) {
-        setError('email', '该邮箱已绑定其他档案。')
         ok = false
       } else setError('email', '')
 
@@ -1463,8 +1450,8 @@ export function createAuth(ctx: any, opts: any = {}) {
   }
 
   function validateDraft() {
-    if (!CALLSIGN_RE.test(draft.callsign) || isCallsignTaken(draft.callsign)) return 0
-    if (!EMAIL_RE.test(draft.email) || isEmailTaken(draft.email)) return 0
+    if (!CALLSIGN_RE.test(draft.callsign)) return 0
+    if (!EMAIL_RE.test(draft.email)) return 0
     if (!draft.emailTicket || draft.emailTicketFor !== currentEmail()) return 0
     if (draft.password.length < 8 || !/[A-Za-z]/.test(draft.password) || !/\d/.test(draft.password)) return 0
     if (draft.confirm !== draft.password) return 0

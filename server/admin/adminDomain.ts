@@ -111,6 +111,8 @@ export class AdminDomainService {
     const result = this.accounts.adminDeleteAccount(accountId)
     if (!result.ok) return { ok: false, error: result.error }
     this.room.saveAdmin.deletePlayerSave(accountId)
+    // 没有在线玩家数据时也主动断开可能残留的账号会话。
+    this.room.kick(accountId, 'account_deleted')
     return result
   }
 

@@ -215,10 +215,94 @@ export function isCallsignTaken(callsign: any, exceptId: any = null) {
 }
 
 export function isEmailTaken(email: any, exceptId: any = null) {
-  const q = String(email || '')
+  const q = normalizeAccountEmail(email)
+  return loadStore().accounts.some((a: any) => a.id !== exceptId && normalizeAccountEmail(a.email) === q)
+}
+
+function normalizeAccountEmail(value: any): string {
+  return String(value || '')
     .trim()
     .toLowerCase()
-  return loadStore().accounts.some((a: any) => a.id !== exceptId && (a.email || '').toLowerCase() === q)
+}
+
+/** 把旧档案的本地存档迁移到新账号，按存档 ID 去重，避免重注册时丢单人存档。 */
+function moveLocalSaves(target: any, fromId: any, toId: any): void {
+  const sourceId = String(fromId || '')
+  const keepId = String(toId || '')
+  if (!sourceId || !keepId || sourceId === keepId) return
+  const source = target.saves[sourceId]
+  if (!Array.isArray(source) || source.length === 0) {
+    delete target.saves[sourceId]
+    return
+  }
+  const kept = Array.isArray(target.saves[keepId]) ? target.saves[keepId] : []
+  const seen = new Set(kept.map((row: any) => row?.id).filter(Boolean))
+  for (const row of source) {
+    if (row?.id && seen.has(row.id)) continue
+    kept.push(row)
+    if (row?.id) seen.add(row.id)
+  }
+  target.saves[keepId] = kept
+  delete target.saves[sourceId]
+}
+
+/** 服务器已确认该邮箱可用时，清掉本地指向旧服务器账号的同邮箱档案，并把存档接过来。 */
+function reconcileEmailDuplicates(target: any, email: any, keepId: any): void {
+  const q = normalizeAccountEmail(email)
+  const keep = String(keepId || '')
+  if (!q || !keep) return
+  const stale = target.accounts.filter(
+    (account: any) => account.id !== keep && normalizeAccountEmail(account.email) === q
+  )
+  for (const account of stale) {
+    moveLocalSaves(target, account.id, keep)
+    if (target.session?.accountId === account.id) target.session = { accountId: keep, at: now() }
+    target.accounts = target.accounts.filter((item: any) => item.id !== account.id)
+  }
+}
+
+/** 用服务器账号摘要恢复/接管本地档案；账号 ID 统一使用服务器 ID。 */
+async function adoptRemoteAccount(recovered: any, password: any, target: any) {
+  const serverId = String(recovered?.id || '')
+  if (!serverId) throw new Error('服务器账号摘要缺少 ID')
+  const email = normalizeAccountEmail(recovered.email)
+  const callsign = String(recovered.callsign || '')
+  let account = target.accounts.find((item: any) => item.id === serverId || String(item.serverId || '') === serverId)
+  if (!account && email) {
+    account = target.accounts.find((item: any) => normalizeAccountEmail(item.email) === email)
+  }
+  if (!account && callsign) {
+    account = target.accounts.find((item: any) => String(item.callsign || '').toLowerCase() === callsign.toLowerCase())
+  }
+  if (account) {
+    account = await mergeRemoteAccount(account, recovered, password)
+    const oldId = String(account.id)
+    if (oldId !== serverId) {
+      moveLocalSaves(target, oldId, serverId)
+      if (target.session?.accountId === oldId) target.session = { accountId: serverId, at: now() }
+      account.id = serverId
+    }
+  } else {
+    account = {
+      id: serverId,
+      callsign: recovered.callsign,
+      email: recovered.email || '',
+      profile: {
+        displayName: recovered.profile?.displayName || recovered.callsign,
+        faction: recovered.profile?.faction || 'frontier',
+        bio: recovered.profile?.bio || '',
+        avatar: recovered.profile?.avatar || ''
+      },
+      homeworld: recovered.homeworld || randomHomeworld(),
+      createdAt: Number(recovered.createdAt) || now(),
+      lastLogin: now()
+    }
+    account = await mergeRemoteAccount(account, recovered, password)
+    target.accounts.push(account)
+  }
+  reconcileEmailDuplicates(target, email, serverId)
+  if (!Array.isArray(target.saves[serverId])) target.saves[serverId] = []
+  return account
 }
 
 function registrationErrorText(code: string): string {
@@ -254,6 +338,7 @@ const transientRegistrationError = (code: string): boolean =>
 
 export async function createAccount(input: any) {
   const rt = runtime()
+  const s = loadStore()
   const chosenCallsign = String(input.callsign || '')
     .trim()
     .toUpperCase()
@@ -276,17 +361,66 @@ export async function createAccount(input: any) {
     } catch {
       remote = { ok: false, error: 'network' }
     }
-    if (remote && !remote.ok && !transientRegistrationError(String(remote.error || ''))) {
-      const error = new Error(registrationErrorText(String(remote.error || ''))) as Error & { code?: string }
-      error.code = String(remote.error || '')
-      throw error
+    if (remote && !remote.ok) {
+      const code = String(remote.error || '')
+      // 注册请求可能已在服务器成功、只是响应丢失；仅当本地没有同邮箱档案时，
+      // 用邮箱+密码确认账号归属后直接接管，避免把已有账号的密码错误计入失败次数。
+      const hasLocalEmail = s.accounts.some(
+        (account: any) => normalizeAccountEmail(account.email) === normalizeAccountEmail(input.email)
+      )
+      if (code === 'email_taken' && !hasLocalEmail && rt.recoverRemoteAccount) {
+        try {
+          const recovered = await rt.recoverRemoteAccount(
+            String(input.email || '').trim(),
+            String(input.password || '')
+          )
+          if (recovered?.ok && recovered.account?.id) {
+            const account = await adoptRemoteAccount(recovered.account, input.password, s)
+            s.session = { accountId: account.id, at: now() }
+            persist()
+            try {
+              await rt.accountCreated?.(account, input.password, '')
+            } catch (err) {
+              console.warn('[arrival] account bridge failed', err)
+            }
+            return account
+          }
+        } catch (err) {
+          console.warn('[arrival] account adopt failed', err)
+        }
+      }
+      if (!transientRegistrationError(code)) {
+        const error = new Error(registrationErrorText(code)) as Error & { code?: string }
+        error.code = code
+        throw error
+      }
     }
   }
 
-  const s = loadStore()
   const salt = makeSalt()
   const passwordHash = await hashPassword(input.password, salt)
   const online = Boolean(remote?.ok && remote.account?.id)
+  // 只有服务器不可达时才落本地待联机档案；此时无法向服务器查重，必须在本地拦住重复邮箱/呼号。
+  if (!online) {
+    const email = normalizeAccountEmail(input.email)
+    if (email && s.accounts.some((account: any) => normalizeAccountEmail(account.email) === email)) {
+      const error = new Error('本地已存在该邮箱档案。请返回登录；联网后会自动校验服务器账号。') as Error & {
+        code?: string
+      }
+      error.code = 'email_taken'
+      throw error
+    }
+    if (
+      chosenCallsign &&
+      s.accounts.some((account: any) => String(account.callsign || '').toLowerCase() === chosenCallsign.toLowerCase())
+    ) {
+      const error = new Error('本地已存在该呼号档案。请返回登录；联网后会自动校验服务器账号。') as Error & {
+        code?: string
+      }
+      error.code = 'name_taken'
+      throw error
+    }
+  }
   const account: any = online
     ? {
         ...remote.account,
@@ -300,9 +434,7 @@ export async function createAccount(input: any) {
         serverId: '',
         pendingServer: Boolean(rt?.registerRemoteAccount),
         callsign: chosenCallsign,
-        email: String(input.email || '')
-          .trim()
-          .toLowerCase(),
+        email: normalizeAccountEmail(input.email),
         // 注册票据只用于首次联机建号：60 分钟内有效、绑定本设备，过期后需重新验证
         emailTicket: String(input.emailTicket || ''),
         emailTicketExpiresAt: input.emailTicket ? now() + 60 * 60 * 1000 : 0,
@@ -330,9 +462,11 @@ export async function createAccount(input: any) {
   }
   account.createdAt = Number(account.createdAt) || now()
   account.lastLogin = now()
+  if (online) s.accounts = s.accounts.filter((item: any) => item.id !== account.id)
   s.accounts.push(account)
+  if (online) reconcileEmailDuplicates(s, account.email, account.id)
   s.session = { accountId: account.id, at: now() }
-  s.saves[account.id] = []
+  if (!Array.isArray(s.saves[account.id])) s.saves[account.id] = []
   persist()
   if (rt?.accountCreated) {
     try {
@@ -349,6 +483,9 @@ async function mergeRemoteAccount(account: any, recovered: any, password: any) {
   account.pass = { salt, hash: await hashPassword(String(password || ''), salt), iterations: PASSWORD_ITERATIONS }
   account.serverId = String(recovered.id || account.serverId || '')
   account.pendingServer = false
+  // 服务器账号已存在/已验证，旧的注册票据不再需要，避免下次登录误带过期票据。
+  delete account.emailTicket
+  delete account.emailTicketExpiresAt
   if (recovered.email) account.email = String(recovered.email).trim().toLowerCase()
   if (recovered.callsign) account.callsign = String(recovered.callsign)
   if (recovered.profile && typeof recovered.profile === 'object') {
@@ -377,7 +514,16 @@ export async function loginAccount(identifier: any, password: any) {
     .trim()
     .toLowerCase()
   const s = loadStore()
-  let account = s.accounts.find((a: any) => a.callsign.toLowerCase() === q || (a.email || '').toLowerCase() === q)
+  const emailQuery = q.includes('@')
+  const candidates = s.accounts.filter((a: any) =>
+    emailQuery ? normalizeAccountEmail(a.email) === q : String(a.callsign || '').toLowerCase() === q
+  )
+  let account = candidates.sort((a: any, b: any) => Number(b.lastLogin || 0) - Number(a.lastLogin || 0))[0]
+  if (!account) {
+    account = s.accounts.find((a: any) =>
+      emailQuery ? String(a.callsign || '').toLowerCase() === q : normalizeAccountEmail(a.email) === q
+    )
+  }
   let verifiedByServer = false
   if (!account) {
     const rt = runtime()
@@ -412,33 +558,8 @@ export async function loginAccount(identifier: any, password: any) {
         }
       }
       const recovered = remote.account
-      const existing = s.accounts.find(
-        (a: any) =>
-          a.id === recovered.id || (a.callsign || '').toLowerCase() === String(recovered.callsign || '').toLowerCase()
-      )
-      if (existing) {
-        account = await mergeRemoteAccount(existing, recovered, password)
-        verifiedByServer = true
-      } else {
-        account = {
-          id: recovered.id || uid(),
-          callsign: recovered.callsign,
-          email: recovered.email || '',
-          profile: {
-            displayName: recovered.profile?.displayName || recovered.callsign,
-            faction: recovered.profile?.faction || 'frontier',
-            bio: recovered.profile?.bio || '',
-            avatar: recovered.profile?.avatar || ''
-          },
-          homeworld: recovered.homeworld || randomHomeworld(),
-          createdAt: Number(recovered.createdAt) || now(),
-          lastLogin: now()
-        }
-        account = await mergeRemoteAccount(account, recovered, password)
-        s.accounts.push(account)
-        if (!Array.isArray(s.saves[account.id])) s.saves[account.id] = []
-        verifiedByServer = true
-      }
+      account = await adoptRemoteAccount(recovered, password, s)
+      verifiedByServer = true
     }
   }
   if (!account) return { ok: false, code: 'not-found', message: '未找到匹配的指挥官档案。' }
@@ -454,7 +575,7 @@ export async function loginAccount(identifier: any, password: any) {
         console.warn('[arrival] remote account verify failed', err)
       }
       if (remote?.ok) {
-        account = await mergeRemoteAccount(account, remote.account, password)
+        account = await adoptRemoteAccount(remote.account, password, s)
         valid = true
       } else {
         const error = String(remote?.error || 'network')
@@ -496,7 +617,8 @@ export function logout() {
   runtime()?.loggedOut?.()
 }
 
-export function updateAccount(id: any, patch: any) {  const s = loadStore()
+export function updateAccount(id: any, patch: any) {
+  const s = loadStore()
   const account = s.accounts.find((a: any) => a.id === id)
   if (!account) return null
   if (patch.profile) account.profile = { ...account.profile, ...patch.profile }
@@ -531,13 +653,14 @@ export function clearEmailTicket(id: any) {
 
 /** 换绑成功后同步本地档案邮箱（仅本地命中时更新，不影响其它设备） */
 export function updateLocalEmail(email: any) {
-  const q = String(email || '')
-    .trim()
-    .toLowerCase()
+  const q = normalizeAccountEmail(email)
   if (!q) return false
+  const s = loadStore()
   const account = accountSession()
   if (!account) return false
   account.email = q
+  // 换绑到服务器已确认可用的邮箱时，清掉本地同邮箱的旧/孤儿档案，避免下次登录选错账号。
+  reconcileEmailDuplicates(s, q, account.id)
   persist()
   return true
 }
@@ -559,9 +682,12 @@ export function markAccountLinked(id: any, server: any) {
   const account = s.accounts.find((a: any) => a.id === id)
   if (!account) return null
   account.pendingServer = false
+  delete account.emailTicket
+  delete account.emailTicketExpiresAt
   if (server?.id) account.serverId = String(server.id)
   if (server?.email) account.email = String(server.email).trim().toLowerCase()
   if (server?.name) account.callsign = String(server.name)
+  if (account.email) reconcileEmailDuplicates(s, account.email, account.id)
   if (server?.profile && typeof server.profile === 'object') {
     account.profile = {
       ...account.profile,

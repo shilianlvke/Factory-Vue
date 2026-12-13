@@ -3532,6 +3532,15 @@
   cursor: default;
 }
 
+.homeworld-slot .text-btn.is-locked {
+  opacity: 0.55;
+  cursor: help;
+}
+
+.homeworld-slot .text-btn.is-locked:hover {
+  opacity: 0.78;
+}
+
 .hub-homeworld.is-empty {
   border-style: dashed;
   opacity: 0.78;

@@ -9,6 +9,11 @@ import { icon, statusPill, toast, drawOrb } from './components'
 export function createUniverse(ctx: any) {
   const universes = ctx.bridge?.listUniverses?.() || UNIVERSES
   let selected = universes.find((u: any) => u.status === 'online')?.id || universes[0]?.id
+  let destroyed = false
+  let jumping = false
+  type SaveState = 'checking' | 'joined' | 'open' | 'unknown'
+  const saveStates = new Map<string, SaveState>()
+  const stateRequests = new Map<string, Promise<SaveState>>()
   const current = () => universes.find((u: any) => u.id === selected) || universes[0]
 
   const el: any = document.createElement('section')
@@ -68,27 +73,121 @@ export function createUniverse(ctx: any) {
     })
   }
 
-  reselect.addEventListener('click', () => {
-    if (!ctx.account || ctx.bridge?.hasJoinedUniverse(current(), ctx.account)) return
-    openPicker(current())
+  reselect.addEventListener('click', async () => {
+    if (!ctx.account) return
+    const u = current()
+    ctx.audio.click()
+    // 已锁定时必须重新向服务器核对，存档被移除后无需刷新页面即可解锁。
+    const state = saveStates.get(u.id) === 'joined' ? await refreshState(u) : await ensureState(u)
+    if (state === 'joined') {
+      showDockNotice('COORDINATE LOCKED', '服务器存档仍存在；移除存档后才能改选母星坐标。')
+      toast({
+        title: '坐标已固定',
+        kicker: u.code,
+        desc: '该宇宙仍存在你的服务器存档。只有移除存档后，才允许改选母星坐标。',
+        tone: 'cool',
+        icon: 'lock',
+        duration: 6200
+      })
+      return
+    }
+    if (state !== 'open') {
+      showDockNotice('SAVE CHECK FAILED', '无法核对服务器存档；为避免覆盖，改选入口已锁定。', 'error')
+      toast({
+        title: '无法核对服务器存档',
+        kicker: u.code,
+        desc: '暂时无法连接该宇宙。为避免覆盖已有存档，改选入口已暂时锁定。',
+        tone: 'red',
+        icon: 'alert'
+      })
+      return
+    }
+    openPicker(u)
   })
 
+  function paintReselect(label: string, locked: boolean, busy = false) {
+    reselect.innerHTML = label
+    reselect.classList.toggle('is-locked', locked)
+    reselect.dataset.locked = locked ? 'true' : 'false'
+    reselect.setAttribute('aria-disabled', busy ? 'true' : 'false')
+    reselect.title = locked ? '服务器存档仍存在；移除存档后才能改选' : busy ? '正在核对服务器存档' : ''
+  }
+
   function renderHomeworld() {
-    const joined = ctx.bridge?.hasJoinedUniverse(current(), ctx.account) === true
+    const state = saveStates.get(current().id) || 'checking'
+    const joined = state === 'joined'
+    const checking = state === 'checking'
     if (!ctx.account?.homeworld) {
       hwSlot.classList.add('is-empty')
       hwName.textContent = '尚未选择母星坐标'
-      hwCode.textContent = joined ? '本宇宙已入驻，坐标已固定' : '跃迁前选择，先校验占用'
-      reselect.textContent = joined ? '坐标已固定' : '选择母星'
-      reselect.disabled = joined
+      hwCode.textContent = joined
+        ? '本宇宙已入驻，坐标已固定'
+        : checking
+          ? '正在核对服务器存档'
+          : state === 'unknown'
+            ? '服务器存档暂时无法核对'
+            : '跃迁前选择，先校验占用'
+      paintReselect(
+        joined
+          ? `${icon('lock', 11)} 坐标已固定`
+          : checking
+            ? '核对存档…'
+            : state === 'unknown'
+              ? '重试核对'
+              : '选择母星',
+        joined,
+        checking
+      )
       return
     }
     const info = homeworldInfo(ctx.account.homeworld)
     hwSlot.classList.remove('is-empty', 'is-error')
     hwName.textContent = info.name
-    hwCode.textContent = joined ? `${info.code} · 本宇宙已入驻` : info.code
-    reselect.innerHTML = joined ? '坐标已固定' : `改选 ${icon('arrow', 11)}`
-    reselect.disabled = joined
+    hwCode.textContent = joined
+      ? `${info.code} · 本宇宙已入驻`
+      : checking
+        ? `${info.code} · 核对存档…`
+        : state === 'unknown'
+          ? `${info.code} · 存档状态未知`
+          : info.code
+    paintReselect(
+      joined
+        ? `${icon('lock', 11)} 坐标已固定`
+        : checking
+          ? '核对存档…'
+          : state === 'unknown'
+            ? '重试核对'
+            : `改选 ${icon('arrow', 11)}`,
+      joined,
+      checking
+    )
+  }
+
+  async function refreshState(universe: any): Promise<SaveState> {
+    if (!ctx.account || !ctx.bridge?.universeArrivalState) {
+      saveStates.set(universe.id, 'unknown')
+      if (!destroyed) renderMeta()
+      return 'unknown'
+    }
+    saveStates.set(universe.id, 'checking')
+    if (!destroyed) renderMeta()
+    const result = await ctx.bridge.universeArrivalState(universe, ctx.account)
+    if (destroyed) return saveStates.get(universe.id) || 'unknown'
+    const next: SaveState =
+      result?.ok === true ? (result.joined ? 'joined' : 'open') : result?.error === 'no_token' ? 'open' : 'unknown'
+    saveStates.set(universe.id, next)
+    renderMeta()
+    return next
+  }
+
+  function ensureState(universe: any): Promise<SaveState> {
+    const known = saveStates.get(universe.id)
+    if (known === 'joined' || known === 'open') return Promise.resolve(known)
+    const pending = stateRequests.get(universe.id)
+    if (pending) return pending
+    const task = refreshState(universe).finally(() => stateRequests.delete(universe.id))
+    stateRequests.set(universe.id, task)
+    return task
   }
 
   function renderCards() {
@@ -152,21 +251,24 @@ export function createUniverse(ctx: any) {
       <span>SELECTED</span><b>${u.code} · ${u.name}</b><span class="sep"></span>
       <span>${u.status === 'online' ? 'READY TO JUMP' : u.status === 'locked' ? 'ACCESS DENIED' : 'MAINTENANCE'}</span>
     `
-    const hasJoined = ctx.bridge?.hasJoinedUniverse(u, ctx.account) === true
+    const hasJoined = saveStates.get(u.id) === 'joined'
     renderHomeworld()
     connect.disabled = u.status !== 'online'
     connect.innerHTML = `${icon('ship', 16)} ${u.status === 'online' ? (hasJoined ? '继续联机' : '跃迁至该宇宙') : u.status === 'locked' ? '需要邀请函' : '宇宙维护中'}`
   }
 
   /**
-   * 宇宙页为了不遮住卡片会隐藏全局 toast；跃迁失败必须落在按钮旁，
-   * 否则用户只能看到按钮从“正在建立光链路”变回来，误以为没有反应。
+   * 宇宙页为了不遮住卡片会隐藏全局 toast；所有锁定/失败反馈都必须落在按钮旁。
    */
-  function showJumpError(message: string) {
-    dock.classList.add('is-error')
-    dock.innerHTML = '<span>LINK FAILED</span><span class="sep"></span><b></b>'
+  function showDockNotice(label: string, message: string, tone: 'warn' | 'error' = 'warn') {
+    dock.classList.toggle('is-error', tone === 'error')
+    dock.innerHTML = `<span>${label}</span><span class="sep"></span><b></b>`
     const target = dock.querySelector('b')
     if (target) target.textContent = message
+  }
+
+  function showJumpError(message: string) {
+    showDockNotice('LINK FAILED', message, 'error')
   }
 
   function select(id: any) {
@@ -192,6 +294,7 @@ export function createUniverse(ctx: any) {
     ctx.world.setUniverseFocus(universes.findIndex((x: any) => x.id === id))
     renderCards()
     renderMeta()
+    void ensureState(u)
   }
 
   async function runConnect(u: any, account: any) {
@@ -202,6 +305,7 @@ export function createUniverse(ctx: any) {
       if (ctx.bridge?.connectUniverse) {
         await ctx.bridge.connectUniverse(u, account)
       }
+      saveStates.set(u.id, 'joined')
       // 宇宙页会比相机转场更早可交互；必须等场景时间轴释放 navLock，
       // 否则 startVoyage 会静默拒绝，按钮会永远停在“正在建立光链路”。
       if (ctx.waitForNavReady) {
@@ -211,38 +315,54 @@ export function createUniverse(ctx: any) {
       const started = await ctx.startVoyage({ mode: 'multi', universe: u })
       if (!started) throw new Error('跃迁未能启动，请重试。')
     } catch (err) {
-      connect.disabled = false
-      connect.innerHTML = `${icon('ship', 16)} 跃迁至该宇宙`
+      // 建链中途失败时，服务端可能已经写入玩家存档；以实际存档刷新锁定状态。
+      await refreshState(u)
       throw err
     }
   }
 
   async function jump() {
-    const u = current()
-    const hasJoined = ctx.bridge?.hasJoinedUniverse(u, ctx.account) === true
-    if (u.status !== 'online' || connect.disabled) return
-    if (!hasJoined) {
+    if (jumping) return
+    jumping = true
+    try {
+      const u = current()
+      if (u.status !== 'online' || connect.disabled) return
+      const state = await ensureState(u)
+      if (state === 'joined') {
+        try {
+          await runConnect(u, ctx.account)
+        } catch (err) {
+          console.error('[arrival] universe connect failed', err)
+          ctx.audio.error()
+          const message = String((err as any)?.message || err || '服务器不可达，请稍后重试。')
+          renderMeta()
+          showJumpError(message)
+          toast({
+            title: '无法接入该宇宙',
+            kicker: u.code,
+            desc: message,
+            tone: 'red',
+            icon: 'alert',
+            duration: 7600
+          })
+        }
+        return
+      }
+      if (state !== 'open') {
+        toast({
+          title: '无法核对服务器存档',
+          kicker: u.code,
+          desc: '暂时无法连接该宇宙。为避免覆盖已有存档，跃迁入口已暂时锁定。',
+          tone: 'red',
+          icon: 'alert'
+        })
+        return
+      }
       openPicker(u, async (account: any) => {
         await runConnect(u, account)
       })
-      return
-    }
-    try {
-      await runConnect(u, ctx.account)
-    } catch (err) {
-      console.error('[arrival] universe connect failed', err)
-      ctx.audio.error()
-      const message = String((err as any)?.message || err || '服务器不可达，请稍后重试。')
-      renderMeta()
-      showJumpError(message)
-      toast({
-        title: '无法接入该宇宙',
-        kicker: u.code,
-        desc: message,
-        tone: 'red',
-        icon: 'alert',
-        duration: 7600
-      })
+    } finally {
+      jumping = false
     }
   }
 
@@ -250,11 +370,17 @@ export function createUniverse(ctx: any) {
     ctx.audio.click()
     ctx.go('hub')
   })
-  connect.addEventListener('click', jump)
+  connect.addEventListener('click', () => void jump())
 
   renderCards()
   renderMeta()
   ctx.world.setUniverseFocus(universes.findIndex((x: any) => x.id === selected))
+  void ensureState(current())
 
-  return { el, destroy() {} }
+  return {
+    el,
+    destroy() {
+      destroyed = true
+    }
+  }
 }

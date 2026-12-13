@@ -90,7 +90,9 @@ export interface ArrivalBridge {
   requestEmailCode(input: {
     email: string
     purpose: 'register' | 'reset'
-  }): Promise<{ ok: true; maskedEmail: string; cooldownSec: number; expiresInSec: number } | { ok: false; error: string }>
+  }): Promise<
+    { ok: true; maskedEmail: string; cooldownSec: number; expiresInSec: number } | { ok: false; error: string }
+  >
   /** 校验验证码，换取注册/重置票据 */
   verifyEmailCode(input: {
     email: string
@@ -131,7 +133,11 @@ export interface ArrivalBridge {
   applySettings(settings: { quality?: string; motion?: string; events?: string; fps?: boolean }): void
   getSaves(accountId: string): ArrivalSaveSummary[]
   listUniverses(): ArrivalUniverse[]
-  hasJoinedUniverse(universe: ArrivalUniverse, account: ArrivalAccount): boolean
+  /** 以服务器玩家存档为准，返回当前账号是否已在该宇宙入驻 */
+  universeArrivalState(
+    universe: ArrivalUniverse,
+    account: ArrivalAccount
+  ): Promise<{ ok: true; joined: boolean; homeworld: ArrivalHomeworld | null } | { ok: false; error: string }>
   connectUniverse(universe: ArrivalUniverse, account: ArrivalAccount): Promise<void>
   enterGame(voyage: ArrivalVoyage, account: ArrivalAccount): Promise<void>
   openDataManager(account: ArrivalAccount): Promise<void>
@@ -242,20 +248,29 @@ async function waitForOnline(timeoutMs = 18_000): Promise<void> {
       }
       if (error === 'auth:name_taken') throw fail('name_taken', '该呼号已被其他账号使用。')
       if (error === 'auth:email_taken') throw fail('email_taken', '该邮箱已绑定其他账号。')
-      if (error === 'auth:email_required') throw fail('email_required', '该服务器要求邮箱注册，请返回入口页填写并验证邮箱。')
-      if (error === 'auth:email_verification_required') throw fail('email_verification_required', '邮箱验证票据缺失或已过期，请返回入口页重新完成邮箱验证。')
-      if (error === 'auth:email_ticket_invalid') throw fail('email_ticket_invalid', '邮箱验证票据无效，请返回入口页重新获取验证码。')
-      if (error === 'auth:email_ticket_expired') throw fail('email_ticket_expired', '邮箱验证已过期（有效期 60 分钟），请返回入口页重新验证。')
-      if (error === 'auth:email_verification_unavailable') throw fail('email_verification_unavailable', '服务器尚未配置官方发件邮箱，暂时无法验证邮箱，请联系管理员。')
-      if (error === 'auth:invalid_credentials') throw fail('invalid_credentials', '该呼号或邮箱已存在，但通行密钥不匹配。')
+      if (error === 'auth:email_required')
+        throw fail('email_required', '该服务器要求邮箱注册，请返回入口页填写并验证邮箱。')
+      if (error === 'auth:email_verification_required')
+        throw fail('email_verification_required', '邮箱验证票据缺失或已过期，请返回入口页重新完成邮箱验证。')
+      if (error === 'auth:email_ticket_invalid')
+        throw fail('email_ticket_invalid', '邮箱验证票据无效，请返回入口页重新获取验证码。')
+      if (error === 'auth:email_ticket_expired')
+        throw fail('email_ticket_expired', '邮箱验证已过期（有效期 60 分钟），请返回入口页重新验证。')
+      if (error === 'auth:email_verification_unavailable')
+        throw fail('email_verification_unavailable', '服务器尚未配置官方发件邮箱，暂时无法验证邮箱，请联系管理员。')
+      if (error === 'auth:invalid_credentials')
+        throw fail('invalid_credentials', '该呼号或邮箱已存在，但通行密钥不匹配。')
       if (error === 'auth:password_required') throw fail('password_required', '该账号需要密码才能在新设备登录。')
-      if (error === 'auth:account_locked') throw fail('account_locked', '通行密钥连续输错，联机账号暂时锁定。请等待锁定期结束后用正确的密钥重试。')
-      if (error === 'auth:too_many_attempts') throw fail('too_many_attempts', '登录失败次数过多，请暂停重试，稍后再试。')
+      if (error === 'auth:account_locked')
+        throw fail('account_locked', '通行密钥连续输错，联机账号暂时锁定。请等待锁定期结束后用正确的密钥重试。')
+      if (error === 'auth:too_many_attempts')
+        throw fail('too_many_attempts', '登录失败次数过多，请暂停重试，稍后再试。')
       if (error === 'auth:homeworld_occupied')
         throw fail('homeworld_occupied', '所选母星轨道在本宇宙已被占用，请改选坐标后重新跃迁。')
       if (error === 'auth:homeworld_required')
         throw fail('homeworld_required', '该账号还没有母星坐标，请先选择母星再入驻。')
-      if (error === 'auth:homeworld_invalid') throw fail('homeworld_invalid', '所选母星坐标不在当前周目的星图内，请重新选择。')
+      if (error === 'auth:homeworld_invalid')
+        throw fail('homeworld_invalid', '所选母星坐标不在当前周目的星图内，请重新选择。')
       if (error === 'connection_failed' || error === 'invalid_url')
         throw fail('connection_failed', '服务器不可达，请检查宇宙地址与网络。')
       throw fail(error, error)
@@ -331,10 +346,6 @@ async function attemptConnect(account: ArrivalAccount): Promise<void> {
       // 本地清理失败不影响已建立的服务端会话
     }
   }
-}
-
-function joinedUniverseKey(universe: ArrivalUniverse, account: ArrivalAccount): string {
-  return `factory-vue.arrival.joined:${universe.address}:${account.id}`
 }
 
 function universeHttpBase(universe: ArrivalUniverse): string {
@@ -501,6 +512,11 @@ export function createArrivalBridge(): ArrivalBridge {
         | undefined
       if (!raw || typeof raw.id !== 'string' || !raw.id) return { ok: false, error: 'invalid_response' }
       const profile = raw.profile ?? {}
+      const callsign = String(raw.name || input.callsign)
+      const netStore = useNetStore()
+      netStore.name = callsign
+      netStore.accountName = callsign
+      if (result.token) netStore.token = String(result.token)
       return {
         ok: true,
         token: String(result.token || ''),
@@ -508,7 +524,7 @@ export function createArrivalBridge(): ArrivalBridge {
           id: raw.id,
           serverId: raw.id,
           pendingServer: false,
-          callsign: String(raw.name || input.callsign),
+          callsign,
           email: String(raw.email || input.email)
             .trim()
             .toLowerCase(),
@@ -532,6 +548,10 @@ export function createArrivalBridge(): ArrivalBridge {
       const result = await remoteLogin(identifier, password)
       if (!result.ok) return { ok: false, error: result.error }
       const summary = result.account
+      const netStore = useNetStore()
+      netStore.name = summary.name
+      netStore.accountName = summary.name
+      if (result.token) netStore.token = result.token
       return {
         ok: true,
         account: {
@@ -640,11 +660,62 @@ export function createArrivalBridge(): ArrivalBridge {
       ]
     },
 
-    hasJoinedUniverse(universe, account) {
+    async universeArrivalState(universe, account) {
+      const netStore = useNetStore()
+      const token = netStore.tokenUsable ? netStore.token : ''
+      if (!token && !activePassword) return { ok: false, error: 'no_token' }
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 8000)
+      const request = async (bearer?: string) => {
+        const response = await fetch(new URL('/api/world/arrival-state', universeHttpBase(universe)), {
+          method: bearer ? 'GET' : 'POST',
+          headers: bearer ? { Authorization: `Bearer ${bearer}` } : { 'Content-Type': 'application/json' },
+          body: bearer ? undefined : JSON.stringify({ identifier: account.callsign, password: activePassword }),
+          signal: controller.signal
+        })
+        const data = (await response.json().catch(() => null)) as {
+          ok?: boolean
+          accountId?: string
+          callsign?: string
+          joined?: boolean
+          homeworld?: HomeworldSelection | null
+          error?: string
+        } | null
+        return { response, data }
+      }
       try {
-        return localStorage.getItem(joinedUniverseKey(universe, account)) === '1'
-      } catch {
-        return false
+        let { response, data } = await (token ? request(token) : request())
+        // 切换账号后浏览器可能仍保留上一个账号的令牌；当前会话改用呼号与密码只读核对一次。
+        if (response.status === 401 && token && activePassword) {
+          ;({ response, data } = await request())
+        }
+        if (!data || data.ok !== true) {
+          return {
+            ok: false,
+            error: String(data?.error || (response.status === 401 ? 'unauthorized' : 'request_failed'))
+          }
+        }
+        if (
+          (data.accountId && account.serverId && data.accountId !== account.serverId) ||
+          (data.callsign && data.callsign !== account.callsign)
+        ) {
+          return { ok: false, error: 'identity_mismatch' }
+        }
+        const homeworld = fromServerHomeworld(data.homeworld || undefined)
+        if (homeworld) {
+          try {
+            const state = await import('./app/state')
+            state.updateAccount(account.id, { homeworld })
+          } catch {
+            // 服务端存档仍是权威；本地档案回写失败不影响锁定判断
+          }
+        }
+        return { ok: true, joined: data.joined === true, homeworld }
+      } catch (error) {
+        const aborted = error instanceof DOMException && error.name === 'AbortError'
+        return { ok: false, error: aborted ? 'timeout' : 'network' }
+      } finally {
+        clearTimeout(timer)
       }
     },
 
@@ -690,11 +761,6 @@ export function createArrivalBridge(): ArrivalBridge {
       netStore.serverUrl = universe.address === '—' ? defaultServerUrl() : universe.address
       // 服务端已通过呼号和邮箱查找账号，同一密钥只提交一次。
       await attemptConnect(account)
-      try {
-        localStorage.setItem(joinedUniverseKey(universe, account), '1')
-      } catch {
-        // 浏览器限制本地存储时，仍可继续联机。
-      }
     },
 
     async enterGame(voyage, account) {

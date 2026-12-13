@@ -186,6 +186,14 @@ const main = async () => {
     assert(invalid.ok === true && invalid.valid === false && invalid.occupied === false, '越界出生坐标未被判无效')
   }
 
+  // 1.2) 入驻状态接口：无令牌拒绝、CORS 预检放行
+  {
+    const unauthorized = await fetch(`${base}/api/world/arrival-state`)
+    assert(unauthorized.status === 401, '无令牌查询入驻状态未被拒绝')
+    const preflight = await fetch(`${base}/api/world/arrival-state`, { method: 'OPTIONS' })
+    assert(preflight.status === 204, '入驻状态接口的 CORS 预检未通过')
+  }
+
   // 2) 协议版本不匹配必须被拒绝
   {
     const client = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
@@ -243,10 +251,7 @@ const main = async () => {
     '母星未落在所选坐标'
   )
   assert(aliceHome.name === expectedA.label, `母星名称应与真实星图一致（实际 ${aliceHome.name}）`)
-  assert(
-    aliceHome.visualId === visualForHomeworldBiome(expectedA.planetType),
-    '母星外观应使用所选轨道的真实地貌'
-  )
+  assert(aliceHome.visualId === visualForHomeworldBiome(expectedA.planetType), '母星外观应使用所选轨道的真实地貌')
   console.log('[spawn] 母星已精确落在所选星区/恒星系/轨道')
 
   {
@@ -280,16 +285,11 @@ const main = async () => {
     assert(error.message === 'auth:homeworld_occupied', `同轨道入驻应返回占用错误（实际 ${error.message}）`)
     occupied.close()
   }
-  const bob = await connectAndJoin(
-    server.port,
-    'Bob',
-    undefined,
-    PROTOCOL_VERSION,
-    undefined,
-    undefined,
-    undefined,
-    { bio: '', avatarUrl: '', homeworld: { ...homeA, orbit: 5 } }
-  )
+  const bob = await connectAndJoin(server.port, 'Bob', undefined, PROTOCOL_VERSION, undefined, undefined, undefined, {
+    bio: '',
+    avatarUrl: '',
+    homeworld: { ...homeA, orbit: 5 }
+  })
   assert(
     bob.snapshot.self.planets[0]!.position.galaxy === homeA.galaxy &&
       bob.snapshot.self.planets[0]!.position.system === homeA.system &&
@@ -540,7 +540,10 @@ const main = async () => {
   const aliceAgain = await connectAndJoin(server.port, 'Alice', alice.token)
   assert(aliceAgain.playerId === alice.playerId, '令牌重连没有回到同一个玩家')
   assert(aliceAgain.snapshot.self.planets[0].id === aliceHomeRef.id, '重连后数据丢失')
-  assert(JSON.stringify(aliceAgain.snapshot.self.planets[0].position) === JSON.stringify(aliceHome.position), '母星位置发生变化')
+  assert(
+    JSON.stringify(aliceAgain.snapshot.self.planets[0].position) === JSON.stringify(aliceHome.position),
+    '母星位置发生变化'
+  )
 
   // 8) 存档 + 重启
   const offlinePlayer = server.room.profileOf(alice.playerId)!
@@ -575,12 +578,47 @@ const main = async () => {
   const resumed = await connectAndJoin(server.port, 'Alice', alice.token)
   assert(resumed.playerId === alice.playerId, '重启后令牌失效')
   assert(resumed.snapshot.self.planets.length === 1, '重启后星球丢失')
-  assert(JSON.stringify(resumed.snapshot.self.planets[0].position) === JSON.stringify(aliceHome.position), '母星位置发生变化')
+  assert(
+    JSON.stringify(resumed.snapshot.self.planets[0].position) === JSON.stringify(aliceHome.position),
+    '母星位置发生变化'
+  )
   assert((resumed.snapshot.self.factory.factory.stock.ironOre ?? 0) > 0, '服务端停机后的离线快进没有产出')
   console.log('[offline] 服务端停机 1 小时后，重启快进正常')
 
+  {
+    const restartedBase = `http://127.0.0.1:${server.port}`
+    const response = await fetch(`${restartedBase}/api/world/arrival-state`, {
+      headers: { Authorization: `Bearer ${alice.token}` }
+    })
+    const arrival = (await response.json()) as {
+      ok: boolean
+      callsign: string
+      joined: boolean
+      homeworld: { galaxy: number; system: number; orbit: number } | null
+    }
+    assert(response.status === 200 && arrival.ok === true, '持令牌查询入驻状态失败')
+    assert(arrival.callsign === 'Alice' && arrival.joined === true, '已有服务器存档的账号未被标记为已入驻')
+    assert(
+      arrival.homeworld?.galaxy === homeA.galaxy &&
+        arrival.homeworld?.system === homeA.system &&
+        arrival.homeworld?.orbit === homeA.orbit,
+      '入驻状态未返回服务器存档中的母星坐标'
+    )
+  }
+
   // 9) 在线人数统计
   assert(server.room.onlineCount === 1, '在线人数统计不正确')
+
+  {
+    const deleted = server.room.saveAdmin.deletePlayerSave(alice.playerId)
+    assert(deleted.ok === true, '删除服务器存档失败')
+    const response = await fetch(`http://127.0.0.1:${server.port}/api/world/arrival-state`, {
+      headers: { Authorization: `Bearer ${alice.token}` }
+    })
+    const arrival = (await response.json()) as { ok: boolean; joined: boolean }
+    assert(arrival.ok === true && arrival.joined === false, '服务器存档移除后仍被标记为已入驻')
+    console.log('[arrival] 服务器存档是改选锁定状态的唯一依据')
+  }
 
   // 9.5) 顶号与令牌错配（同一浏览器两个窗口的典型场景）
   {

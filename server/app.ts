@@ -238,11 +238,43 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         return
       }
       try {
-        const body = (await readJsonBody(req, 8 * 1024)) as { identifier?: unknown; password?: unknown } | null
+        const body = (await readJsonBody(req, 8 * 1024)) as {
+          identifier?: unknown
+          password?: unknown
+          deviceId?: unknown
+          deviceLabel?: unknown
+        } | null
         const identifier = typeof body?.identifier === 'string' ? body.identifier.trim() : ''
         const password = typeof body?.password === 'string' ? body.password : ''
         if (!identifier || !password) {
           sendJson(res, 400, { ok: false, error: 'invalid_request' })
+          return
+        }
+        const deviceId = sanitizeDeviceId(typeof body?.deviceId === 'string' ? body.deviceId : '')
+        if (deviceId) {
+          // 登录页同时签发当前设备的令牌，后续只读查询无需再次提交密码。
+          const byEmail = identifier.includes('@') ? room.accounts.findByEmail(identifier) : undefined
+          const existing = byEmail ?? room.accounts.findByName(identifier)
+          if (!existing) {
+            sendJson(res, 401, { ok: false, error: 'invalid_credentials' })
+            return
+          }
+          const result = await room.accounts.authenticate({
+            name: existing.name,
+            email: existing.email,
+            password,
+            deviceId,
+            deviceLabel: typeof body?.deviceLabel === 'string' ? body.deviceLabel : undefined,
+            address: req.socket.remoteAddress
+          })
+          if (!result.ok || result.isNew) {
+            sendJson(res, !result.ok && result.error === 'too_many_attempts' ? 429 : 401, {
+              ok: false,
+              error: result.ok ? 'invalid_credentials' : result.error
+            })
+            return
+          }
+          sendJson(res, 200, { ok: true, account: result.summary, token: result.token, device: result.device })
           return
         }
         const result = await room.accounts.verifyCredentials({
@@ -322,9 +354,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           deviceId,
           deviceLabel: typeof body?.deviceLabel === 'string' ? body.deviceLabel : undefined,
           profile:
-            body?.profile && typeof body.profile === 'object'
-              ? (body.profile as Partial<AccountProfile>)
-              : undefined,
+            body?.profile && typeof body.profile === 'object' ? (body.profile as Partial<AccountProfile>) : undefined,
           address: req.socket.remoteAddress
         })
         if (!result.ok) {
@@ -430,7 +460,11 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           )
           if (!result.ok) {
             const status =
-              result.error === 'mail_disabled' ? 503 : result.error === 'rate_limited' || result.error === 'daily_limit' ? 429 : 502
+              result.error === 'mail_disabled'
+                ? 503
+                : result.error === 'rate_limited' || result.error === 'daily_limit'
+                  ? 429
+                  : 502
             sendJson(res, status, {
               ok: false,
               error:
@@ -520,6 +554,63 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         ok: true,
         ...checkHomeworldAvailability(state, room.world, selection),
         cycle: room.world.cycle ?? 1
+      })
+      return
+    }
+
+    if (
+      pathname === '/api/world/arrival-state' &&
+      (req.method === 'GET' || req.method === 'POST' || req.method === 'OPTIONS')
+    ) {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+      res.setHeader('Cache-Control', 'no-store')
+      if (req.method === 'OPTIONS') {
+        res.statusCode = 204
+        res.end()
+        return
+      }
+      let account
+      if (req.method === 'GET') {
+        const authorization = req.headers.authorization
+        const token =
+          typeof authorization === 'string' && authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : ''
+        account = room.accounts.findAccountByToken(token)
+      } else {
+        // 浏览器切换账号后可能保留旧令牌；当前会话可直接用呼号与密码换取只读存档状态。
+        try {
+          const body = (await readJsonBody(req, 8 * 1024)) as { identifier?: unknown; password?: unknown } | null
+          const identifier = typeof body?.identifier === 'string' ? body.identifier.trim() : ''
+          const password = typeof body?.password === 'string' ? body.password : ''
+          if (identifier && password) {
+            const verified = await room.accounts.verifyCredentials({
+              identifier,
+              password,
+              address: req.socket.remoteAddress
+            })
+            if (verified.ok) account = state.accounts[verified.account.id]
+          }
+        } catch (error) {
+          const status = (error as { status?: number } | null)?.status
+          sendJson(res, status === 413 ? 413 : 400, {
+            ok: false,
+            error: status === 413 ? 'body_too_large' : 'invalid_request'
+          })
+          return
+        }
+      }
+      if (!account) {
+        sendJson(res, 401, { ok: false, error: 'unauthorized' })
+        return
+      }
+      const player = state.players[account.id]
+      sendJson(res, 200, {
+        ok: true,
+        accountId: account.id,
+        callsign: account.name,
+        joined: Boolean(player && Object.keys(player.planets ?? {}).length > 0),
+        homeworld: account.profile?.homeworld ?? null
       })
       return
     }
@@ -786,7 +877,11 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         room.enqueueCommandFor(playerId, message.seq, message.command)
       } else if (message.t === 'site.lookup') {
         if (!Number.isSafeInteger(message.requestId)) return
-        connection.send({ t: 'site.lookup', requestId: message.requestId, position: room.locateSite(playerId, message.address) })
+        connection.send({
+          t: 'site.lookup',
+          requestId: message.requestId,
+          position: room.locateSite(playerId, message.address)
+        })
       } else if (message.t === 'ping') {
         connection.send({ t: 'pong', time: message.time })
       } else if (message.t === 'pause') {

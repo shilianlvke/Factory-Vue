@@ -3250,6 +3250,47 @@
   max-width: 100%;
 }
 
+.archive-view .universe-cards {
+  grid-template-columns: repeat(auto-fit, minmax(300px, 360px));
+  justify-content: center;
+  width: min(100%, 1000px);
+}
+
+@media (min-width: 861px) {
+  .archive-view .universe-card {
+    min-height: 326px;
+  }
+
+  .archive-view .u-orb {
+    height: 96px;
+  }
+
+  .archive-view .u-orb canvas {
+    width: 96px;
+    height: 96px;
+  }
+
+  .archive-view .u-stats {
+    display: grid;
+  }
+}
+
+.archive-empty-orb {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border: 1px dashed rgba(224, 160, 97, 0.38);
+  border-radius: 50%;
+  color: var(--amber);
+  background: radial-gradient(circle at 50% 42%, rgba(224, 160, 97, 0.14), rgba(8, 12, 18, 0.2) 68%);
+  box-shadow: inset 0 0 28px rgba(224, 160, 97, 0.08);
+}
+
+.archive-card.is-empty .u-server {
+  color: var(--ink-4);
+}
+
 .universe-card {
   position: relative;
   display: flex;
@@ -4821,6 +4862,7 @@
 
 body[data-scene='auth'] .hud,
 body[data-scene='universe'] .hud,
+body[data-scene='archive'] .hud,
 body[data-scene='preview'] .hud {
   opacity: 0;
   transform: translateY(-8px);

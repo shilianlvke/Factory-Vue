@@ -405,5 +405,6 @@ export const SCENE_LABELS = {
   auth: 'ARRIVAL PROTOCOL',
   hub: 'COMMAND DECK',
   universe: 'UNIVERSE ARRAY',
+  archive: 'ARCHIVE ARRAY',
   preview: 'COLONY PREVIEW'
 }

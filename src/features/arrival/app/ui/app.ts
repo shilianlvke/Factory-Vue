@@ -22,6 +22,7 @@ import { createAuth } from './auth'
 import { createHomeworld } from './homeworld'
 import { createHub } from './hub'
 import { createUniverse } from './universe'
+import { createArchive } from './archive'
 import { createPreview } from './preview'
 import { openLegal, openSaves, openSettings, openTerms } from './overlays'
 import { icon, orbitMark, toast, wait, hydrateAvatars, hydratePlanets } from './components'
@@ -32,6 +33,7 @@ const FACTORIES: Record<string, any> = {
   homeworld: createHomeworld,
   hub: createHub,
   universe: createUniverse,
+  archive: createArchive,
   preview: createPreview
 }
 
@@ -222,11 +224,12 @@ async function go(scene: any, opts: any = {}) {
     previous.el.setAttribute('aria-hidden', 'true')
     previous.el.inert = true
   }
-  const move = world !== nullWorld
-    ? world.director.moveTo(scene, { duration: opts.fast ? 1.15 : undefined }).catch((err: any) => {
-        console.warn('[arrival] camera move interrupted', err)
-      })
-    : Promise.resolve()
+  const move =
+    world !== nullWorld
+      ? world.director.moveTo(scene, { duration: opts.fast ? 1.15 : undefined }).catch((err: any) => {
+          console.warn('[arrival] camera move interrupted', err)
+        })
+      : Promise.resolve()
   mount(scene, { ...opts, reveal: false, transition: true })
   const next = current
   if (next) {

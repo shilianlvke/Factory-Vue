@@ -110,11 +110,11 @@ export function createHub(ctx: any) {
         <button class="mission-card" type="button" data-single data-index="01" style="--mglow:rgba(224,160,97,.14)">
           <span class="mission-top">
             <span class="mission-ico">${icon('play', 16)}</span>
-            <span class="mission-tag">SOLO · SINGLE SAVE</span>
+            <span class="mission-tag">SOLO · LOCAL ARCHIVE</span>
           </span>
           <h3>单人游戏</h3>
           <div class="m-en">CONTINUE YOUR COLONY</div>
-          <p>已有存档直接载入；没有存档时，先选择母星坐标，再建立第一颗行星。</p>
+          <p>进入本地存档阵列继续远征；没有存档时，从母星坐标建立第一颗行星。</p>
           <div class="mission-foot">
             <span class="mission-meta">${saves.length} 份存档 <i></i> 最近 ${saves[0] ? relativeTime(saves[0].updated) : '无记录'}</span>
             <span class="mission-go">${icon('arrow', 14)}</span>
@@ -212,19 +212,8 @@ export function createHub(ctx: any) {
 
   /* actions */
   el.querySelector('[data-single]').addEventListener('click', () => {
-    const save = saves[0] || null
-    if (save) {
-      ctx.startVoyage({ mode: 'single', save })
-      return
-    }
-    ctx.audio.open()
-    ctx.go('homeworld', {
-      mode: 'solo',
-      destination: '本地单机',
-      initial: account.homeworld,
-      returnTo: 'hub',
-      onConfirm: async () => ctx.startVoyage({ mode: 'single', save: null })
-    })
+    ctx.audio.click()
+    ctx.go('archive')
   })
   el.querySelector('[data-multi]').addEventListener('click', () => {
     ctx.audio.click()

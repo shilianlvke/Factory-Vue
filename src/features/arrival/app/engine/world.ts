@@ -6,7 +6,14 @@ import * as THREE from 'three'
 import { Post } from './post'
 import { Background } from './background'
 import { createPlanet, SUN_DIR } from './planets'
-import { createGate, createDeck, createUniverseOrb, createOrbitalBelt, createSatellite, createAuthConsole } from './props'
+import {
+  createGate,
+  createDeck,
+  createUniverseOrb,
+  createOrbitalBelt,
+  createSatellite,
+  createAuthConsole
+} from './props'
 import { EventManager } from './events'
 import { Director } from './director'
 import { planetById } from '../state'
@@ -282,6 +289,7 @@ export class World {
       hub: { pos: V(250, 92, -250), target: V(40, 34, -540), fov: 42, drift: 0.6 },
       homeworld: { pos: V(120, 140, -170), target: V(20, 30, -560), fov: 44, drift: 0.5 },
       universe: { pos: V(-600, 90, 520), target: V(-600, 66, 160), fov: 42, drift: 0.5 },
+      archive: { pos: V(-680, 92, 520), target: V(-680, 66, 160), fov: 42, drift: 0.5 },
       preview: { pos: V(600, 100, 560), target: V(380, 40, 220), fov: 46, drift: 0.4 }
     }
 
@@ -402,6 +410,7 @@ export class World {
       auth: [this.gate, this.authPlanet.group, this.authMoon.group, this.satAuth],
       hub: [this.deck, this.deckPlanet.group, this.deckSat],
       universe: [...this.universeOrbs],
+      archive: [...this.universeOrbs],
       preview: [this.previewPlanet.group]
     }
     const previous = this.sceneKey
@@ -423,6 +432,7 @@ export class World {
       auth: [this.gate, this.authPlanet.group, this.authMoon.group, this.satAuth],
       hub: [this.deck, this.deckPlanet.group, this.deckSat],
       universe: [...this.universeOrbs],
+      archive: [...this.universeOrbs],
       preview: [this.previewPlanet.group]
     }
     for (const [key, objects] of Object.entries(map)) {

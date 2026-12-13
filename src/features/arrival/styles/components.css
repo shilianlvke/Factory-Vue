@@ -884,7 +884,8 @@ body[data-scene='auth'] .toasts {
 
 /* The universe cards already carry status and population. Errors are rendered
    inline in the universe dock instead, so a toast is not needed here. */
-body[data-scene='universe'] .toasts {
+body[data-scene='universe'] .toasts,
+body[data-scene='archive'] .toasts {
   display: none;
 }
 

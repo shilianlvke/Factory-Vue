@@ -2,9 +2,9 @@
    ui · 04 universe array
    ============================================================ */
 
-import { isStartingBodyId, STARTING_BODIES } from '@/core/arrivalHomeworld'
 import { UNIVERSES } from '../data'
-import { drawOrb, icon, statusPill, toast } from './components'
+import { homeworldInfo } from '../state'
+import { icon, statusPill, toast, drawOrb } from './components'
 
 export function createUniverse(ctx: any) {
   const universes = ctx.bridge?.listUniverses?.() || UNIVERSES
@@ -28,12 +28,14 @@ export function createUniverse(ctx: any) {
       <div class="universe-cards" data-cards></div>
       <div class="universe-dock">
         <div class="dock-info" data-dock></div>
-        <label class="starting-body">
-          联机出生点（首次入驻）
-          <select data-starting-body>
-            ${Object.entries(STARTING_BODIES).map(([id, body]) => `<option value="${id}">${body.name}</option>`).join('')}
-          </select>
-        </label>
+        <div class="homeworld-slot" data-homeworld>
+          <div class="homeworld-slot-copy">
+            <span>母星坐标 · FIRST SPAWN</span>
+            <b data-hw-name></b>
+            <em data-hw-code></em>
+          </div>
+          <button class="text-btn" type="button" data-reselect>改选 ${icon('arrow', 11)}</button>
+        </div>
         <button class="btn btn-amber btn-lg btn-connect" type="button" data-connect>${icon('ship', 16)} 跃迁至该宇宙</button>
       </div>
       <div class="universe-hint">CLICK TO SELECT · DOUBLE CLICK TO JUMP</div>
@@ -44,7 +46,33 @@ export function createUniverse(ctx: any) {
   const address = el.querySelector('[data-address]')
   const dock = el.querySelector('[data-dock]')
   const connect = el.querySelector('[data-connect]')
-  const birth = el.querySelector('[data-starting-body]') as HTMLSelectElement
+  const hwSlot = el.querySelector('[data-homeworld]')
+  const hwName = el.querySelector('[data-hw-name]')
+  const hwCode = el.querySelector('[data-hw-code]')
+  const reselect = el.querySelector('[data-reselect]')
+
+  function editHomeworld() {
+    if (!ctx.account) return
+    ctx.audio.click()
+    ctx.go('auth', { mode: 'homeworld', force: true })
+  }
+
+  reselect.addEventListener('click', editHomeworld)
+
+  function renderHomeworld() {
+    if (!ctx.account?.homeworld) {
+      hwSlot.classList.add('is-empty')
+      hwName.textContent = '尚未选择母星坐标'
+      hwCode.textContent = '需要先选择方可入驻'
+      reselect.textContent = '选择母星'
+      return
+    }
+    const info = homeworldInfo(ctx.account.homeworld)
+    hwSlot.classList.remove('is-empty', 'is-error')
+    hwName.textContent = info.name
+    hwCode.textContent = info.code
+    reselect.innerHTML = `改选 ${icon('arrow', 11)}`
+  }
 
   function renderCards() {
     cardsRoot.innerHTML = universes
@@ -108,7 +136,7 @@ export function createUniverse(ctx: any) {
       <span>${u.status === 'online' ? 'READY TO JUMP' : u.status === 'locked' ? 'ACCESS DENIED' : 'MAINTENANCE'}</span>
     `
     const hasJoined = ctx.bridge?.hasJoinedUniverse(u, ctx.account) === true
-    birth.closest('label')?.classList.toggle('is-hidden', hasJoined)
+    renderHomeworld()
     connect.disabled = u.status !== 'online'
     connect.innerHTML = `${icon('ship', 16)} ${u.status === 'online' ? (hasJoined ? '继续联机' : '跃迁至该宇宙') : u.status === 'locked' ? '需要邀请函' : '宇宙维护中'}`
   }
@@ -152,10 +180,10 @@ export function createUniverse(ctx: any) {
   async function jump() {
     const u = current()
     const hasJoined = ctx.bridge?.hasJoinedUniverse(u, ctx.account) === true
-    const startingBody = birth.value
     if (u.status !== 'online' || connect.disabled) return
-    if (!hasJoined && !isStartingBodyId(startingBody)) {
-      toast({ title: '请选择联机出生点', tone: 'red', icon: 'alert' })
+    if (!hasJoined && !ctx.account?.homeworld) {
+      toast({ title: '尚未选择母星坐标', desc: '先选择母星，才能在宇宙中建立第一颗行星。', tone: 'red', icon: 'alert' })
+      editHomeworld()
       return
     }
     ctx.audio.open()
@@ -163,7 +191,7 @@ export function createUniverse(ctx: any) {
     connect.innerHTML = `${icon('refresh', 15)} 正在建立光链路`
     try {
       if (ctx.bridge?.connectUniverse) {
-        await ctx.bridge.connectUniverse(u, ctx.account, !hasJoined && isStartingBodyId(startingBody) ? startingBody : undefined)
+        await ctx.bridge.connectUniverse(u, ctx.account)
       }
       // 宇宙页会比相机转场更早可交互；必须等场景时间轴释放 navLock，
       // 否则 startVoyage 会静默拒绝，按钮会永远停在“正在建立光链路”。
@@ -182,10 +210,17 @@ export function createUniverse(ctx: any) {
       connect.disabled = false
       renderMeta()
       ctx.audio.error()
+      const code = String((err as any)?.code || '')
       const message = String((err as any)?.message || err || '服务器不可达，请稍后重试。')
       showJumpError(message)
+      if (code === 'homeworld_occupied') {
+        hwSlot.classList.add('is-error')
+        hwName.textContent = '所选母星轨道已被占用'
+        hwCode.textContent = '请改选坐标后重新跃迁'
+        reselect.innerHTML = `立即改选 ${icon('arrow', 11)}`
+      }
       toast({
-        title: '无法接入该宇宙',
+        title: code === 'homeworld_occupied' ? '母星轨道已被占用' : '无法接入该宇宙',
         kicker: u.code,
         desc: message,
         tone: 'red',

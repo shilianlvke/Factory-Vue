@@ -1,103 +1,77 @@
 /**
- * 新玩家/母星创建：把坐标分配与初始存档构造从 Room 中拆出。
+ * 新玩家/母星创建：把坐标校验与初始存档构造从 Room 中拆出。
+ *
+ * 自 v10 起不再自动挑选「起始太阳系」：母星必须落在账号档案里的真实坐标，
+ * 被占用时返回明确错误，由入口页改选后重试。
  */
-import { randomBytes } from 'node:crypto'
-import type { Planet, Position, Player } from '@/types/game'
+import type { Planet, Player, Position } from '@/types/game'
 import type { World } from '@/core/types'
 import { getWorldLayout } from '@/core/galaxyContext'
 import { positionKey, replaceArray } from '@/core/world'
+import { cycleOfGalaxy, regionOfGalaxy } from '@/config/galaxyConfig'
 import { getPlanetProfile } from '@/logic/galaxyGen'
-import { generatePlanetName } from '@/logic/nameGenerator'
-import { positionOfHomeworld, STARTING_BODIES, visualForArrivalPlanet } from '@/core/arrivalHomeworld'
+import { BIOME_LABEL, HOMEWORLD_ORBIT_COUNT, ORBIT_ROMAN } from '@/logic/homeworld'
+import { visualForHomeworldBiome } from '@/core/arrivalHomeworld'
 import * as gameLogic from '@/logic/gameLogic'
 import * as planetLogic from '@/logic/planetLogic'
 import type { Account, ServerState } from './state'
 
-/** 星图没有完整空置的起始恒星系。 */
-export class StartingSystemUnavailable extends Error {}
+/** 所选轨道已被其他玩家的母星占用。 */
+export class HomeworldOccupied extends Error {}
 
-const systemKey = ({ galaxy, system }: Position): string => galaxy + ':' + system
+/** 坐标不属于当前周目，或恒星系/轨道越界。 */
+export class HomeworldInvalid extends Error {}
 
-const allocateStartingSystem = (state: ServerState, world: World, orbit: number): Position => {
-  const occupied = new Set(Object.values(state.planets).map(planet => systemKey(planet.position)))
-  for (const player of Object.values(state.players)) {
-    for (const planet of player.planets) occupied.add(systemKey(planet.position))
-  }
-  const available = getWorldLayout(world).regions.flatMap(region => region.systems)
-    .filter(system => !occupied.has(system.galaxy + ':' + system.index))
-  const system = available.find(candidate => candidate.danger === 1) ?? available[0]
-  if (!system) throw new StartingSystemUnavailable()
-  return { galaxy: system.galaxy, system: system.index, position: orbit }
-}
+/** 账号没有母星坐标（旧客户端或档案损坏）。 */
+export class HomeworldRequired extends Error {}
 
+/** 只按“精确轨道”判断占用：同一恒星系的不同轨道可以容纳不同玩家。 */
 const isPositionOccupied = (state: ServerState, position: Position): boolean => {
   const key = positionKey(position)
   if (state.planets[key]) return true
   for (const player of Object.values(state.players)) {
     for (const planet of player.planets) {
-      if (systemKey(planet.position) === systemKey(position)) return true
+      if (positionKey(planet.position) === key) return true
     }
   }
   return false
 }
 
-/**
- * 新玩家母星优先落在「乐土」（lush）：
- * 只在 danger=1 的恒星系里找 lush 轨道，找不到再退回普通分配。
- */
-const allocateParadisePosition = (state: ServerState, world: World): Position | null => {
-  const layout = getWorldLayout(world)
-  const cycle = world.cycle ?? 1
-  const safeSystems = layout.regions.flatMap(region => region.systems).filter(system => system.danger === 1)
-
-  for (const system of safeSystems) {
-    for (let orbit = 1; orbit <= 10; orbit += 1) {
-      const profile = getPlanetProfile(layout.seed, cycle, system.region, system.index, orbit)
-      if (profile.biome !== 'lush') continue
-      const candidate: Position = { galaxy: system.galaxy, system: system.index, position: orbit }
-      if (!isPositionOccupied(state, candidate)) return candidate
-    }
-  }
-  return null
-}
-
-const allocateHomePosition = (state: ServerState): Position => {
-  for (let galaxy = 1; galaxy <= 9; galaxy++) {
-    for (let system = 1; system <= 10; system++) {
-      for (let position = 1; position <= 10; position++) {
-        const candidate = { galaxy, system, position }
-        if (!isPositionOccupied(state, candidate)) return candidate
-      }
-    }
-  }
-  throw new StartingSystemUnavailable()
-}
-
 const createHomePlanet = (state: ServerState, world: World, account: Account): Planet => {
   const selected = account.profile?.homeworld
-  if (selected?.startingBody) {
-    const body = STARTING_BODIES[selected.startingBody]
-    const planet = planetLogic.createInitialPlanet(account.id, body.name, {
-      position: allocateStartingSystem(state, world, body.orbit),
-      visualId: visualForArrivalPlanet(body.planetType)
-    })
-    state.addressPrefix ??= randomBytes(6).toString('hex')
-    const systemCode = randomBytes(8).toString('hex')
-    const orbitCode = body.orbit.toString(16).padStart(4, '0')
-    planet.systemTemplate = 'solar'
-    planet.siteAddress = `${state.addressPrefix}:0001:${systemCode}:${orbitCode}:0001`
-    return planet
+  if (!selected) throw new HomeworldRequired()
+
+  const layout = getWorldLayout(world)
+  const cycle = world.cycle ?? 1
+  if (cycleOfGalaxy(selected.galaxy) !== cycle) throw new HomeworldInvalid()
+
+  const region = regionOfGalaxy(selected.galaxy)
+  const system = layout.systemIndex.get(`${cycle}:${region}:${selected.system}`)
+  if (!system) throw new HomeworldInvalid()
+  if (selected.orbit < 1 || selected.orbit > HOMEWORLD_ORBIT_COUNT) throw new HomeworldInvalid()
+
+  const position: Position = {
+    galaxy: selected.galaxy,
+    system: selected.system,
+    position: selected.orbit
   }
-  const selectedPosition = selected ? positionOfHomeworld(selected) : null
-  const useSelection = Boolean(selectedPosition && !isPositionOccupied(state, selectedPosition))
-  const position = useSelection && selectedPosition ? selectedPosition : allocateParadisePosition(state, world) ?? allocateHomePosition(state)
-  // 母星名与语言无关：优先使用抵达协议里玩家看到的名称；旧账号回退到程序化英文名
-  const name = useSelection && selected?.label ? selected.label : generatePlanetName(`home:${account.id}`)
-  const planet = planetLogic.createInitialPlanet(account.id, name, {
-    ...(useSelection && selected ? { visualId: visualForArrivalPlanet(selected.planetType) } : {}),
-    position
+  if (isPositionOccupied(state, position)) throw new HomeworldOccupied()
+
+  const profile = getPlanetProfile(layout.seed, cycle, region, selected.system, selected.orbit)
+  const name =
+    selected.label?.trim() ||
+    `${BIOME_LABEL[profile.biome]}·${system.name} ${ORBIT_ROMAN[selected.orbit - 1]}`
+
+  // 服务端是地貌的权威来源：把客户端草稿回写为种子推导结果，后续快照/恢复都一致。
+  account.profile = {
+    ...(account.profile ?? { bio: '', avatarUrl: '', displayName: '' }),
+    homeworld: { ...selected, planetType: profile.biome, label: name }
+  }
+
+  return planetLogic.createInitialPlanet(account.id, name, {
+    position,
+    visualId: visualForHomeworldBiome(profile.biome)
   })
-  return planet
 }
 
 /** 让 World 里的 players 数组与存档保持一致（就地更新，避免断开引用） */

@@ -18,14 +18,15 @@ import { remoteLogin } from '@/services/accountRecovery'
 import { flushSaveStorage, saveStorage } from '@/services/saveStorage'
 import { APP_ID } from '@/config/brand'
 import { getDeviceIdentity } from '@/net/deviceIdentity'
-import type { ArrivalFactionId, ArrivalPlanetType, HomeworldSelection, StartingBodyId } from '@/core/protocol'
-import { visualForArrivalPlanet } from '@/core/arrivalHomeworld'
+import type { ArrivalFactionId, ArrivalPlanetType, HomeworldSelection } from '@/core/protocol'
+import { positionOfHomeworld, visualForHomeworldBiome } from '@/core/arrivalHomeworld'
+import { homeworldLabelOf, homeworldSelectionAt } from '@/logic/homeworld'
 
 export interface ArrivalHomeworld {
-  galaxy: string
-  system: string
-  orbit: string
-  planet: string
+  galaxy: number
+  system: number
+  orbit: number
+  planet: ArrivalPlanetType
   label?: string
 }
 
@@ -126,51 +127,10 @@ export interface ArrivalBridge {
   getSaves(accountId: string): ArrivalSaveSummary[]
   listUniverses(): ArrivalUniverse[]
   hasJoinedUniverse(universe: ArrivalUniverse, account: ArrivalAccount): boolean
-  connectUniverse(universe: ArrivalUniverse, account: ArrivalAccount, startingBody?: StartingBodyId): Promise<void>
+  connectUniverse(universe: ArrivalUniverse, account: ArrivalAccount): Promise<void>
   enterGame(voyage: ArrivalVoyage, account: ArrivalAccount): Promise<void>
   openDataManager(account: ArrivalAccount): Promise<void>
   resetLocalData(): void
-}
-
-const GALAXY_INDEX: Record<string, number> = { orion: 1, perseus: 2, cygnus: 3 }
-const SYSTEM_INDEX: Record<string, number> = {
-  solaris: 1,
-  anvil: 2,
-  longnight: 3,
-  echo: 1,
-  mare: 2,
-  refraction: 3,
-  tomb: 1,
-  ashen: 2,
-  abyss: 3
-}
-const ORBIT_INDEX: Record<string, number> = { inner: 1, habitable: 2, outer: 3, fringe: 4 }
-const SYSTEM_NAME: Record<string, string> = {
-  solaris: '索拉里斯',
-  anvil: '铁砧',
-  longnight: '长夜',
-  echo: '回声',
-  mare: '静海',
-  refraction: '折光',
-  tomb: '墓碑',
-  ashen: '灰烬',
-  abyss: '深渊'
-}
-const ORBIT_NAME: Record<string, string> = {
-  inner: 'I',
-  habitable: 'II',
-  outer: 'III',
-  fringe: 'IV'
-}
-const PLANET_NAME: Record<ArrivalPlanetType, string> = {
-  verdant: '苍翠',
-  pelagic: '蔚蓝',
-  arid: '赤砂',
-  cryo: '冰封',
-  volcanic: '熔火',
-  gas: '气态',
-  crystal: '晶簇',
-  relic: '遗迹'
 }
 
 let activeAccount: ArrivalAccount | null = null
@@ -208,35 +168,37 @@ function readSavesFor(account: ArrivalAccount | null): ArrivalSaveSummary[] {
   ]
 }
 
-export const homeworldLabel = (homeworld: ArrivalHomeworld): string => {
-  if (homeworld.label) return homeworld.label
-  const planet = PLANET_NAME[homeworld.planet as ArrivalPlanetType] || '未知'
-  const system = SYSTEM_NAME[homeworld.system] || homeworld.system
-  const orbit = ORBIT_NAME[homeworld.orbit] || ''
-  return `${planet}·${system}${orbit ? ` ${orbit}` : ''}`
-}
-
-export const toHomeworldSelection = (homeworld: ArrivalHomeworld): HomeworldSelection => ({
-  galaxy: GALAXY_INDEX[homeworld.galaxy] || 1,
-  system: SYSTEM_INDEX[homeworld.system] || 1,
-  orbit: ORBIT_INDEX[homeworld.orbit] || 2,
-  planetType: (homeworld.planet as ArrivalPlanetType) || 'verdant',
-  label: homeworldLabel(homeworld)
+const homeworldBase = (homeworld: ArrivalHomeworld): HomeworldSelection => ({
+  galaxy: Number(homeworld.galaxy) || 1,
+  system: Number(homeworld.system) || 1,
+  orbit: Number(homeworld.orbit) || 1,
+  planetType: (homeworld.planet as ArrivalPlanetType) || 'lush'
 })
 
+export const homeworldLabel = (homeworld: ArrivalHomeworld): string =>
+  homeworld.label || homeworldLabelOf(homeworldBase(homeworld))
+
+export const toHomeworldSelection = (homeworld: ArrivalHomeworld): HomeworldSelection => {
+  const selection = homeworldBase(homeworld)
+  return { ...selection, label: homeworldLabel(homeworld) }
+}
+
 const fromServerHomeworld = (homeworld?: HomeworldSelection): ArrivalHomeworld => {
-  if (!homeworld) {
-    return { galaxy: 'orion', system: 'solaris', orbit: 'habitable', planet: 'verdant' }
-  }
-  const galaxy = Object.entries(GALAXY_INDEX).find(([, index]) => index === homeworld.galaxy)?.[0]
-  const system = Object.entries(SYSTEM_INDEX).find(([, index]) => index === homeworld.system)?.[0]
-  const orbit = Object.entries(ORBIT_INDEX).find(([, index]) => index === homeworld.orbit)?.[0]
+  const fallback = homeworldSelectionAt(1, 1, 3)
+  const selection = homeworld ?? fallback
+  const base = homeworldBase({
+    galaxy: selection.galaxy,
+    system: selection.system,
+    orbit: selection.orbit,
+    planet: selection.planetType,
+    label: selection.label
+  })
   return {
-    galaxy: galaxy ?? 'orion',
-    system: system ?? 'solaris',
-    orbit: orbit ?? 'habitable',
-    planet: homeworld.planetType || 'verdant',
-    ...(homeworld.label ? { label: homeworld.label } : {})
+    galaxy: base.galaxy,
+    system: base.system,
+    orbit: base.orbit,
+    planet: base.planetType,
+    label: selection.label || homeworldLabelOf(base)
   }
 }
 
@@ -269,21 +231,30 @@ async function waitForOnline(timeoutMs = 18_000): Promise<void> {
     }
     if (netStore.status === 'error' || netStore.error) {
       const error = netStore.error || '服务器拒绝连接'
-      if (error === 'auth:name_taken') throw new Error('该呼号已被其他账号使用。')
-      if (error === 'auth:email_taken') throw new Error('该邮箱已绑定其他账号。')
-      if (error === 'auth:email_required') throw new Error('该服务器要求邮箱注册，请返回入口页填写并验证邮箱。')
-      if (error === 'auth:email_verification_required') throw new Error('邮箱验证票据缺失或已过期，请返回入口页重新完成邮箱验证。')
-      if (error === 'auth:email_ticket_invalid') throw new Error('邮箱验证票据无效，请返回入口页重新获取验证码。')
-      if (error === 'auth:email_ticket_expired') throw new Error('邮箱验证已过期（有效期 60 分钟），请返回入口页重新验证。')
-      if (error === 'auth:email_verification_unavailable') throw new Error('服务器尚未配置官方发件邮箱，暂时无法验证邮箱，请联系管理员。')
-      if (error === 'auth:invalid_credentials') throw new Error('该呼号或邮箱已存在，但通行密钥不匹配。')
-      if (error === 'auth:password_required') throw new Error('该账号需要密码才能在新设备登录。')
-      if (error === 'auth:account_locked') throw new Error('通行密钥连续输错，联机账号暂时锁定。请等待锁定期结束后用正确的密钥重试。')
-      if (error === 'auth:too_many_attempts') throw new Error('登录失败次数过多，请暂停重试，稍后再试。')
-      if (error === 'auth:starting_system_unavailable') throw new Error('当前宇宙已没有可分配的起始太阳系。')
-      if (error === 'auth:homeworld_invalid') throw new Error('所选出生点不可用。')
-      if (error === 'connection_failed' || error === 'invalid_url') throw new Error('服务器不可达，请检查宇宙地址与网络。')
-      throw new Error(error)
+      const fail = (code: string, message: string) => {
+        const err = new Error(message) as Error & { code?: string }
+        err.code = code
+        return err
+      }
+      if (error === 'auth:name_taken') throw fail('name_taken', '该呼号已被其他账号使用。')
+      if (error === 'auth:email_taken') throw fail('email_taken', '该邮箱已绑定其他账号。')
+      if (error === 'auth:email_required') throw fail('email_required', '该服务器要求邮箱注册，请返回入口页填写并验证邮箱。')
+      if (error === 'auth:email_verification_required') throw fail('email_verification_required', '邮箱验证票据缺失或已过期，请返回入口页重新完成邮箱验证。')
+      if (error === 'auth:email_ticket_invalid') throw fail('email_ticket_invalid', '邮箱验证票据无效，请返回入口页重新获取验证码。')
+      if (error === 'auth:email_ticket_expired') throw fail('email_ticket_expired', '邮箱验证已过期（有效期 60 分钟），请返回入口页重新验证。')
+      if (error === 'auth:email_verification_unavailable') throw fail('email_verification_unavailable', '服务器尚未配置官方发件邮箱，暂时无法验证邮箱，请联系管理员。')
+      if (error === 'auth:invalid_credentials') throw fail('invalid_credentials', '该呼号或邮箱已存在，但通行密钥不匹配。')
+      if (error === 'auth:password_required') throw fail('password_required', '该账号需要密码才能在新设备登录。')
+      if (error === 'auth:account_locked') throw fail('account_locked', '通行密钥连续输错，联机账号暂时锁定。请等待锁定期结束后用正确的密钥重试。')
+      if (error === 'auth:too_many_attempts') throw fail('too_many_attempts', '登录失败次数过多，请暂停重试，稍后再试。')
+      if (error === 'auth:homeworld_occupied')
+        throw fail('homeworld_occupied', '所选母星轨道在本宇宙已被占用，请改选坐标后重新跃迁。')
+      if (error === 'auth:homeworld_required')
+        throw fail('homeworld_required', '该账号还没有母星坐标，请先选择母星再入驻。')
+      if (error === 'auth:homeworld_invalid') throw fail('homeworld_invalid', '所选母星坐标不在当前周目的星图内，请重新选择。')
+      if (error === 'connection_failed' || error === 'invalid_url')
+        throw fail('connection_failed', '服务器不可达，请检查宇宙地址与网络。')
+      throw fail(error, error)
     }
     await sleep(120)
   }
@@ -300,15 +271,14 @@ function buildProfile(account: ArrivalAccount, avatarUrl: string) {
   }
 }
 
-async function attemptConnect(account: ArrivalAccount, startingBody?: StartingBodyId): Promise<void> {
+async function attemptConnect(account: ArrivalAccount): Promise<void> {
   const netStore = useNetStore()
   netStore.enabled = true
   netStore.name = account.callsign
   netStore.email = account.email
   netStore.emailTicket = activeEmailTicket
   netStore.password = activePassword
-  const profile = buildProfile(account, await resolveAvatar(account))
-  netStore.pendingProfile = startingBody ? { ...profile, homeworld: { ...profile.homeworld, startingBody } } : profile
+  netStore.pendingProfile = buildProfile(account, await resolveAvatar(account))
   netStore.accountName = account.callsign
   netStore.connect()
   try {
@@ -666,7 +636,7 @@ export function createArrivalBridge(): ArrivalBridge {
       }
     },
 
-    async connectUniverse(universe, account, startingBody) {
+    async connectUniverse(universe, account) {
       activeAccount = account
       const netStore = useNetStore()
       if (universe.status !== 'online') throw new Error(universe.lock || '该宇宙当前不可接入。')
@@ -680,7 +650,7 @@ export function createArrivalBridge(): ArrivalBridge {
       }
       netStore.serverUrl = universe.address === '—' ? defaultServerUrl() : universe.address
       // 服务端已通过呼号和邮箱查找账号，同一密钥只提交一次。
-      await attemptConnect(account, startingBody)
+      await attemptConnect(account)
       try {
         localStorage.setItem(joinedUniverseKey(universe, account), '1')
       } catch {
@@ -725,8 +695,8 @@ export function createArrivalBridge(): ArrivalBridge {
           bio: account.profile.bio,
           avatarUrl: await resolveAvatar(account),
           planetName: homeworldLabel(account.homeworld),
-          visualId: visualForArrivalPlanet(hw.planetType),
-          position: { galaxy: hw.galaxy, system: hw.system, position: hw.orbit }
+          visualId: visualForHomeworldBiome(hw.planetType),
+          position: positionOfHomeworld(hw)
         })
         gameStore.isUnstartedLocalGame = true
       }

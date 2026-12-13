@@ -397,7 +397,7 @@ export const DEMO_ACCOUNT = {
   faction: 'frontier',
   bio: '从第一座熔炉开始，直到星图尽头。',
   avatar: 'sigil-2',
-  homeworld: { galaxy: 'orion', system: 'solaris', orbit: 'habitable', planet: 'verdant' }
+  homeworld: { galaxy: 1, system: 1, orbit: 3, planet: 'lush' }
 }
 
 export const SCENE_LABELS = {

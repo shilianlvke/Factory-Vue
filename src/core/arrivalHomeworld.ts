@@ -3,32 +3,26 @@
  *
  * 入口原型、单机存档与联机建号必须使用同一套映射，否则同一个账号在
  * 单机/联机里会看到不同母星外观。
+ *
+ * 母星地貌直接取业务星图的 `Biome`；这里只负责“地貌 → 星球贴图”。
  */
 import type { ArrivalPlanetType, HomeworldSelection } from './protocol'
 import type { PlanetVisualId } from '@/config/planetVisualIds'
 
-export const STARTING_BODIES = {
-  earth: { name: '地球', orbit: 3, planetType: 'verdant' },
-  mars: { name: '火星', orbit: 4, planetType: 'arid' }
-} as const
-
-/** 判断联机出生点是否开放。 */
-export const isStartingBodyId = (value: unknown): value is keyof typeof STARTING_BODIES =>
-  value === 'earth' || value === 'mars'
-
-export const ARRIVAL_PLANET_VISUAL: Record<ArrivalPlanetType, PlanetVisualId> = {
-  verdant: 'verdant-home',
-  pelagic: 'void-tide',
-  arid: 'amber-dunes',
-  cryo: 'pale-freeze',
-  volcanic: 'ember-rift',
+export const HOMEWORLD_BIOME_VISUAL: Record<ArrivalPlanetType, PlanetVisualId> = {
+  lush: 'verdant-home',
+  ocean: 'abyss-ore',
+  desert: 'amber-dunes',
+  frozen: 'glacier-deep',
+  lava: 'ember-rift',
   gas: 'storm-gas',
-  crystal: 'verdant-crystal',
-  relic: 'ringed-relic'
+  toxic: 'violet-basin',
+  rocky: 'ash-quarry',
+  barren: 'silver-moon'
 }
 
-export const visualForArrivalPlanet = (type: ArrivalPlanetType): PlanetVisualId =>
-  ARRIVAL_PLANET_VISUAL[type] ?? 'verdant-home'
+export const visualForHomeworldBiome = (biome: ArrivalPlanetType): PlanetVisualId =>
+  HOMEWORLD_BIOME_VISUAL[biome] ?? 'verdant-home'
 
 export const positionOfHomeworld = (
   homeworld: HomeworldSelection

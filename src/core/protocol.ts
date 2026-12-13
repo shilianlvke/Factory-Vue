@@ -50,38 +50,43 @@ export type VisibilityMode = 'full' | 'public'
 /** 抵达协议阵营 ID（与入口原型保持一致） */
 export type ArrivalFactionId = 'industry' | 'frontier' | 'council'
 
-/** 抵达协议星球类型 ID（与入口原型保持一致） */
-export type ArrivalPlanetType = 'verdant' | 'pelagic' | 'arid' | 'cryo' | 'volcanic' | 'gas' | 'crystal' | 'relic'
+/**
+ * 母星地貌 ID —— 与业务星图的 `Biome` 完全一致。
+ *
+ * 登录页不再让玩家自选一套演示星球类型，而是选定轨道后由星图种子推导，
+ * 因此这里直接复用真实地貌枚举。
+ */
+export const HOMEWORLD_BIOMES = [
+  'lush',
+  'rocky',
+  'ocean',
+  'desert',
+  'frozen',
+  'toxic',
+  'lava',
+  'gas',
+  'barren'
+] as const
+export type ArrivalPlanetType = (typeof HOMEWORLD_BIOMES)[number]
 
 /**
  * 新指挥官的母星选择。
  *
  * 坐标使用游戏世界的真实区间：galaxy 1..192、system 1..64、orbit 1..10。
- * 入口原型只展示少量候选，但保存的是可直接写入单机存档的坐标。
+ * 入口页选择的是第 1 周目的 1..16 星区，保存后由服务端/单机按精确坐标落位。
  */
-export type StartingBodyId = 'earth' | 'mars'
-
 export interface HomeworldSelection {
-  startingBody?: StartingBodyId
   galaxy: number
   system: number
   orbit: number
+  /** 该轨道的真实地貌，由星图种子推导 */
   planetType: ArrivalPlanetType
-  /** 入口展示用名称，例如“苍穹·索拉里斯 II”；不参与身份判定 */
+  /** 入口展示用名称，例如“乐土·Xeloth III”；不参与身份判定 */
   label?: string
 }
 
 export const ARRIVAL_FACTION_IDS: readonly ArrivalFactionId[] = ['industry', 'frontier', 'council']
-export const ARRIVAL_PLANET_TYPES: readonly ArrivalPlanetType[] = [
-  'verdant',
-  'pelagic',
-  'arid',
-  'cryo',
-  'volcanic',
-  'gas',
-  'crystal',
-  'relic'
-]
+export const ARRIVAL_PLANET_TYPES: readonly ArrivalPlanetType[] = [...HOMEWORLD_BIOMES]
 /** 与 GALAXY_CONFIG 保持一致；协议层只做边界校验，不反向依赖服务端配置。 */
 export const HOMEWORLD_LIMITS = {
   galaxy: [1, 192],

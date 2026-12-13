@@ -21,6 +21,8 @@ import type { ClientMessage, ServerMessage, WorldSnapshot } from '@/core/protoco
 import { PROTOCOL_VERSION } from '@/core/protocol'
 import { contentMetaOf, getActiveContent } from '@/content/active'
 import { dispatchCommand } from '@/core/runtime'
+import { homeworldSelectionAt } from '@/logic/homeworld'
+import { visualForHomeworldBiome } from '@/core/arrivalHomeworld'
 import { basePrice } from '@/config/factory/market'
 import { useGameStore } from '@/stores/gameStore'
 import { useUniverseStore } from '@/stores/universeStore'
@@ -105,6 +107,12 @@ class TestClient {
 }
 
 const DEFAULT_PASSWORD = 'test-pass-1234'
+
+const homeProfile = (galaxy: number, system: number, orbit: number) => ({
+  bio: '',
+  avatarUrl: '',
+  homeworld: homeworldSelectionAt(galaxy, system, orbit)
+})
 
 const connectAndJoin = async (
   port: number,
@@ -199,28 +207,73 @@ const main = async () => {
     client.close()
   }
 
-  // 两个账号确认同一出生点，服务端要兑现母星并分配不同恒星系。
-  const earthProfile = {
-    bio: '',
-    avatarUrl: '',
-    homeworld: { galaxy: 1, system: 1, orbit: 2, planetType: 'verdant', startingBody: 'earth' }
-  } as const
-  const [alice, bob] = await Promise.all([
-    connectAndJoin(server.port, 'Alice', undefined, PROTOCOL_VERSION, undefined, undefined, undefined, earthProfile),
-    connectAndJoin(server.port, 'Bob', undefined, PROTOCOL_VERSION, undefined, undefined, undefined, earthProfile)
-  ])
-  const aliceEarth = alice.snapshot.self.planets[0]
-  const bobEarth = bob.snapshot.self.planets[0]
-  for (const [home, playerId] of [[aliceEarth, alice.playerId], [bobEarth, bob.playerId]] as const) {
-    assert(home.name === '地球', '母星名称应为地球')
-    assert(home.ownerId === playerId, '母星归属错误')
-    assert(home.position.position === 3, '地球应在第三轨道')
-  }
-  assert(
-    aliceEarth.position.galaxy !== bobEarth.position.galaxy || aliceEarth.position.system !== bobEarth.position.system,
-    '同选地球的两个账号不应落在同一个恒星系'
+  // 母星坐标必须精确落位；同轨道重复入驻必须被拒绝，改选后可以成功。
+  const homeA = { galaxy: 3, system: 7, orbit: 4, planetType: 'lush' } as const
+  const expectedA = homeworldSelectionAt(homeA.galaxy, homeA.system, homeA.orbit)
+  const aliceProfile = { bio: '', avatarUrl: '', homeworld: homeA }
+  const alice = await connectAndJoin(
+    server.port,
+    'Alice',
+    undefined,
+    PROTOCOL_VERSION,
+    undefined,
+    undefined,
+    undefined,
+    aliceProfile
   )
-  console.log('[spawn] 双账号同选地球，已分配不同恒星系')
+  const aliceHome = alice.snapshot.self.planets[0]
+  assert(
+    aliceHome.position.galaxy === homeA.galaxy &&
+      aliceHome.position.system === homeA.system &&
+      aliceHome.position.position === homeA.orbit,
+    '母星未落在所选坐标'
+  )
+  assert(aliceHome.name === expectedA.label, `母星名称应与真实星图一致（实际 ${aliceHome.name}）`)
+  assert(
+    aliceHome.visualId === visualForHomeworldBiome(expectedA.planetType),
+    '母星外观应使用所选轨道的真实地貌'
+  )
+  console.log('[spawn] 母星已精确落在所选星区/恒星系/轨道')
+
+  {
+    const occupied = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
+    await occupied.ready()
+    const content = contentMetaOf(getActiveContent())
+    occupied.send({
+      t: 'hello',
+      protocolVersion: PROTOCOL_VERSION,
+      name: 'Bob',
+      deviceId: 'smoke-device-bob',
+      deviceLabel: 'Smoke Bob',
+      password: DEFAULT_PASSWORD,
+      profile: aliceProfile,
+      contentHash: content.hash,
+      contentPacks: content.packs
+    })
+    const error = (await occupied.next(m => m.t === 'error', 5000, '母星占用')) as Extract<
+      ServerMessage,
+      { t: 'error' }
+    >
+    assert(error.message === 'auth:homeworld_occupied', `同轨道入驻应返回占用错误（实际 ${error.message}）`)
+    occupied.close()
+  }
+  const bob = await connectAndJoin(
+    server.port,
+    'Bob',
+    undefined,
+    PROTOCOL_VERSION,
+    undefined,
+    undefined,
+    undefined,
+    { bio: '', avatarUrl: '', homeworld: { ...homeA, orbit: 5 } }
+  )
+  assert(
+    bob.snapshot.self.planets[0]!.position.galaxy === homeA.galaxy &&
+      bob.snapshot.self.planets[0]!.position.system === homeA.system &&
+      bob.snapshot.self.planets[0]!.position.position === 5,
+    '改选轨道后的母星未精确落位'
+  )
+  console.log('[spawn] 占用被拒绝，改选后成功落位')
   if (!alice.snapshot.players?.some(player => player.id === bob.playerId && player.online)) {
     await alice.client.next(
       m => m.t === 'patch' && !!m.players?.some(player => player.id === bob.playerId && player.online === true),
@@ -232,7 +285,16 @@ const main = async () => {
 
   // 3.5) 账号体系：密码注册 / 密码错误 / 无密码 / 换设备登录
   {
-    const carol = await connectAndJoin(server.port, 'Carol', undefined, PROTOCOL_VERSION, undefined, 'carol-pass-1234')
+    const carol = await connectAndJoin(
+      server.port,
+      'Carol',
+      undefined,
+      PROTOCOL_VERSION,
+      undefined,
+      'carol-pass-1234',
+      undefined,
+      homeProfile(4, 10, 2)
+    )
     carolId = carol.playerId
 
     // 密码错误
@@ -455,7 +517,7 @@ const main = async () => {
   const aliceAgain = await connectAndJoin(server.port, 'Alice', alice.token)
   assert(aliceAgain.playerId === alice.playerId, '令牌重连没有回到同一个玩家')
   assert(aliceAgain.snapshot.self.planets[0].id === aliceHomeRef.id, '重连后数据丢失')
-  assert(JSON.stringify(aliceAgain.snapshot.self.planets[0].position) === JSON.stringify(aliceEarth.position), '母星位置发生变化')
+  assert(JSON.stringify(aliceAgain.snapshot.self.planets[0].position) === JSON.stringify(aliceHome.position), '母星位置发生变化')
 
   // 8) 存档 + 重启
   const offlinePlayer = server.room.profileOf(alice.playerId)!
@@ -489,7 +551,7 @@ const main = async () => {
   const resumed = await connectAndJoin(server.port, 'Alice', alice.token)
   assert(resumed.playerId === alice.playerId, '重启后令牌失效')
   assert(resumed.snapshot.self.planets.length === 1, '重启后星球丢失')
-  assert(JSON.stringify(resumed.snapshot.self.planets[0].position) === JSON.stringify(aliceEarth.position), '母星位置发生变化')
+  assert(JSON.stringify(resumed.snapshot.self.planets[0].position) === JSON.stringify(aliceHome.position), '母星位置发生变化')
   assert((resumed.snapshot.self.factory.factory.stock.ironOre ?? 0) > 0, '服务端停机后的离线快进没有产出')
   console.log('[offline] 服务端停机 1 小时后，重启快进正常')
 
@@ -498,7 +560,16 @@ const main = async () => {
 
   // 9.5) 顶号与令牌错配（同一浏览器两个窗口的典型场景）
   {
-    const eva1 = await connectAndJoin(server.port, 'Eva', undefined, PROTOCOL_VERSION, undefined, 'eva-pass-1234')
+    const eva1 = await connectAndJoin(
+      server.port,
+      'Eva',
+      undefined,
+      PROTOCOL_VERSION,
+      undefined,
+      'eva-pass-1234',
+      undefined,
+      homeProfile(5, 12, 3)
+    )
 
     // 同令牌 + 同名 → 服务端踢掉旧连接，旧连接收到 replaced
     const eva2 = await connectAndJoin(server.port, 'Eva', eva1.token)
@@ -506,7 +577,16 @@ const main = async () => {
     assert(closed.reason === 'replaced', `旧连接未被顶号（reason=${closed.reason}）`)
 
     // 同令牌 + 不同名 → 当作新账号，不会顶掉 Eva
-    const frank = await connectAndJoin(server.port, 'Frank', eva2.token, PROTOCOL_VERSION, undefined, 'frank-pass-1234')
+    const frank = await connectAndJoin(
+      server.port,
+      'Frank',
+      eva2.token,
+      PROTOCOL_VERSION,
+      undefined,
+      'frank-pass-1234',
+      undefined,
+      homeProfile(6, 14, 4)
+    )
     assert(frank.playerId !== eva2.playerId, '令牌与昵称不匹配时仍然复用了原账号')
 
     // Eva 依然在线：还能发命令并收到 ack
@@ -557,6 +637,7 @@ const runClientStoreScenario = async (port: number, room: Room): Promise<void> =
   netStore.serverUrl = `ws://127.0.0.1:${port}/ws`
   netStore.name = 'ClientTester'
   netStore.password = 'client-pass-1234'
+  netStore.pendingProfile = homeProfile(7, 20, 2)
   netStore.connect()
 
   await waitFor(() => netStore.status === 'online', 5000, '客户端连接')

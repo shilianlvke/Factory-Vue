@@ -2,8 +2,9 @@
    state · local archive, accounts, settings
    ============================================================ */
 
-import { PLANET_TYPES, GALAXIES, ORBITS, FACTIONS, DEMO_ACCOUNT, SAVE_SEED } from './data'
+import { PLANET_TYPES, FACTIONS, DEMO_ACCOUNT, SAVE_SEED } from './data'
 import { runtime } from './runtime'
+import { sceneTypeOfBiome, defaultHomeworld, fromHomeworldSelection, homeworldInfo, randomHomeworld, toHomeworldSelection } from './homeworld'
 
 const KEY = 'factory-vue.arrival.v2'
 
@@ -141,47 +142,31 @@ export async function verifyPassword(account: any, password: any) {
 
 /* ---------- lookups ---------- */
 
-export const planetById = (id: any): any => PLANET_TYPES.find((p: any) => p.id === id) || PLANET_TYPES[0]
-export const galaxyById = (id: any): any => GALAXIES.find((g: any) => g.id === id) || GALAXIES[0]
+/**
+ * 星球视觉查询：既接受旧的演示星球 ID（世界场景仍在使用），
+ * 也接受业务星图的真实地貌 ID。
+ */
+export const planetById = (id: any): any => {
+  const direct = PLANET_TYPES.find((p: any) => p.id === id)
+  if (direct) return direct
+  const scene = sceneTypeOfBiome(id)
+  return PLANET_TYPES.find((p: any) => p.id === scene) || PLANET_TYPES[0]
+}
 export const factionById = (id: any): any => FACTIONS.find((f: any) => f.id === id) || FACTIONS[0]
-export const orbitById = (id: any): any => ORBITS.find((o: any) => o.id === id) || ORBITS[1]
 
-export function systemOf(galaxyId: any, systemId: any): any {
-  const g = galaxyById(galaxyId)
-  return g.systems.find((s: any) => s.id === systemId) || g.systems[0]
-}
+export { homeworldInfo, randomHomeworld, defaultHomeworld }
 
-export const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII']
-
-export function homeworldInfo(hw: any): any {
-  const h = hw || {}
-  const g = galaxyById(h.galaxy)
-  const s = systemOf(g.id, h.system)
-  const o = orbitById(h.orbit)
-  const p = planetById(h.planet)
-  const orbitIndex = Math.max(
-    0,
-    ORBITS.findIndex((x: any) => x.id === o.id)
-  )
+/** 旧档案/服务器档案 → 数字坐标 + 真实地貌；无法解析时退回默认母星 */
+export function normalizeHomeworld(raw: any): any {
+  const draft = fromHomeworldSelection(toHomeworldSelection(raw || defaultHomeworld()))
+  const info = homeworldInfo(draft)
   return {
-    galaxy: g,
-    system: s,
-    orbit: o,
-    planet: p,
-    planetName: `${p.name}·${s.name}`,
-    name: `${p.name}·${s.name} ${ROMAN[orbitIndex]}`,
-    code: `${g.code} / ${s.code} / ${o.code}`,
-    coords: [g.code, s.code, o.code, p.code],
-    orbitIndex
+    galaxy: draft.galaxy,
+    system: draft.system,
+    orbit: draft.orbit,
+    planet: info.planetType,
+    label: raw?.label || info.name
   }
-}
-
-export function randomHomeworld(): any {
-  const g = GALAXIES[Math.floor(Math.random() * GALAXIES.length)]!
-  const s = g.systems[Math.floor(Math.random() * g.systems.length)]!
-  const o = ORBITS[Math.floor(Math.random() * ORBITS.length)]!
-  const p = PLANET_TYPES[Math.floor(Math.random() * PLANET_TYPES.length)]!
-  return { galaxy: g.id, system: s.id, orbit: o.id, planet: p.id }
 }
 
 export function randomAvatar() {
@@ -342,7 +327,7 @@ export async function createAccount(input: any) {
   const chosenCallsign = String(input.callsign || '')
     .trim()
     .toUpperCase()
-  const chosenHomeworld = input.homeworld || randomHomeworld()
+  const chosenHomeworld = normalizeHomeworld(input.homeworld || randomHomeworld())
   const chosenAvatar = input.avatar || randomAvatar()
   let remote: any = null
   if (rt?.registerRemoteAccount) {
@@ -455,11 +440,8 @@ export async function createAccount(input: any) {
     bio: account.profile?.bio || '',
     avatar: account.profile?.avatar || randomAvatar()
   }
-  const homeworld = account.homeworld || randomHomeworld()
-  account.homeworld = {
-    ...homeworld,
-    label: homeworld.label || homeworldInfo(homeworld).name
-  }
+  const homeworld = normalizeHomeworld(account.homeworld || randomHomeworld())
+  account.homeworld = homeworld
   account.createdAt = Number(account.createdAt) || now()
   account.lastLogin = now()
   if (online) s.accounts = s.accounts.filter((item: any) => item.id !== account.id)
@@ -501,10 +483,7 @@ async function mergeRemoteAccount(account: any, recovered: any, password: any) {
     }
   }
   if (recovered.homeworld) {
-    account.homeworld = {
-      ...recovered.homeworld,
-      label: recovered.homeworld.label || homeworldInfo(recovered.homeworld).name
-    }
+    account.homeworld = normalizeHomeworld(recovered.homeworld)
   }
   return account
 }
@@ -837,10 +816,6 @@ export function escapeHTML(value: any) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
-}
-
-export function roman(n: any) {
-  return ROMAN[n] || `${n + 1}`
 }
 
 export function stKey() {

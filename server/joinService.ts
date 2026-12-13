@@ -14,7 +14,7 @@ import { factoryScoreOf } from '@/logic/factory/leaderboard'
 import { allPlayers } from '@/core/world'
 import type { Account, ServerState } from './state'
 import { normalizeHomeworld } from './state'
-import { StartingSystemUnavailable } from './playerFactory'
+import { HomeworldInvalid, HomeworldOccupied, HomeworldRequired } from './playerFactory'
 import type { AccountService } from './accounts'
 import type { ClientConnection, Session } from './session'
 import type { SessionRegistry } from './sessionRegistry'
@@ -57,7 +57,8 @@ export type JoinFailure =
   | 'registration_closed'
   | 'server_full'
   | 'homeworld_invalid'
-  | 'starting_system_unavailable'
+  | 'homeworld_occupied'
+  | 'homeworld_required'
   | 'account_disabled'
   | 'account_locked'
   | 'token_expired'
@@ -148,7 +149,7 @@ export class JoinService {
 
     const selection = input.profile?.homeworld
     const homeworld = normalizeHomeworld(selection)
-    if (selection?.startingBody !== undefined && !homeworld?.startingBody) {
+    if (selection !== undefined && !homeworld) {
       return { ok: false, error: 'homeworld_invalid' }
     }
 
@@ -172,13 +173,20 @@ export class JoinService {
 
     let player = state.players[resolvedAccount.id]
     if (!player) {
-      const accountForSpawn = homeworld?.startingBody
-        ? { ...resolvedAccount, profile: { bio: '', avatarUrl: '', ...resolvedAccount.profile, homeworld } }
-        : resolvedAccount
+      // 首次入驻前，客户端提交的坐标是权威来源：允许“占用→改选→重试”，
+      // 但一旦已有玩家，母星位置只认存档，避免用重连改坐标。
+      const spawnHomeworld = homeworld ?? resolvedAccount.profile?.homeworld
+      if (!spawnHomeworld) return { ok: false, error: 'homeworld_required' }
+      const accountForSpawn = {
+        ...resolvedAccount,
+        profile: { bio: '', avatarUrl: '', ...resolvedAccount.profile, homeworld: spawnHomeworld }
+      }
       try {
         player = this.host.createPlayer(accountForSpawn)
       } catch (error) {
-        if (error instanceof StartingSystemUnavailable) return { ok: false, error: 'starting_system_unavailable' }
+        if (error instanceof HomeworldOccupied) return { ok: false, error: 'homeworld_occupied' }
+        if (error instanceof HomeworldRequired) return { ok: false, error: 'homeworld_required' }
+        if (error instanceof HomeworldInvalid) return { ok: false, error: 'homeworld_invalid' }
         throw error
       }
       resolvedAccount.profile = accountForSpawn.profile

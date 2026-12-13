@@ -2,7 +2,6 @@
  * 服务端世界状态：定义、创建、序列化
  */
 import { randomBytes } from 'node:crypto'
-import { isStartingBodyId } from '@/core/arrivalHomeworld'
 import type { DebrisField, Planet, Player } from '@/types/game'
 import type { Locale } from '@/locales'
 import type {
@@ -173,8 +172,7 @@ export const normalizeHomeworld = (raw: unknown): HomeworldSelection | undefined
     system: source.system,
     orbit: source.orbit,
     planetType: source.planetType as ArrivalPlanetType,
-    ...(label ? { label } : {}),
-    ...(isStartingBodyId(source.startingBody) ? { startingBody: source.startingBody } : {})
+    ...(label ? { label } : {})
   }
 }
 

@@ -404,43 +404,37 @@ export class World {
     attr.needsUpdate = true
   }
 
-  setScene(scene: any) {
-    const map = {
-      brand: [this.hero.group, this.moon.group, this.satHero],
-      auth: [this.gate, this.authPlanet.group, this.authMoon.group, this.satAuth],
-      hub: [this.deck, this.deckPlanet.group, this.deckSat],
-      universe: [...this.universeOrbs],
-      archive: [...this.universeOrbs],
-      preview: [this.previewPlanet.group]
-    }
+  sceneGroups() {
+    return [
+      { scenes: ['brand'], objects: [this.hero.group, this.moon.group, this.satHero] },
+      { scenes: ['auth'], objects: [this.gate, this.authPlanet.group, this.authMoon.group, this.satAuth] },
+      { scenes: ['hub'], objects: [this.deck, this.deckPlanet.group, this.deckSat] },
+      { scenes: ['universe', 'archive'], objects: [...this.universeOrbs] },
+      { scenes: ['preview'], objects: [this.previewPlanet.group] }
+    ]
+  }
+
+  applySceneVisibility(scene: any, keepPrevious: any) {
     const previous = this.sceneKey
-    for (const [key, objects] of Object.entries(map)) {
-      for (const obj of objects) {
-        if (obj) obj.visible = key === scene || key === previous
+    for (const group of this.sceneGroups()) {
+      const on = group.scenes.includes(scene) || (keepPrevious && group.scenes.includes(previous))
+      for (const obj of group.objects) {
+        if (obj) obj.visible = on
       }
     }
     if (this.backdropPlanet) this.backdropPlanet.group.visible = false
     if (this.universePlanet) this.universePlanet.group.visible = false
+  }
+
+  setScene(scene: any) {
+    this.applySceneVisibility(scene, true)
     this.sceneKey = scene
     this.authPanelTarget = scene === 'auth' ? 1 : 0
     if (scene === 'auth' && this.authConsole) this.authConsole.visible = true
   }
 
   commitScene(scene: any) {
-    const map = {
-      brand: [this.hero.group, this.moon.group, this.satHero],
-      auth: [this.gate, this.authPlanet.group, this.authMoon.group, this.satAuth],
-      hub: [this.deck, this.deckPlanet.group, this.deckSat],
-      universe: [...this.universeOrbs],
-      archive: [...this.universeOrbs],
-      preview: [this.previewPlanet.group]
-    }
-    for (const [key, objects] of Object.entries(map)) {
-      if (key === scene) continue
-      for (const obj of objects) {
-        if (obj) obj.visible = false
-      }
-    }
+    this.applySceneVisibility(scene, false)
   }
 
   setAuthPlanet(typeId: any) {

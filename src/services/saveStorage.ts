@@ -175,10 +175,6 @@ export const saveStorage = {
     memory.clear()
     pending.clear()
     clearRequested = true
-    if (database) {
-      scheduleFlush()
-      return
-    }
     if (supportsLocalStorage()) {
       const keys: string[] = []
       for (let i = 0; i < localStorage.length; i += 1) {
@@ -187,6 +183,19 @@ export const saveStorage = {
       }
       keys.forEach(key => localStorage.removeItem(key))
     }
+    if (database) {
+      scheduleFlush()
+    }
+  },
+  keys(): string[] {
+    const keys = new Set(memory.keys())
+    if (supportsLocalStorage()) {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i)
+        if (key) keys.add(key)
+      }
+    }
+    return [...keys]
   },
   get length(): number {
     return memory.size

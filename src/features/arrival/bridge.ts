@@ -13,7 +13,13 @@ import { useNetStore } from '@/stores/netStore'
 import { defaultServerUrl } from '@/stores/netStore'
 import { useProfileStore } from '@/stores/profileStore'
 import { useUiStore } from '@/stores/uiStore'
-import { loadLocalGame, readLocalSaveSummary } from '@/services/gamePersistence'
+import {
+  createLocalSaveId,
+  getActiveLocalSaveId,
+  loadLocalGame,
+  readLocalSaveSummaries,
+  setActiveLocalSaveId
+} from '@/services/gamePersistence'
 import { remoteLogin } from '@/services/accountRecovery'
 import { flushSaveStorage, saveStorage } from '@/services/saveStorage'
 import { APP_ID } from '@/config/brand'
@@ -80,6 +86,8 @@ export interface ArrivalUniverse {
 export interface ArrivalVoyage {
   mode: 'single' | 'multi'
   save?: ArrivalSaveSummary | null
+  /** 新建存档的预分配 id；仅在 voyage.save === null 时使用 */
+  saveId?: string
   universe?: ArrivalUniverse
 }
 
@@ -168,15 +176,11 @@ const DISCARD_PENDING_ERRORS = new Set([
 
 function readSavesFor(account: ArrivalAccount | null): ArrivalSaveSummary[] {
   if (!account) return []
-  const summary = readLocalSaveSummary()
-  if (!summary) return []
-  return [
-    {
-      ...summary,
-      planetId: summary.planetId,
-      cycle: summary.cycle
-    }
-  ]
+  return readLocalSaveSummaries().map(summary => ({
+    ...summary,
+    planetId: summary.planetId,
+    cycle: summary.cycle
+  }))
 }
 
 const homeworldBase = (homeworld: ArrivalHomeworld): HomeworldSelection => ({
@@ -779,10 +783,26 @@ export function createArrivalBridge(): ArrivalBridge {
         return
       }
 
-      if (netStore.enabled || netStore.status === 'online') {
+      const requestedSave = voyage.save
+      const explicitSave = requestedSave !== undefined
+      if (explicitSave) {
+        // 选择存档或新建存档都必须从干净状态开始，避免上一个存档的工厂残留在内存里。
+        if (netStore.enabled || netStore.status === 'online') clearNetSession()
+        gameStore.$reset()
+        const targetId = requestedSave?.id || voyage.saveId || createLocalSaveId()
+        setActiveLocalSaveId(targetId)
+        if (requestedSave && !loadLocalGame(gameStore, targetId)) {
+          throw new Error('无法读取所选单机存档，请返回存档阵列重新选择。')
+        }
+      } else if (netStore.enabled || netStore.status === 'online') {
+        // 打开数据管理时没有明确目标：退出联机并回到当前单机存档。
         clearNetSession()
         gameStore.$reset()
         loadLocalGame(gameStore)
+        if (!getActiveLocalSaveId()) setActiveLocalSaveId('local')
+      } else if (!getActiveLocalSaveId()) {
+        // 旧版单存档没有活动 id 指针，打开数据管理时将它登记为 local。
+        setActiveLocalSaveId('local')
       }
 
       const hasSave = gameStore.player.planets.length > 0 && !gameStore.isUnstartedLocalGame

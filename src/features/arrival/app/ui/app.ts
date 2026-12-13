@@ -269,6 +269,7 @@ function warpLabel(voyage: any) {
   if (voyage.mode === 'multi') {
     return `跃迁至 ${voyage.universe?.name || '起源'} · ${voyage.universe?.code || 'ORIGIN-01'}`
   }
+  if (voyage.save === null) return '新建本地存档'
   return `载入 ${voyage.save?.name || '本地存档'}`
 }
 

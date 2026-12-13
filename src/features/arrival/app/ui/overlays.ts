@@ -162,7 +162,7 @@ export function openSaves(ctx: any, account: any) {
   const hasSave = saves.length > 0
   openModal({
     title: '单机存档',
-    sub: `LOCAL ARCHIVE · ${account.callsign} · ${saves.length ? '1 SLOT' : 'EMPTY'}`,
+    sub: `LOCAL ARCHIVE · ${account.callsign} · ${saves.length ? `${saves.length} ${saves.length === 1 ? 'SLOT' : 'SLOTS'}` : 'EMPTY'}`,
     wide: true,
     body: hasSave
       ? `

@@ -105,7 +105,13 @@
   import { getImageUrl } from '@/features/background/imageStore'
   import { useGameStore } from '@/stores/gameStore'
   import { useNetStore } from '@/stores/netStore'
-  import { saveLocalGame, suspendLocalPersistence, resumeLocalPersistence } from '@/services/gamePersistence'
+  import {
+    activeLocalSaveStorageKey,
+    saveLocalGame,
+    suspendLocalPersistence,
+    resumeLocalPersistence,
+    writeActiveLocalSaveRaw
+  } from '@/services/gamePersistence'
   import { useI18n } from '@/composables/useI18n'
   import { decryptData, encryptData } from '@/utils/crypto'
   import { APP_ID } from '@/config/brand'
@@ -166,7 +172,7 @@
       // 自动保存是 10 秒节流；导出前强制写一次，保证导出的是当前状态
       if (!netStore.enabled) saveLocalGame(gameStore)
       else await flushSaveStorage()
-      const gameData = saveStorage.getItem(APP_ID)
+      const gameData = saveStorage.getItem(activeLocalSaveStorageKey())
       const universeData = saveStorage.getItem(`${APP_ID}-universe`)
       if (!gameData) {
         toast.error(t('settings.exportFailed'))
@@ -220,26 +226,23 @@
           if (parsed.data) {
             const data = decryptData(parsed.data)
             const gameValue = encryptData(data.game)
-            saveStorage.setItem(APP_ID, gameValue)
+            writeActiveLocalSaveRaw(gameValue)
             saveStorage.setItem(`${APP_ID}-universe`, encryptData(data.universe))
             // localStorage 是启动时优先读取的兜底，必须同步导入，否则旧档会覆盖新档
-            localStorage.setItem(APP_ID, gameValue)
             setTimeout(() => window.location.reload(), 1000)
             return
           }
 
           // 兼容旧版本：如果是旧格式（直接是字符串），只导入游戏数据
           if (typeof parsed === 'string' || !parsed.game) {
-            saveStorage.setItem(APP_ID, result)
-            localStorage.setItem(APP_ID, result)
+            writeActiveLocalSaveRaw(result)
             toast.success(t('settings.importSuccess'))
             setTimeout(() => window.location.reload(), 1000)
             return
           }
 
           if (parsed.game) {
-            saveStorage.setItem(APP_ID, parsed.game)
-            localStorage.setItem(APP_ID, parsed.game)
+            writeActiveLocalSaveRaw(parsed.game)
           }
           if (parsed.universe) saveStorage.setItem(`${APP_ID}-universe`, parsed.universe)
 
@@ -309,7 +312,7 @@
     if (!webdavConfig.value) return
     isWebDAVUploading.value = true
     try {
-      const gameData = saveStorage.getItem(APP_ID)
+      const gameData = saveStorage.getItem(activeLocalSaveStorageKey())
       const universeData = saveStorage.getItem(`${APP_ID}-universe`)
       if (!gameData) {
         toast.error(t('settings.exportFailed'))
@@ -349,9 +352,9 @@
         try {
           const parsed = JSON.parse(result.data!)
           if (typeof parsed === 'string' || !parsed.game) {
-            saveStorage.setItem(APP_ID, result.data!)
+            writeActiveLocalSaveRaw(result.data!)
           } else {
-            if (parsed.game) saveStorage.setItem(APP_ID, parsed.game)
+            if (parsed.game) writeActiveLocalSaveRaw(parsed.game)
             if (parsed.universe) saveStorage.setItem(`${APP_ID}-universe`, parsed.universe)
             await applyImportedPrefs(parsed.prefs)
           }

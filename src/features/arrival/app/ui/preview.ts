@@ -11,11 +11,13 @@ export function createPreview(ctx: any, opts: any = {}) {
   const mode = voyage.mode || 'single'
   const saves = getSaves(account.id)
   const universe = voyage.universe
+  const hw = account.homeworld ? homeworldInfo(account.homeworld) : null
   const save =
     mode === 'multi'
       ? { name: `${universe?.name || '起源'} · 共享星区`, day: 1, planet: '共享星图' }
-      : voyage.save || saves[0] || { name: '未经记录的抵达', day: 1, planet: '未知坐标' }
-  const hw = account.homeworld ? homeworldInfo(account.homeworld) : null
+      : voyage.save === null
+        ? { name: '新建存档', day: 1, planet: hw?.planetName || '待落位' }
+        : voyage.save || saves[0] || { name: '未经记录的抵达', day: 1, planet: '未知坐标' }
   const sidePlanet = hw
     ? `<div class="side-planet" data-code="${escapeHTML(hw.planet.code)}">
           <div class="side-planet-top"><span>HOMEWORLD</span><span class="pill is-on"><i></i>SYNCED</span></div>

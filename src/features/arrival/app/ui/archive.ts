@@ -3,6 +3,7 @@
    ============================================================ */
 
 import { escapeHTML, getSaves, relativeTime } from '../state'
+import { createLocalSaveId } from '@/services/gamePersistence'
 import { icon, drawOrb } from './components'
 
 const ORB_COLOR: Record<string, string> = {
@@ -84,31 +85,18 @@ export function createArchive(ctx: any) {
     `
   }
 
-  function emptyMarkup() {
+  function addMarkup() {
+    const selected = selectedId === 'new'
     return `
-      <button class="universe-card archive-card is-empty ${selectedId === 'new' ? 'is-selected' : ''}" type="button"
-        data-new aria-pressed="${selectedId === 'new'}" style="--uglow:rgba(224,160,97,.12)">
-        <div class="u-top">
-          <span class="u-code">SLOT-01</span>
-          <span class="pill is-warn"><i></i>空白</span>
-        </div>
-        <div class="u-orb"><span class="archive-empty-orb">${icon('plus', 30)}</span></div>
-        <div class="u-body">
-          <div class="u-name"><h3>尚无远征</h3><span>EMPTY SLOT</span></div>
-          <p class="u-desc">本机还没有单机存档。从母星坐标开始，建立你的第一颗行星。</p>
-          <div class="u-server">${icon('archive', 12)}<span>本机浏览器 · LOCAL</span></div>
-          <div class="u-stats">
-            <div class="u-stat"><span>槽位</span><b>0 / 1</b></div>
-            <div class="u-stat"><span>状态</span><b>待建立</b></div>
-            <div class="u-stat"><span>位置</span><b>本机</b></div>
-          </div>
-        </div>
+      <button class="universe-card archive-card archive-add-card ${selected ? 'is-selected' : ''}" type="button"
+        data-new aria-label="新建单机存档" title="新建单机存档" aria-pressed="${selected}">
+        <span class="archive-add-plus">${icon('plus', 42)}</span>
       </button>
     `
   }
 
   function renderCards() {
-    cardsRoot.innerHTML = saves.length ? saves.map(cardMarkup).join('') : emptyMarkup()
+    cardsRoot.innerHTML = saves.map(cardMarkup).join('') + addMarkup()
 
     cardsRoot.querySelectorAll('canvas[data-orb]').forEach((c: any) => {
       const save = saves.find((s: any) => s.id === c.dataset.orb)
@@ -142,11 +130,11 @@ export function createArchive(ctx: any) {
       return
     }
     dock.innerHTML = `
-      <span>NEW EXPEDITION</span><b>空白存档</b><span class="sep"></span>
-      <span>LOCAL · SLOT 01</span>
+      <span>NEW EXPEDITION</span><b>新建存档</b><span class="sep"></span>
+      <span>LOCAL · NEW SLOT</span>
     `
     loadBtn.disabled = launching
-    loadBtn.innerHTML = `${icon('plus', 16)} 建立第一颗行星`
+    loadBtn.innerHTML = `${icon('plus', 16)} 新建存档`
   }
 
   function paintSelection() {
@@ -172,12 +160,13 @@ export function createArchive(ctx: any) {
     const save = saves.find((s: any) => s.id === selectedId) || null
     if (!save) {
       ctx.audio.open()
+      const saveId = createLocalSaveId()
       ctx.go('homeworld', {
         mode: 'solo',
         destination: '本地单机',
         initial: ctx.account?.homeworld,
         returnTo: 'archive',
-        onConfirm: async () => ctx.startVoyage({ mode: 'single', save: null })
+        onConfirm: async () => ctx.startVoyage({ mode: 'single', save: null, saveId })
       })
       return
     }

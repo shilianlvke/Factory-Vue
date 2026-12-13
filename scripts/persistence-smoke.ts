@@ -7,7 +7,13 @@
 import assert from 'node:assert/strict'
 import { createPinia, setActivePinia } from 'pinia'
 import { useGameStore } from '@/stores/gameStore'
-import { loadLocalGame, saveLocalGame } from '@/services/gamePersistence'
+import {
+  loadLocalGame,
+  saveLocalGame,
+  createLocalSaveId,
+  setActiveLocalSaveId,
+  readLocalSaveSummaries
+} from '@/services/gamePersistence'
 import { initSaveStorage } from '@/services/saveStorage'
 import { createInitialPlanet } from '@/logic/planetLogic'
 import { APP_ID } from '@/config/brand'
@@ -51,7 +57,7 @@ const main = async (): Promise<void> => {
   store.isUnstartedLocalGame = false
 
   assert.equal(saveLocalGame(store), true, '单机存档应写入成功')
-  assert.equal(memory.size, 1, '无 IDB 时应落到 localStorage')
+  assert.equal(memory.has(APP_ID), true, '无 IDB 时应落到 localStorage')
 
   // 模拟刷新：新 Pinia + 新 store，从同一存储层读取
   setActivePinia(createPinia())
@@ -86,7 +92,38 @@ const main = async (): Promise<void> => {
   assert.equal(legacyStore.player.factory.factory.stock['gone:old' as never], undefined, '未知材料应被清理')
   assert.equal(legacyStore.player.factory.factory.orphaned?.['material:gone:old'], 9, '未知材料应进入 orphaned')
 
-  console.log('✅ 单机存档回归通过：10s 节流写入 / 加密 / 新实例水合 / 内容元数据 / 旧格式迁移 / 孤儿内容清理')
+  // 多存档：新建存档写独立键，旧存档不被覆盖，并且可以按 id 切回
+  setActivePinia(createPinia())
+  const secondStore = useGameStore()
+  const secondPlanet = createInitialPlanet('p_second', 'Second Save')
+  secondStore.player.id = 'p_second'
+  secondStore.player.name = 'Second Tester'
+  secondStore.player.planets = [secondPlanet]
+  secondStore.player.factory.factory.stock.ironPlate = 42
+  secondStore.currentPlanetId = secondPlanet.id
+  secondStore.isUnstartedLocalGame = false
+
+  const secondId = createLocalSaveId()
+  setActiveLocalSaveId(secondId)
+  assert.equal(saveLocalGame(secondStore), true, '第二份存档应写入成功')
+  assert.equal(memory.has(`${APP_ID}-local-save:${secondId}`), true, '第二份存档应使用独立存储键')
+
+  const summaries = readLocalSaveSummaries()
+  assert.equal(summaries.length, 2, '应同时列出旧存档与新存档')
+  assert.ok(summaries.some(item => item.id === 'local' && item.name === 'Save Tester'))
+  assert.ok(summaries.some(item => item.id === secondId && item.name === 'Second Tester'))
+
+  setActivePinia(createPinia())
+  const switchedStore = useGameStore()
+  assert.equal(loadLocalGame(switchedStore, 'local'), true, '应能切回旧存档')
+  assert.equal(switchedStore.player.name, 'Save Tester')
+  assert.equal(loadLocalGame(switchedStore, secondId), true, '应能按 id 载入新存档')
+  assert.equal(switchedStore.player.name, 'Second Tester')
+  assert.equal(switchedStore.player.factory.factory.stock.ironPlate, 42)
+
+  console.log(
+    '✅ 单机存档回归通过：10s 节流写入 / 加密 / 新实例水合 / 内容元数据 / 旧格式迁移 / 多存档切换 / 孤儿内容清理'
+  )
 }
 
 void main()

@@ -10,6 +10,9 @@
  * - 单机每 10 秒保存一次，页面隐藏/关闭时补一次；
  * - 联机模式完全跳过本地写入；
  * - 导出前可调用 `saveLocalGame` 强制落盘。
+ *
+ * 多存档：旧版 `APP_ID` 键继续代表 id 为 `local` 的存档；新建存档使用
+ * `APP_ID-local-save:<id>`，当前存档 id 单独记录在 `APP_ID-active-save`。
  */
 import { toRaw } from 'vue'
 import { APP_ID } from '@/config/brand'
@@ -25,9 +28,14 @@ type GameStore = ReturnType<typeof useGameStore>
 
 const AUTOSAVE_INTERVAL_MS = 10_000
 const SAVE_ENVELOPE_VERSION = 1
+const LEGACY_SAVE_ID = 'local'
+const LOCAL_SAVE_PREFIX = `${APP_ID}-local-save:`
+const ACTIVE_SAVE_KEY = `${APP_ID}-active-save`
 
 /** 导入/清除存档时暂停自动保存，避免 pagehide 用旧内存状态覆盖刚落盘的数据 */
 let persistenceSuspended = false
+/** 当前会话的存档 id；由入口选择存档或创建新存档时设置 */
+let activeSaveId: string | null = null
 
 export function suspendLocalPersistence(): void {
   persistenceSuspended = true
@@ -35,6 +43,62 @@ export function suspendLocalPersistence(): void {
 
 export function resumeLocalPersistence(): void {
   persistenceSuspended = false
+}
+
+export function createLocalSaveId(): string {
+  return `save-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+}
+
+function localSaveStorageKey(id: string): string {
+  return id === LEGACY_SAVE_ID ? APP_ID : `${LOCAL_SAVE_PREFIX}${id}`
+}
+
+export function getActiveLocalSaveId(): string | null {
+  const fromStorage = saveStorage.getItem(ACTIVE_SAVE_KEY)
+  if (fromStorage) return fromStorage
+  if (typeof localStorage !== 'undefined') {
+    return localStorage.getItem(ACTIVE_SAVE_KEY)
+  }
+  return null
+}
+
+export function setActiveLocalSaveId(id: string): void {
+  activeSaveId = id
+  saveStorage.setItem(ACTIVE_SAVE_KEY, id)
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(ACTIVE_SAVE_KEY, id)
+    } catch {
+      // 隐私模式下 localStorage 可能不可用，IDB 或内存仍然有效
+    }
+  }
+}
+
+/** 数据页导出/导入使用的当前存档键。没有活动存档时回退到旧版键。 */
+export function activeLocalSaveStorageKey(): string {
+  return localSaveStorageKey(getActiveLocalSaveId() || activeSaveId || LEGACY_SAVE_ID)
+}
+
+/** 数据页导入时写回当前存档，同时维护 localStorage 兜底。 */
+export function writeActiveLocalSaveRaw(value: string): void {
+  writeLocalSaveRaw(getActiveLocalSaveId() || activeSaveId || LEGACY_SAVE_ID, value)
+}
+
+function writeLocalSaveRaw(id: string, value: string): void {
+  const key = localSaveStorageKey(id)
+  saveStorage.setItem(key, value)
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(key, value)
+    } catch (error) {
+      console.warn('[save] localStorage 兜底写入失败（可能超出配额）', error)
+      try {
+        localStorage.removeItem(key)
+      } catch {
+        // 忽略清理失败
+      }
+    }
+  }
 }
 
 interface SaveEnvelope {
@@ -64,7 +128,7 @@ function readSaveEnvelope(raw: string): {
 }
 
 export interface LocalSaveSummary {
-  id: 'local'
+  id: string
   name: string
   day: number
   planet: string
@@ -74,61 +138,106 @@ export interface LocalSaveSummary {
   cycle: number
 }
 
-/** 供入口甲板展示的轻量存档摘要；不启动世界，也不修改 store。 */
-export function readLocalSaveSummary(): LocalSaveSummary | null {
-  const localRaw = typeof localStorage !== 'undefined' ? localStorage.getItem(APP_ID) : null
-  const candidates = [localRaw, saveStorage.getItem(APP_ID)].filter((value): value is string => Boolean(value))
-  for (const raw of candidates) {
-    const parsed = readSaveEnvelope(raw)
-    if (!parsed || !parsed.data || typeof parsed.data !== 'object' || !('player' in parsed.data)) continue
-    const data = parsed.data as {
-      player?: {
-        name?: string
-        cycle?: number
-        planets?: Array<{ id?: string; name?: string }>
-        saveMeta?: { savedAt?: number }
-      }
-    }
-    const player = data.player
-    if (!player) continue
-    const planets = Array.isArray(player.planets) ? player.planets : []
-    if (planets.length === 0) continue
-    const planet = planets[0]
-    return {
-      id: 'local',
-      name: player.name || '本机远征',
-      day: 1,
-      planet: planet?.name || '未知坐标',
-      planetId: planet?.id,
-      playtime: '—',
-      updated: parsed.savedAt ?? player.saveMeta?.savedAt ?? Date.now(),
-      cycle: player.cycle ?? 1
+function saveSummaryFromRaw(id: string, raw: string): LocalSaveSummary | null {
+  const parsed = readSaveEnvelope(raw)
+  if (!parsed || !parsed.data || typeof parsed.data !== 'object' || !('player' in parsed.data)) return null
+  const data = parsed.data as {
+    player?: {
+      name?: string
+      cycle?: number
+      planets?: Array<{ id?: string; name?: string }>
+      saveMeta?: { savedAt?: number }
     }
   }
-  return null
+  const player = data.player
+  if (!player) return null
+  const planets = Array.isArray(player.planets) ? player.planets : []
+  if (planets.length === 0) return null
+  const planet = planets[0]
+  return {
+    id,
+    name: player.name || '本机远征',
+    day: 1,
+    planet: planet?.name || '未知坐标',
+    planetId: planet?.id,
+    playtime: '—',
+    updated: parsed.savedAt ?? player.saveMeta?.savedAt ?? Date.now(),
+    cycle: player.cycle ?? 1
+  }
 }
 
-/** 启动时水合单机存档；返回是否读到了有效存档 */
-export function loadLocalGame(store: GameStore): boolean {
-  // 每次保存都会同步写 localStorage；优先读它，只有兜底缺失/损坏时才回退到 IDB 内存。
-  const localRaw = typeof localStorage !== 'undefined' ? localStorage.getItem(APP_ID) : null
-  const candidates = [localRaw, saveStorage.getItem(APP_ID)].filter((value): value is string => Boolean(value))
-  for (const raw of candidates) {
-    const parsed = readSaveEnvelope(raw)
-    if (!parsed || !parsed.data || typeof parsed.data !== 'object' || !('player' in parsed.data)) continue
-    const activeMeta = contentMetaOf(getActiveContent())
-    if (parsed.content && parsed.content.hash !== activeMeta.hash) {
-      console.warn('[save] 存档内容包与当前内容包不一致，将按当前内容包加载', {
-        save: parsed.content.hash,
-        current: activeMeta.hash
-      })
+function readRawFor(id: string): string[] {
+  const key = localSaveStorageKey(id)
+  const localRaw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null
+  return [localRaw, saveStorage.getItem(key)].filter((value): value is string => Boolean(value))
+}
+
+/** 列出本机所有单机存档摘要；不启动世界，也不修改 store。 */
+export function readLocalSaveSummaries(): LocalSaveSummary[] {
+  const keys = new Set(saveStorage.keys())
+  if (typeof localStorage !== 'undefined') {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i)
+      if (key) keys.add(key)
     }
-    store.$patch(parsed.data as Parameters<GameStore['$patch']>[0])
-    if (store.player?.factory) sanitizeFactoryAccount(store.player.factory, getActiveContent())
-    if (store.player?.factory?.factory) getActivePlugins()?.restoreState(store.player.factory.factory)
-    markFactoryRaw(store)
+  }
+
+  const ids = new Map<string, string>()
+  for (const key of keys) {
+    if (key === APP_ID) ids.set(LEGACY_SAVE_ID, key)
+    else if (key.startsWith(LOCAL_SAVE_PREFIX)) ids.set(key.slice(LOCAL_SAVE_PREFIX.length), key)
+  }
+
+  const summaries: LocalSaveSummary[] = []
+  for (const id of ids.keys()) {
+    for (const raw of readRawFor(id)) {
+      const summary = saveSummaryFromRaw(id, raw)
+      if (summary) {
+        summaries.push(summary)
+        break
+      }
+    }
+  }
+  return summaries.sort((a, b) => b.updated - a.updated)
+}
+
+function applySaveRaw(store: GameStore, raw: string): boolean {
+  const parsed = readSaveEnvelope(raw)
+  if (!parsed || !parsed.data || typeof parsed.data !== 'object' || !('player' in parsed.data)) return false
+  const activeMeta = contentMetaOf(getActiveContent())
+  if (parsed.content && parsed.content.hash !== activeMeta.hash) {
+    console.warn('[save] 存档内容包与当前内容包不一致，将按当前内容包加载', {
+      save: parsed.content.hash,
+      current: activeMeta.hash
+    })
+  }
+  store.$patch(parsed.data as Parameters<GameStore['$patch']>[0])
+  if (store.player?.factory) sanitizeFactoryAccount(store.player.factory, getActiveContent())
+  if (store.player?.factory?.factory) getActivePlugins()?.restoreState(store.player.factory.factory)
+  markFactoryRaw(store)
+  return true
+}
+
+/** 启动或选择存档时水合单机存档；返回是否读到了有效存档 */
+export function loadLocalGame(store: GameStore, saveId?: string): boolean {
+  const targetId =
+    saveId ||
+    activeSaveId ||
+    getActiveLocalSaveId() ||
+    (typeof localStorage !== 'undefined' && localStorage.getItem(APP_ID) ? LEGACY_SAVE_ID : null) ||
+    readLocalSaveSummaries()[0]?.id ||
+    null
+  if (!targetId) return false
+
+  const candidates = readRawFor(targetId)
+  for (const raw of candidates) {
+    if (!applySaveRaw(store, raw)) continue
+    activeSaveId = targetId
+    setActiveLocalSaveId(targetId)
     // 把兜底值同步回内存/IDB，避免设置页立即导出时读到旧值
-    if (raw === localRaw) saveStorage.setItem(APP_ID, raw)
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(localSaveStorageKey(targetId)) === raw) {
+      saveStorage.setItem(localSaveStorageKey(targetId), raw)
+    }
     return true
   }
   return false
@@ -144,6 +253,9 @@ export function loadLocalGame(store: GameStore): boolean {
 export function saveLocalGame(store: GameStore): boolean {
   if (persistenceSuspended) return false
   if (store.isUnstartedLocalGame && store.player.planets.length === 0) return false
+  const id = activeSaveId || getActiveLocalSaveId() || LEGACY_SAVE_ID
+  activeSaveId = id
+  setActiveLocalSaveId(id)
   const factory = store.player?.factory?.factory
   if (factory) getActivePlugins()?.captureState(factory)
   const data = encryptData(toRaw(store.$state))
@@ -154,21 +266,7 @@ export function saveLocalGame(store: GameStore): boolean {
     data,
     savedAt: Date.now()
   }
-  const value = JSON.stringify(envelope)
-  saveStorage.setItem(APP_ID, value)
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(APP_ID, value)
-    } catch (error) {
-      console.warn('[save] localStorage 兜底写入失败（可能超出配额）', error)
-      // 清掉旧兜底，避免下次启动拿旧值覆盖更新的 IDB 存档
-      try {
-        localStorage.removeItem(APP_ID)
-      } catch {
-        // 忽略清理失败
-      }
-    }
-  }
+  writeLocalSaveRaw(id, JSON.stringify(envelope))
   void flushSaveStorage()
   return true
 }

@@ -3,7 +3,6 @@
    ============================================================ */
 
 import { UNIVERSES } from '../data'
-import { homeworldInfo } from '../state'
 import { icon, statusPill, toast, drawOrb } from './components'
 
 export function createUniverse(ctx: any) {
@@ -33,14 +32,6 @@ export function createUniverse(ctx: any) {
       <div class="universe-cards" data-cards></div>
       <div class="universe-dock">
         <div class="dock-info" data-dock></div>
-        <div class="homeworld-slot" data-homeworld>
-          <div class="homeworld-slot-copy">
-            <span>母星坐标 · FIRST SPAWN</span>
-            <b data-hw-name></b>
-            <em data-hw-code></em>
-          </div>
-          <button class="text-btn" type="button" data-reselect>改选 ${icon('arrow', 11)}</button>
-        </div>
         <button class="btn btn-amber btn-lg btn-connect" type="button" data-connect>${icon('ship', 16)} 跃迁至该宇宙</button>
       </div>
       <div class="universe-hint">CLICK TO SELECT · DOUBLE CLICK TO JUMP</div>
@@ -51,10 +42,6 @@ export function createUniverse(ctx: any) {
   const address = el.querySelector('[data-address]')
   const dock = el.querySelector('[data-dock]')
   const connect = el.querySelector('[data-connect]')
-  const hwSlot = el.querySelector('[data-homeworld]')
-  const hwName = el.querySelector('[data-hw-name]')
-  const hwCode = el.querySelector('[data-hw-code]')
-  const reselect = el.querySelector('[data-reselect]')
 
   function openPicker(universe: any, onConfirm?: (account: any) => Promise<boolean | void>) {
     if (!ctx.account) return
@@ -71,96 +58,6 @@ export function createUniverse(ctx: any) {
           ctx.go('universe', { force: true, fast: true })
         })
     })
-  }
-
-  reselect.addEventListener('click', async () => {
-    if (!ctx.account) return
-    const u = current()
-    ctx.audio.click()
-    // 已锁定时必须重新向服务器核对，存档被移除后无需刷新页面即可解锁。
-    const state = saveStates.get(u.id) === 'joined' ? await refreshState(u) : await ensureState(u)
-    if (state === 'joined') {
-      showDockNotice('COORDINATE LOCKED', '服务器存档仍存在；移除存档后才能改选母星坐标。')
-      toast({
-        title: '坐标已固定',
-        kicker: u.code,
-        desc: '该宇宙仍存在你的服务器存档。只有移除存档后，才允许改选母星坐标。',
-        tone: 'cool',
-        icon: 'lock',
-        duration: 6200
-      })
-      return
-    }
-    if (state !== 'open') {
-      showDockNotice('SAVE CHECK FAILED', '无法核对服务器存档；为避免覆盖，改选入口已锁定。', 'error')
-      toast({
-        title: '无法核对服务器存档',
-        kicker: u.code,
-        desc: '暂时无法连接该宇宙。为避免覆盖已有存档，改选入口已暂时锁定。',
-        tone: 'red',
-        icon: 'alert'
-      })
-      return
-    }
-    openPicker(u)
-  })
-
-  function paintReselect(label: string, locked: boolean, busy = false) {
-    reselect.innerHTML = label
-    reselect.classList.toggle('is-locked', locked)
-    reselect.dataset.locked = locked ? 'true' : 'false'
-    reselect.setAttribute('aria-disabled', busy ? 'true' : 'false')
-    reselect.title = locked ? '服务器存档仍存在；移除存档后才能改选' : busy ? '正在核对服务器存档' : ''
-  }
-
-  function renderHomeworld() {
-    const state = saveStates.get(current().id) || 'checking'
-    const joined = state === 'joined'
-    const checking = state === 'checking'
-    if (!ctx.account?.homeworld) {
-      hwSlot.classList.add('is-empty')
-      hwName.textContent = '尚未选择母星坐标'
-      hwCode.textContent = joined
-        ? '本宇宙已入驻，坐标已固定'
-        : checking
-          ? '正在核对服务器存档'
-          : state === 'unknown'
-            ? '服务器存档暂时无法核对'
-            : '跃迁前选择，先校验占用'
-      paintReselect(
-        joined
-          ? `${icon('lock', 11)} 坐标已固定`
-          : checking
-            ? '核对存档…'
-            : state === 'unknown'
-              ? '重试核对'
-              : '选择母星',
-        joined,
-        checking
-      )
-      return
-    }
-    const info = homeworldInfo(ctx.account.homeworld)
-    hwSlot.classList.remove('is-empty', 'is-error')
-    hwName.textContent = info.name
-    hwCode.textContent = joined
-      ? `${info.code} · 本宇宙已入驻`
-      : checking
-        ? `${info.code} · 核对存档…`
-        : state === 'unknown'
-          ? `${info.code} · 存档状态未知`
-          : info.code
-    paintReselect(
-      joined
-        ? `${icon('lock', 11)} 坐标已固定`
-        : checking
-          ? '核对存档…'
-          : state === 'unknown'
-            ? '重试核对'
-            : `改选 ${icon('arrow', 11)}`,
-      joined,
-      checking
-    )
   }
 
   async function refreshState(universe: any): Promise<SaveState> {
@@ -252,7 +149,6 @@ export function createUniverse(ctx: any) {
       <span>${u.status === 'online' ? 'READY TO JUMP' : u.status === 'locked' ? 'ACCESS DENIED' : 'MAINTENANCE'}</span>
     `
     const hasJoined = saveStates.get(u.id) === 'joined'
-    renderHomeworld()
     connect.disabled = u.status !== 'online'
     connect.innerHTML = `${icon('ship', 16)} ${u.status === 'online' ? (hasJoined ? '继续联机' : '跃迁至该宇宙') : u.status === 'locked' ? '需要邀请函' : '宇宙维护中'}`
   }

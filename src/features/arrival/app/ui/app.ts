@@ -73,7 +73,6 @@ const nullWorld = {
   setHomeworld: () => {},
   setScene: () => {},
   setAuthPanelRect: () => {},
-  commitScene: () => {},
   setUniverseFocus: () => {},
   addFrameHook: () => () => {},
   project: () => ({ x: 0, y: 0, visible: false }),
@@ -193,9 +192,6 @@ function mount(scene: any, opts: any = {}) {
   if (bodyEl) bodyEl.dataset.scene = scene
   if (world !== nullWorld) {
     world.setScene(scene)
-    // 直接挂载（如跃迁完成后进入预览）没有相机过渡，立即收敛旧场景物体；
-    // go() 的过渡路径会等相机到位后再 commitScene。
-    if (!opts.transition) world.commitScene(scene)
   }
   hydrateAvatars(inst.el)
   hydratePlanets(inst.el)
@@ -240,7 +236,6 @@ async function go(scene: any, opts: any = {}) {
     window.setTimeout(() => next.el?.classList.remove('is-entering'), 1400)
   }
   await Promise.all([move, wait(opts.fast ? 760 : 1100)])
-  if (world !== nullWorld) world.commitScene(scene)
   if (next) {
     next.el.classList.add('is-live')
     next.el.classList.remove('is-entering')

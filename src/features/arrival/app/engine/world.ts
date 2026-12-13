@@ -120,14 +120,17 @@ export class World {
     const gateLight = new THREE.PointLight(0xffa968, 900, 420, 2)
     gateLight.position.set(-500, 58, -380)
     this.scene.add(gateLight)
+    this.gateLight = gateLight
 
     const deckLight = new THREE.PointLight(0x7fd8e6, 480, 300, 2)
     deckLight.position.set(176, 22, -448)
     this.scene.add(deckLight)
+    this.deckLight = deckLight
 
     const previewLight = new THREE.PointLight(0xffb877, 700, 900, 2)
     previewLight.position.set(520, 120, 420)
     this.scene.add(previewLight)
+    this.previewLight = previewLight
   }
 
   buildObjects() {
@@ -197,6 +200,7 @@ export class World {
       atmosphere: 0.7
     })
     this.backdropPlanet.group.position.set(-1120, 178, -860)
+    this.backdropPlanet.group.visible = false
     this.scene.add(this.backdropPlanet.group)
 
     this.satAuth = createSatellite()
@@ -253,6 +257,7 @@ export class World {
       atmosphere: 0.8
     })
     this.universePlanet.group.position.set(-930, 220, -420)
+    this.universePlanet.group.visible = false
     this.scene.add(this.universePlanet.group)
 
     // preview: low orbit colony
@@ -297,6 +302,73 @@ export class World {
       planet: this.deckPlanet.group.position.clone(),
       deck: this.deck.position.clone().add(new THREE.Vector3(20, 10, 0)),
       holo: this.deck.position.clone().add(new THREE.Vector3(78, 12, -70))
+    }
+
+    this.relocateSceneRigs()
+  }
+
+  relocateSceneRigs() {
+    const Y = new THREE.Vector3(0, 1, 0)
+    const RING = 2200
+    const rotateXZ = (x: any, z: any, yaw: any) => ({
+      x: x * Math.cos(yaw) + z * Math.sin(yaw),
+      z: -x * Math.sin(yaw) + z * Math.cos(yaw)
+    })
+    const rigs: any[] = [
+      { id: 'brand', angle: 0, pivot: new THREE.Vector3(168, 0, -300), anchors: ['brand'], objects: [this.hero.group, this.moon.group, this.satHero] },
+      { id: 'auth', angle: 72, pivot: new THREE.Vector3(-510, 0, -335), anchors: ['auth'], objects: [this.gate, this.authPlanet.group, this.authMoon.group, this.satAuth, this.gateLight] },
+      { id: 'hub', angle: 144, pivot: new THREE.Vector3(270, 0, -600), anchors: ['hub'], objects: [this.deck, this.deckPlanet.group, this.deckSat, this.deckLight] },
+      { id: 'universe', angle: 216, pivot: new THREE.Vector3(-600, 0, 40), anchors: ['universe', 'archive'], objects: [...this.universeOrbs] },
+      { id: 'preview', angle: 288, pivot: new THREE.Vector3(250, 0, 0), anchors: ['preview'], objects: [this.previewPlanet.group, this.belt, this.previewSat, this.previewLight] }
+    ]
+    for (const rig of rigs) {
+      const angle = (rig.angle * Math.PI) / 180
+      const cx = Math.cos(angle) * RING
+      const cz = Math.sin(angle) * RING
+      const cam = this.anchors[rig.anchors[0]].pos
+      const yaw =
+        Math.atan2(cam.z - rig.pivot.z, cam.x - rig.pivot.x) -
+        Math.atan2(-Math.sin(angle), -Math.cos(angle))
+      const root = new THREE.Group()
+      root.name = `rig:${rig.id}`
+      root.position.set(cx, 0, cz)
+      root.rotation.y = yaw
+      this.scene.add(root)
+      for (const obj of rig.objects) {
+        if (!obj) continue
+        obj.position.set(obj.position.x - rig.pivot.x, obj.position.y, obj.position.z - rig.pivot.z)
+        root.add(obj)
+        obj.traverse((child: any) => {
+          const mats = Array.isArray(child.material) ? child.material : child.material ? [child.material] : []
+          for (const mat of mats) {
+            if (mat.uniforms?.uSunDir) mat.uniforms.uSunDir.value.copy(SUN_DIR).applyAxisAngle(Y, -yaw)
+          }
+        })
+      }
+      for (const id of rig.anchors) {
+        const a = this.anchors[id]
+        const p = rotateXZ(a.pos.x - rig.pivot.x, a.pos.z - rig.pivot.z, yaw)
+        const t = rotateXZ(a.target.x - rig.pivot.x, a.target.z - rig.pivot.z, yaw)
+        a.pos.set(cx + p.x, a.pos.y, cz + p.z)
+        a.target.set(cx + t.x, a.target.y, cz + t.z)
+      }
+      rig.root = root
+    }
+
+    this.scene.updateMatrixWorld(true)
+    const deckWorld = this.deck.getWorldPosition(new THREE.Vector3())
+    const hubYaw = rigs.find((rig: any) => rig.id === 'hub')?.root.rotation.y || 0
+    this.labelPoints = {
+      planet: this.deckPlanet.group.getWorldPosition(new THREE.Vector3()),
+      deck: deckWorld.clone().add(new THREE.Vector3(20, 10, 0).applyAxisAngle(Y, hubYaw)),
+      holo: deckWorld.clone().add(new THREE.Vector3(78, 12, -70).applyAxisAngle(Y, hubYaw))
+    }
+
+    this.anchors.homeworld = {
+      pos: new THREE.Vector3(0, 2400, 1200),
+      target: new THREE.Vector3(0, 4600, -2400),
+      fov: 44,
+      drift: 0.5
     }
   }
 
@@ -404,37 +476,9 @@ export class World {
     attr.needsUpdate = true
   }
 
-  sceneGroups() {
-    return [
-      { scenes: ['brand'], objects: [this.hero.group, this.moon.group, this.satHero] },
-      { scenes: ['auth'], objects: [this.gate, this.authPlanet.group, this.authMoon.group, this.satAuth] },
-      { scenes: ['hub'], objects: [this.deck, this.deckPlanet.group, this.deckSat] },
-      { scenes: ['universe', 'archive'], objects: [...this.universeOrbs] },
-      { scenes: ['preview'], objects: [this.previewPlanet.group] }
-    ]
-  }
-
-  applySceneVisibility(scene: any, keepPrevious: any) {
-    const previous = this.sceneKey
-    for (const group of this.sceneGroups()) {
-      const on = group.scenes.includes(scene) || (keepPrevious && group.scenes.includes(previous))
-      for (const obj of group.objects) {
-        if (obj) obj.visible = on
-      }
-    }
-    if (this.backdropPlanet) this.backdropPlanet.group.visible = false
-    if (this.universePlanet) this.universePlanet.group.visible = false
-  }
-
   setScene(scene: any) {
-    this.applySceneVisibility(scene, true)
-    this.sceneKey = scene
     this.authPanelTarget = scene === 'auth' ? 1 : 0
     if (scene === 'auth' && this.authConsole) this.authConsole.visible = true
-  }
-
-  commitScene(scene: any) {
-    this.applySceneVisibility(scene, false)
   }
 
   setAuthPlanet(typeId: any) {

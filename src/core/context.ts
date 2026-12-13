@@ -33,13 +33,13 @@ export const createGameContext = (init: GameContextInit = {}): GameContext => ({
 })
 
 /** 进程级默认上下文；仅供尚未注入的兼容调用点使用。 */
-export const legacyGameContext = (): GameContext => ({
+export const defaultGameContext = (): GameContext => ({
   content: getActiveContent(),
   plugins: getActivePlugins()
 })
 
 /** 显式注入优先，否则回退进程级默认（迁移期兼容，调用点应逐步收敛）。 */
-export const gameContextOf = (world: Pick<World, 'context'>): GameContext => world.context ?? legacyGameContext()
+export const gameContextOf = (world: Pick<World, 'context'>): GameContext => world.context ?? defaultGameContext()
 
 export const pluginsOf = (world: Pick<World, 'context'>): PluginSupervisor | null => gameContextOf(world).plugins
 

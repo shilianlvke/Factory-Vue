@@ -158,7 +158,7 @@ export function openSettings(ctx: any) {
 
 export function openSaves(ctx: any, account: any) {
   const saves = getSaves(account.id)
-  const hw = homeworldInfo(account.homeworld)
+  const hw = account.homeworld ? homeworldInfo(account.homeworld) : null
   const hasSave = saves.length > 0
   openModal({
     title: '单机存档',
@@ -171,10 +171,10 @@ export function openSaves(ctx: any, account: any) {
           .map(
             (s: any) => `
           <div class="save-item">
-            ${planetSlot(s.planetId || hw.planet.id, 42)}
+            ${planetSlot(s.planetId || hw?.planet.id || 'verdant', 42)}
             <div class="save-item-main">
               <b>${escapeHTML(s.name)}</b>
-              <span>周期 ${Number(s.cycle) || 1} · ${escapeHTML(s.planet || hw.name)}</span>
+              <span>周期 ${Number(s.cycle) || 1} · ${escapeHTML(s.planet || hw?.name || '未知坐标')}</span>
               <em>${escapeHTML(s.playtime || '0h 00m')} · 更新于 ${relativeTime(s.updated)}</em>
             </div>
             <div class="save-actions">

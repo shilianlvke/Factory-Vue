@@ -41,7 +41,7 @@ const row = (patch: Partial<SaveAuditRow> = {}): SaveAuditRow => ({
   sizeBytes: 1024,
   fileExists: true,
   lastSeenAt: Date.now(),
-  legacySave: false,
+  metaPending: false,
   contentOk: true,
   duplicateName: false,
   missingMods: [],
@@ -177,7 +177,7 @@ describe('存档体检与批量计划', () => {
         fileExists: false,
         contentOk: false,
         missingMods: ['pack-x'],
-        legacySave: true,
+        metaPending: true,
         duplicateName: true,
         lastSeenAt: now - 40 * 86_400_000,
         sizeBytes: 9 * 1024 * 1024
@@ -241,14 +241,14 @@ describe('存档体检与批量计划', () => {
       modIds: ['core'],
       diskFreeMb: 100,
       diskTotalMb: 1000,
-      legacySaves: 1,
+      metaPendingSaves: 1,
       contentDrift: 0,
       totalSaves: 4
     })
     expect(health.ok).toBe(false)
     expect(health.checks.find(item => item.id === 'pins')!.state).toBe('warn')
     expect(health.checks.find(item => item.id === 'disk')!.state).toBe('crit')
-    expect(health.checks.find(item => item.id === 'legacy')!.detail).toContain('1/4')
+    expect(health.checks.find(item => item.id === 'meta')!.detail).toContain('1/4')
   })
 })
 

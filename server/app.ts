@@ -17,7 +17,7 @@ import { PROTOCOL_VERSION } from '@/core/protocol'
 import type { AccountProfile, ClientMessage, ServerMessage, VisibilityMode } from '@/core/protocol'
 import { activeProgressionCatalog } from '@/logic/progression/runtime'
 import { contentMetaOf } from '@/content/active'
-import { legacyGameContext, type GameContext } from '@/core/context'
+import { defaultGameContext, type GameContext } from '@/core/context'
 import { Room } from './room'
 import type { ClientConnection } from './room'
 import { applySecurityHeaders, createStaticHandler, sendJson } from './http'
@@ -25,7 +25,8 @@ import { logEvent, metrics, renderMetrics } from './observability'
 import { loadWorld, saveWorld } from './persist'
 import { acquireServerLock } from './lock'
 import { buildModManifest, normalizeModDownload } from './modDistribution'
-import { createState } from './state'
+import { createState, normalizeHomeworld } from './state'
+import { checkHomeworldAvailability } from './playerFactory'
 import type { ServerState } from './state'
 import { ServerConfigStore } from './config'
 import type { OnlineConfig } from './config'
@@ -49,6 +50,8 @@ export interface StartOptions {
   tickMs?: number
   /** 自动存档间隔（毫秒） */
   autosaveMs?: number
+  /** 新账号是否强制邮箱验证；不传时读 EMAIL_VERIFICATION */
+  requireEmailVerification?: boolean
   /** 关闭静态资源服务（测试用） */
   serveStatic?: boolean
   /** 联机运行时配置；不传时按上方选项构造内存配置 */
@@ -95,7 +98,7 @@ const readJsonBody = async (req: http.IncomingMessage, limit: number): Promise<u
 
 export const startServer = async (options: StartOptions): Promise<RunningServer> => {
   const stateFile = options.dataDir ? join(options.dataDir, 'world.json') : null
-  const context = options.context ?? legacyGameContext()
+  const context = options.context ?? defaultGameContext()
 
   const config =
     options.config ??
@@ -107,7 +110,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       tickMs: options.tickMs,
       autosaveMs: options.autosaveMs,
       // 环境变量供容器/测试显式关闭强制邮箱注册；不设置时保持默认开启
-      requireEmailVerification: process.env.EMAIL_VERIFICATION === '0' ? false : undefined
+      requireEmailVerification:
+        options.requireEmailVerification ?? (process.env.EMAIL_VERIFICATION === '0' ? false : undefined)
     })
   const initialConfig: OnlineConfig = { ...config.get() }
 
@@ -494,6 +498,30 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         }
         return
       }
+    }
+
+    if (pathname === '/api/world/homeworld' && req.method === 'GET') {
+      const url = new URL(req.url ?? '/', 'http://localhost')
+      const selection = normalizeHomeworld({
+        galaxy: Number(url.searchParams.get('galaxy')),
+        system: Number(url.searchParams.get('system')),
+        orbit: Number(url.searchParams.get('orbit')),
+        planetType: 'lush'
+      })
+      if (!selection) {
+        res.setHeader('Access-Control-Allow-Origin', '*')
+        res.setHeader('Cache-Control', 'no-store')
+        sendJson(res, 200, { ok: true, valid: false, occupied: false, reason: 'invalid', cycle: room.world.cycle ?? 1 })
+        return
+      }
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Cache-Control', 'no-store')
+      sendJson(res, 200, {
+        ok: true,
+        ...checkHomeworldAvailability(state, room.world, selection),
+        cycle: room.world.cycle ?? 1
+      })
+      return
     }
 
     if (pathname === '/metrics') {

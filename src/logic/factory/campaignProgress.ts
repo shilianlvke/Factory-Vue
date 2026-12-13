@@ -197,9 +197,9 @@ export const normalizeCampaignAnchorAccount = (
   // 旧存档把 6-6a/6-6b 存成了 order=0。Catalog 已给它们 6.5/6.6，
   // 这里先按 id 把锚点位置升级，避免当前任务删除后被误判回 6-1。
   if (account.campaignAnchorOrder === 0 && account.campaignAnchorId) {
-    const legacyOrder: Record<string, number> = { '6-6a': 6.5, '6-6b': 6.6 }
+    const historicOrder: Record<string, number> = { '6-6a': 6.5, '6-6b': 6.6 }
     const saved = list.find(quest => quest.id === account.campaignAnchorId)
-    const upgraded = saved ? questOrderOf(saved) : legacyOrder[account.campaignAnchorId]
+    const upgraded = saved ? questOrderOf(saved) : historicOrder[account.campaignAnchorId]
     if (Number.isFinite(upgraded) && upgraded! > 0) account.campaignAnchorOrder = upgraded
   }
 

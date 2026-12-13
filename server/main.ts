@@ -38,7 +38,6 @@
 import { networkInterfaces } from 'node:os'
 import { resolve } from 'node:path'
 import { startServer } from './app'
-import { setRouteMode } from '@/config/routeMode'
 import { loadServerContent, parseContentAllowlist } from './contentNode'
 import { readPluginDirectoryPackages } from './pluginNode'
 import { readModDirectoryEntries } from './modCatalog'
@@ -88,9 +87,6 @@ process.on('unhandledRejection', reason => {
   if (fatalHandler) fatalHandler('unhandledRejection', reason)
   else process.exit(1)
 })
-
-// 航线距离口径：legacy（默认）/ v2（方案 C）
-setRouteMode(env.ROUTE_DISTANCE_MODE)
 
 const splitList = (value: string | undefined): string[] =>
   (value ?? '')

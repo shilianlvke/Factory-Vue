@@ -25,6 +25,7 @@ const supervisor = await PluginSupervisor.create(readPluginDirectoryPackages(mod
 setActivePlugins(supervisor)
 
 const running = await startServer({
+  requireEmailVerification: false,
   staticDir: resolve(process.cwd(), 'docs'),
   serveStatic: false,
   tickMs: 1000,
@@ -89,6 +90,7 @@ good.send(
     deviceId: 'plugin-smoke-good',
     deviceLabel: 'Plugin Smoke',
     password: 'test1234',
+    profile: { bio: '', avatarUrl: '', homeworld: { galaxy: 1, system: 1, orbit: 1, planetType: 'lush' } },
     contentHash: meta.hash,
     contentPacks: meta.packs,
     simHash: supervisor.simHash,

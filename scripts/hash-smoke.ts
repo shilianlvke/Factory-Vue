@@ -13,7 +13,7 @@ import './node-shims'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { sha256Hex } from '@/core/sha256'
-import { combineHashes, hashBytes, hashText, legacyHashBytes, legacyHashText } from '@/plugins/hash'
+import { combineHashes, hashBytes, hashText } from '@/plugins/hash'
 import { contentMetaOf, getActiveContent } from '@/content/active'
 
 const nodeSha256 = (input: string | Uint8Array): string => createHash('sha256').update(input).digest('hex')
@@ -51,8 +51,8 @@ const main = (): void => {
   assert.ok(/^[0-9a-f]{64}$/.test(hashBytes(new Uint8Array([1, 2, 3]))), 'hashBytes 不是 64 位十六进制')
   assert.ok(/^[0-9a-f]{64}$/.test(combineHashes(['a', 'b'])), 'combineHashes 不是 64 位十六进制')
   // 旧版哈希仅保留为迁移兼容键
-  assert.ok(/^[0-9a-f]{16}$/.test(legacyHashText('alpha')), '旧版哈希格式变化')
-  assert.ok(/^[0-9a-f]{16}$/.test(legacyHashBytes(new Uint8Array([1, 2, 3]))), '旧版字节哈希格式变化')
+  assert.ok(/^[0-9a-f]{64}$/.test(hashText('alpha')), 'SHA-256 文本哈希格式变化')
+  assert.ok(/^[0-9a-f]{64}$/.test(hashBytes(new Uint8Array([1, 2, 3]))), 'SHA-256 字节哈希格式变化')
   console.log('[hash] 插件哈希 API 输出 SHA-256')
 
   // 4) 内容索引 + 握手元数据

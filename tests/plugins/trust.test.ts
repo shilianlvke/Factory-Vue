@@ -72,6 +72,5 @@ describe('plugin trust', () => {
     const policy = normalizeTrustPolicy()
     expect(policy.mode).toBe('optional')
     expect(policy.allowUnsigned).toBe(true)
-    expect(policy.allowLegacyHashes).toBe(true)
   })
 })

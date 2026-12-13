@@ -1,4 +1,4 @@
-﻿import type { FactoryAccount, PlanetFactory } from '@/types/factory'
+import type { FactoryAccount, PlanetFactory } from '@/types/factory'
 import {
   createFactoryState,
   fluidCap,
@@ -12,7 +12,7 @@ import { productionWindowOf } from './diagnostics'
 import { applyDrops, baseDrops, isElite, rewardFactor, stepBattle } from './waves'
 import { outpostTransportMultiplier, tickOutpost } from './outposts'
 import { createMarketState, expireOrders, matchMarket, type MarketState } from './market'
-import { MARKET_MATCH_INTERVAL, MATERIALS } from '@/config/legacyGameConfig'
+import { MARKET_MATCH_INTERVAL, MATERIALS } from '@/config/gameConfig'
 import { createCycleState } from './cycle'
 import { createAchievementStats, evaluateAchievements, hasAllMaterials, totalMaterials, type AchievementStats } from './achievements'
 import { applyReward, isQuestComplete, type CampaignContext } from './campaign'
@@ -22,7 +22,7 @@ import { normalizeProgression, progressionOf } from '@/logic/progression/state'
 import { evaluateCatalogAchievements } from '@/logic/progression/rules/achievements'
 import { progressionBus } from '@/logic/progression/bus'
 import { progressionService } from '@/logic/progression/service'
-import { SOLAR_SATELLITE_MAX_COUNT, WAVE_COOLDOWN_MINUTES } from '@/config/legacyGameConfig'
+import { SOLAR_SATELLITE_MAX_COUNT, WAVE_COOLDOWN_MINUTES } from '@/config/gameConfig'
 import { addRep, REP_BONUS_DIVISOR, type FactionId, type FreeFleetEvent } from './factions'
 import { darkMatterRatePerHour, shipCargoCapacity, solarSatellitePower } from './ships'
 import { statsHistoryOf } from './statsHistory'
@@ -78,15 +78,15 @@ export const normalizeFactoryAccount = (account: FactoryAccount): FactoryAccount
     account.market = createMarketState(account.lastTickAt ?? 0)
   }
   // 旧版挂单曾经预扣资产；新版不预扣。读到旧单时退回资产并移除，避免资产丢失。
-  const legacyOrders = account.market.orders.filter(order => order.escrow === undefined)
-  for (const order of legacyOrders) {
+  const unsecuredOrders = account.market.orders.filter(order => order.escrow === undefined)
+  for (const order of unsecuredOrders) {
     if (order.side === 'sell') {
       account.factory.stock[order.material] = (account.factory.stock[order.material] ?? 0) + order.amount
     } else {
       account.market.credit = Math.round((account.market.credit + order.price * order.amount) * 100) / 100
     }
   }
-  if (legacyOrders.length > 0) account.market.orders = account.market.orders.filter(order => order.escrow !== undefined)
+  if (unsecuredOrders.length > 0) account.market.orders = account.market.orders.filter(order => order.escrow !== undefined)
   if (!Array.isArray(account.market.log)) account.market.log = []
   if (!Array.isArray(account.market.book)) account.market.book = []
   if (!Array.isArray(account.market.notices)) account.market.notices = []
@@ -216,7 +216,7 @@ const checkAchievementsAccount = (account: FactoryAccount): void => {
     (lastCalculator === undefined || nowMs - lastCalculator >= CALCULATOR_INTERVAL_SECONDS * 1000)
   if (calculatorDue) calculatorCheckAt.set(account, nowMs)
 
-  const legacyMet = evaluateAchievements(
+  const baselineMet = evaluateAchievements(
     {
       factory: account.factory,
       outposts: account.outposts,
@@ -230,8 +230,8 @@ const checkAchievementsAccount = (account: FactoryAccount): void => {
     account.achievements
   )
   const builtinMet = new Set<string>()
-  if (legacyMet.has('calculator')) builtinMet.add('calculator')
-  if (legacyMet.has('bankrupt')) builtinMet.add('bankrupt')
+  if (baselineMet.has('calculator')) builtinMet.add('calculator')
+  if (baselineMet.has('bankrupt')) builtinMet.add('bankrupt')
 
   const state = progressionOf(account)
   // 同步事实总线负责把 tick 快照收敛成计数器；此处只消费归一化后的事实。

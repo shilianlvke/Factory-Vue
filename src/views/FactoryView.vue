@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div :class="props.embedded ? 'flex h-full min-h-0 flex-col gap-2 overflow-hidden' : 'container mx-auto flex h-[calc(100svh-3.75rem)] flex-col gap-3 overflow-hidden p-4 sm:p-6'">
     <!-- 紧凑标题栏：与科技/前线等页面共用 -->
     <FactoryPageHeader
@@ -413,8 +413,8 @@ import FactoryDiagnostics from '@/components/factory/FactoryDiagnostics.vue'
 import FactoryPriority from '@/components/factory/FactoryPriority.vue'
 import FactoryTemplates from '@/components/factory/FactoryTemplates.vue'
 import FactoryToolDialog from '@/components/factory/FactoryToolDialog.vue'
-import { BUILDINGS, MAX_INSTANCES } from '@/config/legacyGameConfig'
-import { MAX_LEVEL } from '@/config/legacyGameConfig'
+import { BUILDINGS, MAX_INSTANCES } from '@/config/gameConfig'
+import { MAX_LEVEL } from '@/config/gameConfig'
 import { useFactoryView } from '../composables/useFactoryView'
 
 const props = defineProps<{ embedded?: boolean }>()

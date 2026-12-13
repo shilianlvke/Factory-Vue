@@ -1,5 +1,5 @@
-﻿import type { EquipmentId, EquippedItem, PlanetFactory } from '@/types/factory'
-import { EQUIPMENT_META, SUIT_GRID } from '@/config/legacyGameConfig'
+import type { EquipmentId, EquippedItem, PlanetFactory } from '@/types/factory'
+import { EQUIPMENT_META, SUIT_GRID } from '@/config/gameConfig'
 
 /**
  * 工程服装备网格与个人电网（§11）。

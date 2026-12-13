@@ -50,6 +50,7 @@ assert.equal(supervisor.errorsList().length, 0, supervisor.errorsList().join('\n
 
 const dataDir = mkdtempSync(join(tmpdir(), 'factory-mods-'))
 const running = await startServer({
+  requireEmailVerification: false,
   port: 0,
   host: '127.0.0.1',
   dataDir,
@@ -135,6 +136,11 @@ try {
             protocolVersion: PROTOCOL_VERSION,
             name,
             password: 'mods-smoke-pass',
+            profile: {
+              bio: '',
+              avatarUrl: '',
+              homeworld: { galaxy: 1, system: 1, orbit: name === 'ModClientA' ? 1 : 2, planetType: 'lush' }
+            },
             deviceId,
             deviceLabel: 'Mods Smoke',
             contentHash: clientMeta.hash,

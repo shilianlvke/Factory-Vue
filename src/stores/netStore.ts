@@ -89,49 +89,13 @@ export const defaultServerUrl = (): string => {
 }
 
 /**
- * 兼容旧版本写入 localStorage 的错误默认值。
- *
- * 旧逻辑在页面端口不是 25122/80/443 时，会强制写成 `hostname:25122`。
- * 典型场景就是公网 HTTPS 端口 60465，结果浏览器一直去连 25122。
- * 只有“存储值恰好等于旧默认值”时才纠正，用户手动填写的其他地址保持不动。
- */
-const normalizeLegacyServerUrl = (serverUrl: string, fallback: string): string => {
-  if (typeof location === 'undefined') return serverUrl
-  if (!location.port || location.port === '25122' || location.port === '80' || location.port === '443') {
-    return serverUrl
-  }
-
-  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const legacyDefault = `${protocol}//${location.hostname}:25122/ws`
-  return serverUrl === legacyDefault ? fallback : serverUrl
-}
-
-/**
  * 联机登录令牌单独存放（IndexedDB 优先），不再写入 localStorage 的联机设置。
- * 这是 A3 的止血方案；HttpOnly Cookie 方案仍在待确认项 P-13。
  */
 const TOKEN_STORAGE_KEY = `${APP_ID}-net-token-v1`
 
 const readPersistedToken = (): string => {
   try {
-    const stored = saveStorage.getItem(TOKEN_STORAGE_KEY)
-    if (stored) return stored
-  } catch {
-    // ignore
-  }
-  // 迁移旧版本：把 localStorage 设置里的 token 挪到独立存储
-  try {
-    if (typeof localStorage === 'undefined') return ''
-    const raw = localStorage.getItem(NET_STORAGE_KEY)
-    if (!raw) return ''
-    const parsed = JSON.parse(raw) as Partial<NetSettings> & Record<string, unknown>
-    const legacy = typeof parsed.token === 'string' ? parsed.token : ''
-    if (legacy) {
-      saveStorage.setItem(TOKEN_STORAGE_KEY, legacy)
-      delete parsed.token
-      localStorage.setItem(NET_STORAGE_KEY, JSON.stringify(parsed))
-    }
-    return legacy
+    return saveStorage.getItem(TOKEN_STORAGE_KEY) || ''
   } catch {
     return ''
   }
@@ -155,7 +119,7 @@ const readSettings = (): NetSettings => {
     const parsed = JSON.parse(raw) as Partial<NetSettings>
     return {
       enabled: parsed.enabled === true,
-      serverUrl: normalizeLegacyServerUrl(parsed.serverUrl || fallback.serverUrl, fallback.serverUrl),
+      serverUrl: parsed.serverUrl || fallback.serverUrl,
       name: parsed.name ?? '',
       token: readPersistedToken(),
       accountName: parsed.accountName ?? ''

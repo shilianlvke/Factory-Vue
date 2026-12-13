@@ -1,6 +1,6 @@
-﻿import type { PlanetFactory } from '@/types/factory'
+import type { PlanetFactory } from '@/types/factory'
 import type { AchievementStats } from '@/logic/progression/contracts'
-import { MATERIALS, MATERIAL_IDS } from '@/config/legacyGameConfig'
+import { MATERIALS, MATERIAL_IDS } from '@/config/gameConfig'
 import { recipeDiagnostics, type ProductionWindow } from './diagnostics'
 import type { Outpost } from './outposts'
 

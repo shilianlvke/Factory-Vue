@@ -28,9 +28,6 @@ export interface RuntimePlugin {
   sandbox?: PluginSandbox
   codeHash?: string
   contentHash?: string
-  /** 旧版 64 位哈希：仅用于迁移期双验（allowlist / 存档 envelope） */
-  legacyCodeHash?: string
-  legacyContentHash?: string
   trust: PluginUiTrustState
   capabilities: Set<PluginCapability>
   panels: Map<string, PluginUiPanel>

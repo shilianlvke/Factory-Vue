@@ -37,25 +37,50 @@ const isPositionOccupied = (state: ServerState, position: Position): boolean => 
   return false
 }
 
+export interface HomeworldAvailability {
+  valid: boolean
+  occupied: boolean
+  reason?: 'cycle' | 'system' | 'orbit'
+}
+
+/** 出生坐标预检：与真正建号共用同一套周目、恒星系、轨道与占用规则。 */
+export const checkHomeworldAvailability = (
+  state: ServerState,
+  world: World,
+  selected: { galaxy: number; system: number; orbit: number }
+): HomeworldAvailability => {
+  const layout = getWorldLayout(world)
+  const cycle = world.cycle ?? 1
+  if (cycleOfGalaxy(selected.galaxy) !== cycle) return { valid: false, occupied: false, reason: 'cycle' }
+  const region = regionOfGalaxy(selected.galaxy)
+  const system = layout.systemIndex.get(`${cycle}:${region}:${selected.system}`)
+  if (!system) return { valid: false, occupied: false, reason: 'system' }
+  if (selected.orbit < 1 || selected.orbit > HOMEWORLD_ORBIT_COUNT) {
+    return { valid: false, occupied: false, reason: 'orbit' }
+  }
+  return {
+    valid: true,
+    occupied: isPositionOccupied(state, { galaxy: selected.galaxy, system: selected.system, position: selected.orbit })
+  }
+}
+
 const createHomePlanet = (state: ServerState, world: World, account: Account): Planet => {
   const selected = account.profile?.homeworld
   if (!selected) throw new HomeworldRequired()
 
   const layout = getWorldLayout(world)
   const cycle = world.cycle ?? 1
-  if (cycleOfGalaxy(selected.galaxy) !== cycle) throw new HomeworldInvalid()
+  const availability = checkHomeworldAvailability(state, world, selected)
+  if (!availability.valid) throw new HomeworldInvalid()
+  if (availability.occupied) throw new HomeworldOccupied()
 
   const region = regionOfGalaxy(selected.galaxy)
-  const system = layout.systemIndex.get(`${cycle}:${region}:${selected.system}`)
-  if (!system) throw new HomeworldInvalid()
-  if (selected.orbit < 1 || selected.orbit > HOMEWORLD_ORBIT_COUNT) throw new HomeworldInvalid()
-
+  const system = layout.systemIndex.get(`${cycle}:${region}:${selected.system}`)!
   const position: Position = {
     galaxy: selected.galaxy,
     system: selected.system,
     position: selected.orbit
   }
-  if (isPositionOccupied(state, position)) throw new HomeworldOccupied()
 
   const profile = getPlanetProfile(layout.seed, cycle, region, selected.system, selected.orbit)
   const name =

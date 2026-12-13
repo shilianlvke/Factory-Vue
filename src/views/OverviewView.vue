@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <section
     v-if="planet"
     ref="deckRef"
@@ -320,7 +320,7 @@
   import { useGuide } from '@/composables/useGuide'
   import { useI18n } from '@/composables/useI18n'
   import { getVisualById, visualForPlanet } from '@/config/planetVisuals'
-  import { BUILDINGS, MATERIALS, TECH_MAP } from '@/config/legacyGameConfig'
+  import { BUILDINGS, MATERIALS, TECH_MAP } from '@/config/gameConfig'
   import { activeAchievements, activeCampaignQuests, catalogRevisionTick } from '@/logic/progression/runtime'
   import { goalProgress, isGoalMet, questStatus, type QuestStatus } from '@/logic/factory/campaign'
   import { powerSummary, researchSummary, storageSummary } from '@/logic/factory/dashboardMetrics'

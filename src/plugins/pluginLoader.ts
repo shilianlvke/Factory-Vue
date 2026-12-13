@@ -14,7 +14,7 @@ import type {
   PluginRegistration
 } from './schema'
 import { MAX_PLUGIN_WASM_BYTES, PLUGIN_API_VERSION } from './schema'
-import { bytesToBase64, hashBytes, hashText, legacyHashBytes, legacyHashText } from './hash'
+import { bytesToBase64, hashBytes, hashText } from './hash'
 import { instantiateWasmPlugin, type PluginHostBindings } from './wasmHost'
 import { verifyPluginTrust, type PluginTrustPolicy } from './trust'
 import { satisfiesVersion } from '@/core/version'
@@ -157,21 +157,11 @@ export const loadPluginPackage = async (host: PluginLoadHost, pkg: LoadedPluginP
     const contentJson = pkg.content ? stableJson(pkg.content) : ''
     runtime.contentHash = pkg.content ? hashText(contentJson) : 'no-content'
     runtime.codeHash = wasmBytes ? hashBytes(new Uint8Array(wasmBytes)) : 'no-code'
-    // 迁移期双验：旧 manifest 可能仍写 16 位哈希
-    runtime.legacyContentHash = pkg.content ? legacyHashText(contentJson) : 'no-content'
-    runtime.legacyCodeHash = wasmBytes ? legacyHashBytes(new Uint8Array(wasmBytes)) : 'no-code'
-    const manifestCodeOk =
-      !manifest.codeHash || manifest.codeHash === runtime.codeHash || manifest.codeHash === runtime.legacyCodeHash
-    const manifestContentOk =
-      !manifest.contentHash ||
-      manifest.contentHash === runtime.contentHash ||
-      manifest.contentHash === runtime.legacyContentHash
+    const manifestCodeOk = !manifest.codeHash || manifest.codeHash === runtime.codeHash
+    const manifestContentOk = !manifest.contentHash || manifest.contentHash === runtime.contentHash
     if (!manifestCodeOk) throw new Error('manifest codeHash 与包内代码不一致')
     if (!manifestContentOk) throw new Error('manifest contentHash 与包内容不一致')
-    const trust = await verifyPluginTrust(manifest, runtime.codeHash, runtime.contentHash, host.trustPolicy, {
-      codeHash: runtime.legacyCodeHash,
-      contentHash: runtime.legacyContentHash
-    })
+    const trust = await verifyPluginTrust(manifest, runtime.codeHash, runtime.contentHash, host.trustPolicy)
     runtime.trust = trust.trust
     diagnostic.trust = trust.trust
     diagnostic.publisher = manifest.publisher?.id

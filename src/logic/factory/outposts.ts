@@ -1,6 +1,6 @@
-﻿import type { MaterialId, TechId } from '@/types/factory'
-import { MINEABLE } from '@/config/legacyGameConfig'
-import { MAX_OUTPOSTS, MINE_YIELD_PER_SLOT, ORE_PRESETS, TRANSPORT_SPEED } from '@/config/legacyGameConfig'
+import type { MaterialId, TechId } from '@/types/factory'
+import { MINEABLE } from '@/config/gameConfig'
+import { MAX_OUTPOSTS, MINE_YIELD_PER_SLOT, ORE_PRESETS, TRANSPORT_SPEED } from '@/config/gameConfig'
 import type { OrePresetKey } from './waves'
 
 export interface Outpost {

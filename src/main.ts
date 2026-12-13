@@ -16,7 +16,6 @@ import { useUiStore } from './stores/uiStore'
 import { setupBackgroundRuntime } from './features/background/runtime'
 import { initSaveStorage } from './services/saveStorage'
 import { loadLocalGame, setupGamePersistence } from './services/gamePersistence'
-import { initRouteModeFromEnv } from './config/routeMode'
 import { bootstrapBrowserContent, installedPluginPackages } from './content/loaderBrowser'
 import { setActiveContent } from './content/active'
 import { getActiveContent } from './content/active'
@@ -36,10 +35,9 @@ app.use(pinia)
 app.use(router)
 setActivePinia(pinia)
 
-// 存档层初始化（IndexedDB 预载 + 旧 localStorage 迁移）必须在挂载前完成：
+// 存档层初始化（IndexedDB 预载）必须在挂载前完成：
 // 这样 Pinia 的持久化插件仍能同步水合，不会出现"先渲染默认状态再被覆盖"的闪烁。
-initRouteModeFromEnv()
-
+initSaveStorage()
 void (async () => {
   try {
     const builtin = await loadBuiltinPlugin()

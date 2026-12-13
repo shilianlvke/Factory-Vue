@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <aside id="appDrawer" class="app-drawer" :class="{ 'is-open': ui.drawerOpen }" :inert="!ui.drawerOpen" aria-label="导航抽屉">
     <div class="app-drawer-head">
       <div class="tt">
@@ -154,8 +154,8 @@
   import { useGuide } from '@/composables/useGuide'
   import { useI18n } from '@/composables/useI18n'
   import { dispatchCommand } from '@/core/runtime'
-  import { MATERIALS } from '@/config/legacyGameConfig'
-  import { DAY_SECONDS, NIGHT_SECONDS } from '@/config/legacyGameConfig'
+  import { MATERIALS } from '@/config/gameConfig'
+  import { DAY_SECONDS, NIGHT_SECONDS } from '@/config/gameConfig'
   import { formatNumber } from '@/utils/format'
   import type { MaterialId } from '@/types/factory'
   import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'

@@ -1,4 +1,4 @@
-﻿import type { BuildingInstance, FactoryAccount, MaterialId, PlanetFactory, Slot, SlotStatus } from '@/types/factory'
+import type { BuildingInstance, FactoryAccount, MaterialId, PlanetFactory, Slot, SlotStatus } from '@/types/factory'
 import {
   BUILDINGS,
   MATERIALS,
@@ -8,8 +8,8 @@ import {
   REACTOR_FUEL_PER_SECOND,
   STEAM_ENGINE_WATER_PER_SECOND,
   STEAM_TURBINE_WATER_PER_SECOND
-} from '@/config/legacyGameConfig'
-import { RECIPES, RECIPE_MAP } from '@/config/legacyGameConfig'
+} from '@/config/gameConfig'
+import { RECIPES, RECIPE_MAP } from '@/config/gameConfig'
 import { fluidCap, storageCap, type TickReport } from './engine'
 
 /**

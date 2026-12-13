@@ -10,7 +10,7 @@ import type { TranslateFn, World } from '@/core/types'
 import { createWorld, cycleOfPlanet } from '@/core/world'
 import { normalizeSiteAddress } from '@/core/siteAddress'
 import { systemIdAt } from '@/core/galaxyContext'
-import { legacyGameContext, type GameContext } from '@/core/context'
+import { defaultGameContext, type GameContext } from '@/core/context'
 import type { Player, Position } from '@/types/game'
 import type { VisibilityMode, WorldSnapshot } from '@/core/protocol'
 import type { AccountRequestMessage, AccountResultMessage } from '@/core/protocol'
@@ -75,7 +75,7 @@ export class Room {
   constructor(state: ServerState, options: RoomOptions) {
     this.state = state
     this.configStore = options.config
-    this.context = options.context ?? legacyGameContext()
+    this.context = options.context ?? defaultGameContext()
     this.options = {
       maxEventsPerSession: options.maxEventsPerSession ?? 200,
       dataDir: options.dataDir ?? '',

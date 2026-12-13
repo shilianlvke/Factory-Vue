@@ -402,7 +402,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         currentContentHash: activeContent.hash,
         mods: [...savePacks, ...savePlugins],
         missingMods,
-        legacySave: !save.saveMeta
+        metaPending: !save.saveMeta
       }
     })
     return { rows, accounts }
@@ -603,7 +603,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           modIds: readModDirectoryEntries(context.contentDir).map(item => item.id),
           diskFreeMb: disk.freeMb,
           diskTotalMb: disk.totalMb,
-          legacySaves: rows.filter(row => row.legacySave).length,
+          metaPendingSaves: rows.filter(row => row.metaPending).length,
           contentDrift: rows.filter(row => row.contentOk === false).length,
           totalSaves: rows.length
         }),
@@ -761,7 +761,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           modIds: readModDirectoryEntries(context.contentDir).map(item => item.id),
           diskFreeMb: disk.freeMb,
           diskTotalMb: disk.totalMb,
-          legacySaves: rows.filter(row => row.legacySave).length,
+          metaPendingSaves: rows.filter(row => row.metaPending).length,
           contentDrift: rows.filter(row => row.contentOk === false).length,
           totalSaves: rows.length
         })

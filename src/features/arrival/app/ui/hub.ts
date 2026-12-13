@@ -28,7 +28,7 @@ export function createHub(ctx: any) {
   const account = ctx.account
   const profile = account.profile || {}
   const faction = factionById(profile.faction)
-  const hw = homeworldInfo(account.homeworld)
+  const hw = account.homeworld ? homeworldInfo(account.homeworld) : null
   const saves = getSaves(account.id)
   const totalHours = Math.round(playtimeTotal(saves) / 60)
   const days = Math.max(1, Math.floor((Date.now() - (account.createdAt || Date.now())) / 86400000))
@@ -79,13 +79,21 @@ export function createHub(ctx: any) {
         <div class="hub-stat"><span>联机宇宙</span><b>1<i>ONLINE</i></b></div>
       </div>
 
-      <div class="hub-homeworld">
-        ${planetSlot(hw.planet.id, 36)}
+      <div class="hub-homeworld ${hw ? '' : 'is-empty'}">
+        ${
+          hw
+            ? `${planetSlot(hw.planet.id, 36)}
         <div class="hub-homeworld-copy">
           <b>${escapeHTML(hw.name)}</b>
           <span>${escapeHTML(hw.code)}</span>
         </div>
-        ${icon('orbit', 14)}
+        ${icon('orbit', 14)}`
+            : `${icon('orbit', 20)}
+        <div class="hub-homeworld-copy">
+          <b>尚未选择母星</b>
+          <span>首次抵达时确定</span>
+        </div>`
+        }
       </div>
     </aside>
 
@@ -106,7 +114,7 @@ export function createHub(ctx: any) {
           </span>
           <h3>单人游戏</h3>
           <div class="m-en">CONTINUE YOUR COLONY</div>
-          <p>直接载入最近一份存档，未保存的进度将留在甲板。适合独自推进产线与母星改造。</p>
+          <p>已有存档直接载入；没有存档时，先选择母星坐标，再建立第一颗行星。</p>
           <div class="mission-foot">
             <span class="mission-meta">${saves.length} 份存档 <i></i> 最近 ${saves[0] ? relativeTime(saves[0].updated) : '无记录'}</span>
             <span class="mission-go">${icon('arrow', 14)}</span>
@@ -150,8 +158,8 @@ export function createHub(ctx: any) {
     </div>
 
     <div class="hub-telemetry" data-reveal style="--d:4">
-      <div><i>SECTOR</i><b>${escapeHTML(hw.code)}</b></div>
-      <div><i>ORBIT</i><b>${escapeHTML(hw.orbit.name)} · ${escapeHTML(hw.orbit.dist)}</b></div>
+      <div><i>SECTOR</i><b>${escapeHTML(hw?.code || 'UNASSIGNED')}</b></div>
+      <div><i>ORBIT</i><b>${hw ? `${escapeHTML(hw.orbit.name)} · ${escapeHTML(hw.orbit.dist)}` : 'ON ARRIVAL'}</b></div>
       <div><i>ARRAY</i><b>94.2% NOMINAL</b></div>
       <div><i>UPLINK</i><b>18 MS</b></div>
     </div>
@@ -204,7 +212,19 @@ export function createHub(ctx: any) {
 
   /* actions */
   el.querySelector('[data-single]').addEventListener('click', () => {
-    ctx.startVoyage({ mode: 'single', save: saves[0] || null })
+    const save = saves[0] || null
+    if (save) {
+      ctx.startVoyage({ mode: 'single', save })
+      return
+    }
+    ctx.audio.open()
+    ctx.go('homeworld', {
+      mode: 'solo',
+      destination: '本地单机',
+      initial: account.homeworld,
+      returnTo: 'hub',
+      onConfirm: async () => ctx.startVoyage({ mode: 'single', save: null })
+    })
   })
   el.querySelector('[data-multi]').addEventListener('click', () => {
     ctx.audio.click()

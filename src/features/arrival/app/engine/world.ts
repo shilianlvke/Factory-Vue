@@ -280,6 +280,7 @@ export class World {
       brand: { pos: V(0, 28, 210), target: V(24, 34, -120), fov: 40, drift: 1 },
       auth: { pos: V(-290, 62, -30), target: V(-455, 56, -330), fov: 40, drift: 0.7 },
       hub: { pos: V(250, 92, -250), target: V(40, 34, -540), fov: 42, drift: 0.6 },
+      homeworld: { pos: V(120, 140, -170), target: V(20, 30, -560), fov: 44, drift: 0.5 },
       universe: { pos: V(-600, 90, 520), target: V(-600, 66, 160), fov: 42, drift: 0.5 },
       preview: { pos: V(600, 100, 560), target: V(380, 40, 220), fov: 46, drift: 0.4 }
     }

@@ -88,8 +88,11 @@ class TestClient {
   }
 }
 
+let spawnSlot = 0
+
 const hello = (name: string, deviceId: string, password?: string, token?: string): ClientMessage => {
   const content = contentMetaOf(getActiveContent())
+  const slot = spawnSlot++
   return {
     t: 'hello',
     protocolVersion: PROTOCOL_VERSION,
@@ -98,6 +101,16 @@ const hello = (name: string, deviceId: string, password?: string, token?: string
     token,
     deviceId,
     deviceLabel: '账号冒烟设备',
+    profile: {
+      bio: '',
+      avatarUrl: '',
+      homeworld: {
+        galaxy: 1,
+        system: 1 + Math.floor(slot / 10),
+        orbit: 1 + (slot % 10),
+        planetType: 'lush'
+      }
+    },
     contentHash: content.hash,
     contentPacks: content.packs
   }
@@ -180,6 +193,7 @@ const main = async (): Promise<void> => {
   const clients: TestClient[] = []
   try {
     server = await startServer({
+  requireEmailVerification: false,
       port: 0,
       host: '127.0.0.1',
       staticDir: resolve('docs'),

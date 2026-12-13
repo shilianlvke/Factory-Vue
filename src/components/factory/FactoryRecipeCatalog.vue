@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div ref="rootEl" class="codex" tabindex="-1" :class="{ 'has-selection': Boolean(selectedRecipe) }" @keydown="onKeydown">
     <div class="codex-toolbar">
       <!-- 搜索与结果计数 -->
@@ -476,8 +476,8 @@ import { ref } from 'vue'
 import { ArrowRight, ArrowUpDown, CheckCircle2, ChevronLeft, ChevronRight, Clock, Hammer, Layers, Lock, PackageCheck, Search, SearchX, Sparkles, Unlock, X } from 'lucide-vue-next'
 import FactoryIcon from '@/components/factory/FactoryIcon.vue'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { MATERIALS, MINEABLE } from '@/config/legacyGameConfig'
-import { RECIPES } from '@/config/legacyGameConfig'
+import { MATERIALS, MINEABLE } from '@/config/gameConfig'
+import { RECIPES } from '@/config/gameConfig'
 import { useFactoryRecipeCatalog } from '../../composables/useFactoryRecipeCatalog'
 
 const { RAW_LIMIT, CONSUMER_LIMIT, RECIPE_ICON, search, activeCategory, unlockFilter, sortMode, timeDesc, onlyCraftable, selectedId, lookup, history, forwardHistory, switchLookupMode, clearLookup, activeProductKey, rootEl, searchInput, isWide, unlockFilters, categoryTabs, visibleRecipes, visibleRows, reorderRow, selectedRecipe, selectedRounds, detail, activeProduct, productConsumers, productAlternates, randomOutputs, displayedRaw, displayedConsumers, tileLabel, selectRecipe, openLinkedRecipe, goBack, goForward, closeDetail, setSort, setCategory, clearSearch, resetFilters, onKeydown, formatAmount, formatRounds, formatTime, formatRate } = useFactoryRecipeCatalog()

@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   BuildingId,
   BuildingPasteOptions,
   EquipmentId,
@@ -49,7 +49,7 @@ import {
   TECH_MAP,
   RECIPE_MAP,
   SOLAR_SATELLITE_MAX_COUNT
-} from '@/config/legacyGameConfig'
+} from '@/config/gameConfig'
 import { createOutpost, MAX_OUTPOSTS, OUTPOST_ORES, OUTPOST_UPGRADES, type OutpostUpgrade } from './outposts'
 import {
   cancelAllOrders as cancelAllMarketOrders,

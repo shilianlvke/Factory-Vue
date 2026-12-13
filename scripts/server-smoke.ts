@@ -159,6 +159,7 @@ const main = async () => {
     staticDir,
     dataDir,
     visibility: 'public',
+    requireEmailVerification: false,
     tickMs: 3_600_000, // 测试中手动推进 tick
     autosaveMs: 3_600_000
   })
@@ -171,6 +172,19 @@ const main = async () => {
   const info = (await (await fetch(`${base}/api/info`)).json()) as { protocolVersion: number; visibility: string }
   assert(info.protocolVersion === PROTOCOL_VERSION, '/api/info 协议版本不正确')
   assert(info.visibility === 'public', '/api/info 可见性模式不正确')
+
+  // 1.1) 出生坐标预检：空世界应返回可入驻且未占用
+  {
+    const url = new URL('/api/world/homeworld', base)
+    url.searchParams.set('galaxy', '3')
+    url.searchParams.set('system', '7')
+    url.searchParams.set('orbit', '4')
+    const check = (await (await fetch(url)).json()) as { ok: boolean; valid: boolean; occupied: boolean }
+    assert(check.ok === true && check.valid === true && check.occupied === false, '空世界出生坐标预检不正确')
+    url.searchParams.set('galaxy', '999')
+    const invalid = (await (await fetch(url)).json()) as { ok: boolean; valid: boolean; occupied: boolean }
+    assert(invalid.ok === true && invalid.valid === false && invalid.occupied === false, '越界出生坐标未被判无效')
+  }
 
   // 2) 协议版本不匹配必须被拒绝
   {
@@ -234,6 +248,15 @@ const main = async () => {
     '母星外观应使用所选轨道的真实地貌'
   )
   console.log('[spawn] 母星已精确落在所选星区/恒星系/轨道')
+
+  {
+    const url = new URL('/api/world/homeworld', base)
+    url.searchParams.set('galaxy', String(homeA.galaxy))
+    url.searchParams.set('system', String(homeA.system))
+    url.searchParams.set('orbit', String(homeA.orbit))
+    const check = (await (await fetch(url)).json()) as { ok: boolean; valid: boolean; occupied: boolean }
+    assert(check.ok === true && check.valid === true && check.occupied === true, '已入驻轨道未被预检标记为占用')
+  }
 
   {
     const occupied = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
@@ -544,6 +567,7 @@ const main = async () => {
     staticDir,
     dataDir,
     visibility: 'public',
+    requireEmailVerification: false,
     tickMs: 3_600_000,
     autosaveMs: 3_600_000
   })

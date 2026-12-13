@@ -113,21 +113,8 @@ const scheduleFlush = (): void => {
   }, FLUSH_DELAY)
 }
 
-/** 读取 localStorage 里属于本应用的兜底数据 */
-const readLegacyKeys = (): Array<[string, string]> => {
-  if (!supportsLocalStorage()) return []
-  const out: Array<[string, string]> = []
-  for (let i = 0; i < localStorage.length; i += 1) {
-    const key = localStorage.key(i)
-    if (!key || !key.startsWith(STORAGE_PREFIX)) continue
-    const value = localStorage.getItem(key)
-    if (value !== null) out.push([key, value])
-  }
-  return out
-}
-
 /**
- * 启动时调用一次：打开 IDB、预载到内存、接管 localStorage 兜底数据。
+ * 启动时调用一次：打开 IDB 并预载到内存。
  * 无 IDB 环境直接返回（后续读写走 localStorage）。
  */
 export const initSaveStorage = async (): Promise<void> => {
@@ -139,17 +126,6 @@ export const initSaveStorage = async (): Promise<void> => {
 
   const existing = await readAll(database)
   for (const [key, value] of existing) memory.set(key, value)
-
-  // 只接管 IDB 里还没有的键
-  const legacy = readLegacyKeys().filter(([key]) => !memory.has(key))
-  if (legacy.length > 0) {
-    for (const [key, value] of legacy) {
-      memory.set(key, value)
-      pending.set(key, value)
-    }
-    await flushPending(database)
-    for (const [key] of legacy) localStorage.removeItem(key)
-  }
 
   ready = true
   if (typeof window !== 'undefined') {

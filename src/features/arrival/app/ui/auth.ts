@@ -1,41 +1,15 @@
 /* ============================================================
-   ui · 02 auth (register 4 steps / login)
+   ui · 02 auth (register 3 steps / login)
    ============================================================ */
 
 import { FACTIONS } from '../data'
-import {
-  accountsList,
-  createAccount,
-  escapeHTML,
-  factionById,
-  homeworldInfo,
-  loginAccount,
-  normalizeHomeworld,
-  randomAvatar,
-  updateAccount
-} from '../state'
-import {
-  BIOME_META,
-  ECONOMY_CN,
-  HAZARD_CN,
-  HOMEWORLD_REGIONS,
-  RESOURCE_BIAS_CN,
-  SIZE_CN,
-  STAR_CLASS_CN,
-  defaultHomeworld,
-  homeworldRegion,
-  orbitProfile,
-  randomHomeworld,
-  toHomeworldSelection
-} from '../homeworld'
-import { ORBIT_ROMAN, homeworldCodeOf, homeworldLabelOf } from '@/logic/homeworld'
-import { avatarSlot, hydrateAvatars, hydratePlanets, icon, orbitMark, planetSlot, toast } from './components'
+import { accountsList, createAccount, escapeHTML, factionById, loginAccount, randomAvatar } from '../state'
+import { avatarSlot, hydrateAvatars, hydratePlanets, icon, orbitMark, toast } from './components'
 
 const STEPS = [
   { cn: '身份凭证', en: 'IDENTITY', hint: '呼号、邮箱与通行密钥' },
   { cn: '指挥官档案', en: 'PROFILE', hint: '显示名、阵营与徽记' },
-  { cn: '母星坐标', en: 'HOMEWORLD', hint: '真实星区、恒星系与轨道' },
-  { cn: '核对与建立', en: 'CONFIRM', hint: '确认档案并接入光链路' }
+  { cn: '核对与建立', en: 'CONFIRM', hint: '确认档案并进入指挥甲板' }
 ]
 
 const CALLSIGN_RE = /^[A-Za-z][A-Za-z0-9_-]{2,15}$/
@@ -57,8 +31,7 @@ function makeDraft() {
     displayName: '',
     faction: 'frontier',
     bio: '',
-    avatar: 'sigil-2',
-    homeworld: defaultHomeworld()
+    avatar: 'sigil-2'
   }
 }
 
@@ -140,12 +113,10 @@ function passwordScore(value: any) {
 }
 
 export function createAuth(ctx: any, opts: any = {}) {
-  const editHomeworld = opts.mode === 'homeworld' && !!ctx.account
   const draft = ctx.draft || (ctx.draft = makeDraft())
   if (opts.identifier && opts.mode !== 'login') draft.callsign = String(opts.identifier)
-  let mode = editHomeworld ? 'register' : opts.mode || (accountsList().length ? 'login' : 'register')
-  let step = editHomeworld ? 2 : Math.max(0, Math.min(3, Number(opts.step) || 0))
-  if (editHomeworld) draft.homeworld = normalizeHomeworld(ctx.account.homeworld || defaultHomeworld())
+  let mode = opts.mode === 'login' ? 'login' : 'register'
+  let step = Math.max(0, Math.min(2, Number(opts.step) || 0))
   let busy = false
   let resetMode = false
   let resetBusy = false
@@ -252,26 +223,6 @@ export function createAuth(ctx: any, opts: any = {}) {
   /* ---------- rail ---------- */
 
   function renderRail() {
-    if (editHomeworld) {
-      const info = homeworldInfo(draft.homeworld)
-      rail.innerHTML = `
-        <button class="text-btn auth-back" type="button" data-brand>${icon('back', 12)} 返回宇宙阵列</button>
-        <div class="eyebrow">HOMEWORLD / EDIT</div>
-        <h1>改选<em>母星坐标</em></h1>
-        <p class="auth-rail-desc">母星坐标同时用于单机建档与联机首次入驻。改选只影响尚未建立母星的宇宙。</p>
-        <div class="auth-rail-meta">
-          <div><span>当前坐标</span><b>${escapeHTML(info.code)}</b></div>
-          <div><span>当前母星</span><b>${escapeHTML(info.name)}</b></div>
-          <div><span>档案来源</span><b>LOCAL ARCHIVE</b></div>
-          <div><span>周目</span><b>CYCLE 01</b></div>
-        </div>
-      `
-      rail.querySelector('[data-brand]').addEventListener('click', () => {
-        ctx.audio.click()
-        ctx.go('universe', { force: true, fast: true })
-      })
-      return
-    }
     if (mode === 'login') {
       rail.innerHTML = `
         <button class="text-btn auth-back" type="button" data-brand>${icon('back', 12)} 返回首屏</button>
@@ -288,9 +239,9 @@ export function createAuth(ctx: any, opts: any = {}) {
     } else {
       rail.innerHTML = `
         <button class="text-btn auth-back" type="button" data-brand>${icon('back', 12)} 返回首屏</button>
-        <div class="eyebrow">ARRIVAL / 04</div>
+        <div class="eyebrow">ARRIVAL / 03</div>
         <h1>建立你的<em>抵达档案</em></h1>
-        <p class="auth-rail-desc">一次完整的抵达需要身份、档案与坐标。所有信息仅写入本地档案，用于生成你的第一颗母星。</p>
+        <p class="auth-rail-desc">身份与档案是本机的唯一凭证。母星坐标不在这里填写，而是在你选择单机或宇宙之后、正式出生之前确定。</p>
         <div class="step-rail">
           ${STEPS.map(
             (s: any, i: any) => `
@@ -322,17 +273,13 @@ export function createAuth(ctx: any, opts: any = {}) {
         ${orbitMark(20)}
         <div>
           <b>FV-ACCESS</b>
-          <span>NODE 07 · ${editHomeworld ? '母星改选' : mode === 'login' ? '本地终端' : '新指挥官'}</span>
+          <span>NODE 07 · ${mode === 'login' ? '本地终端' : '新指挥官'}</span>
         </div>
       </div>
-      ${
-        editHomeworld
-          ? `<div class="auth-tabs is-locked"><span class="pill">${icon('globe', 10)} HOMEWORLD EDIT</span></div>`
-          : `<div class="auth-tabs">
+      <div class="auth-tabs">
         <button type="button" data-mode="register" class="${mode === 'register' ? 'is-on' : ''}">建立档案</button>
         <button type="button" data-mode="login" class="${mode === 'login' ? 'is-on' : ''}">登录</button>
-      </div>`
-      }
+      </div>
       <button class="icon-btn is-quiet" type="button" data-brand aria-label="关闭">${icon('close', 15)}</button>
     `
     head.querySelectorAll('[data-mode]').forEach((b: any) => {
@@ -348,8 +295,7 @@ export function createAuth(ctx: any, opts: any = {}) {
     })
     head.querySelector('[data-brand]').addEventListener('click', () => {
       ctx.audio.click()
-      if (editHomeworld) ctx.go('universe', { force: true, fast: true })
-      else ctx.go('brand')
+      ctx.go('brand')
     })
   }
 
@@ -485,271 +431,36 @@ export function createAuth(ctx: any, opts: any = {}) {
     `
   }
 
-  /* ---------- step 2 · homeworld ---------- */
-
-  /** 把一组星图坐标等比投影到 SVG 画布 */
-  function projectPoints(points: Array<[number, number]>, width: number, height: number, pad: number) {
-    const xs = points.map(point => point[0])
-    const ys = points.map(point => point[1])
-    const minX = Math.min(...xs)
-    const maxX = Math.max(...xs)
-    const minY = Math.min(...ys)
-    const maxY = Math.max(...ys)
-    const spanX = Math.max(1, maxX - minX)
-    const spanY = Math.max(1, maxY - minY)
-    const scale = Math.min((width - pad * 2) / spanX, (height - pad * 2) / spanY)
-    const offsetX = (width - spanX * scale) / 2
-    const offsetY = (height - spanY * scale) / 2
-    return {
-      x: (value: number) => offsetX + (value - minX) * scale,
-      y: (value: number) => offsetY + (value - minY) * scale
-    }
-  }
-
-  /** 宽高独立铺满画布：用于恒星系分布图，让 64 个点真正占满面板 */
-  function projectFill(
-    points: Array<[number, number]>,
-    width: number,
-    height: number,
-    padX: number,
-    padY: number
-  ) {
-    const xs = points.map(point => point[0])
-    const ys = points.map(point => point[1])
-    const minX = Math.min(...xs)
-    const maxX = Math.max(...xs)
-    const minY = Math.min(...ys)
-    const maxY = Math.max(...ys)
-    const scaleX = (width - padX * 2) / Math.max(1, maxX - minX)
-    const scaleY = (height - padY * 2) / Math.max(1, maxY - minY)
-    return {
-      x: (value: number) => padX + (value - minX) * scaleX,
-      y: (value: number) => padY + (value - minY) * scaleY
-    }
-  }
-
-  function regionMapSvg(regionId: number) {
-    const project = projectPoints(
-      HOMEWORLD_REGIONS.map(item => [item.center.x, item.center.y] as [number, number]),
-      300,
-      300,
-      34
-    )
-    return `
-      <svg class="hw-svg" viewBox="0 0 300 300" role="group" aria-label="第 1 周目星区分布">
-        <line class="hw-grid" x1="0" y1="150" x2="300" y2="150"></line>
-        <line class="hw-grid" x1="150" y1="0" x2="150" y2="300"></line>
-        ${HOMEWORLD_REGIONS.map(item => {
-          const x = project.x(item.center.x)
-          const y = project.y(item.center.y)
-          const on = item.region === regionId
-          const anchor = x > 245 ? 'end' : x < 55 ? 'start' : 'middle'
-          const labelX = anchor === 'end' ? -6 : anchor === 'start' ? 6 : 0
-          return `
-            <g class="hw-node ${on ? 'is-on' : ''}" data-region="${item.region}"
-              transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" role="button" tabindex="0"
-              aria-label="星区 ${item.region} ${escapeHTML(item.name)}">
-              <title>${escapeHTML(item.name)} · ${item.systems.length} 恒星系</title>
-              <circle class="hw-node-hit" r="24"></circle>
-              <circle class="hw-node-halo" r="${on ? 27 : 17}"></circle>
-              <circle class="hw-node-dot" r="${on ? 12 : 7}"></circle>
-              <text class="hw-node-num" y="3.5">${String(item.region).padStart(2, '0')}</text>
-              ${on ? `<text class="hw-node-label" x="${labelX}" y="34" text-anchor="${anchor}">${escapeHTML(item.name)}</text>` : ''}
-            </g>
-          `
-        }).join('')}
-      </svg>
-    `
-  }
-
-  function systemMapSvg(regionId: number, selected: number) {
-    const region = homeworldRegion(regionId)
-    const project = projectFill(
-      region.systems.map(item => [item.coords.x, item.coords.y] as [number, number]),
-      640,
-      420,
-      34,
-      34
-    )
-    return `
-      <svg class="hw-svg is-system-map" viewBox="0 0 640 420" role="group" aria-label="${escapeHTML(
-        region.name
-      )} 恒星系分布">
-        <line class="hw-grid" x1="0" y1="210" x2="640" y2="210"></line>
-        <line class="hw-grid" x1="320" y1="0" x2="320" y2="420"></line>
-        ${region.systems
-          .map(item => {
-            const x = project.x(item.coords.x)
-            const y = project.y(item.coords.y)
-            const on = item.index === selected
-            const anchor = x > 560 ? 'end' : x < 80 ? 'start' : 'middle'
-            const labelX = anchor === 'end' ? -8 : anchor === 'start' ? 8 : 0
-            return `
-              <g class="hw-node is-sys ${on ? 'is-on' : ''} is-d${item.danger}" data-system="${item.index}"
-                transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" role="button" tabindex="0"
-                aria-label="恒星系 ${item.index} ${escapeHTML(item.name)}">
-                <title>${escapeHTML(item.name)} · ${STAR_CLASS_CN[item.starClass] ?? item.starClass} · 危险 ${item.danger}</title>
-                <circle class="hw-node-hit" r="16"></circle>
-                <circle class="hw-node-halo" r="${on ? 19 : 11}"></circle>
-                <circle class="hw-node-dot" r="${on ? 7 : 4}"></circle>
-                ${on ? `<text class="hw-node-label" x="${labelX}" y="31" text-anchor="${anchor}">${escapeHTML(item.name)}</text>` : ''}
-              </g>
-            `
-          })
-          .join('')}
-      </svg>
-    `
-  }
-
-  function systemReadout(regionId: number, systemIndex: number) {
-    const system = homeworldRegion(regionId).systems.find(item => item.index === systemIndex)!
-    return `
-      <div class="hw-readout-top">
-        <span class="hw-readout-code">S-${String(system.index).padStart(2, '0')}</span>
-        <b>${escapeHTML(system.name)}</b>
-        <em>${STAR_CLASS_CN[system.starClass] ?? system.starClass}</em>
-      </div>
-      <dl class="hw-readout-list">
-        <div><dt>经济</dt><dd>${ECONOMY_CN[system.economy] ?? system.economy}</dd></div>
-        <div><dt>繁荣</dt><dd>${['I', 'II', 'III'][system.wealth - 1] ?? system.wealth}</dd></div>
-        <div><dt>危险</dt><dd class="is-d${system.danger}">${system.danger === 1 ? '低' : system.danger === 2 ? '中' : '高'}</dd></div>
-        <div><dt>空间站</dt><dd>${system.hasStation ? '有' : '无'}</dd></div>
-        <div class="is-wide"><dt>坐标</dt><dd>${system.coords.x.toFixed(0)} / ${system.coords.y.toFixed(0)}</dd></div>
-        <div><dt>轨道</dt><dd>10 条</dd></div>
-      </dl>
-      <p class="hw-readout-note">该恒星系内的行星地貌由星图种子推导，无法在此改写。</p>
-    `
-  }
-
-  function stepHomeworld() {
-    const hw = draft.homeworld
-    const info = homeworldInfo(hw)
-    const region = homeworldRegion(info.galaxy.region)
-    const orbits = Array.from({ length: 10 }, (_: any, i: number) => i + 1)
-
-    return `
-      <div class="auth-step is-dense is-hwmap">
-        <div class="step-head">
-          <div>
-            <span class="idx">STEP 03 / HOMEWORLD</span>
-            <h2>在真实星图上选择母星</h2>
-            <p>第 1 周目：16 星区 × 64 恒星系 × 10 轨道。选中的坐标就是单机与联机的出生点，地貌由该轨道推导。</p>
-          </div>
-          <span class="pill">${icon('globe', 10)} ${escapeHTML(info.name)}</span>
-        </div>
-
-        <div class="hw-toolbar">
-          <div class="hw-copy">当前坐标 <b>${escapeHTML(info.name)}</b> · ${escapeHTML(info.code)}</div>
-          <button class="btn-shuffle" type="button" data-random>${icon('shuffle', 12)} 随机生成</button>
-        </div>
-
-        <div class="hw-label"><b>星区</b> SECTOR <span style="margin-left:auto;color:var(--ink-4)">第 1 周目 · 16 区</span></div>
-        <div class="hw-region-row">
-          <div class="hw-map is-regions">${regionMapSvg(info.galaxy.region)}</div>
-          <div class="hw-region-list">
-            ${HOMEWORLD_REGIONS.map(
-              (item: any) => `
-              <button class="hw-region ${item.region === info.galaxy.region ? 'is-on' : ''}" type="button" data-region="${item.region}">
-                <span>${String(item.region).padStart(2, '0')}</span>
-                <b>${escapeHTML(item.name)}</b>
-                <em>${item.dangerCounts.low}<i>低危</i></em>
-              </button>
-            `
-            ).join('')}
-          </div>
-        </div>
-
-        <div class="hw-label"><b>恒星系</b> SYSTEM <span style="margin-left:auto;color:var(--ink-4)">${escapeHTML(
-          region.name
-        )} · 64 系</span></div>
-        <div class="hw-system-row">
-          <div class="hw-map is-systems">${systemMapSvg(info.galaxy.region, info.system.index)}</div>
-          <aside class="hw-readout">${systemReadout(info.galaxy.region, info.system.index)}</aside>
-        </div>
-
-        <div class="hw-label"><b>母星轨道</b> ORBIT <span style="margin-left:auto;color:var(--ink-4)">地貌与规模由轨道种子推导</span></div>
-        <div class="hw-orbit-grid">
-          ${orbits
-            .map((orbit: number) => {
-              const profile = orbitProfile(info.galaxy.region, info.system.index, orbit)
-              const biome = BIOME_META[profile.biome]
-              const on = hw.orbit === orbit
-              return `
-                <button class="hw-orbit ${on ? 'is-on' : ''}" type="button" data-orbit="${orbit}"
-                  title="第 ${orbit} 轨道 · ${biome.name} · ${SIZE_CN[profile.sizeClass]} · ${HAZARD_CN[profile.hazard]} · ${RESOURCE_BIAS_CN[profile.resourceBias]}">
-                  <span class="hw-orbit-idx">${ORBIT_ROMAN[orbit - 1]}</span>
-                  <span class="hw-orbit-copy">
-                    <b>${biome.name}<span>${biome.en}</span></b>
-                    <em>${SIZE_CN[profile.sizeClass]}·${HAZARD_CN[profile.hazard]}·${RESOURCE_BIAS_CN[profile.resourceBias]}</em>
-                  </span>
-                </button>
-              `
-            })
-            .join('')}
-        </div>
-
-        <div class="planet-detail hw-detail">
-          ${planetSlot(info.sceneType, 56)}
-          <div class="pd-main">
-            <b>${info.planet.name} · ${info.planet.en}</b>
-            <p>${info.planet.desc}</p>
-            <div class="pd-mods">
-              <i>规模 ${SIZE_CN[info.profile.sizeClass]}</i>
-              <i class="${info.profile.hazard === 'none' ? 'up' : 'down'}">灾害 ${HAZARD_CN[info.profile.hazard]}</i>
-              <i>${RESOURCE_BIAS_CN[info.profile.resourceBias]}倾向</i>
-              <i>轨道距离 ${info.profile.orbitDistance}</i>
-            </div>
-          </div>
-          <div class="pd-tags">
-            ${info.planet.tags.map((t: string) => `<span class="chip">${t}</span>`).join('')}
-            <span class="chip is-on">${escapeHTML(info.system.name)}</span>
-            <span class="chip is-cool">${escapeHTML(info.galaxy.name)}</span>
-          </div>
-        </div>
-      </div>
-    `
-  }
-
-  /** 把“星区 / 恒星系 / 轨道”写回草稿，并立刻推导真实地貌 */
-  function setHomeworldAt(galaxy: number, system: number, orbit: number) {
-    const profile = orbitProfile(galaxy, system, orbit)
-    draft.homeworld = {
-      galaxy,
-      system,
-      orbit,
-      planet: profile.biome,
-      label: homeworldLabelOf({ galaxy, system, orbit, planetType: profile.biome })
-    }
-    ctx.world.setAuthPlanet(profile.biome)
-  }
-
   /* ---------- step 3 · confirm ---------- */
 
   function stepReview() {
-    const info = homeworldInfo(draft.homeworld)
     const faction = factionById(draft.faction)
     const callsign = (draft.callsign || 'UNASSIGNED').toUpperCase()
     return `
       <div class="auth-step">
         <div class="step-head">
           <div>
-            <span class="idx">STEP 04 / CONFIRM</span>
-            <h2>核对抵达档案</h2>
-            <p>确认无误后，档案会写入本地存储，并建立第一条光链路进入指挥甲板。</p>
+            <span class="idx">STEP 03 / CONFIRM</span>
+            <h2>核对指挥档案</h2>
+            <p>确认无误后写入本地档案并进入指挥甲板。母星坐标不在这里填写，而是在你选择单机或宇宙之后确定。</p>
           </div>
           <span class="pill is-on">${icon('check', 10)} READY</span>
         </div>
 
         <div class="review-grid">
           <div class="passport">
-            <div class="passport-top"><span>FV / ARRIVAL PASSPORT</span><span>NO. ${escapeHTML(callsign)}</span></div>
-            <div class="passport-planet">${planetSlot(info.planet.id, 142)}</div>
+            <div class="passport-top"><span>FV / COMMANDER FILE</span><span>NO. ${escapeHTML(callsign)}</span></div>
+            <div class="passport-pending">
+              ${orbitMark(84)}
+              <b>出生坐标待定</b>
+              <span>FIRST SPAWN AFTER DESTINATION</span>
+            </div>
             <div class="passport-name">
               <b>${escapeHTML(draft.displayName || callsign)}</b>
-              <span>${escapeHTML(info.name)}</span>
+              <span>${escapeHTML(callsign)} · ARRIVAL PENDING</span>
             </div>
             <div class="passport-coords">
-              ${info.coords.map((c: any) => `<span class="chip">${escapeHTML(c)}</span>`).join('')}
+              <span class="chip">G-XX</span><span class="chip">S-XX</span><span class="chip">P-XX</span><span class="chip">BIOME ?</span>
             </div>
           </div>
 
@@ -763,21 +474,20 @@ export function createAuth(ctx: any, opts: any = {}) {
             </div>
             <dl class="review-list">
               <div class="review-row"><dt>阵营</dt><dd>${faction.name} / ${faction.en}</dd></div>
-              <div class="review-row"><dt>母星系</dt><dd>${info.galaxy.name} · ${info.system.name}</dd></div>
-              <div class="review-row"><dt>初始轨道</dt><dd>${info.orbit.name} · ${info.orbit.dist}</dd></div>
-              <div class="review-row"><dt>星球类型</dt><dd>${info.planet.name} / ${info.planet.code}</dd></div>
+              <div class="review-row"><dt>母星坐标</dt><dd>抵达前选择</dd></div>
+              <div class="review-row"><dt>出生规则</dt><dd>严格按所选轨道</dd></div>
               <div class="review-row"><dt>身份核验</dt><dd>PBKDF2 · LOCAL</dd></div>
             </dl>
             <div class="review-note">
               ${icon('info', 13)}
-              <span>注册阶段不上传档案；清理浏览器站点数据会移除本机账号与存档。</span>
+              <span>注册阶段不上传母星坐标；单机新档或联机入驻时才写入，联机坐标会先做占用校验。</span>
             </div>
           </div>
         </div>
 
         <div class="review-ready">
           <div><span>01</span><b>本地档案写入</b><em>PBKDF2</em></div>
-          <div><span>02</span><b>母星坐标锁定</b><em>${escapeHTML(info.code)}</em></div>
+          <div><span>02</span><b>出生坐标待选</b><em>ON ARRIVAL</em></div>
           <div><span>03</span><b>甲板权限授予</b><em>GRANTED</em></div>
         </div>
       </div>
@@ -878,25 +588,6 @@ export function createAuth(ctx: any, opts: any = {}) {
   /* ---------- foot ---------- */
 
   function renderFoot() {
-    if (editHomeworld) {
-      foot.innerHTML = `
-        <button class="btn btn-ghost btn-sm" type="button" data-cancel>${icon('back', 12)} 取消</button>
-        <span class="foot-step">HOMEWORLD <b>RE-SELECT</b></span>
-        <span class="foot-spacer"></span>
-        <span class="foot-kbd">ENTER 保存 <span class="kbd">↵</span></span>
-        <button class="btn btn-primary btn-sm" type="button" data-save>${icon('check', 12)} 保存并返回</button>
-      `
-      foot.querySelector('[data-cancel]').addEventListener('click', () => {
-        if (busy) return
-        ctx.audio.click()
-        ctx.go('universe', { force: true, fast: true })
-      })
-      foot.querySelector('[data-save]').addEventListener('click', () => {
-        if (busy) return
-        void submitHomeworldEdit()
-      })
-      return
-    }
     if (mode === 'login') {
       foot.innerHTML = `
         <button class="btn btn-ghost btn-sm" type="button" data-brand>${icon('back', 12)} 返回首屏</button>
@@ -910,13 +601,13 @@ export function createAuth(ctx: any, opts: any = {}) {
       })
       return
     }
-    const nextLabel = ['下一步', '选择母星', '核对档案', '建立档案'][step]
+    const nextLabel = ['下一步', '核对档案', '建立档案'][step]
     foot.innerHTML = `
       <button class="btn btn-ghost btn-sm" type="button" data-back>${icon('back', 12)} ${step === 0 ? '返回首屏' : '上一步'}</button>
-      <span class="foot-step">STEP <b>${String(step + 1).padStart(2, '0')}</b> / 04</span>
+      <span class="foot-step">STEP <b>${String(step + 1).padStart(2, '0')}</b> / 03</span>
       <span class="foot-spacer"></span>
-      <span class="foot-kbd">${step === 3 ? 'ENTER 建立' : 'ENTER 继续'} <span class="kbd">↵</span></span>
-      <button class="btn ${step === 3 ? 'btn-primary' : 'btn-amber'} btn-sm" type="button" data-next>${nextLabel} ${icon('arrow', 12)}</button>
+      <span class="foot-kbd">${step === 2 ? 'ENTER 建立' : 'ENTER 继续'} <span class="kbd">↵</span></span>
+      <button class="btn ${step === 2 ? 'btn-primary' : 'btn-amber'} btn-sm" type="button" data-next>${nextLabel} ${icon('arrow', 12)}</button>
     `
     foot.querySelector('[data-back]').addEventListener('click', () => {
       if (busy) return
@@ -934,7 +625,7 @@ export function createAuth(ctx: any, opts: any = {}) {
       if (step === 0 && !(await verifyEmailForRegister())) return
       if (!validate(step)) return
       collect()
-      if (step === 3) return submit()
+      if (step === 2) return submit()
       step++
       ctx.audio.click()
       render()
@@ -944,31 +635,27 @@ export function createAuth(ctx: any, opts: any = {}) {
   /* ---------- render ---------- */
 
   function render() {
-    el.classList.toggle('is-login', mode === 'login' && !editHomeworld)
-    el.querySelector('.auth-console').classList.toggle('is-tall', editHomeworld || (mode === 'register' && step === 2))
+    el.classList.toggle('is-login', mode === 'login')
+    el.querySelector('.auth-console').classList.toggle('is-tall', mode === 'register' && step === 1)
     renderRail()
     renderHead()
-    progress.style.width = editHomeworld ? '100%' : mode === 'login' ? '100%' : `${((step + 1) / 4) * 100}%`
-    body.innerHTML = editHomeworld
-      ? stepHomeworld()
-      : mode === 'login'
+    progress.style.width = mode === 'login' ? '100%' : `${((step + 1) / 3) * 100}%`
+    body.innerHTML =
+      mode === 'login'
         ? resetMode
           ? resetTemplate()
           : loginTemplate()
-        : [stepIdentity, stepProfile, stepHomeworld, stepReview][step]!()
+        : [stepIdentity, stepProfile, stepReview][step]!()
     body.scrollTop = 0
     renderFoot()
     hydrateAvatars(body)
     hydratePlanets(body)
     bindBody()
-    if (mode === 'login' && !editHomeworld) {
+    if (mode === 'login') {
       if (resetMode) bindReset()
       else bindLogin()
     }
     tickCooldown()
-    if ((editHomeworld || (mode === 'register' && step >= 2)) && draft.homeworld) {
-      ctx.world.setAuthPlanet(draft.homeworld.planet)
-    }
     syncPanelRect()
     requestAnimationFrame(syncPanelRect)
     window.setTimeout(syncPanelRect, 120)
@@ -1005,8 +692,8 @@ export function createAuth(ctx: any, opts: any = {}) {
       })
     })
 
-    /* Keep the draft in sync while typing. Several pickers (avatar, faction,
-       homeworld) re-render the step; without this, typed text would be lost. */
+    /* Keep the draft in sync while typing. Several pickers (avatar, faction)
+       re-render the step; without this, typed text would be lost. */
     body.querySelectorAll('input[name], textarea[name]').forEach((inp: any) => {
       if (inp.type === 'checkbox') return
       inp.addEventListener('input', () => {
@@ -1064,61 +751,6 @@ export function createAuth(ctx: any, opts: any = {}) {
         body.querySelector('[data-bio-count]').textContent = String(bio.value.length)
       })
     }
-
-    /* homeworld · real star map */
-    const bindMapNode = (node: any, pick: () => void) => {
-      node.addEventListener('click', () => {
-        ctx.audio.click()
-        pick()
-        rerenderStep()
-      })
-      node.addEventListener('keydown', (event: any) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return
-        event.preventDefault()
-        ctx.audio.click()
-        pick()
-        rerenderStep()
-      })
-    }
-
-    body.querySelectorAll('[data-region]').forEach((node: any) => {
-      bindMapNode(node, () => {
-        const region = Number(node.dataset.region)
-        const systems = homeworldRegion(region).systems
-        const preferred = systems.find((item: any) => item.index === draft.homeworld.system) ?? systems[0]!
-        const orbit = Math.min(10, Math.max(1, Number(draft.homeworld.orbit) || 3))
-        setHomeworldAt(region, preferred.index, orbit)
-      })
-    })
-    body.querySelectorAll('[data-system]').forEach((node: any) => {
-      bindMapNode(node, () => {
-        const orbit = Math.min(10, Math.max(1, Number(draft.homeworld.orbit) || 3))
-        setHomeworldAt(Number(draft.homeworld.galaxy), Number(node.dataset.system), orbit)
-      })
-    })
-    body.querySelectorAll('[data-orbit]').forEach((node: any) => {
-      bindMapNode(node, () => {
-        setHomeworldAt(
-          Number(draft.homeworld.galaxy),
-          Number(draft.homeworld.system),
-          Number(node.dataset.orbit)
-        )
-      })
-    })
-    body.querySelector('[data-random]')?.addEventListener('click', () => {
-      draft.homeworld = randomHomeworld()
-      ctx.world.setAuthPlanet(draft.homeworld.planet)
-      ctx.audio.click()
-      toast({
-        title: '已生成随机母星坐标',
-        kicker: 'RANDOM HOMEWORLD',
-        desc: `${homeworldInfo(draft.homeworld).name} · ${homeworldCodeOf(draft.homeworld)}`,
-        tone: 'cool',
-        icon: 'orbit',
-        duration: 4200
-      })
-      rerenderStep()
-    })
 
     /* email verification */
     const emailInput: any = body.querySelector('input[name="email"]')
@@ -1558,31 +1190,7 @@ export function createAuth(ctx: any, opts: any = {}) {
       return ok
     }
 
-    if (which === 2) {
-      const hw = toHomeworldSelection(draft.homeworld)
-      const inRange =
-        Number.isInteger(hw.galaxy) &&
-        hw.galaxy >= 1 &&
-        hw.galaxy <= 16 &&
-        Number.isInteger(hw.system) &&
-        hw.system >= 1 &&
-        hw.system <= 64 &&
-        Number.isInteger(hw.orbit) &&
-        hw.orbit >= 1 &&
-        hw.orbit <= 10
-      if (!inRange) {
-        toast({
-          title: '母星坐标无效',
-          kicker: 'HOMEWORLD REQUIRED',
-          desc: '请在第 1 周目的星区、恒星系与轨道中各选一项。',
-          tone: 'red',
-          icon: 'alert'
-        })
-        ctx.audio.error()
-        return false
-      }
-      return true
-    }
+    if (which === 2) return true
     return true
   }
 
@@ -1601,16 +1209,6 @@ export function createAuth(ctx: any, opts: any = {}) {
     }
   }
 
-  function rerenderStep() {
-    const y = body.scrollTop
-    body.innerHTML = [stepIdentity, stepProfile, stepHomeworld, stepReview][step]!()
-    renderRail()
-    hydrateAvatars(body)
-    hydratePlanets(body)
-    bindBody()
-    body.scrollTop = y
-  }
-
   /* ---------- loading / submit ---------- */
 
   function runLoading(account: any, demo: any) {
@@ -1618,7 +1216,7 @@ export function createAuth(ctx: any, opts: any = {}) {
     line.className = 'console-loading'
     const steps = demo
       ? ['载入演示档案', '恢复 3 份本地存档', '建立光链路']
-      : ['校验身份签名', '写入本地档案', '同步母星坐标', '建立光链路']
+      : ['校验身份签名', '写入本地档案', '建立光链路']
     line.innerHTML = `
       <div class="console-loading-inner">
         <h3>${demo ? '正在恢复演示档案' : mode === 'login' ? '正在恢复指挥链路' : '正在建立抵达档案'}</h3>
@@ -1659,33 +1257,7 @@ export function createAuth(ctx: any, opts: any = {}) {
     if (draft.confirm !== draft.password) return 0
     if (!draft.terms) return 0
     if ((draft.displayName || '').trim().length < 2) return 1
-    if (!draft.homeworld?.galaxy || !draft.homeworld?.system || !draft.homeworld?.orbit || !draft.homeworld?.planet)
-      return 2
     return -1
-  }
-
-  async function submitHomeworldEdit() {
-    if (!ctx.account) {
-      ctx.go('universe', { force: true, fast: true })
-      return
-    }
-    busy = true
-    const homeworld = normalizeHomeworld(draft.homeworld)
-    const updated = updateAccount(ctx.account.id, { homeworld })
-    draft.homeworld = homeworld
-    if (updated) ctx.account = updated
-    const info = homeworldInfo(homeworld)
-    busy = false
-    toast({
-      title: '母星坐标已更新',
-      kicker: 'HOMEWORLD SAVED',
-      desc: `${info.name} · ${info.code}`,
-      tone: 'cool',
-      icon: 'orbit',
-      duration: 4600
-    })
-    ctx.audio.success()
-    ctx.go('universe', { force: true, fast: true })
   }
 
   async function submit() {
@@ -1715,8 +1287,7 @@ export function createAuth(ctx: any, opts: any = {}) {
         displayName: draft.displayName || draft.callsign,
         faction: draft.faction,
         bio: draft.bio,
-        avatar: draft.avatar,
-        homeworld: { ...draft.homeworld }
+        avatar: draft.avatar
       })
       runLoading(account, false)
       ctx.draft = null
@@ -1793,12 +1364,6 @@ export function createAuth(ctx: any, opts: any = {}) {
     if (e.key === 'Enter' && !e.isComposing) {
       const tag = e.target.tagName
       if (tag === 'TEXTAREA') return
-      if (e.target.closest?.('[data-region], [data-system], [data-orbit]')) return
-      if (editHomeworld) {
-        e.preventDefault()
-        if (!busy) foot.querySelector('[data-save]')?.click()
-        return
-      }
       if (mode !== 'register') return
       e.preventDefault()
       if (!busy) foot.querySelector('[data-next]')?.click()

@@ -4,9 +4,9 @@
 
 <script setup lang="ts">
   import { onBeforeUnmount, onMounted, ref } from 'vue'
-  import baseCss from './legacy/styles/base.css?inline'
-  import componentsCss from './legacy/styles/components.css?inline'
-  import scenesCss from './legacy/styles/scenes.css?inline'
+  import baseCss from './styles/base.css?inline'
+  import componentsCss from './styles/components.css?inline'
+  import scenesCss from './styles/scenes.css?inline'
   import fontsCss from './fonts.css?inline'
   import templateHtml from './template.html?raw'
   import { createArrivalBridge } from './bridge'
@@ -52,7 +52,7 @@
     `
     shadow.innerHTML = `<style>${css}\n${extra}</style>${templateHtml.replace(/__LOGO__/g, logoUrl)}`
 
-    const { startArrival, stopArrival } = await import('./legacy/js/ui/app')
+    const { startArrival, stopArrival } = await import('./app/ui/app')
     if (disposed) return
     void startArrival(shadow, createArrivalBridge())
     cleanup = stopArrival

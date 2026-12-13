@@ -32,7 +32,7 @@ const SESSION_TTL_MS = 8 * 60 * 60 * 1000
 const MAX_LOGIN_ATTEMPTS = 5
 const LOGIN_WINDOW_MS = 60_000
 /** 旧版本内置的后台默认密码；启动检测到它会自动轮换 */
-const LEGACY_DEFAULT_PASSWORD = '123456'
+const INITIAL_DEFAULT_PASSWORD = '123456'
 export const ADMIN_PASSWORD_MIN_LENGTH = 8
 
 export const ADMIN_COOKIE = 'fv_admin'
@@ -113,7 +113,7 @@ export class AdminAuth {
     const existing = readCredential(this.dataDir)
     if (existing) {
       // 旧版本默认密码必须退役：检测到 123456 时立即轮换为随机强密码
-      if (verifyPassword(LEGACY_DEFAULT_PASSWORD, existing.passwordHash, existing.passwordSalt)) {
+      if (verifyPassword(INITIAL_DEFAULT_PASSWORD, existing.passwordHash, existing.passwordSalt)) {
         const rotated = generateAdminPassword()
         this.credential = writeCredential(this.dataDir, rotated)
         return { generatedPassword: rotated, source: 'default' }

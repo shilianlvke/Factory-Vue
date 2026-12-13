@@ -101,6 +101,7 @@ const main = async (): Promise<void> => {
   let totpAdmin: RunningAdminServer | null = null
   try {
     server = await startServer({
+  requireEmailVerification: false,
       port: 0,
       host: '127.0.0.1',
       staticDir: resolve('docs'),

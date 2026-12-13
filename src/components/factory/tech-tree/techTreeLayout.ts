@@ -1,4 +1,4 @@
-﻿import { INFINITE_RESEARCH, TECHS } from '@/config/legacyGameConfig'
+import { INFINITE_RESEARCH, TECHS } from '@/config/gameConfig'
 import type { TechDef } from '@/types/factory'
 
 /**

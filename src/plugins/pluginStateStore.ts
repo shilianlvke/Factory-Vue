@@ -112,12 +112,7 @@ export const restorePluginState = (host: PluginStateHost, state: PlanetFactory):
       host.orphanedSince.add(id)
       continue
     }
-    if (
-      runtime.codeHash &&
-      envelope.codeHash &&
-      runtime.codeHash !== envelope.codeHash &&
-      runtime.legacyCodeHash !== envelope.codeHash
-    ) {
+    if (runtime.codeHash && envelope.codeHash && runtime.codeHash !== envelope.codeHash) {
       orphaned.push(id)
       host.orphanedSince.add(id)
       continue

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TECH_MAP } from '@/config/legacyGameConfig'
+import { TECH_MAP } from '@/config/gameConfig'
 import { createFactoryState } from '@/logic/factory/engine'
 import { powerSummary, researchSummary, storageSummary } from '@/logic/factory/dashboardMetrics'
 import type { BuildingInstance, PlanetFactory, TechId } from '@/types/factory'

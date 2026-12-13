@@ -185,11 +185,11 @@ function qualify(packId: string, id: string): string {
   return id.includes(':') ? id : `${packId}:${id}`
 }
 
-export function canonicalToLegacyId(canonicalId: string): string {
+export function canonicalToRuntimeId(canonicalId: string): string {
   return canonicalId.startsWith(`${CORE_PACK_ID}:`) ? canonicalId.slice(CORE_PACK_ID.length + 1) : canonicalId
 }
 
-function legacyToCanonical(id: string): string {
+function runtimeToCanonical(id: string): string {
   return id.includes(':') ? id : `${CORE_PACK_ID}:${id}`
 }
 
@@ -724,7 +724,7 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
   const suitName: Record<string, string> = {}
 
   for (const item of allItems) {
-    const id = canonicalToLegacyId(item.id)
+    const id = canonicalToRuntimeId(item.id)
     const name = resolveName(item.nameKey, locales, item.name)
     if (item.kind === 'material' || item.kind === 'fluid' || item.fluid) {
       materials[id] = {
@@ -759,7 +759,7 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
 
   const recipeMap: Record<string, RecipeDef> = {}
   for (const recipe of allRecipes) {
-    const id = canonicalToLegacyId(recipe.id)
+    const id = canonicalToRuntimeId(recipe.id)
     const recipePackId = recipe.id.includes(':') ? recipe.id.slice(0, recipe.id.indexOf(':')) : CORE_PACK_ID
     const inputs: Partial<Record<MaterialId, number>> = {}
     const outputs: Partial<Record<MaterialId, number>> = {}
@@ -768,9 +768,9 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
     let suitOutput: SuitTier | undefined
     const randomPool: string[] = []
     const randomWeights: number[] = []
-    for (const input of recipe.inputs) inputs[canonicalToLegacyId(input.item) as MaterialId] = input.amount
+    for (const input of recipe.inputs) inputs[canonicalToRuntimeId(input.item) as MaterialId] = input.amount
     for (const output of recipe.outputs) {
-      const outputId = canonicalToLegacyId(output.item)
+      const outputId = canonicalToRuntimeId(output.item)
       if (output.kind === 'payload') payloadOutput = outputId as PayloadId
       else if (output.kind === 'equipment') equipmentOutput = outputId as EquipmentId
       else if (output.kind === 'suit') suitOutput = outputId as SuitTier
@@ -785,7 +785,7 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
       id,
       name: resolveName(recipe.nameKey, locales, recipe.name),
       icon: recipe.icon,
-      category: canonicalToLegacyId(qualify(recipePackId, recipe.category)) as RecipeDef['category'],
+      category: canonicalToRuntimeId(qualify(recipePackId, recipe.category)) as RecipeDef['category'],
       inputs,
       outputs,
       time: recipe.duration,
@@ -794,7 +794,7 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
       coalOnly: recipe.coalOnly,
       unlockedBy:
         recipe.unlock?.type === 'tech' && recipe.unlock.tech
-          ? (canonicalToLegacyId(recipe.unlock.tech) as TechId)
+          ? (canonicalToRuntimeId(recipe.unlock.tech) as TechId)
           : undefined,
       byproduct: recipe.byproduct,
       randomOutput: randomPool.length ? { pool: randomPool as MaterialId[], weights: randomWeights } : undefined,
@@ -806,10 +806,10 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
 
   const buildingMap: Record<string, BuildingDef> = {}
   for (const building of allBuildings) {
-    const id = canonicalToLegacyId(building.id)
+    const id = canonicalToRuntimeId(building.id)
     const baseCost: Partial<Record<MaterialId, number>> = {}
     for (const [material, amount] of Object.entries(building.cost)) {
-      baseCost[canonicalToLegacyId(material) as MaterialId] = amount
+      baseCost[canonicalToRuntimeId(material) as MaterialId] = amount
     }
     const packId = building.id.includes(':') ? building.id.slice(0, building.id.indexOf(':')) : CORE_PACK_ID
     buildingMap[id] = {
@@ -819,7 +819,7 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
       behavior: building.behavior,
       baseCost,
       categories: (building.categories ?? []).map(category =>
-        canonicalToLegacyId(qualify(packId, category))
+        canonicalToRuntimeId(qualify(packId, category))
       ) as BuildingDef['categories'],
       yieldPerSlot: building.yieldPerSlot,
       coalSpeedFactor: building.coalSpeedFactor,
@@ -843,37 +843,37 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
       defaultUnlocked: building.unlock?.type === 'always',
       unlockedBy:
         building.unlock?.type === 'tech' && building.unlock.tech
-          ? (canonicalToLegacyId(building.unlock.tech) as TechId)
+          ? (canonicalToRuntimeId(building.unlock.tech) as TechId)
           : undefined
     }
   }
 
   const techMap: Record<string, TechDef> = {}
   for (const tech of allTechs) {
-    const id = canonicalToLegacyId(tech.id)
+    const id = canonicalToRuntimeId(tech.id)
     techMap[id] = {
       id: id as TechId,
       name: resolveName(tech.nameKey, locales, tech.name),
       index: tech.index,
       layer: tech.layer,
       cost: tech.cost,
-      requires: tech.requires.map(require => canonicalToLegacyId(require) as TechId),
+      requires: tech.requires.map(require => canonicalToRuntimeId(require) as TechId),
       unlocks: tech.unlocks,
-      unlockBuildings: tech.unlockBuildings?.map(building => canonicalToLegacyId(building) as BuildingId),
+      unlockBuildings: tech.unlockBuildings?.map(building => canonicalToRuntimeId(building) as BuildingId),
       unlockRecipes: allRecipes
         .filter(
           recipe =>
-            recipe.unlock?.type === 'tech' && recipe.unlock.tech && canonicalToLegacyId(recipe.unlock.tech) === id
+            recipe.unlock?.type === 'tech' && recipe.unlock.tech && canonicalToRuntimeId(recipe.unlock.tech) === id
         )
-        .map(recipe => canonicalToLegacyId(recipe.id))
+        .map(recipe => canonicalToRuntimeId(recipe.id))
     }
   }
 
-  const categoryOrder = allCategories.map(category => canonicalToLegacyId(category.id))
+  const categoryOrder = allCategories.map(category => canonicalToRuntimeId(category.id))
   const categoryName: Record<string, string> = {}
   const categoryProcess: Record<string, string> = {}
   for (const category of allCategories) {
-    const id = canonicalToLegacyId(category.id)
+    const id = canonicalToRuntimeId(category.id)
     categoryName[id] = resolveName(category.nameKey, locales, category.name)
     categoryProcess[id] = category.process
   }
@@ -881,7 +881,7 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
   const materialIds = Object.keys(materials)
   const mineable = allItems
     .filter(item => (item.kind === 'material' || item.kind === 'fluid') && item.raw && !item.fluid && item.mineable)
-    .map(item => canonicalToLegacyId(item.id))
+    .map(item => canonicalToRuntimeId(item.id))
   const fluids = materialIds.filter(id => materials[id]?.fluid)
   const drops = materialIds.filter(id => materials[id]?.drop)
 
@@ -931,13 +931,13 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
     mineable,
     fluids,
     drops,
-    recipeList: allRecipes.map(recipe => recipeMap[canonicalToLegacyId(recipe.id)]!).filter(Boolean),
+    recipeList: allRecipes.map(recipe => recipeMap[canonicalToRuntimeId(recipe.id)]!).filter(Boolean),
     recipeMap,
     buildingMap,
     buildingIds: Object.keys(buildingMap),
     defaultBuildings: Object.keys(buildingMap).filter(id => buildingMap[id]?.defaultUnlocked),
     moduleBuildings: Object.keys(buildingMap).filter(id => buildingMap[id]?.moduleSlots),
-    techList: allTechs.map(tech => techMap[canonicalToLegacyId(tech.id)]!).filter(Boolean),
+    techList: allTechs.map(tech => techMap[canonicalToRuntimeId(tech.id)]!).filter(Boolean),
     techMap,
     payloadName,
     payloadIcon,
@@ -950,31 +950,31 @@ function buildContentIndex(rawBundles: ContentPackBundle[], options: ContentLoad
     categoryOrder,
     categoryName,
     categoryProcess,
-    itemById: id => items[legacyToCanonical(id)] ?? items[id],
-    recipeById: id => recipes[legacyToCanonical(id)] ?? recipes[id],
-    buildingById: id => buildings[legacyToCanonical(id)] ?? buildings[id],
-    techById: id => techs[legacyToCanonical(id)] ?? techs[id],
-    categoryById: id => categories[legacyToCanonical(id)] ?? categories[id],
+    itemById: id => items[runtimeToCanonical(id)] ?? items[id],
+    recipeById: id => recipes[runtimeToCanonical(id)] ?? recipes[id],
+    buildingById: id => buildings[runtimeToCanonical(id)] ?? buildings[id],
+    techById: id => techs[runtimeToCanonical(id)] ?? techs[id],
+    categoryById: id => categories[runtimeToCanonical(id)] ?? categories[id],
     recipesProducing: itemId =>
       allRecipes.filter(recipe =>
-        recipe.outputs.some(output => output.item === legacyToCanonical(itemId) || output.item === itemId)
+        recipe.outputs.some(output => output.item === runtimeToCanonical(itemId) || output.item === itemId)
       ),
     recipesConsuming: itemId =>
       allRecipes.filter(recipe =>
-        recipe.inputs.some(input => input.item === legacyToCanonical(itemId) || input.item === itemId)
+        recipe.inputs.some(input => input.item === runtimeToCanonical(itemId) || input.item === itemId)
       ),
     recipesForBuilding: buildingId => {
-      const building = buildings[legacyToCanonical(buildingId)] ?? buildings[buildingId]
+      const building = buildings[runtimeToCanonical(buildingId)] ?? buildings[buildingId]
       if (!building) return []
-      const accepted = new Set(building.categories.map(category => canonicalToLegacyId(category)))
-      return allRecipes.filter(recipe => accepted.has(canonicalToLegacyId(recipe.category)))
+      const accepted = new Set(building.categories.map(category => canonicalToRuntimeId(category)))
+      return allRecipes.filter(recipe => accepted.has(canonicalToRuntimeId(recipe.category)))
     },
     recipesForCategory: categoryId => {
-      const canonical = legacyToCanonical(categoryId)
+      const canonical = runtimeToCanonical(categoryId)
       return allRecipes.filter(recipe => recipe.category === canonical || recipe.category === categoryId)
     },
     recipesUnlockedBy: techId => {
-      const canonical = legacyToCanonical(techId)
+      const canonical = runtimeToCanonical(techId)
       return allRecipes.filter(
         recipe => recipe.unlock?.type === 'tech' && (recipe.unlock.tech === canonical || recipe.unlock.tech === techId)
       )

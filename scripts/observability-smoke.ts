@@ -97,6 +97,7 @@ const main = async (): Promise<void> => {
   let socket: WebSocket | null = null
   try {
     server = await startServer({
+  requireEmailVerification: false,
       port: 0,
       host: '127.0.0.1',
       staticDir: resolve('docs'),
@@ -121,6 +122,7 @@ const main = async (): Promise<void> => {
         password: 'metrics-pass-1234',
         deviceId: 'metrics-device-1',
         deviceLabel: 'Metrics',
+        profile: { bio: '', avatarUrl: '', homeworld: { galaxy: 1, system: 1, orbit: 1, planetType: 'lush' } },
         contentHash: content.hash,
         hashAlgorithm: content.hashAlgorithm,
         contentPacks: content.packs

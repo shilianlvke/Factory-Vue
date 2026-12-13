@@ -5,9 +5,9 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useStorage } from '@vueuse/core'
-import { MATERIALS } from '@/config/legacyGameConfig'
-import { RECIPES, RECIPE_MAP } from '@/config/legacyGameConfig'
-import { TECH_MAP } from '@/config/legacyGameConfig'
+import { MATERIALS } from '@/config/gameConfig'
+import { RECIPES, RECIPE_MAP } from '@/config/gameConfig'
+import { TECH_MAP } from '@/config/gameConfig'
 import { useUiStore } from '@/stores/uiStore'
 import { isRecipeUnlocked } from '@/logic/factory/engine'
 import {

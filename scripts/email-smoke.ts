@@ -173,6 +173,14 @@ interface JoinOutcome {
 }
 
 const content = contentMetaOf(getActiveContent())
+const spawnOrbits = new Map<string, number>()
+const orbitFor = (name: string): number => {
+  const existing = spawnOrbits.get(name)
+  if (existing) return existing
+  const orbit = spawnOrbits.size + 1
+  spawnOrbits.set(name, orbit)
+  return orbit
+}
 
 const joinGame = async (
   port: number,
@@ -198,6 +206,11 @@ const joinGame = async (
     locale: 'zh-CN',
     deviceId: input.deviceId,
     deviceLabel: `Smoke ${input.deviceId}`,
+    profile: {
+      bio: '',
+      avatarUrl: '',
+      homeworld: { galaxy: 1, system: 1, orbit: orbitFor(input.name), planetType: 'lush' }
+    },
     contentHash: content.hash,
     contentPacks: content.packs
   })

@@ -1,11 +1,11 @@
-﻿import type { LaunchSelection, MaterialId, PlanetFactory } from '@/types/factory'
+import type { LaunchSelection, MaterialId, PlanetFactory } from '@/types/factory'
 import {
   CARGO_POD_INITIAL_MATERIAL,
   CYCLE_HP_FACTOR,
   CYCLE_MAX,
   CYCLE_RARE_ORE_FACTOR
-} from '@/config/legacyGameConfig'
-import type { OrePreset } from '@/config/legacyGameConfig'
+} from '@/config/gameConfig'
+import type { OrePreset } from '@/config/gameConfig'
 import { createFactoryState } from './engine'
 import { cancelAllOrders, type MarketState } from './market'
 

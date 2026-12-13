@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   BuildingId,
   CampaignGoal,
   CampaignQuest,
@@ -12,11 +12,11 @@
 } from '@/types/factory'
 import { instanceCount, totalLevel, grantBuilding, upgradeBuildingFree } from './engine'
 import type { ProductionWindow } from './diagnostics'
-import { BUILDINGS } from '@/config/legacyGameConfig'
-import { RECIPES } from '@/config/legacyGameConfig'
-import { MATERIALS } from '@/config/legacyGameConfig'
-import { TECH_MAP } from '@/config/legacyGameConfig'
-import { SHIP_COSTS } from '@/config/legacyGameConfig'
+import { BUILDINGS } from '@/config/gameConfig'
+import { RECIPES } from '@/config/gameConfig'
+import { MATERIALS } from '@/config/gameConfig'
+import { TECH_MAP } from '@/config/gameConfig'
+import { SHIP_COSTS } from '@/config/gameConfig'
 import { currentCampaignQuest, campaignPositionOf } from './campaignProgress'
 import type { RewardApplyResult, RewardSkip } from '@/logic/progression/contracts'
 

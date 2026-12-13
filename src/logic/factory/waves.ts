@@ -1,4 +1,4 @@
-﻿import type { MaterialId, PlanetFactory } from '@/types/factory'
+import type { MaterialId, PlanetFactory } from '@/types/factory'
 import {
   AMMO,
   DEFENSE_BASE_SECONDS,
@@ -22,7 +22,7 @@ import {
   WAVE_FLOOD_HP,
   WAVE_FLOOD_WRECK,
   WAVE_MAX
-} from '@/config/legacyGameConfig'
+} from '@/config/gameConfig'
 
 export type OrePresetKey = keyof typeof ORE_PRESETS
 

@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <Card :class="bare ? 'border-0 bg-transparent shadow-none' : 'mb-5'">
     <CardHeader v-if="!bare" class="pb-2">
       <div class="flex cursor-pointer items-center justify-between gap-2" @click="open = !open">
@@ -38,7 +38,7 @@
   import { useFactoryStore } from '@/stores/factoryStore'
   import { activeAchievements, catalogRevisionTick } from '@/logic/progression/runtime'
   import type { AchievementDefV2 } from '@/logic/progression/contracts'
-  import { MATERIALS } from '@/config/legacyGameConfig'
+  import { MATERIALS } from '@/config/gameConfig'
   import type { MaterialId } from '@/types/factory'
 
   const store = useFactoryStore()

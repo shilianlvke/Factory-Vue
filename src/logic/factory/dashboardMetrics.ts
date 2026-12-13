@@ -4,7 +4,7 @@
  * 视图只负责把 store 里的工厂状态传进来并展示结果。
  */
 import type { PlanetFactory, TechId } from '@/types/factory'
-import { TECH_MAP } from '@/config/legacyGameConfig'
+import { TECH_MAP } from '@/config/gameConfig'
 import { storageCap } from './engine'
 
 export interface PowerSummary {

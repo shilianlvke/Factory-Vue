@@ -8,12 +8,12 @@ import type { AchievementDefV2, CampaignChapterDef, CampaignQuestDef, Progressio
 
 const CREATED_AT = PROGRESSION_CONTENT.manifest.createdAt
 
-/** 旧配置里 6-6a/6-6b 没有数字后缀，历史排序为 0；原生 JSON 已显式写入 6.5/6.6 */
-const LEGACY_ORDER: Record<string, number> = { '6-6a': 6.5, '6-6b': 6.6 }
+/** 任务顺序覆盖：6-6a/6-6b 没有数字后缀，显式给出 6.5/6.6。 */
+const QUEST_ORDER_OVERRIDE: Record<string, number> = { '6-6a': 6.5, '6-6b': 6.6 }
 
 const orderOfQuest = (quest: CampaignQuest): number => {
   if (typeof quest.order === 'number' && Number.isFinite(quest.order) && quest.order > 0) return quest.order
-  if (LEGACY_ORDER[quest.id]) return LEGACY_ORDER[quest.id]!
+  if (QUEST_ORDER_OVERRIDE[quest.id]) return QUEST_ORDER_OVERRIDE[quest.id]!
   const suffix = quest.id.match(/-(\d+)$/)?.[1]
   const value = suffix ? Number(suffix) : 0
   return Number.isFinite(value) ? value : 0

@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   BuildingDef,
   BuildingId,
   MaterialId,
@@ -8,12 +8,12 @@
   RecipeDef,
   TechDef
 } from '@/types/factory'
-import { RECIPE_MAP } from '@/config/legacyGameConfig'
-import { MATERIALS } from '@/config/legacyGameConfig'
-import { BUILDINGS, BUILDING_IDS } from '@/config/legacyGameConfig'
-import { EQUIPMENT_ICON, EQUIPMENT_META, SUIT_ICON, SUIT_NAME } from '@/config/legacyGameConfig'
-import { PAYLOAD_ICON, PAYLOAD_NAME } from '@/config/legacyGameConfig'
-import { TECH_MAP } from '@/config/legacyGameConfig'
+import { RECIPE_MAP } from '@/config/gameConfig'
+import { MATERIALS } from '@/config/gameConfig'
+import { BUILDINGS, BUILDING_IDS } from '@/config/gameConfig'
+import { EQUIPMENT_ICON, EQUIPMENT_META, SUIT_ICON, SUIT_NAME } from '@/config/gameConfig'
+import { PAYLOAD_ICON, PAYLOAD_NAME } from '@/config/gameConfig'
+import { TECH_MAP } from '@/config/gameConfig'
 import { getActiveContent } from '@/content/active'
 import { liveArray, liveRecord } from '@/content/compat'
 

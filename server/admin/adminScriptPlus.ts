@@ -1131,7 +1131,7 @@ export const ADMIN_SCRIPT_PLUS = String.raw`
       html += '<td><div><b>' + esc(save.name) + '</b>' + flags + '</div><div class="mono dim">' + esc(save.id) + ' · ' + esc(save.accountName) + '</div></td>';
       html += '<td>' + status + '</td>';
       html += '<td class="mono">第 ' + esc(save.cycle) + ' 周目 · ' + esc(save.points) + ' 分<br><span class="dim">' + esc(save.planets) + ' 星球</span></td>';
-      html += '<td><div class="mono">' + fmtSize(save.sizeBytes) + '</div><div>' + contentBadge + '</div>' + (save.legacySave ? '<div class="dim">尚未写入存档元信息</div>' : '') + '</td>';
+      html += '<td><div class="mono">' + fmtSize(save.sizeBytes) + '</div><div>' + contentBadge + '</div>' + (save.metaPending ? '<div class="dim">尚未写入存档元信息</div>' : '') + '</td>';
       html += '<td class="col-mods">' + mods + '</td>';
       html += '<td class="nowrap">' + fmtDate(save.lastSeenAt) + '</td>';
       html += '<td><div class="actions">';

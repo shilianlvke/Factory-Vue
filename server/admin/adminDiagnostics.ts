@@ -30,7 +30,7 @@ export interface SaveAuditRow {
   sizeBytes: number
   fileExists: boolean
   lastSeenAt?: number
-  legacySave: boolean
+  metaPending: boolean
   contentOk: boolean | null
   duplicateName: boolean
   missingMods: string[]
@@ -106,7 +106,7 @@ export const diagnoseSave = (row: SaveAuditRow, now = Date.now()): SaveDiagnosis
   if (row.missingMods.length) {
     issues.push({ code: 'missing_mods', level: 'warn', detail: `缺少 ${row.missingMods.join('、')}` })
   }
-  if (row.legacySave) {
+  if (row.metaPending) {
     issues.push({ code: 'no_meta', level: 'info', detail: '尚未写入内容 hash 与模组清单' })
   }
   if (row.duplicateName) {
@@ -258,7 +258,7 @@ export interface DependencyInput {
   modIds: string[]
   diskFreeMb: number
   diskTotalMb: number
-  legacySaves: number
+  metaPendingSaves: number
   contentDrift: number
   totalSaves: number
 }
@@ -305,10 +305,10 @@ export const buildDependencyHealth = (input: DependencyInput): DependencyHealth 
     detail: `${input.diskFreeMb} MB 可用 / ${input.diskTotalMb} MB`
   })
   checks.push({
-    id: 'legacy',
+    id: 'meta',
     label: '存档元信息',
-    state: input.legacySaves > 0 ? 'warn' : 'ok',
-    detail: input.legacySaves > 0 ? `${input.legacySaves}/${input.totalSaves} 份存档尚未写入元信息` : '全部已写入'
+    state: input.metaPendingSaves > 0 ? 'warn' : 'ok',
+    detail: input.metaPendingSaves > 0 ? `${input.metaPendingSaves}/${input.totalSaves} 份存档尚未写入元信息` : '全部已写入'
   })
   checks.push({
     id: 'drift',

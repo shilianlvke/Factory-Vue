@@ -10,7 +10,6 @@ import {
   formatClock,
   getSaves,
   getSettings,
-  homeworldInfo,
   loadStore,
   logout,
   resetStore,
@@ -20,6 +19,7 @@ import { setRuntime } from '../runtime'
 import { setDomRoot } from '../dom'
 import { createBrand } from './brand'
 import { createAuth } from './auth'
+import { createHomeworld } from './homeworld'
 import { createHub } from './hub'
 import { createUniverse } from './universe'
 import { createPreview } from './preview'
@@ -29,6 +29,7 @@ import { icon, orbitMark, toast, wait, hydrateAvatars, hydratePlanets } from './
 const FACTORIES: Record<string, any> = {
   brand: createBrand,
   auth: createAuth,
+  homeworld: createHomeworld,
   hub: createHub,
   universe: createUniverse,
   preview: createPreview
@@ -365,12 +366,11 @@ async function startVoyage(voyage: any): Promise<boolean> {
 function completeAuth(account: any) {
   ctx.account = account
   ctx.bridge?.accountAuthenticated?.(account)
-  const info = homeworldInfo(account.homeworld)
   go('hub', { fast: true }).then(() => {
     toast({
       title: `欢迎抵达，${account.profile?.displayName || account.callsign}`,
       kicker: 'ARRIVAL CONFIRMED',
-      desc: `母星 ${info.name} · 光链路已建立`,
+      desc: '指挥档案已建立。选择单机或宇宙后，再确定你的出生坐标。',
       tone: 'green',
       icon: 'check',
       duration: 6800

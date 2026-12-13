@@ -15,7 +15,29 @@ export function createPreview(ctx: any, opts: any = {}) {
     mode === 'multi'
       ? { name: `${universe?.name || '起源'} · 共享星区`, day: 1, planet: '共享星图' }
       : voyage.save || saves[0] || { name: '未经记录的抵达', day: 1, planet: '未知坐标' }
-  const hw = homeworldInfo(account.homeworld)
+  const hw = account.homeworld ? homeworldInfo(account.homeworld) : null
+  const sidePlanet = hw
+    ? `<div class="side-planet" data-code="${escapeHTML(hw.planet.code)}">
+          <div class="side-planet-top"><span>HOMEWORLD</span><span class="pill is-on"><i></i>SYNCED</span></div>
+          <div class="side-planet-main">
+            ${planetSlot(hw.planet.id, 86)}
+            <div class="side-planet-copy">
+              <b>${escapeHTML(hw.planetName)}</b>
+              <span>${escapeHTML(hw.code)}</span>
+              <p>${escapeHTML(hw.planet.tags.join(' · '))}</p>
+            </div>
+          </div>
+          <div class="side-rows">
+            <div class="side-row"><span>星系</span><b>${escapeHTML(hw.galaxy.name)}</b></div>
+            <div class="side-row"><span>轨道</span><b>${escapeHTML(hw.orbit.name)} · ${escapeHTML(hw.orbit.dist)}</b></div>
+            <div class="side-row"><span>类型</span><b>${escapeHTML(hw.planet.name)} / ${escapeHTML(hw.planet.code)}</b></div>
+            <div class="side-row"><span>权限</span><b class="ok">${mode === 'multi' ? 'SHARED' : 'COMMANDER'}</b></div>
+          </div>
+        </div>`
+    : `<div class="side-planet is-pending" data-code="ON ARRIVAL">
+          <div class="side-planet-top"><span>HOMEWORLD</span><span class="pill"><i></i>PENDING</span></div>
+          <div class="side-planet-main"><div class="side-planet-copy"><b>出生坐标待定</b><span>SELECT ON DEPARTURE</span><p>单机或宇宙确定后，在出生坐标场景中完成首次落位。</p></div></div>
+        </div>`
 
   const power = [38, 44, 41, 52, 49, 60, 57, 68, 63, 74, 70, 82]
   const W = 520
@@ -34,8 +56,8 @@ export function createPreview(ctx: any, opts: any = {}) {
       <button class="ptop-back" type="button" data-back>${icon('back', 13)} 返回甲板</button>
       <div class="ptop-brand">${orbitMark(18)} FACTORIO VUE TS</div>
       <div class="ptop-planet">
-        ${planetSlot(hw.planet.id, 24)}
-        <div><b>${escapeHTML(hw.planetName)}</b><span>${escapeHTML(hw.code)}</span></div>
+        ${planetSlot(hw?.planet.id || 'verdant', 24)}
+        <div><b>${escapeHTML(hw?.planetName || '出生坐标待定')}</b><span>${escapeHTML(hw?.code || 'ON ARRIVAL')}</span></div>
       </div>
       <div class="ptop-res">
         <span class="res-item">${icon('power', 12)}<b>486</b> MW <em>+4.1%</em></span>
@@ -169,23 +191,7 @@ export function createPreview(ctx: any, opts: any = {}) {
       </main>
 
       <aside class="preview-side">
-        <div class="side-planet" data-code="${escapeHTML(hw.planet.code)}">
-          <div class="side-planet-top"><span>HOMEWORLD</span><span class="pill is-on"><i></i>SYNCED</span></div>
-          <div class="side-planet-main">
-            ${planetSlot(hw.planet.id, 86)}
-            <div class="side-planet-copy">
-              <b>${escapeHTML(hw.planetName)}</b>
-              <span>${escapeHTML(hw.code)}</span>
-              <p>${escapeHTML(hw.planet.tags.join(' · '))}</p>
-            </div>
-          </div>
-          <div class="side-rows">
-            <div class="side-row"><span>星系</span><b>${escapeHTML(hw.galaxy.name)}</b></div>
-            <div class="side-row"><span>轨道</span><b>${escapeHTML(hw.orbit.name)} · ${escapeHTML(hw.orbit.dist)}</b></div>
-            <div class="side-row"><span>类型</span><b>${escapeHTML(hw.planet.name)} / ${escapeHTML(hw.planet.code)}</b></div>
-            <div class="side-row"><span>权限</span><b class="ok">${mode === 'multi' ? 'SHARED' : 'COMMANDER'}</b></div>
-          </div>
-        </div>
+        ${sidePlanet}
         <div class="side-note">
           <b>ARRIVAL NOTE</b>
           这是跃迁后的总览预览，用于确认场景衔接与信息架构。完整产线、电力与物流在真实工厂界面中继续。

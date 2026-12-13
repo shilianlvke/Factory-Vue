@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <Dialog v-model:open="open">
     <DialogContent class="max-h-[85svh] max-w-2xl gap-4 overflow-auto">
       <DialogHeader>
@@ -80,7 +80,7 @@
   import { Button } from '@/components/ui/button'
   import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-  import { BUILDINGS, MATERIALS } from '@/config/legacyGameConfig'
+  import { BUILDINGS, MATERIALS } from '@/config/gameConfig'
   import { useFactoryStore } from '@/stores/factoryStore'
   import type { FactoryZone } from '@/types/factory'
 

@@ -49,7 +49,7 @@
   import { useUiStore } from '@/stores/uiStore'
   import { useLogStore } from '@/stores/logStore'
   import { storageCap } from '@/logic/factory/engine'
-  import { DAY_SECONDS, NIGHT_SECONDS, TECH_MAP } from '@/config/legacyGameConfig'
+  import { DAY_SECONDS, NIGHT_SECONDS, TECH_MAP } from '@/config/gameConfig'
   import { formatNumber } from '@/utils/format'
   import ToolDock from './ToolDock.vue'
   import StatusIcon from './StatusIcon.vue'

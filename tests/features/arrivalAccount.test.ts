@@ -51,9 +51,9 @@ const setup = async (bridge: Record<string, unknown>) => {
     configurable: true,
     writable: true
   })
-  const runtime = await import('@/features/arrival/legacy/js/runtime')
+  const runtime = await import('@/features/arrival/app/runtime')
   runtime.setRuntime(bridge)
-  const state = await import('@/features/arrival/legacy/js/state')
+  const state = await import('@/features/arrival/app/state')
   return { state, runtime }
 }
 

@@ -4,7 +4,7 @@
 
 import { PLANET_TYPES, FACTIONS, DEMO_ACCOUNT, SAVE_SEED } from './data'
 import { runtime } from './runtime'
-import { sceneTypeOfBiome, defaultHomeworld, fromHomeworldSelection, homeworldInfo, randomHomeworld, toHomeworldSelection } from './homeworld'
+import { sceneTypeOfBiome, defaultHomeworld, homeworldInfo, randomHomeworld } from './homeworld'
 
 const KEY = 'factory-vue.arrival.v2'
 
@@ -156,16 +156,32 @@ export const factionById = (id: any): any => FACTIONS.find((f: any) => f.id === 
 
 export { homeworldInfo, randomHomeworld, defaultHomeworld }
 
-/** 旧档案/服务器档案 → 数字坐标 + 真实地貌；无法解析时退回默认母星 */
-export function normalizeHomeworld(raw: any): any {
-  const draft = fromHomeworldSelection(toHomeworldSelection(raw || defaultHomeworld()))
-  const info = homeworldInfo(draft)
+/** 档案坐标 → 数字坐标 + 真实地貌；没有有效坐标时返回 null。 */
+export function normalizeHomeworld(raw: any): any | null {
+  if (!raw || typeof raw !== 'object') return null
+  const galaxy = Number(raw.galaxy)
+  const system = Number(raw.system)
+  const orbit = Number(raw.orbit)
+  if (
+    !Number.isInteger(galaxy) ||
+    galaxy < 1 ||
+    galaxy > 192 ||
+    !Number.isInteger(system) ||
+    system < 1 ||
+    system > 64 ||
+    !Number.isInteger(orbit) ||
+    orbit < 1 ||
+    orbit > 10
+  ) {
+    return null
+  }
+  const info = homeworldInfo({ galaxy, system, orbit, planet: raw.planet || raw.planetType || 'lush' })
   return {
-    galaxy: draft.galaxy,
-    system: draft.system,
-    orbit: draft.orbit,
+    galaxy,
+    system,
+    orbit,
     planet: info.planetType,
-    label: raw?.label || info.name
+    label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : info.name
   }
 }
 
@@ -278,7 +294,7 @@ async function adoptRemoteAccount(recovered: any, password: any, target: any) {
         bio: recovered.profile?.bio || '',
         avatar: recovered.profile?.avatar || ''
       },
-      homeworld: recovered.homeworld || randomHomeworld(),
+      homeworld: recovered.homeworld || undefined,
       createdAt: Number(recovered.createdAt) || now(),
       lastLogin: now()
     }
@@ -327,7 +343,7 @@ export async function createAccount(input: any) {
   const chosenCallsign = String(input.callsign || '')
     .trim()
     .toUpperCase()
-  const chosenHomeworld = normalizeHomeworld(input.homeworld || randomHomeworld())
+  const chosenHomeworld = input.homeworld ? normalizeHomeworld(input.homeworld) : null
   const chosenAvatar = input.avatar || randomAvatar()
   let remote: any = null
   if (rt?.registerRemoteAccount) {
@@ -341,7 +357,7 @@ export async function createAccount(input: any) {
         faction: input.faction,
         bio: input.bio,
         avatar: chosenAvatar,
-        homeworld: chosenHomeworld
+        ...(chosenHomeworld ? { homeworld: chosenHomeworld } : {})
       })
     } catch {
       remote = { ok: false, error: 'network' }
@@ -429,7 +445,7 @@ export async function createAccount(input: any) {
           bio: input.bio || '',
           avatar: chosenAvatar
         },
-        homeworld: chosenHomeworld,
+        homeworld: chosenHomeworld ?? undefined,
         createdAt: now(),
         lastLogin: now()
       }
@@ -440,8 +456,9 @@ export async function createAccount(input: any) {
     bio: account.profile?.bio || '',
     avatar: account.profile?.avatar || randomAvatar()
   }
-  const homeworld = normalizeHomeworld(account.homeworld || randomHomeworld())
-  account.homeworld = homeworld
+  const homeworld = account.homeworld ? normalizeHomeworld(account.homeworld) : null
+  if (homeworld) account.homeworld = homeworld
+  else delete account.homeworld
   account.createdAt = Number(account.createdAt) || now()
   account.lastLogin = now()
   if (online) s.accounts = s.accounts.filter((item: any) => item.id !== account.id)

@@ -51,27 +51,44 @@ export function createUniverse(ctx: any) {
   const hwCode = el.querySelector('[data-hw-code]')
   const reselect = el.querySelector('[data-reselect]')
 
-  function editHomeworld() {
+  function openPicker(universe: any, onConfirm?: (account: any) => Promise<boolean | void>) {
     if (!ctx.account) return
     ctx.audio.click()
-    ctx.go('auth', { mode: 'homeworld', force: true })
+    ctx.go('homeworld', {
+      mode: 'universe',
+      universe,
+      destination: `${universe.code} · ${universe.name}`,
+      initial: ctx.account.homeworld,
+      returnTo: 'universe',
+      onConfirm:
+        onConfirm ||
+        (async () => {
+          ctx.go('universe', { force: true, fast: true })
+        })
+    })
   }
 
-  reselect.addEventListener('click', editHomeworld)
+  reselect.addEventListener('click', () => {
+    if (!ctx.account || ctx.bridge?.hasJoinedUniverse(current(), ctx.account)) return
+    openPicker(current())
+  })
 
   function renderHomeworld() {
+    const joined = ctx.bridge?.hasJoinedUniverse(current(), ctx.account) === true
     if (!ctx.account?.homeworld) {
       hwSlot.classList.add('is-empty')
       hwName.textContent = '尚未选择母星坐标'
-      hwCode.textContent = '需要先选择方可入驻'
-      reselect.textContent = '选择母星'
+      hwCode.textContent = joined ? '本宇宙已入驻，坐标已固定' : '跃迁前选择，先校验占用'
+      reselect.textContent = joined ? '坐标已固定' : '选择母星'
+      reselect.disabled = joined
       return
     }
     const info = homeworldInfo(ctx.account.homeworld)
     hwSlot.classList.remove('is-empty', 'is-error')
     hwName.textContent = info.name
-    hwCode.textContent = info.code
-    reselect.innerHTML = `改选 ${icon('arrow', 11)}`
+    hwCode.textContent = joined ? `${info.code} · 本宇宙已入驻` : info.code
+    reselect.innerHTML = joined ? '坐标已固定' : `改选 ${icon('arrow', 11)}`
+    reselect.disabled = joined
   }
 
   function renderCards() {
@@ -177,21 +194,13 @@ export function createUniverse(ctx: any) {
     renderMeta()
   }
 
-  async function jump() {
-    const u = current()
-    const hasJoined = ctx.bridge?.hasJoinedUniverse(u, ctx.account) === true
-    if (u.status !== 'online' || connect.disabled) return
-    if (!hasJoined && !ctx.account?.homeworld) {
-      toast({ title: '尚未选择母星坐标', desc: '先选择母星，才能在宇宙中建立第一颗行星。', tone: 'red', icon: 'alert' })
-      editHomeworld()
-      return
-    }
+  async function runConnect(u: any, account: any) {
     ctx.audio.open()
     connect.disabled = true
     connect.innerHTML = `${icon('refresh', 15)} 正在建立光链路`
     try {
       if (ctx.bridge?.connectUniverse) {
-        await ctx.bridge.connectUniverse(u, ctx.account)
+        await ctx.bridge.connectUniverse(u, account)
       }
       // 宇宙页会比相机转场更早可交互；必须等场景时间轴释放 navLock，
       // 否则 startVoyage 会静默拒绝，按钮会永远停在“正在建立光链路”。
@@ -200,27 +209,34 @@ export function createUniverse(ctx: any) {
         if (!ready) throw new Error('场景切换尚未完成，请稍后重试。')
       }
       const started = await ctx.startVoyage({ mode: 'multi', universe: u })
-      if (!started) {
-        connect.disabled = false
-        renderMeta()
-        showJumpError('跃迁未能启动，请重试。')
-      }
+      if (!started) throw new Error('跃迁未能启动，请重试。')
+    } catch (err) {
+      connect.disabled = false
+      connect.innerHTML = `${icon('ship', 16)} 跃迁至该宇宙`
+      throw err
+    }
+  }
+
+  async function jump() {
+    const u = current()
+    const hasJoined = ctx.bridge?.hasJoinedUniverse(u, ctx.account) === true
+    if (u.status !== 'online' || connect.disabled) return
+    if (!hasJoined) {
+      openPicker(u, async (account: any) => {
+        await runConnect(u, account)
+      })
+      return
+    }
+    try {
+      await runConnect(u, ctx.account)
     } catch (err) {
       console.error('[arrival] universe connect failed', err)
-      connect.disabled = false
-      renderMeta()
       ctx.audio.error()
-      const code = String((err as any)?.code || '')
       const message = String((err as any)?.message || err || '服务器不可达，请稍后重试。')
+      renderMeta()
       showJumpError(message)
-      if (code === 'homeworld_occupied') {
-        hwSlot.classList.add('is-error')
-        hwName.textContent = '所选母星轨道已被占用'
-        hwCode.textContent = '请改选坐标后重新跃迁'
-        reselect.innerHTML = `立即改选 ${icon('arrow', 11)}`
-      }
       toast({
-        title: code === 'homeworld_occupied' ? '母星轨道已被占用' : '无法接入该宇宙',
+        title: '无法接入该宇宙',
         kicker: u.code,
         desc: message,
         tone: 'red',

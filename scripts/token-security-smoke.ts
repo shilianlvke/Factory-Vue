@@ -94,6 +94,15 @@ type JoinOutcome =
   | { ok: true; welcome: Extract<ServerMessage, { t: 'welcome' }>; client: TestClient }
   | { ok: false; error: string; client: TestClient }
 
+const spawnOrbits = new Map<string, number>()
+const orbitFor = (name: string): number => {
+  const existing = spawnOrbits.get(name)
+  if (existing) return existing
+  const orbit = spawnOrbits.size + 1
+  spawnOrbits.set(name, orbit)
+  return orbit
+}
+
 const tryJoin = async (port: number, input: HelloInput): Promise<JoinOutcome> => {
   const client = new TestClient(`ws://127.0.0.1:${port}/ws`)
   await client.ready()
@@ -107,6 +116,11 @@ const tryJoin = async (port: number, input: HelloInput): Promise<JoinOutcome> =>
     deviceId: input.deviceId,
     deviceLabel: `Token ${input.deviceId}`,
     deviceSecret: input.deviceSecret,
+    profile: {
+      bio: '',
+      avatarUrl: '',
+      homeworld: { galaxy: 1, system: 1, orbit: orbitFor(input.name), planetType: 'lush' }
+    },
     contentHash: content.hash,
     contentPacks: content.packs
   })
@@ -146,6 +160,7 @@ const main = async (): Promise<void> => {
   let server: RunningServer | null = null
   try {
     server = await startServer({
+  requireEmailVerification: false,
       port: 0,
       host: '127.0.0.1',
       staticDir: resolve('docs'),
@@ -292,6 +307,7 @@ const main = async (): Promise<void> => {
     let ttlServer: RunningServer | null = null
     try {
       ttlServer = await startServer({
+  requireEmailVerification: false,
         port: 0,
         host: '127.0.0.1',
         staticDir: resolve('docs'),

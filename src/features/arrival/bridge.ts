@@ -20,7 +20,7 @@ import { APP_ID } from '@/config/brand'
 import { getDeviceIdentity } from '@/net/deviceIdentity'
 import type { ArrivalFactionId, ArrivalPlanetType, HomeworldSelection } from '@/core/protocol'
 import { positionOfHomeworld, visualForHomeworldBiome } from '@/core/arrivalHomeworld'
-import { homeworldLabelOf, homeworldSelectionAt } from '@/logic/homeworld'
+import { homeworldLabelOf } from '@/logic/homeworld'
 
 export interface ArrivalHomeworld {
   galaxy: number
@@ -44,7 +44,7 @@ export interface ArrivalAccount {
     bio: string
     avatar: string
   }
-  homeworld: ArrivalHomeworld
+  homeworld?: ArrivalHomeworld | null
   createdAt: number
   lastLogin?: number
 }
@@ -118,8 +118,13 @@ export interface ArrivalBridge {
     faction?: ArrivalFactionId
     bio?: string
     avatar?: string
-    homeworld: ArrivalHomeworld
+    homeworld?: ArrivalHomeworld
   }): Promise<{ ok: true; account: ArrivalAccount; token: string } | { ok: false; error: string }>
+  /** 出生坐标预检：只查询占用，不建立玩家 */
+  checkHomeworld(
+    universe: ArrivalUniverse,
+    selection: HomeworldSelection
+  ): Promise<{ ok: true; valid: boolean; occupied: boolean } | { ok: false; error: string }>
   accountAuthenticated(account: ArrivalAccount): Promise<void>
   loggedOut(): void
   accountUpdated(account: ArrivalAccount): void
@@ -162,7 +167,7 @@ function readSavesFor(account: ArrivalAccount | null): ArrivalSaveSummary[] {
   return [
     {
       ...summary,
-      planetId: account.homeworld.planet,
+      planetId: summary.planetId,
       cycle: summary.cycle
     }
   ]
@@ -183,22 +188,21 @@ export const toHomeworldSelection = (homeworld: ArrivalHomeworld): HomeworldSele
   return { ...selection, label: homeworldLabel(homeworld) }
 }
 
-const fromServerHomeworld = (homeworld?: HomeworldSelection): ArrivalHomeworld => {
-  const fallback = homeworldSelectionAt(1, 1, 3)
-  const selection = homeworld ?? fallback
+const fromServerHomeworld = (homeworld?: HomeworldSelection): ArrivalHomeworld | null => {
+  if (!homeworld) return null
   const base = homeworldBase({
-    galaxy: selection.galaxy,
-    system: selection.system,
-    orbit: selection.orbit,
-    planet: selection.planetType,
-    label: selection.label
+    galaxy: homeworld.galaxy,
+    system: homeworld.system,
+    orbit: homeworld.orbit,
+    planet: homeworld.planetType,
+    label: homeworld.label
   })
   return {
     galaxy: base.galaxy,
     system: base.system,
     orbit: base.orbit,
     planet: base.planetType,
-    label: selection.label || homeworldLabelOf(base)
+    label: homeworld.label || homeworldLabelOf(base)
   }
 }
 
@@ -207,7 +211,7 @@ async function resolveAvatar(account: ArrivalAccount): Promise<string> {
   const avatar = account.profile.avatar || ''
   if (avatar.startsWith('data:image/')) return avatar
   try {
-    const { sigilDataUrl } = await import('./legacy/js/ui/components')
+    const { sigilDataUrl } = await import('./app/ui/components')
     return sigilDataUrl(avatar, 192)
   } catch {
     return ''
@@ -262,12 +266,13 @@ async function waitForOnline(timeoutMs = 18_000): Promise<void> {
 }
 
 function buildProfile(account: ArrivalAccount, avatarUrl: string) {
+  const homeworld = account.homeworld ? toHomeworldSelection(account.homeworld) : undefined
   return {
     bio: account.profile.bio || '',
     avatarUrl,
     displayName: account.profile.displayName || account.callsign,
     faction: account.profile.faction,
-    homeworld: toHomeworldSelection(account.homeworld)
+    ...(homeworld ? { homeworld } : {})
   }
 }
 
@@ -287,7 +292,7 @@ async function attemptConnect(account: ArrivalAccount): Promise<void> {
     const code = netStore.error
     if (code && DISCARD_PENDING_ERRORS.has(code) && (account.pendingServer || !account.serverId)) {
       try {
-        const state = await import('./legacy/js/state')
+        const state = await import('./app/state')
         // 旧版本可能已留下无 serverId 的孤儿档案；仅在没有单机存档时允许清理
         state.discardPendingAccount(account.id, !account.serverId)
       } catch {
@@ -302,7 +307,7 @@ async function attemptConnect(account: ArrivalAccount): Promise<void> {
   // 服务器已确认账号存在：回写 serverId / 邮箱 / 呼号，并清除「待联机」标记
   let linked = account
   try {
-    const state = await import('./legacy/js/state')
+    const state = await import('./app/state')
     const server = netStore.account
     linked =
       state.markAccountLinked(account.id, {
@@ -320,7 +325,7 @@ async function attemptConnect(account: ArrivalAccount): Promise<void> {
     activeEmailTicket = ''
     netStore.emailTicket = ''
     try {
-      const state = await import('./legacy/js/state')
+      const state = await import('./app/state')
       state.clearEmailTicket(linked.id)
     } catch {
       // 本地清理失败不影响已建立的服务端会话
@@ -330,6 +335,13 @@ async function attemptConnect(account: ArrivalAccount): Promise<void> {
 
 function joinedUniverseKey(universe: ArrivalUniverse, account: ArrivalAccount): string {
   return `factory-vue.arrival.joined:${universe.address}:${account.id}`
+}
+
+function universeHttpBase(universe: ArrivalUniverse): string {
+  const raw = universe.address === '—' ? defaultServerUrl() : universe.address
+  const url = new URL(raw)
+  url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:'
+  return url.origin
 }
 
 /** 邮件接口走 HTTP（同源反代后与 WS 同主机），不依赖已建立的联机会话 */
@@ -368,7 +380,7 @@ async function emailApi(path: string, payload: Record<string, unknown>): Promise
 export async function syncArrivalAccountEmail(email: string): Promise<void> {
   if (activeAccount) activeAccount = { ...activeAccount, email }
   try {
-    const state = await import('./legacy/js/state')
+    const state = await import('./app/state')
     state.updateLocalEmail(email)
   } catch {
     // 本地存储不可用时只影响本机登录提示，不影响服务端账号
@@ -380,7 +392,7 @@ export async function syncArrivalAccountPassword(password: string): Promise<void
   if (!password) return
   activePassword = password
   try {
-    const state = await import('./legacy/js/state')
+    const state = await import('./app/state')
     await state.updateLocalPassword(activeAccount?.id || '', password)
   } catch {
     // 本地同步失败只影响离线登录，不影响服务端已生效的新密码
@@ -442,7 +454,7 @@ export function createArrivalBridge(): ArrivalBridge {
       })
       if (!result.ok) return { ok: false, error: String(result.error || 'request_failed') }
       try {
-        const state = await import('./legacy/js/state')
+        const state = await import('./app/state')
         await state.resetLocalPassword(input.email, input.password)
       } catch {
         // 本地摘要同步失败时，仍可用新密码向服务器登录
@@ -455,7 +467,7 @@ export function createArrivalBridge(): ArrivalBridge {
       let avatarUrl = input.avatar || ''
       if (avatarUrl && !avatarUrl.startsWith('data:image/')) {
         try {
-          const { sigilDataUrl } = await import('./legacy/js/ui/components')
+          const { sigilDataUrl } = await import('./app/ui/components')
           avatarUrl = sigilDataUrl(avatarUrl, 192)
         } catch {
           avatarUrl = ''
@@ -473,7 +485,7 @@ export function createArrivalBridge(): ArrivalBridge {
           faction: input.faction || 'frontier',
           bio: input.bio || '',
           avatarUrl,
-          homeworld: toHomeworldSelection(input.homeworld)
+          ...(input.homeworld ? { homeworld: toHomeworldSelection(input.homeworld) } : {})
         }
       })
       if (!result.ok) return { ok: false, error: String(result.error || 'request_failed') }
@@ -507,7 +519,8 @@ export function createArrivalBridge(): ArrivalBridge {
             avatar: String(profile.avatarUrl || input.avatar || '')
           },
           homeworld: fromServerHomeworld(
-            (profile.homeworld as HomeworldSelection | undefined) ?? toHomeworldSelection(input.homeworld)
+            (profile.homeworld as HomeworldSelection | undefined) ??
+              (input.homeworld ? toHomeworldSelection(input.homeworld) : undefined)
           ),
           createdAt: Number(raw.createdAt) || Date.now(),
           lastLogin: Number(raw.lastSeenAt) || Date.now()
@@ -565,8 +578,7 @@ export function createArrivalBridge(): ArrivalBridge {
     },
 
     applySettings() {
-      // 入口原型的画质/动效设置由 legacy 层自己消费；这里保留接口，
-      // 未来同步到 prefsStore 时不需要再改场景代码。
+      // 画质与动效由到达场景统一消费；这里保留桥接入口。
     },
 
     getSaves(accountId) {
@@ -636,6 +648,33 @@ export function createArrivalBridge(): ArrivalBridge {
       }
     },
 
+    async checkHomeworld(universe, selection) {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 8000)
+      try {
+        const url = new URL('/api/world/homeworld', universeHttpBase(universe))
+        url.searchParams.set('galaxy', String(selection.galaxy))
+        url.searchParams.set('system', String(selection.system))
+        url.searchParams.set('orbit', String(selection.orbit))
+        const response = await fetch(url, { signal: controller.signal })
+        const data = (await response.json().catch(() => null)) as {
+          ok?: boolean
+          valid?: boolean
+          occupied?: boolean
+          error?: string
+        } | null
+        if (!data || data.ok !== true) {
+          return { ok: false, error: String(data?.error || 'request_failed') }
+        }
+        return { ok: true, valid: data.valid === true, occupied: data.occupied === true }
+      } catch (error) {
+        const aborted = error instanceof DOMException && error.name === 'AbortError'
+        return { ok: false, error: aborted ? 'timeout' : 'network' }
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+
     async connectUniverse(universe, account) {
       activeAccount = account
       const netStore = useNetStore()
@@ -689,6 +728,7 @@ export function createArrivalBridge(): ArrivalBridge {
       }
 
       if (!hasSave) {
+        if (!account.homeworld) throw new Error('该账号尚未选择母星坐标，无法建立第一颗行星。')
         const hw = toHomeworldSelection(account.homeworld)
         configureArrivalLaunch({
           playerName: displayName,
@@ -723,7 +763,7 @@ export function createArrivalBridge(): ArrivalBridge {
     },
 
     resetLocalData() {
-      // 入口档案由 legacy 层立即清空；这里同步清掉真实游戏存档，
+      // 到达档案清空后，必须同步清掉真实游戏存档，
       // 否则“清空本地档案”会留下一个仍能被新账号继承的旧殖民地。
       clearNetSession()
       leaveGameSession()

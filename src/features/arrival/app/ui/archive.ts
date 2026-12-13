@@ -161,7 +161,7 @@ export function createArchive(ctx: any) {
     if (!save) {
       ctx.audio.open()
       const saveId = createLocalSaveId()
-      ctx.go('homeworld', {
+      ctx.go('sector', {
         mode: 'solo',
         destination: '本地单机',
         initial: ctx.account?.homeworld,

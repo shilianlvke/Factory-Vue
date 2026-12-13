@@ -406,5 +406,8 @@ export const SCENE_LABELS = {
   hub: 'COMMAND DECK',
   universe: 'UNIVERSE ARRAY',
   archive: 'ARCHIVE ARRAY',
-  preview: 'COLONY PREVIEW'
+  preview: 'COLONY PREVIEW',
+  sector: 'HOMEWORLD SECTOR',
+  system: 'HOMEWORLD SYSTEM',
+  orbit: 'HOMEWORLD ORBIT'
 }

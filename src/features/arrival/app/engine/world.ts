@@ -18,6 +18,13 @@ import { EventManager } from './events'
 import { Director } from './director'
 import { planetById } from '../state'
 import { UNIVERSES } from '../data'
+import { createMapNode, createGlowSprite, createTagSprite } from './mapnodes'
+
+const MAP_SPACES = {
+  sector: { angle: 180, centerR: 760, camR: 330, halfW: 160, halfH: 105, fov: 40, camY: 150, targetY: 20 },
+  system: { angle: 108, centerR: 620, camR: 300, halfW: 118, halfH: 80, fov: 40, camY: 140, targetY: 18 },
+  orbit: { angle: 324, centerR: 420, camR: 120, halfW: 98, halfH: 98, fov: 40, camY: 110, targetY: 10 }
+}
 
 const QUALITY = {
   ultra: { dpr: 2.0, scale: 1.0, samples: 4 },
@@ -364,12 +371,230 @@ export class World {
       holo: deckWorld.clone().add(new THREE.Vector3(78, 12, -70).applyAxisAngle(Y, hubYaw))
     }
 
-    this.anchors.homeworld = {
-      pos: new THREE.Vector3(0, 2400, 1200),
-      target: new THREE.Vector3(0, 4600, -2400),
-      fov: 44,
-      drift: 0.5
+    this.mapGroups = {}
+    this.mapNodes = []
+    this.mapOrbitItems = []
+    this.raycaster = new THREE.Raycaster()
+    for (const kind of Object.keys(MAP_SPACES)) {
+      const space = (MAP_SPACES as any)[kind]
+      const rad = (space.angle * Math.PI) / 180
+      this.anchors[kind] = {
+        pos: new THREE.Vector3(Math.cos(rad) * space.camR, space.camY, Math.sin(rad) * space.camR),
+        target: new THREE.Vector3(Math.cos(rad) * space.centerR, space.targetY, Math.sin(rad) * space.centerR),
+        fov: space.fov,
+        drift: 0.35
+      }
     }
+  }
+
+  mapSpace(kind: string) {
+    const space = (MAP_SPACES as any)[kind]
+    const rad = (space.angle * Math.PI) / 180
+    return {
+      ...space,
+      rad,
+      center: new THREE.Vector3(Math.cos(rad) * space.centerR, 0, Math.sin(rad) * space.centerR),
+      tangent: new THREE.Vector3(-Math.sin(rad), 0, Math.cos(rad))
+    }
+  }
+
+  clearMapField(kind: string) {
+    const group = this.mapGroups?.[kind]
+    if (!group) return
+    this.scene.remove(group)
+    group.traverse((child: any) => {
+      child.userData?.canvasTexture?.dispose?.()
+      const mats = Array.isArray(child.material) ? child.material : child.material ? [child.material] : []
+      for (const mat of mats) {
+        mat.map?.dispose?.()
+        mat.dispose?.()
+      }
+      child.geometry?.dispose?.()
+    })
+    delete this.mapGroups[kind]
+    this.mapNodes = (this.mapNodes || []).filter((node: any) => node.userData.mapKind !== kind)
+    if (kind === 'orbit') this.mapOrbitItems = []
+  }
+
+  showSectorField(regions: any[]) {
+    this.clearMapField('sector')
+    const space = this.mapSpace('sector')
+    const group = new THREE.Group()
+    group.position.copy(space.center)
+    const xs = regions.map((item: any) => item.center?.x ?? 0)
+    const ys = regions.map((item: any) => item.center?.y ?? 0)
+    const minX = Math.min(...xs)
+    const maxX = Math.max(...xs)
+    const minY = Math.min(...ys)
+    const maxY = Math.max(...ys)
+    const nodes: any[] = []
+    for (const region of regions) {
+      const u = ((region.center?.x ?? 0) - (minX + maxX) / 2) / Math.max(1, maxX - minX) * space.halfW * 2
+      const v = ((region.center?.y ?? 0) - (minY + maxY) / 2) / Math.max(1, maxY - minY) * space.halfH * 2
+      const node = createMapNode({
+        title: String(region.region).padStart(2, '0'),
+        subtitle: region.name,
+        accent: '#e0a061',
+        width: 64,
+        height: 32
+      })
+      node.position.set(space.tangent.x * u, v, space.tangent.z * u)
+      node.userData.mapKind = 'sector'
+      node.userData.mapId = region.region
+      node.userData.baseScale = node.scale.clone()
+      group.add(node)
+      nodes.push(node)
+    }
+    this.scene.add(group)
+    this.mapGroups.sector = group
+    this.mapNodes.push(...nodes)
+  }
+
+  showSystemField(region: any) {
+    this.clearMapField('system')
+    const space = this.mapSpace('system')
+    const group = new THREE.Group()
+    group.position.copy(space.center)
+    const systems = region.systems || []
+    const xs = systems.map((item: any) => item.coords?.x ?? 0)
+    const ys = systems.map((item: any) => item.coords?.y ?? 0)
+    const minX = Math.min(...xs)
+    const maxX = Math.max(...xs)
+    const minY = Math.min(...ys)
+    const maxY = Math.max(...ys)
+    const nodes: any[] = []
+    for (const system of systems) {
+      const u = ((system.coords?.x ?? 0) - (minX + maxX) / 2) / Math.max(1, maxX - minX) * space.halfW * 2
+      const v = ((system.coords?.y ?? 0) - (minY + maxY) / 2) / Math.max(1, maxY - minY) * space.halfH * 2
+      const accent = system.danger >= 3 ? '#e0715c' : system.danger === 2 ? '#e0b061' : '#8adbe6'
+      const node = createMapNode({
+        title: String(system.index).padStart(2, '0'),
+        subtitle: system.name,
+        accent,
+        width: 34,
+        height: 16,
+        danger: system.danger
+      })
+      node.position.set(space.tangent.x * u, v, space.tangent.z * u)
+      node.userData.mapKind = 'system'
+      node.userData.mapId = system.index
+      node.userData.baseScale = node.scale.clone()
+      group.add(node)
+      nodes.push(node)
+    }
+    this.scene.add(group)
+    this.mapGroups.system = group
+    this.mapNodes.push(...nodes)
+  }
+
+  showOrbitField(profiles: any[]) {
+    this.clearMapField('orbit')
+    const space = this.mapSpace('orbit')
+    const group = new THREE.Group()
+    group.position.copy(space.center)
+
+    const star = new THREE.Mesh(
+      new THREE.SphereGeometry(5, 32, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfff1cf })
+    )
+    group.add(star)
+    const flare = createGlowSprite('#ffd9a0', 34)
+    group.add(flare)
+
+    const items: any[] = []
+    const nodes: any[] = []
+    const count = profiles.length
+    for (let i = 0; i < count; i++) {
+      const radius = 26 + (i * (space.halfW - 26)) / Math.max(1, count - 1)
+      const points: any[] = []
+      for (let s = 0; s <= 96; s++) {
+        const a = (s / 96) * Math.PI * 2
+        const u = Math.cos(a) * radius
+        const v = Math.sin(a) * radius
+        points.push(new THREE.Vector3(space.tangent.x * u, v, space.tangent.z * u))
+      }
+      const ring = new THREE.LineLoop(
+        new THREE.BufferGeometry().setFromPoints(points),
+        new THREE.LineBasicMaterial({ color: 0xe0a061, transparent: true, opacity: 0.18 })
+      )
+      group.add(ring)
+
+      const angle = Math.PI * 0.35 + i * 0.55
+      const u = Math.cos(angle) * radius
+      const v = Math.sin(angle) * radius
+      const profile = profiles[i]
+      const planet = createPlanet({
+        radius: 3.4 + (i % 3) * 0.8,
+        type: planetById(profile.biome),
+        seed: 1.2 + i * 1.7,
+        segments: 32,
+        cloudOpacity: 0.24
+      })
+      planet.group.position.set(space.tangent.x * u, v, space.tangent.z * u)
+      group.add(planet.group)
+
+      const tag = createTagSprite(['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][i] || String(i + 1), '#e0a061', 16, 8)
+      tag.position.copy(planet.group.position).add(new THREE.Vector3(0, 9.5, 0))
+      group.add(tag)
+
+      const hit = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthWrite: false }))
+      hit.scale.set(12, 12, 1)
+      hit.position.copy(planet.group.position)
+      hit.userData.mapKind = 'orbit'
+      hit.userData.mapId = i + 1
+      group.add(hit)
+      nodes.push(hit)
+
+      items.push({ index: i + 1, planet, ring, tag, hit, radius })
+    }
+
+    this.scene.add(group)
+    this.mapGroups.orbit = group
+    this.mapNodes.push(...nodes)
+    this.mapOrbitItems = items
+  }
+
+  selectOrbit(index: number) {
+    for (const item of this.mapOrbitItems || []) {
+      const on = item.index === index
+      item.planet.group.scale.setScalar(on ? 1.22 : 1)
+      item.ring.material.opacity = on ? 0.55 : 0.18
+      item.tag.material.color.set(on ? 0xffffff : 0xbfa98c)
+    }
+  }
+
+  pickMapNode(clientX: number, clientY: number) {
+    const nodes = this.mapNodes || []
+    if (!nodes.length) return null
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    )
+    this.raycaster.setFromCamera(ndc, this.camera)
+    const hits = this.raycaster.intersectObjects(nodes, false)
+    const hit = hits.find((item: any) => item.object?.visible)
+    if (!hit) return null
+    return { ...hit.object.userData, object: hit.object }
+  }
+
+  setMapHover(node: any) {
+    const object = node?.object || null
+    if (this.hoveredMapNode === object) return
+    if (this.hoveredMapNode?.userData?.baseScale) {
+      this.hoveredMapNode.scale.copy(this.hoveredMapNode.userData.baseScale)
+    }
+    this.hoveredMapNode = object
+    if (object?.userData?.baseScale && object.userData.mapKind !== 'orbit') {
+      object.scale.copy(object.userData.baseScale).multiplyScalar(1.16)
+    }
+  }
+
+  clearMapHover() {
+    if (this.hoveredMapNode?.userData?.baseScale) {
+      this.hoveredMapNode.scale.copy(this.hoveredMapNode.userData.baseScale)
+    }
+    this.hoveredMapNode = null
   }
 
   bind() {
@@ -563,6 +788,12 @@ export class World {
       this.satAuth.rotation.y += dt * 0.09
       this.deckSat.rotation.y += dt * 0.05
       this.previewSat.rotation.y += dt * 0.03
+
+      if (this.mapOrbitItems?.length) {
+        this.mapOrbitItems.forEach((item: any, i: any) => {
+          item.planet.group.rotation.y += dt * (0.08 + i * 0.01)
+        })
+      }
 
       // universe orbs
       this.universeOrbs.forEach((orb: any, i: any) => {

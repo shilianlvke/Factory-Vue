@@ -8,6 +8,22 @@ function starfieldBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number) 
   ctx.clearRect(0, 0, w, h)
 }
 
+function setFitFont(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  weight: number,
+  size: number,
+  family: string,
+  maxWidth: number
+) {
+  let current = size
+  ctx.font = `${weight} ${Math.round(current)}px ${family}`
+  while (current > 8 && ctx.measureText(text).width > maxWidth) {
+    current -= 1
+    ctx.font = `${weight} ${Math.round(current)}px ${family}`
+  }
+}
+
 export function createMapNode({
   title,
   subtitle = '',
@@ -25,9 +41,9 @@ export function createMapNode({
   const h = canvas.height
   starfieldBackdrop(ctx, w, h)
 
-  const cx = h * 0.17
+  const cx = h * 0.26
   const cy = h * 0.5
-  const r = h * 0.15
+  const r = h * 0.13
 
   const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 2)
   glow.addColorStop(0, `${accent}44`)
@@ -54,16 +70,17 @@ export function createMapNode({
   ctx.arc(cx, cy, r * 0.26, 0, Math.PI * 2)
   ctx.fill()
 
-  const tx = h * 0.38
+  const tx = h * 0.52
+  const textWidth = w - tx - h * 0.06
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
   ctx.fillStyle = '#fff4e2'
-  ctx.font = `600 ${Math.round(h * 0.27)}px "JetBrains Mono", monospace`
+  setFitFont(ctx, String(title), 600, h * 0.27, '"JetBrains Mono", monospace', textWidth)
   ctx.fillText(title, tx, cy - (subtitle ? h * 0.14 : 0))
 
   if (subtitle) {
     ctx.fillStyle = 'rgba(219,226,231,0.94)'
-    ctx.font = `500 ${Math.round(h * 0.125)}px "Noto Sans SC", sans-serif`
+    setFitFont(ctx, String(subtitle), 500, h * 0.125, '"Noto Sans SC", sans-serif', textWidth)
     ctx.fillText(subtitle, tx, cy + h * 0.2)
   }
 

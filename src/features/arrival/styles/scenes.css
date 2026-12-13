@@ -5051,7 +5051,7 @@ body[data-scene='preview'] .hud {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 30px clamp(24px, 4vw, 58px) 28px;
+  padding: clamp(84px, 9vh, 100px) clamp(24px, 4vw, 58px) 28px;
   pointer-events: none;
   overflow: hidden;
 }
@@ -5136,7 +5136,7 @@ body[data-scene='preview'] .hud {
 
 @media (max-width: 760px) {
   .map-view {
-    padding: 22px 18px 20px;
+    padding: 84px 18px 20px;
   }
 
   .map-title h1 {

@@ -789,6 +789,7 @@ export function createArrivalBridge(): ArrivalBridge {
     },
 
     async enterGame(voyage, account) {
+      const diagnostics = window.factoryDiagnostics
       activeAccount = account
       const gameStore = useGameStore()
       const netStore = useNetStore()
@@ -802,7 +803,12 @@ export function createArrivalBridge(): ArrivalBridge {
         // 跃迁动画结束后只剩星空背景。
         gameStore.player.privacyAgreed = true
         enterGameSession('online')
+        diagnostics?.record('切换到游戏总览')
         await router.replace('/overview')
+        if (router.currentRoute.value.name !== 'overview') {
+          leaveGameSession()
+          throw new Error('未能进入游戏总览，仍停留在入口页。请重试。')
+        }
         return
       }
 
@@ -811,13 +817,27 @@ export function createArrivalBridge(): ArrivalBridge {
       if (explicitSave) {
         // 选择存档或新建存档都必须从干净状态开始，避免上一个存档的工厂残留在内存里。
         if (netStore.enabled || netStore.status === 'online') clearNetSession()
+        diagnostics?.record('重置当前游戏界面状态')
         gameStore.$reset()
         const targetId = requestedSave?.id || voyage.saveId || createLocalSaveId()
         // 已有存档必须由建档账号本人进入；新建存档写入当前账号归属
-        if (requestedSave) assertLocalSaveAccess(targetId, saveOwner)
+        if (requestedSave) {
+          diagnostics?.record('检查单机存档归属')
+          try {
+            assertLocalSaveAccess(targetId, saveOwner)
+          } catch (error) {
+            diagnostics?.suspect('单机存档归属校验失败', '当前账号与建档记录不匹配，或缺少归属记录')
+            throw error
+          }
+        }
         setActiveLocalSaveId(targetId)
-        if (requestedSave && !loadLocalGame(gameStore, targetId, saveOwner)) {
-          throw new Error('无法读取所选单机存档，请返回存档阵列重新选择。')
+        if (requestedSave) {
+          diagnostics?.record('读取并恢复单机存档')
+          if (!loadLocalGame(gameStore, targetId, saveOwner)) {
+            diagnostics?.suspect('单机存档读取失败', '未读到可载入的数据')
+            throw new Error('无法读取所选单机存档，请返回存档阵列重新选择。')
+          }
+          diagnostics?.record('单机存档恢复完成')
         }
       } else {
         // 没有明确目标（例如从数据管理进入）：退出联机并载入当前账号自己的存档
@@ -834,7 +854,13 @@ export function createArrivalBridge(): ArrivalBridge {
         }
       }
 
-      const hasSave = gameStore.player.planets.length > 0 && !gameStore.isUnstartedLocalGame
+      // 已有行星的存档可能仍保留新建标记，恢复时直接沿用存档中的母星。
+      const hasSave = gameStore.player.planets.length > 0
+      if (hasSave) {
+        gameStore.isUnstartedLocalGame = false
+        configureArrivalLaunch(null)
+        diagnostics?.record('沿用现有存档的母星')
+      }
       gameStore.player.privacyAgreed = true
       gameStore.player.name = displayName
       gameStore.player.profile = {
@@ -843,7 +869,11 @@ export function createArrivalBridge(): ArrivalBridge {
       }
 
       if (!hasSave) {
-        if (!account.homeworld) throw new Error('该账号尚未选择母星坐标，无法建立第一颗行星。')
+        if (!account.homeworld) {
+          diagnostics?.suspect('缺少母星坐标', '恢复后没有行星，账号也没有待创建的母星')
+          diagnostics?.record('缺少母星坐标')
+          throw new Error('该账号尚未选择母星坐标，无法建立第一颗行星。')
+        }
         const hw = toHomeworldSelection(account.homeworld)
         configureArrivalLaunch({
           playerName: displayName,
@@ -858,7 +888,20 @@ export function createArrivalBridge(): ArrivalBridge {
 
       leaveGameSession()
       enterGameSession('single')
-      await router.replace('/overview')
+      diagnostics?.record('切换到游戏总览')
+      try {
+        await router.replace('/overview')
+      } catch (error) {
+        leaveGameSession()
+        const chunkFailed = error instanceof Error && /dynamically imported module|chunk|module script|CSS preload/i.test(error.message)
+        diagnostics?.suspect('游戏总览加载失败', chunkFailed ? '页面代码或样式资源加载失败' : '路由切换过程中发生异常')
+        if (chunkFailed) throw new Error('游戏总览资源没加载完，请刷新页面后重试。')
+        throw error
+      }
+      if (router.currentRoute.value.name !== 'overview') {
+        leaveGameSession()
+        throw new Error('未能进入游戏总览，仍停留在入口页。请重试。')
+      }
     },
 
     async openDataManager(account) {

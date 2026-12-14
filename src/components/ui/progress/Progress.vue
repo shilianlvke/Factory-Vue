@@ -6,7 +6,8 @@
   >
     <ProgressIndicator
       data-slot="progress-indicator"
-      class="h-full w-full flex-1 bg-[var(--accent)] transition-[transform] duration-[400ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+      class="h-full w-full flex-1 bg-[var(--accent)]"
+      :class="props.live ? 'transition-none' : 'transition-[transform] duration-[400ms] ease-[cubic-bezier(0.22,1,0.36,1)]'"
       :style="`transform: translate3d(-${100 - (props.modelValue ?? 0)}%, 0, 0);`"
     />
   </ProgressRoot>
@@ -19,9 +20,9 @@
   import { ProgressIndicator, ProgressRoot } from 'reka-ui'
   import { cn } from '@/lib/utils'
 
-  const props = withDefaults(defineProps<ProgressRootProps & { class?: HTMLAttributes['class'] }>(), {
+  const props = withDefaults(defineProps<ProgressRootProps & { class?: HTMLAttributes['class']; live?: boolean }>(), {
     modelValue: 0
   })
 
-  const delegatedProps = reactiveOmit(props, 'class')
+  const delegatedProps = reactiveOmit(props, 'class', 'live')
 </script>

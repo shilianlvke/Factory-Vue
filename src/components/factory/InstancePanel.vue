@@ -1,9 +1,9 @@
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <ScrollableDialogContent v-if="instance" container-class="sm:max-w-3xl max-h-[88vh]">
+    <ScrollableDialogContent v-if="instance" container-class="sm:max-w-3xl max-h-[88vh]" @open-auto-focus="focusPanelTitle">
       <template #header>
         <DialogHeader>
-          <DialogTitle class="flex flex-wrap items-center gap-2">
+          <DialogTitle data-instance-title tabindex="-1" class="flex flex-wrap items-center gap-2">
             <FactoryIcon :id="instance.type" size="md" class="text-foreground" />
             {{ def.name }}
             <Badge variant="secondary">Lv {{ instance.level }}</Badge>
@@ -33,13 +33,6 @@
           <DialogDescription>{{ def.description }}</DialogDescription>
         </DialogHeader>
       </template>
-
-      <form v-if="isMiner || def.categories.length" class="mb-4 flex flex-wrap items-center gap-2" @submit.prevent="saveOutputStockLimit">
-        <label for="output-stock-limit" class="text-xs font-medium">产物库存上限</label>
-        <Input id="output-stock-limit" v-model="outputLimitDraft" class="h-8 w-28" type="number" min="0" max="9007199254740991" step="1" placeholder="不限" />
-        <Button size="sm" variant="outline" type="submit">应用</Button>
-        <span class="text-2xs text-muted-foreground">按每种产物计算，留空恢复不限。</span>
-      </form>
 
       <!-- 状态与操作：全部只使用图标 -->
       <div class="mb-4 flex flex-wrap items-center gap-1.5">
@@ -175,6 +168,17 @@
             <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-3xs" title="用已配置槽位补齐空槽" @click="quickFill">
               <PaintBucket class="h-3 w-3" />补齐空槽
             </Button>
+            <label v-if="isMiner" class="flex items-center gap-1 px-1 text-3xs">
+              <TooltipProvider :delay-duration="450" :skip-delay-duration="0">
+                <Tooltip :disable-hoverable-content="true">
+                  <TooltipTrigger as-child><span class="cursor-help">库存上限</span></TooltipTrigger>
+                  <TooltipContent side="top">0.5k = 500 · 0.5w = 5,000 · 0.5m = 500,000</TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+              <input :value="outputLimitDraft" type="text" placeholder="不限" :aria-invalid="parsedOutputLimit === undefined"
+                class="h-7 w-20 rounded-[var(--r-ctl)] border bg-[var(--surface-2)] px-2 text-xs aria-invalid:border-[var(--danger)]"
+                @input="handleOutputLimitInput" @compositionend="handleOutputLimitInput" @blur="saveOutputStockLimit" @keydown.enter.prevent="saveOutputStockLimit" />
+            </label>
             <Button
               variant="outline"
               size="sm"
@@ -233,11 +237,11 @@
               排空 {{ ((def.ventPerSlot ?? 5) * instance.level).toFixed(0) }} 单位/秒 · 当前库存 {{ (store.factory.fluids[slot.recipeId as MaterialId] ?? 0).toFixed(0) }}
             </div>
             <template v-else>
-              <Progress :model-value="progressOf(slot)" class="mt-2 h-1.5" />
-              <div class="mt-0.5 flex items-center justify-between text-3xs text-muted-foreground">
+              <div class="mt-2 flex items-center justify-between text-3xs text-muted-foreground">
                 <span>产出进度</span>
-                <span class="tabular-nums">{{ progressOf(slot).toFixed(0) }}%</span>
+                <span class="tabular-nums">{{ cycleProgressOf(slot, index).toFixed(0) }}%</span>
               </div>
+              <Progress live :model-value="cycleProgressOf(slot, index)" class="mt-1 h-1.5 bg-[var(--line-strong)]" />
             </template>
           </div>
         </div>
@@ -257,6 +261,17 @@
             <Button variant="outline" size="sm" class="h-7 gap-1 px-2 text-3xs" title="用已配置槽位补齐空槽" @click="quickFill">
               <PaintBucket class="h-3 w-3" />补齐空槽
             </Button>
+            <label class="flex items-center gap-1 px-1 text-3xs">
+              <TooltipProvider :delay-duration="450" :skip-delay-duration="0">
+                <Tooltip :disable-hoverable-content="true">
+                  <TooltipTrigger as-child><span class="cursor-help">库存上限</span></TooltipTrigger>
+                  <TooltipContent side="top">0.5k = 500 · 0.5w = 5,000 · 0.5m = 500,000</TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+              <input :value="outputLimitDraft" type="text" placeholder="不限" :aria-invalid="parsedOutputLimit === undefined"
+                class="h-7 w-20 rounded-[var(--r-ctl)] border bg-[var(--surface-2)] px-2 text-xs aria-invalid:border-[var(--danger)]"
+                @input="handleOutputLimitInput" @compositionend="handleOutputLimitInput" @blur="saveOutputStockLimit" @keydown.enter.prevent="saveOutputStockLimit" />
+            </label>
             <Button
               variant="outline"
               size="sm"
@@ -315,11 +330,11 @@
               </PopoverContent>
             </Popover>
 
-            <Progress :model-value="progressOf(slot)" class="mt-2 h-1.5" />
-            <div class="mt-0.5 flex items-center justify-between text-3xs text-muted-foreground">
+            <div class="mt-2 flex items-center justify-between text-3xs text-muted-foreground">
               <span>产出进度</span>
-              <span class="tabular-nums">{{ progressOf(slot).toFixed(0) }}%</span>
+              <span class="tabular-nums">{{ cycleProgressOf(slot, index).toFixed(0) }}%</span>
             </div>
+            <Progress live :model-value="cycleProgressOf(slot, index)" class="mt-1 h-1.5 bg-[var(--line-strong)]" />
           </div>
         </div>
       </div>
@@ -374,7 +389,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, watch } from 'vue'
+  import { computed, onBeforeUnmount, ref, watch } from 'vue'
   import { AlertTriangle, ArrowUpCircle, Copy, Eraser, Lock, Minus, PaintBucket, Plus, Power, PowerOff, Trash2, Wand2, X, Zap } from 'lucide-vue-next'
   import { Badge } from '@/components/ui/badge'
   import { Button } from '@/components/ui/button'
@@ -383,7 +398,7 @@
   import { Progress } from '@/components/ui/progress'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import PluginInspectorPanel from '@/components/factory/PluginInspectorPanel.vue'
-  import { Input } from '@/components/ui/input'
+  import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { BUILDINGS } from '@/config/gameConfig'
   import { MATERIALS, MINEABLE, FLUIDS } from '@/config/gameConfig'
@@ -393,6 +408,8 @@
   import { MAX_LEVEL, TURRET_LEVEL_DAMAGE_BONUS, BOILER_COAL_PER_SECOND, BOILER_SOLID_FUEL_PER_SECOND, BOILER_GAS_PER_SECOND, STEAM_ENGINE_POWER, STEAM_ENGINE_WATER_PER_SECOND, STEAM_TURBINE_POWER, STEAM_TURBINE_WATER_PER_SECOND, REACTOR_FUEL_PER_SECOND } from '@/config/gameConfig'
   import { slotProductionIssue } from '@/logic/factory/diagnostics'
   import { isRecipeUnlocked, buildingLevelSpeed, buildingPowerDemand, labResearchSpeed, upgradeDeltaCost } from '@/logic/factory/engine'
+  import { productionProgressRatesOfAccount } from '@/logic/factory/account'
+  import { cycleProgressPercent, useFactoryProgress } from '@/composables/useFactoryProgress'
   import { useUiStore } from '@/stores/uiStore'
   import { toast } from 'vue-sonner'
   import type { BuildingId, MaterialId, ModuleType, PowerFuel, RecipeCategory, Slot, SlotStatus } from '@/types/factory'
@@ -407,16 +424,63 @@
   const lastRecipe = ref<string | null>(null)
 
   const instance = computed(() => store.factory.buildings.find(b => b.id === props.instanceId) ?? null)
+  function focusPanelTitle(event: Event): void {
+    const title = (event.target as HTMLElement | null)?.closest('[role="dialog"]')
+      ?.querySelector<HTMLElement>('[data-instance-title]')
+      ?? document.querySelector<HTMLElement>('[data-instance-title]')
+    if (!title) return
+    event.preventDefault()
+    title.focus({ preventScroll: true })
+  }
+
   const outputLimitDraft = ref('')
-  watch([() => instance.value?.id, () => instance.value?.outputStockLimit, () => props.open], () => {
+  let outputLimitTimer: ReturnType<typeof setTimeout> | undefined
+  let pendingOutputLimit: { id: string; limit: number | null } | undefined
+  const parsedOutputLimit = computed(() => {
+    const value = outputLimitDraft.value
+    if (!value) return null
+    const match = /^(\d+(?:\.\d+)?|\.\d+)([kmw])?$/i.exec(value)
+    if (!match) return undefined
+    const digits = match[1]!
+    const suffix = match[2]?.toLowerCase()
+    const exponent = suffix === 'k' ? 3 : suffix === 'm' ? 6 : suffix === 'w' ? 4 : 0
+    const fraction = digits.split('.')[1]?.replace(/0+$/, '') ?? ''
+    if ((!suffix && digits.includes('.')) || fraction.length > exponent) return undefined
+    const amount = Number(digits + 'e' + exponent)
+    return Number.isSafeInteger(amount) ? amount : undefined
+  })
+
+  function handleOutputLimitInput(event: Event): void {
+    const input = event.target as HTMLInputElement
+    const value = input.value.trim()
+    if (event instanceof InputEvent && event.isComposing) return
+    if (/^(?:\d*(?:\.\d*)?)[kmw]?$/i.test(value) && !/^[kmw]$/i.test(value)) {
+      outputLimitDraft.value = value
+      clearTimeout(outputLimitTimer)
+      const limit = parsedOutputLimit.value
+      const machine = instance.value
+      pendingOutputLimit = machine && limit !== undefined ? { id: machine.id, limit } : undefined
+      if (pendingOutputLimit) outputLimitTimer = setTimeout(saveOutputStockLimit, 450)
+    }
+    if (input.value !== outputLimitDraft.value) input.value = outputLimitDraft.value
+  }
+  watch([() => instance.value?.id, () => props.open], () => {
+    saveOutputStockLimit()
     outputLimitDraft.value = String(instance.value?.outputStockLimit ?? '')
   }, { immediate: true })
 
   function saveOutputStockLimit(): void {
-    if (!instance.value) return
-    const value = String(outputLimitDraft.value ?? '').trim()
-    void store.setOutputStockLimit(instance.value.id, value === '' ? null : Number(value))
+    clearTimeout(outputLimitTimer)
+    const pending = pendingOutputLimit
+    pendingOutputLimit = undefined
+    if (!pending) return
+    const machine = store.factory.buildings.find(building => building.id === pending.id)
+    if (machine && (machine.outputStockLimit ?? null) !== pending.limit) {
+      store.setOutputStockLimit(pending.id, pending.limit)
+    }
   }
+
+  onBeforeUnmount(saveOutputStockLimit)
 
   const def = computed(() => BUILDINGS[(instance.value?.type ?? 'mine') as BuildingId])
   const isMiner = computed(() => Boolean(def.value.yieldPerSlot))
@@ -615,8 +679,17 @@
     return MATERIALS[id as MaterialId]?.name ?? id
   }
 
-  function progressOf(slot: Slot): number {
-    return Math.min(100, Math.max(0, (slot.progress ?? 0) * 100))
+  const showProductionProgress = computed(() => props.open && (isMiner.value || def.value.categories.length > 0))
+  const { elapsedGameSeconds } = useFactoryProgress(showProductionProgress)
+  const progressRates = computed(() => {
+    void store.revision
+    return instance.value && showProductionProgress.value
+      ? productionProgressRatesOfAccount(store.account, instance.value.id)
+      : []
+  })
+
+  function cycleProgressOf(slot: Slot, index: number): number {
+    return cycleProgressPercent(slot.progress ?? 0, progressRates.value[index] ?? 0, elapsedGameSeconds.value)
   }
 
   function onOre(index: number, ore: string) {

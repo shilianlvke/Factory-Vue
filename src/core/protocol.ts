@@ -117,6 +117,20 @@ export interface AccountDeviceSummary {
   current: boolean
 }
 
+/** 注册时绑定的发行区摘要（只读，不含 IP 哈希） */
+export interface AccountRegionSummary {
+  /** 16 位发行区，例如 `240e` */
+  code: string
+  /** 显示名，例如 `中国` */
+  name: string
+  /** GeoIP 返回的国家/地区代码 */
+  country?: string
+  confidence: 'high' | 'medium' | 'low'
+  boundAt: number
+  /** `2e00` 回退账号，等待运营复核 */
+  needsReview: boolean
+}
+
 /** 账号管理界面可见的账号信息（不含密码哈希 / 令牌） */
 export interface AccountSummary {
   id: string
@@ -134,6 +148,8 @@ export interface AccountSummary {
   /** 旧账号短密码：允许登录，但客户端应提示改密 */
   passwordWeak?: boolean
   profile: AccountProfile
+  /** 发行区绑定；旧账号或未绑定账号为空 */
+  region?: AccountRegionSummary
   devices: AccountDeviceSummary[]
 }
 

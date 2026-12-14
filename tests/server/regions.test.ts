@@ -1,0 +1,330 @@
+import { describe, expect, it } from 'vitest'
+import { createState } from '../../server/state'
+import { AccountService } from '../../server/accounts'
+import { RegionBinder } from '../../server/regions/binder'
+import {
+  isPublicAddress,
+  normalizeIp,
+  resolveClientAddresses,
+  type RegistrationIpInput
+} from '../../server/regions/clientIp'
+import { openGeoIp, type GeoIpProvider } from '../../server/regions/geoip'
+import { normalizeRegionBinding, normalizeRegionRegistry, regionDisplayName } from '../../server/regions/types'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+
+const fakeGeoIp = (countries: Record<string, string>): GeoIpProvider => ({
+  ready: true,
+  version: 'test-country@2026-12-01',
+  lookup: ip => countries[ip]
+})
+
+const ipv4 = (ip: string): RegistrationIpInput['ipv4'] => ({ ip, family: 'ipv4', public: true })
+
+const binderWith = (countries: Record<string, string>) => {
+  const state = createState({})
+  const binder = new RegionBinder(state, fakeGeoIp(countries))
+  return { state, binder }
+}
+
+describe('RegionBinder', () => {
+  it('按静态表绑定首批国家，港澳台归入中国发行区', () => {
+    const { binder } = binderWith({
+      '1.1.1.1': 'CN',
+      '1.1.1.2': 'HK',
+      '1.1.1.3': 'TW',
+      '1.1.1.4': 'JP',
+      '1.1.1.5': 'US',
+      '1.1.1.6': 'GB',
+      '1.1.1.7': 'ZA'
+    })
+    const cases: Array<[string, string]> = [
+      ['1.1.1.1', '240e'],
+      ['1.1.1.2', '240e'],
+      ['1.1.1.3', '240e'],
+      ['1.1.1.4', '2400'],
+      ['1.1.1.5', '2600'],
+      ['1.1.1.6', '2a00'],
+      ['1.1.1.7', '2c00']
+    ]
+    for (const [ip, code] of cases) {
+      const binding = binder.bind({ ipv4: ipv4(ip) })
+      expect(binding.regionCode).toBe(code)
+      expect(binding.geoConfidence).toBe('high')
+      expect(binding.fallbackReason).toBe('none')
+      expect(binding.registrationCountry).toBeDefined()
+    }
+  })
+
+  it('表内国家在区域段内分配空闲发行区并持久化，同一国家始终复用', () => {
+    const { state, binder } = binderWith({
+      '1.1.1.1': 'TH',
+      '1.1.1.2': 'KZ',
+      '1.1.1.3': 'SE',
+      '1.1.1.4': 'AQ'
+    })
+    expect(binder.bind({ ipv4: ipv4('1.1.1.1') }).regionCode).toBe('2407')
+    expect(state.regions?.assignments.TH).toBe('2407')
+    expect(state.regions?.pending).toContain('TH')
+
+    expect(binder.bind({ ipv4: ipv4('1.1.1.1') }).regionCode).toBe('2407')
+    expect(binder.bind({ ipv4: ipv4('1.1.1.2') }).regionCode).toBe('2408')
+    expect(binder.bind({ ipv4: ipv4('1.1.1.3') }).regionCode).toBe('2a08')
+    // 其他区域段从 2e01 开始，2e00 保留给无法判定
+    expect(binder.bind({ ipv4: ipv4('1.1.1.4') }).regionCode).toBe('2e01')
+  })
+
+  it('GeoIP 无结果时回退 2e00 并标记待复核', () => {
+    const { binder } = binderWith({})
+    const binding = binder.bind({ ipv4: ipv4('8.8.8.8') })
+    expect(binding.regionCode).toBe('2e00')
+    expect(binding.geoConfidence).toBe('low')
+    expect(binding.fallbackReason).toBe('ipv4_geo_miss')
+    expect(binding.needsReview).toBe(true)
+  })
+
+  it('GeoIP 数据库缺失时使用 geo_db_miss，私网使用 private_ip', () => {
+    const state = createState({})
+    const binder = new RegionBinder(state, {
+      ready: false,
+      version: 'none',
+      lookup: () => undefined
+    })
+    const dbMissing = binder.bind({ ipv4: ipv4('8.8.8.8') })
+    expect(dbMissing.regionCode).toBe('2e00')
+    expect(dbMissing.fallbackReason).toBe('geo_db_miss')
+
+    const privateBinding = binder.bind({
+      fallback: { ip: '10.0.0.5', family: 'ipv4', public: false }
+    })
+    expect(privateBinding.regionCode).toBe('2e00')
+    expect(privateBinding.fallbackReason).toBe('private_ip')
+    expect(privateBinding.ipFamily).toBe('ipv4')
+  })
+
+  it('IPv4 无结果时尝试可信 IPv6', () => {
+    const { binder } = binderWith({ '2001:4860:4860::8888': 'JP' })
+    const binding = binder.bind({
+      ipv4: ipv4('8.8.8.8'),
+      ipv6: { ip: '2001:4860:4860::8888', family: 'ipv6', public: true }
+    })
+    expect(binding.regionCode).toBe('2400')
+    expect(binding.ipFamily).toBe('ipv6')
+    expect(binding.registrationCountry).toBe('JP')
+  })
+
+  it('没有地址时返回 ipv6_unavailable，不抛错', () => {
+    const { binder } = binderWith({})
+    expect(binder.bind(undefined).fallbackReason).toBe('ipv6_unavailable')
+    expect(binder.bind(undefined).regionCode).toBe('2e00')
+  })
+
+  it('IP 只落加盐哈希，不落原始地址', () => {
+    const { binder } = binderWith({ '8.8.8.8': 'US' })
+    const first = binder.bind({ ipv4: ipv4('8.8.8.8') })
+    const second = binder.bind({ ipv4: ipv4('8.8.8.8') })
+    expect(first.ipHash).toMatch(/^[0-9a-f]{64}$/)
+    expect(first.ipHash).toBe(second.ipHash)
+    expect(JSON.stringify(first)).not.toContain('8.8.8.8')
+  })
+
+  it('规范化会丢弃非法绑定、静态表重复码与已归档的待补国家', () => {
+    expect(normalizeRegionBinding({ regionCode: '240e', ipHash: 'bad' })).toBeUndefined()
+    const registry = normalizeRegionRegistry({
+      assignments: { TH: '2407', US: '2407', BAD: '2600', JP: 'zzzz', CN: '240e', ZZ: '2e00' },
+      pending: ['TH', 'TH', 'CN', 'BAD']
+    })
+    expect(registry.assignments).toEqual({ TH: '2407' })
+    expect(registry.pending).toEqual(['TH'])
+    expect(regionDisplayName('240e')).toBe('中国')
+    expect(regionDisplayName('9999')).toBe('未命名发行区')
+    expect(regionDisplayName('9999', 'TH')).toBe('TH')
+  })
+})
+
+describe('客户端地址解析', () => {
+  it('没有受信任代理时忽略 X-Forwarded-For', () => {
+    const resolved = resolveClientAddresses({
+      socketAddress: '8.8.8.8',
+      forwardedFor: '1.1.1.1',
+      trustedProxies: []
+    })
+    expect(resolved.trustedProxyUsed).toBe(false)
+    expect(resolved.ipv4?.ip).toBe('8.8.8.8')
+  })
+
+  it('受信任代理从右向左取第一个公网地址', () => {
+    const resolved = resolveClientAddresses({
+      socketAddress: '127.0.0.1',
+      forwardedFor: '6.6.6.6, 8.8.8.8',
+      trustedProxies: ['127.0.0.1']
+    })
+    expect(resolved.trustedProxyUsed).toBe(true)
+    expect(resolved.ipv4?.ip).toBe('8.8.8.8')
+  })
+
+  it('受信任代理没有转发头时不把代理自身当成玩家地址', () => {
+    const resolved = resolveClientAddresses({
+      socketAddress: '203.0.113.10',
+      trustedProxies: ['203.0.113.10']
+    })
+    expect(resolved.trustedProxyUsed).toBe(true)
+    expect(resolved.ipv4).toBeUndefined()
+    expect(resolved.fallbackReason).toBe('proxy_no_forwarded')
+
+    const { binder } = binderWith({})
+    const binding = binder.bind(resolved)
+    expect(binding.regionCode).toBe('2e00')
+    expect(binding.fallbackReason).toBe('proxy_no_forwarded')
+  })
+
+  it('跳过右侧私网地址后仍能取到左侧公网地址，并保留私网回退', () => {
+    const resolved = resolveClientAddresses({
+      socketAddress: '127.0.0.1',
+      forwardedFor: '8.8.8.8, 10.0.0.5',
+      trustedProxies: ['127.0.0.1']
+    })
+    expect(resolved.ipv4?.ip).toBe('8.8.8.8')
+    expect(resolved.fallback?.ip).toBe('10.0.0.5')
+  })
+
+  it('支持 CIDR 受信任代理与 IPv4-mapped 归一化', () => {
+    const trusted = resolveClientAddresses({
+      socketAddress: '10.1.2.3',
+      forwardedFor: '8.8.8.8',
+      trustedProxies: ['10.0.0.0/8']
+    })
+    expect(trusted.ipv4?.ip).toBe('8.8.8.8')
+
+    const mapped = resolveClientAddresses({
+      socketAddress: '::ffff:8.8.8.8',
+      trustedProxies: []
+    })
+    expect(mapped.ipv4?.ip).toBe('8.8.8.8')
+    expect(mapped.ipv4?.family).toBe('ipv4_mapped_ipv6')
+  })
+
+  it('IPv6 地址按实际地址族解析', () => {
+    const resolved = resolveClientAddresses({
+      socketAddress: '2001:4860:4860::8888',
+      trustedProxies: []
+    })
+    expect(resolved.ipv6?.family).toBe('ipv6')
+    expect(resolved.ipv4).toBeUndefined()
+  })
+
+  it('私网/回环地址识别正确，CGNAT 允许按国家级解析', () => {
+    expect(isPublicAddress({ ip: '8.8.8.8', family: 'ipv4' })).toBe(true)
+    expect(isPublicAddress({ ip: '10.0.0.1', family: 'ipv4' })).toBe(false)
+    expect(isPublicAddress({ ip: '127.0.0.1', family: 'ipv4' })).toBe(false)
+    expect(isPublicAddress({ ip: '100.64.0.1', family: 'ipv4' })).toBe(true)
+    expect(isPublicAddress({ ip: '2001:db8::1', family: 'ipv6' })).toBe(false)
+    expect(isPublicAddress({ ip: 'fc00::1', family: 'ipv6' })).toBe(false)
+    expect(normalizeIp('8.8.8.8:443')?.ip).toBe('8.8.8.8')
+  })
+})
+
+describe('GeoIP 加载降级', () => {
+  it('未配置或文件不存在时返回可降级的 Provider', async () => {
+    const missing = await openGeoIp({ dbPath: join(tmpdir(), 'factory-vue-missing.mmdb') })
+    expect(missing.provider.ready).toBe(false)
+    expect(missing.provider.version).toBe('none')
+    expect(missing.warning).toContain('不存在')
+
+    const unset = await openGeoIp({})
+    expect(unset.provider.ready).toBe(false)
+    expect(unset.warning).toContain('未配置')
+  })
+})
+
+describe('账号发行区摘要', () => {
+  it('新账号摘要只暴露只读发行区，不暴露 IP 哈希', async () => {
+    const state = createState({})
+    const binder = new RegionBinder(state, fakeGeoIp({ '8.8.8.8': 'CN' }))
+    const service = new AccountService(state, {
+      policy: () => ({
+        registrationMode: 'open',
+        maxAccounts: 0,
+        maxDevicesPerAccount: 2,
+        allowDeviceSelfUnbind: true,
+        requireEmailVerification: false
+      }),
+      failureDelayMs: 0,
+      regionBinder: binder
+    })
+    const result = await service.authenticate({
+      name: 'RegionTester',
+      password: 'password123',
+      deviceId: 'device-region',
+      address: '127.0.0.1',
+      registrationIp: { ipv4: ipv4('8.8.8.8') }
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.summary.region?.code).toBe('240e')
+    expect(result.summary.region?.name).toBe('中国')
+    expect(result.summary.region?.needsReview).toBe(false)
+    expect(JSON.stringify(result.summary)).not.toContain(result.account.regionBinding?.ipHash)
+    expect(result.account.regionBinding?.ipHash).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('登录不会重算发行区', async () => {
+    const state = createState({})
+    const binder = new RegionBinder(state, fakeGeoIp({ '8.8.8.8': 'CN', '9.9.9.9': 'US' }))
+    const service = new AccountService(state, {
+      policy: () => ({
+        registrationMode: 'open',
+        maxAccounts: 0,
+        maxDevicesPerAccount: 2,
+        allowDeviceSelfUnbind: true,
+        requireEmailVerification: false
+      }),
+      failureDelayMs: 0,
+      regionBinder: binder
+    })
+    const first = await service.authenticate({
+      name: 'StableRegion',
+      password: 'password123',
+      deviceId: 'device-region-1',
+      registrationIp: { ipv4: ipv4('8.8.8.8') }
+    })
+    expect(first.ok).toBe(true)
+    const login = await service.authenticate({
+      name: 'StableRegion',
+      password: 'password123',
+      deviceId: 'device-region-2',
+      registrationIp: { ipv4: ipv4('9.9.9.9') }
+    })
+    expect(login.ok).toBe(true)
+    if (!login.ok) return
+    expect(login.summary.region?.code).toBe('240e')
+    expect(login.account.regionBinding?.registrationCountry).toBe('CN')
+  })
+
+  it('绑定审计只记录 IP 哈希，不记录原始地址', async () => {
+    const state = createState({})
+    const events: Array<{ type: string; detail?: string }> = []
+    const service = new AccountService(state, {
+      policy: () => ({
+        registrationMode: 'open',
+        maxAccounts: 0,
+        maxDevicesPerAccount: 2,
+        allowDeviceSelfUnbind: true,
+        requireEmailVerification: false
+      }),
+      failureDelayMs: 0,
+      regionBinder: new RegionBinder(state, fakeGeoIp({ '8.8.8.8': 'US' })),
+      audit: event => events.push({ type: event.type, detail: event.detail })
+    })
+    await service.authenticate({
+      name: 'AuditRegion',
+      password: 'password123',
+      deviceId: 'device-region-audit',
+      registrationIp: { ipv4: ipv4('8.8.8.8') }
+    })
+    const regionEvent = events.find(event => event.type === 'account.region_bound')
+    expect(regionEvent).toBeDefined()
+    expect(regionEvent?.detail).toContain('"region_code":"2600"')
+    expect(regionEvent?.detail).not.toContain('8.8.8.8')
+  })
+})

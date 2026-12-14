@@ -499,7 +499,7 @@ export const ADMIN_SCRIPT = String.raw`
       if (status === 'disabled' && account.status !== 'disabled') return false;
       if (status === 'active' && account.status === 'disabled') return false;
       if (!query) return true;
-      if ((account.name + ' ' + account.id + ' ' + (account.email || '')).toLowerCase().indexOf(query) >= 0) return true;
+      if ((account.name + ' ' + account.id + ' ' + (account.email || '') + ' ' + (account.region ? account.region.code + ' ' + account.region.name : '')).toLowerCase().indexOf(query) >= 0) return true;
       return account.devices.some(function (device) {
         return (device.label + ' ' + device.id).toLowerCase().indexOf(query) >= 0;
       });
@@ -525,8 +525,11 @@ export const ADMIN_SCRIPT = String.raw`
       if (!devices) devices = '<span class="dim">未绑定</span>';
       var accountFlags = '';
       if (account.duplicateName) accountFlags += ' <span class="badge warn">同名 ' + esc(account.duplicateCount || 2) + '</span>';
+      var regionBadge = account.region
+        ? '<span class="badge' + (account.region.needsReview ? ' warn' : '') + '">' + esc(account.region.code + (account.region.name ? ' ' + account.region.name : '')) + (account.region.needsReview ? ' 待复核' : '') + '</span>'
+        : '<span class="badge warn">未绑定发行区</span>';
       html += '<tr data-account="' + esc(account.id) + '">';
-      html += '<td><div><b>' + esc(account.name) + '</b> ' + (account.role === 'admin' ? '<span class="badge accent">admin</span>' : '') + accountFlags + '</div><div class="mono dim">' + esc(account.id) + '</div></td>';
+      html += '<td><div><b>' + esc(account.name) + '</b> ' + (account.role === 'admin' ? '<span class="badge accent">admin</span>' : '') + regionBadge + accountFlags + '</div><div class="mono dim">' + esc(account.id) + '</div></td>';
       html += '<td><div class="mono">' + (account.email ? esc(maskEmail(account.email)) : '<span class="dim">未绑定</span>') + '</div>' +
         (account.email ? (account.emailVerified ? '<span class="badge ok">已验证</span>' : '<span class="badge warn">待验证</span>') : '') + '</td>';
       html += '<td>' + statusBadge + '</td>';

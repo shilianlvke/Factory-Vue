@@ -29,6 +29,7 @@ import { TranslatorRegistry } from './translatorRegistry'
 import { createPlayerForAccount, syncWorldPlayers } from './playerFactory'
 import { createRoomServices } from './roomServices'
 import type { RoomServices } from './roomServices'
+import type { RegionBinder } from './regions/binder'
 
 export type { ClientConnection, Session } from './session'
 export type { JoinInput, JoinFailure, JoinResult } from './joinService'
@@ -49,6 +50,8 @@ export interface RoomOptions {
   context?: GameContext
   /** 邮件服务：验证码、票据与安全通知；未传入时邮箱相关功能不可用 */
   mail?: MailService | null
+  /** 发行区绑定器；未传入时账号服务使用无 GeoIP 降级实例 */
+  regionBinder?: RegionBinder
 }
 
 export class Room {
@@ -98,7 +101,8 @@ export class Room {
       audit: options.audit,
       tokenTtlMs: () => this.options.accountTokenTtlMs,
       emailVerifier: options.mail ?? undefined,
-      mailNotifier: options.mail ?? undefined
+      mailNotifier: options.mail ?? undefined,
+      regionBinder: options.regionBinder
     })
     this.mail = options.mail ?? null
 

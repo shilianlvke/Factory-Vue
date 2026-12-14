@@ -31,7 +31,15 @@ services:
       # - ./mods:/app/mods
     environment:
       PORT: "25122"
+      # 注册入口必须有 IPv4；容器内固定双栈监听，由端口映射暴露。
+      HOST: "0.0.0.0"
       ADMIN_PORT: "25123"
+      # 发行区 GeoIP：把 GeoLite2-Country.mmdb 放到 ./data/ 即按默认路径读取；
+      # 文件缺失时注册仍可完成，发行区回退 2e00（geo_db_miss）。
+      GEOIP_DB_PATH: "${GEOIP_DB_PATH:-/app/data/GeoLite2-Country.mmdb}"
+      # 游戏注册入口的受信任反向代理（IP 或 CIDR，逗号分隔）；
+      # 只有这些来源的 X-Forwarded-For 会参与发行区解析，直连部署保持为空。
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-}"
       # 生产默认 trust=required：未签名插件及其内容不会进入服务端世界。
       # 官方/社区服请配置 FACTORY_PLUGIN_TRUST_KEYS 与 FACTORY_PLUGIN_ALLOWLIST。
       FACTORY_PLUGIN_TRUST: "${FACTORY_PLUGIN_TRUST:-required}"

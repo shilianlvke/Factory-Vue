@@ -24,7 +24,7 @@ import type { RunningAdminServer } from '../server/admin/adminServer'
 import { AdminDomainService } from '../server/admin/adminDomain'
 import { AdminAuth } from '../server/admin/adminAuth'
 import { sanitizeName } from '../server/accounts'
-import { parseState } from '../server/state'
+import { parseState, STATE_VERSION } from '../server/state'
 import { playerShardPath, saveWorld } from '../server/persist'
 
 class TestClient {
@@ -181,7 +181,7 @@ const main = async (): Promise<void> => {
     }
     const migrated = parseState(JSON.stringify(legacy))
     assert.ok(migrated, 'v2 存档迁移失败')
-    assert.equal(migrated!.version, 5, 'v2 存档版本未升级到 5')
+    assert.equal(migrated!.version, STATE_VERSION, `v2 存档版本未升级到 ${STATE_VERSION}`)
     assert.ok(migrated!.accounts.p_legacy!.profile, '旧账号没有补齐资料')
     assert.equal(migrated!.accounts.p_legacy!.profile!.bio, '')
     assert.deepEqual(migrated!.devices, {}, 'v4 旧全局设备表应为空')

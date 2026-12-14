@@ -16,6 +16,7 @@ import type { Account, ServerState } from './state'
 import { normalizeHomeworld } from './state'
 import { HomeworldInvalid, HomeworldOccupied, HomeworldRequired } from './playerFactory'
 import type { AccountService } from './accounts'
+import type { RegistrationIpInput } from './regions/clientIp'
 import type { ClientConnection, Session } from './session'
 import type { SessionRegistry } from './sessionRegistry'
 
@@ -32,8 +33,10 @@ export interface JoinInput {
   deviceId?: string
   deviceLabel?: string
   deviceSecret?: string
-  /** 连接地址，用于设备审计 */
+  /** 连接地址，用于设备审计与登录限流 */
   address?: string
+  /** 注册时解析出的可信客户端地址；仅新账号写入发行区 */
+  registrationIp?: RegistrationIpInput
 }
 
 /** 登录失败原因（客户端据此提示） */
@@ -164,7 +167,8 @@ export class JoinService {
       deviceId: input.deviceId,
       deviceLabel: input.deviceLabel,
       deviceSecret: input.deviceSecret,
-      address: input.address
+      address: input.address,
+      registrationIp: input.registrationIp
     })
     if (!auth.ok) return { ok: false, error: auth.error }
 

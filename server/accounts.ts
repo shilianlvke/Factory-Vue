@@ -19,6 +19,10 @@ import type {
 } from '@/core/protocol'
 import { ARRIVAL_FACTION_IDS } from '@/core/protocol'
 import type { Locale } from '@/locales'
+import { RegionBinder } from './regions/binder'
+import type { RegistrationIpInput } from './regions/clientIp'
+import { nullGeoIp } from './regions/geoip'
+import { regionDisplayName } from './regions/types'
 
 export const MAX_NAME_LENGTH = 24
 /** 新账号与改密的最短密码长度；旧账号短密码允许登录但会在账号页提示改密 */
@@ -144,6 +148,8 @@ export interface AccountAuthInput {
   deviceLabel?: string
   deviceSecret?: string
   address?: string
+  /** 注册时解析出的可信客户端地址；仅新账号写入发行区 */
+  registrationIp?: RegistrationIpInput
 }
 
 export interface AccountAuthSuccess {
@@ -194,6 +200,8 @@ export interface AccountServiceOptions {
   emailVerifier?: AccountEmailVerifier
   /** 账号安全通知（密码重置、邮箱变更）；可选 */
   mailNotifier?: AccountMailNotifier
+  /** 发行区绑定器；未注入时使用无 GeoIP 的降级实例（仅测试/离线） */
+  regionBinder?: RegionBinder
 }
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g
@@ -264,12 +272,14 @@ const isValidAvatar = (value: string): boolean => {
 export class AccountService {
   private readonly state: ServerState
   private readonly options: AccountServiceOptions
+  private readonly regionBinder: RegionBinder
   /** 连接地址 → 窗口内失败次数（内存态，进程重启后清空） */
   private readonly addressFailures = new Map<string, { count: number; resetAt: number }>()
 
   constructor(state: ServerState, options: AccountServiceOptions) {
     this.state = state
     this.options = options
+    this.regionBinder = options.regionBinder ?? new RegionBinder(state, nullGeoIp())
   }
 
   private audit(event: AccountAuditEvent): void {
@@ -378,6 +388,7 @@ export class AccountService {
   /** 账号摘要（供登录欢迎、账号管理界面使用） */
   summary(account: Account, currentDeviceId?: string): AccountSummary {
     const profile = account.profile ?? defaultAccountProfile()
+    const region = account.regionBinding
     const devices = Object.values(account.deviceBindings ?? {})
       .sort((a, b) => a.boundAt - b.boundAt)
       .map(binding => ({
@@ -405,6 +416,18 @@ export class AccountService {
         ...(profile.faction ? { faction: profile.faction } : {}),
         ...(profile.homeworld ? { homeworld: profile.homeworld } : {})
       },
+      ...(region
+        ? {
+            region: {
+              code: region.regionCode,
+              name: regionDisplayName(region.regionCode, region.registrationCountry),
+              ...(region.registrationCountry ? { country: region.registrationCountry } : {}),
+              confidence: region.geoConfidence,
+              boundAt: region.boundAt,
+              needsReview: Boolean(region.needsReview)
+            }
+          }
+        : {}),
       devices
     }
   }
@@ -552,7 +575,7 @@ export class AccountService {
         }
         if (!proven) return { ok: false, error: 'password_required' }
       }
-      const bound = this.bindDevice(account, deviceId, deviceLabel, input.address, binding)
+      const bound = this.bindDevice(account, deviceId, deviceLabel, binding)
       const token = this.migrateOrKeepToken(account, deviceId, presented, presentedHash)
       account.lastSeenAt = now
       account.lastDeviceId = deviceId
@@ -625,7 +648,7 @@ export class AccountService {
         })
         binding.secret = createToken(18)
       }
-      const bound = this.bindDevice(existing, deviceId, deviceLabel, input.address, binding)
+      const bound = this.bindDevice(existing, deviceId, deviceLabel, binding)
       const token = this.rotateToken(existing, deviceId)
       existing.lastSeenAt = now
       existing.lastDeviceId = deviceId
@@ -678,9 +701,17 @@ export class AccountService {
       emailVerified = true
     }
 
-    const newAccount = this.createAccount(name, input.locale ?? 'zh-CN', input.password, deviceId, inputEmail, input.profile)
+    const newAccount = this.createAccount(
+      name,
+      input.locale ?? 'zh-CN',
+      input.password,
+      deviceId,
+      inputEmail,
+      input.profile,
+      input.registrationIp
+    )
     if (emailVerified) newAccount.emailVerifiedAt = Date.now()
-    const bound = this.bindDevice(newAccount, deviceId, deviceLabel, input.address)
+    const bound = this.bindDevice(newAccount, deviceId, deviceLabel)
     const token = this.rotateToken(newAccount, deviceId)
     this.audit({
       type: 'account.register',
@@ -719,7 +750,8 @@ export class AccountService {
     password: string,
     deviceId: string,
     email?: string,
-    profile?: Partial<AccountProfile>
+    profile?: Partial<AccountProfile>,
+    registrationIp?: RegistrationIpInput
   ): Account {
     let id = ''
     do {
@@ -742,7 +774,26 @@ export class AccountService {
       role: 'player',
       lastDeviceId: deviceId
     }
+    const regionBinding = this.regionBinder.bind(registrationIp)
+    account.regionBinding = regionBinding
     this.state.accounts[id] = account
+    this.audit({
+      type: 'account.region_bound',
+      accountId: id,
+      accountName: name,
+      deviceId,
+      detail: JSON.stringify({
+        region_code: regionBinding.regionCode,
+        registration_country: regionBinding.registrationCountry ?? '',
+        geo_db_version: regionBinding.geoDbVersion,
+        geo_confidence: regionBinding.geoConfidence,
+        fallback_reason: regionBinding.fallbackReason,
+        ip_family: regionBinding.ipFamily,
+        ip_hash: regionBinding.ipHash,
+        source: regionBinding.source,
+        needs_review: Boolean(regionBinding.needsReview)
+      })
+    })
     return account
   }
 
@@ -767,7 +818,6 @@ export class AccountService {
     account: Account,
     deviceId: string,
     label: string,
-    address: string | undefined,
     existing?: DeviceBinding
   ): { binding: DeviceBinding; replaced?: { id: string; label: string } } {
     account.deviceBindings ??= {}
@@ -775,7 +825,6 @@ export class AccountService {
     if (existing) {
       existing.label = label
       existing.lastSeenAt = now
-      if (address) existing.lastAddress = address
       return { binding: existing }
     }
 
@@ -803,8 +852,7 @@ export class AccountService {
       label,
       secret: createToken(18),
       boundAt: now,
-      lastSeenAt: now,
-      lastAddress: address
+      lastSeenAt: now
     }
     account.deviceBindings[deviceId] = binding
     this.audit({

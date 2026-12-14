@@ -34,6 +34,10 @@
  *   ADMIN_TOTP_SECRET=... 可选：base32 TOTP 密钥；配置后后台登录需要动态码
  *   ADMIN_TRUSTED_PROXIES=127.0.0.1,::1  可选：受信任反向代理地址列表（逗号分隔）；
  *                         只有来自这些地址的 X-Forwarded-For 会被采信
+ *   TRUSTED_PROXIES=127.0.0.1,::1  可选：游戏注册入口的受信任反向代理；
+ *                         只有这些来源的 X-Forwarded-For 会用于发行区解析
+ *   GEOIP_DB_PATH=data/GeoLite2-Country.mmdb  可选：MaxMind GeoLite2-Country 数据库；
+ *                         缺失时注册发行区回退 2e00（geo_db_miss）
  */
 import { networkInterfaces } from 'node:os'
 import { resolve } from 'node:path'
@@ -259,6 +263,8 @@ const running = await startServer({
   config,
   context: gameContext,
   accountTokenTtlMs: Math.max(1, num(env.ACCOUNT_TOKEN_TTL_DAYS, 30)) * 24 * 60 * 60_000,
+  trustedProxies: splitList(env.TRUSTED_PROXIES),
+  geoIpDbPath: env.GEOIP_DB_PATH ? resolve(env.GEOIP_DB_PATH) : undefined,
   audit: event => {
     appendAudit(dataDir, 'system', event)
   }
@@ -349,6 +355,10 @@ console.log(`可见性模式: ${running.config.get().visibility}`)
 console.log(
   `注册模式:   ${running.config.get().registrationMode}（账号上限 ${running.config.get().maxAccounts || '不限'}）`
 )
+console.log(`GeoIP:      ${running.geoIp.ready ? running.geoIp.version : '未加载（发行区回退 2e00）'}`)
+if ((env.HOST ?? '').includes(':') && env.HOST !== '::') {
+  console.warn('[server] HOST 仅监听 IPv6，注册入口要求 IPv4；请改用 0.0.0.0 或双栈 ::')
+}
 if (admin) {
   const adminDisplayHost = adminHost === '0.0.0.0' || adminHost === '::' ? lanAddress() : adminHost
   console.log(`后台管理:   http://${adminDisplayHost}:${admin.port}/`)

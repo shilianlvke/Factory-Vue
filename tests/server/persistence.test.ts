@@ -6,7 +6,7 @@ import { acquireServerLock, ServerLockError } from '../../server/lock'
 import { startServer } from '../../server/app'
 import { applyStateMigrations, rollbackStateMigrations } from '../../server/migrations'
 import { backupPlayerShard, loadWorld, prunePlayerBackups, saveWorld } from '../../server/persist'
-import { createState, migrateState, STATE_VERSION, type ServerState } from '../../server/state'
+import { createState, migrateState, STATE_VERSION, type DeviceBinding, type ServerState } from '../../server/state'
 import { initializePlayer } from '@/logic/gameLogic'
 
 const dirs: string[] = []
@@ -87,7 +87,7 @@ describe('server persistence', () => {
     expect(existsSync(join(dir, 'save.txn'))).toBe(false)
   })
 
-  it('v2 存档迁移到 v4，并支持结构性回滚', () => {
+  it('v2 存档迁移到当前版本，并支持结构性回滚', () => {
     const state = createState({})
     state.version = 2
     state.accounts.legacy = {
@@ -147,6 +147,38 @@ describe('server persistence', () => {
       boundAt: 1,
       lastSeenAt: 2
     })
+  })
+
+  it('v5 存档迁移到 v6，补齐发行区表并清除原始 IP', () => {
+    const state = createState({})
+    state.version = 5
+    state.regions = undefined
+    state.accounts.legacy = {
+      id: 'legacy',
+      name: 'Legacy',
+      role: 'player',
+      status: 'active',
+      createdAt: 1,
+      lastSeenAt: 1,
+      tokens: {},
+      deviceBindings: {
+        'device-legacy': {
+          id: 'device-legacy',
+          accountId: 'legacy',
+          label: 'Old Device',
+          secret: 'secret',
+          boundAt: 1,
+          lastSeenAt: 2,
+          // 旧档可能残留原始 IP；v6 加载后必须清除
+          lastAddress: '8.8.8.8'
+        } as DeviceBinding
+      }
+    } as ServerState['accounts'][string]
+
+    migrateState(state)
+    expect(state.version).toBe(STATE_VERSION)
+    expect(state.regions).toEqual({ assignments: {}, pending: [] })
+    expect(state.accounts.legacy?.deviceBindings?.['device-legacy']).not.toHaveProperty('lastAddress')
   })
 
   it('迁移失败整体回滚到快照', () => {

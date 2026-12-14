@@ -33,6 +33,9 @@ import type { OnlineConfig } from './config'
 import type { AccountAuditEvent } from './accounts'
 import { normalizeEmail, sanitizeDeviceId, sanitizeName } from './accounts'
 import { MailService } from './mail/mailService'
+import { RegionBinder } from './regions/binder'
+import { resolveClientAddresses } from './regions/clientIp'
+import { openGeoIp } from './regions/geoip'
 
 export interface StartOptions {
   port?: number
@@ -66,6 +69,10 @@ export interface StartOptions {
   contentDir?: string
   /** 邮件服务；测试可注入 dryRun / 自定义配置 */
   mail?: MailService
+  /** 受信任反向代理（IP 或 CIDR）；只有这些来源的 X-Forwarded-For 会被采信 */
+  trustedProxies?: string[]
+  /** GeoLite2-Country.mmdb 路径；默认使用 dataDir/GeoLite2-Country.mmdb */
+  geoIpDbPath?: string
 }
 
 export interface RunningServer {
@@ -74,6 +81,8 @@ export interface RunningServer {
   config: ServerConfigStore
   /** 官方发件邮箱与验证码服务（后台接口共用同一个实例） */
   mail: MailService
+  /** 发行区 GeoIP 状态（诊断用） */
+  geoIp: { ready: boolean; version: string }
   close: () => Promise<void>
   /** 维护窗口发布后向所有在线连接广播新 Catalog */
   broadcastProgression: () => void
@@ -135,6 +144,20 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     state.gameSpeed = initialConfig.gameSpeed
   }
 
+  const geoIpDbPath =
+    options.geoIpDbPath ?? (options.dataDir ? join(options.dataDir, 'GeoLite2-Country.mmdb') : undefined)
+  const geoIpResult = await openGeoIp({ dbPath: geoIpDbPath })
+  if (geoIpResult.warning) console.warn(`[geoip] ${geoIpResult.warning}`)
+  else console.log(`[geoip] 已加载 ${geoIpResult.provider.version}`)
+  const regionBinder = new RegionBinder(state, geoIpResult.provider)
+  const trustedProxies = options.trustedProxies ?? []
+  const resolveRegistrationIp = (req: http.IncomingMessage) =>
+    resolveClientAddresses({
+      socketAddress: req.socket.remoteAddress,
+      forwardedFor: req.headers['x-forwarded-for'],
+      trustedProxies
+    })
+
   // 同一数据目录只允许一个进程；陈旧锁会在 acquireServerLock 内自动接管。
   const lock = options.dataDir ? acquireServerLock(options.dataDir) : null
   const mail = options.mail ?? new MailService({ dataDir: options.dataDir ?? null })
@@ -144,7 +167,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     audit: options.audit,
     accountTokenTtlMs: options.accountTokenTtlMs,
     context,
-    mail
+    mail,
+    regionBinder
   })
   await room.settleServerRestart()
 
@@ -355,7 +379,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           deviceLabel: typeof body?.deviceLabel === 'string' ? body.deviceLabel : undefined,
           profile:
             body?.profile && typeof body.profile === 'object' ? (body.profile as Partial<AccountProfile>) : undefined,
-          address: req.socket.remoteAddress
+          address: req.socket.remoteAddress,
+          registrationIp: resolveRegistrationIp(req)
         })
         if (!result.ok) {
           const status =
@@ -571,7 +596,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         res.end()
         return
       }
-      let account
+      let account: ReturnType<typeof room.accounts.findAccountByToken>
       if (req.method === 'GET') {
         const authorization = req.headers.authorization
         const token =
@@ -828,7 +853,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
               deviceId: message.deviceId,
               deviceLabel: message.deviceLabel,
               deviceSecret: message.deviceSecret,
-              address: request.socket.remoteAddress
+              address: request.socket.remoteAddress,
+              registrationIp: resolveRegistrationIp(request)
             },
             connection
           )
@@ -987,5 +1013,13 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     }
   }
 
-  return { port, room, config, mail, close, broadcastProgression }
+  return {
+    port,
+    room,
+    config,
+    mail,
+    geoIp: { ready: geoIpResult.provider.ready, version: geoIpResult.provider.version },
+    close,
+    broadcastProgression
+  }
 }

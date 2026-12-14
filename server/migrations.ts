@@ -6,6 +6,7 @@
  * - `down` 为结构性降级（保留数据，避免回滚时丢档），由测试/运维显式调用。
  */
 import type { ServerState } from './state'
+import { normalizeRegionRegistry } from './regions/types'
 
 export interface MigrationContext {
   normalizeAccount(account: ServerState['accounts'][string]): void
@@ -92,8 +93,7 @@ export const STATE_MIGRATIONS: StateMigration[] = [
               ? binding.lastSeenAt
               : typeof binding.boundAt === 'number'
                 ? binding.boundAt
-                : Date.now(),
-          ...(typeof binding.lastAddress === 'string' ? { lastAddress: binding.lastAddress } : {})
+                : Date.now()
         }
       }
       // 只有令牌没有绑定的账号补默认绑定；真实旧绑定已在上一步写入
@@ -157,6 +157,19 @@ export const STATE_MIGRATIONS: StateMigration[] = [
           delete account.profile.homeworld
         }
       }
+    }
+  },
+  {
+    from: 5,
+    to: 6,
+    description: '账号发行区绑定与动态分配表',
+    up: (state, ctx) => {
+      state.regions = normalizeRegionRegistry(state.regions)
+      for (const account of Object.values(state.accounts)) ctx.normalizeAccount(account)
+    },
+    down: state => {
+      // 降级保留已绑定账号的发行区，避免回滚造成不可逆的归属丢失。
+      delete state.regions
     }
   }
 ]

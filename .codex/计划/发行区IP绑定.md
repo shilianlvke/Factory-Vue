@@ -2,7 +2,7 @@
 
 本文定义玩家注册时如何由现实 IP 所在国家确定 16 位发行区、如何绑定到账号，以及为什么玩家不能自行更改。发行区是 128 位注册坐标的第一段；绑定后，该账号创建的所有恒星系、行星和卫星坐标都使用这个发行区。
 
-状态：待审核（2026-12-13）。
+状态：已审核通过（2026-12-14）。
 
 关联文档：[坐标注册设计计划](坐标注册设计计划.md)、[邀请码与附近落户](邀请码与附近落户.md)。
 
@@ -102,7 +102,7 @@ IPv4-only 是正常情况，不是异常账号。注册和绑定流程不能要�
 | `registration_country` | GeoIP 返回的国家/地区代码；未知时为空 |
 | `geo_db_version` | 使用的 GeoIP 库版本 |
 | `geo_confidence` | `high`、`medium`、`low`；IPv4 查询失败回退时为 `low` |
-| `fallback_reason` | `none`、`ipv4_geo_miss`、`private_ip`、`geo_db_miss`、`ipv6_unavailable` |
+| `fallback_reason` | `none`、`ipv4_geo_miss`、`private_ip`、`geo_db_miss`、`ipv6_unavailable`、`proxy_no_forwarded` |
 | `ip_family` | `ipv4`、`ipv6`、`ipv4_mapped_ipv6` |
 | `ip_hash` | 加盐哈希，用于风控和审计；不存原始 IP |
 | `source` | 固定为 `registration_ip` |
@@ -155,3 +155,18 @@ IPv4-only 是正常情况，不是异常账号。注册和绑定流程不能要�
 | IP 地址族变化 | 注册后从 IPv4 换到 IPv6 或双栈，发行区不变 |
 | IPv4 入口 | 注册入口有 IPv4 监听；不存在只有 IPv6 才能注册的部署 |
 | 隐私 | 账号表不存原始 IP，只存国家码和加盐哈希 |
+
+## 8. 实施状态（2026-12-14）
+
+| 项目 | 状态 |
+| --- | --- |
+| 账号注册发行区绑定 | 已完成：`server/regions/` + `Account.regionBinding`，HTTP 注册与 `hello` 两条入口共用绑定器 |
+| 可信 IP / 代理 / IPv4-mapped | 已完成：socket 优先、`TRUSTED_PROXIES` 才采信 `X-Forwarded-For`、从右向左取公网地址 |
+| 国家映射与表外分配 | 已完成：首批静态表 + 地理区域段动态分配 + `ServerState.regions.pending` 待补充清单 |
+| GeoIP | 已完成：MaxMind GeoLite2-Country 本地库（`GEOIP_DB_PATH`）；缺失时 `2e00` + `geo_db_miss`，不阻断注册 |
+| 审计 / 隐私 | 已完成：`account.region_bound`、加盐 `ipHash`、账号摘要不返回哈希、设备绑定不再存原始 IP |
+| 测试 | 已完成：`tests/server/regions.test.ts` 覆盖映射、分配、回退、代理、IPv6、隐私与登录不重算 |
+| 客户端展示 | 按本轮确认暂不显示；后台账号页只读徽标已加 |
+| 存量账号补绑 | 按“没有存量账号”确认未实现；旧账号摘要省略 `region` |
+| 运营更正 `2e00` | 未在本轮：后台只读徽标；更正必须与全部坐标/基地迁移一起做，待 128 位坐标注册器 |
+| 128 位坐标注册器 / `REGION_MISMATCH` | 未在本轮：等 [坐标注册设计计划](坐标注册设计计划.md) 落地后接入，本轮只做账号绑定与审计 |

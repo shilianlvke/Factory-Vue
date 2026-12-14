@@ -19,9 +19,16 @@ import type { GlobalMarketState } from '@/logic/factory/globalMarket'
 import { resolveContent, resolvePlugins, type GameContext, type GameContextRef } from '@/core/context'
 import { applyStateMigrations } from './migrations'
 import { hashToken } from './auth'
+import {
+  createRegionRegistry,
+  normalizeRegionBinding,
+  normalizeRegionRegistry,
+  type RegionBinding,
+  type RegionRegistry
+} from './regions/types'
 
-/** 存档格式版本（v5：统一账号邮箱与抵达档案） */
-export const STATE_VERSION = 5
+/** 存档格式版本（v6：发行区绑定与动态分配表） */
+export const STATE_VERSION = 6
 
 /** 每个设备独立的重连令牌；换设备登录不会踢掉其它已绑定设备 */
 export interface AccountToken {
@@ -73,6 +80,8 @@ export interface Account {
   passwordWeak?: boolean
   /** 最近一次登录使用的设备（诊断） */
   lastDeviceId?: string
+  /** 注册时绑定的发行区；旧账号或未绑定账号可能没有 */
+  regionBinding?: RegionBinding
 }
 
 /** 账号在某台设备上的绑定信息（v4 起由 Account.deviceBindings 持有） */
@@ -85,8 +94,6 @@ export interface DeviceBinding {
   secret: string
   boundAt: number
   lastSeenAt: number
-  /** 最近一次连接地址，仅用于审计 */
-  lastAddress?: string
 }
 
 /** 服务端完整世界 */
@@ -114,6 +121,8 @@ export interface ServerState {
   content?: ContentHandshake
   /** 上次服务端 tick 的墙钟时间（ms），用于重启后的离线快进 */
   lastTickAt?: number
+  /** 动态分配的发行区表；静态国家表固定在代码中 */
+  regions?: RegionRegistry
 }
 
 export interface CreateStateOptions {
@@ -139,7 +148,8 @@ export const createState = (options: CreateStateOptions = {}): ServerState => {
     planets: {},
     debrisFields: {},
     content: options.content ?? contentMetaOf(options.context?.content),
-    lastTickAt: Date.now()
+    lastTickAt: Date.now(),
+    regions: createRegionRegistry()
   }
 }
 
@@ -235,9 +245,13 @@ export const normalizeAccount = (account: Account): Account => {
       binding.secret = typeof binding.secret === 'string' ? binding.secret : ''
       binding.boundAt = typeof binding.boundAt === 'number' ? binding.boundAt : Date.now()
       binding.lastSeenAt = typeof binding.lastSeenAt === 'number' ? binding.lastSeenAt : binding.boundAt
-      if (binding.lastAddress !== undefined && typeof binding.lastAddress !== 'string') delete binding.lastAddress
+      // 账号表不长期保存原始 IP；旧档残留字段在加载时清除。
+      delete (binding as DeviceBinding & { lastAddress?: string }).lastAddress
     }
   }
+  const regionBinding = normalizeRegionBinding(account.regionBinding)
+  if (regionBinding) account.regionBinding = regionBinding
+  else delete account.regionBinding
   if (account.status !== 'disabled') account.status = 'active'
   if (account.role !== 'admin') account.role = 'player'
   return account
@@ -298,7 +312,12 @@ export const parseState = (raw: string, context?: GameContextRef): ServerState |
   try {
     const parsed = JSON.parse(raw) as ServerState
     if (!parsed || typeof parsed !== 'object') return null
-    if (parsed.version !== 1 && parsed.version !== 2 && parsed.version !== 3 && parsed.version !== STATE_VERSION) {
+    if (
+      typeof parsed.version !== 'number' ||
+      !Number.isInteger(parsed.version) ||
+      parsed.version < 1 ||
+      parsed.version > STATE_VERSION
+    ) {
       console.warn(`[state] 存档版本不匹配：${parsed.version} != ${STATE_VERSION}`)
       return null
     }
@@ -308,6 +327,7 @@ export const parseState = (raw: string, context?: GameContextRef): ServerState |
     parsed.players ??= {}
     parsed.planets ??= {}
     parsed.debrisFields ??= {}
+    parsed.regions = normalizeRegionRegistry(parsed.regions)
     for (const player of Object.values(parsed.players)) {
       if (!player.factory) player.factory = createFactoryAccount()
       else {

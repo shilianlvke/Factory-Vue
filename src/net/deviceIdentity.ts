@@ -131,6 +131,20 @@ export const clearDeviceSecret = (serverUrl: string, accountName?: string): void
   }
 }
 
+/** 清除所有账号的设备密钥（服务器更新重置本机登录态时使用）；保留设备 ID */
+export const clearAllDeviceSecrets = (): void => {
+  try {
+    const store = storage()
+    if (!store) return
+    for (let index = store.length - 1; index >= 0; index -= 1) {
+      const key = store.key(index)
+      if (key && key.startsWith(DEVICE_SECRET_PREFIX)) store.removeItem(key)
+    }
+  } catch {
+    // ignore
+  }
+}
+
 /** 清除本机设备 ID（调试 / 设备移交）；下次连接会注册为新设备 */
 export const resetDeviceIdentity = (): void => {
   try {

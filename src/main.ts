@@ -7,6 +7,7 @@ import './styles/shell/tailwind-bridge.css'
 import './styles/shell/shell.css'
 import App from './App.vue'
 import router from './router'
+import { gameSessionMode } from './core/gameSession'
 import { hasLocalSave, useGameStore } from './stores/gameStore'
 import { bindFactoryGameStore } from './stores/factoryStore'
 import { useNetStore } from './stores/netStore'
@@ -68,7 +69,15 @@ void (async () => {
   }
   const gameStore = useGameStore(pinia)
   bindFactoryGameStore(gameStore)
-  loadLocalGame(gameStore)
+  // 只预载当前登录账号自己的存档；没有本地登录会话时不提前读取任何存档
+  const { accountSession } = await import('./features/arrival/app/state')
+  const sessionAccount = accountSession()
+  if (sessionAccount) {
+    loadLocalGame(gameStore, undefined, {
+      callsign: sessionAccount.callsign,
+      email: sessionAccount.email
+    })
+  }
   hasLocalSave.value = !gameStore.isUnstartedLocalGame && gameStore.player.planets.length > 0
   // 恢复联机配置但不自动连接：登录页必须由用户点击后才加载游戏
   const netStore = useNetStore(pinia)
@@ -93,7 +102,7 @@ void (async () => {
     { immediate: true }
   )
   // 单机每 10 秒节流保存；联机进度由服务端负责，不写本地单机存档
-  setupGamePersistence(gameStore, () => !netStore.enabled)
+  setupGamePersistence(gameStore, () => !netStore.enabled && gameSessionMode.value === 'single')
   const prefs = usePrefsStore(pinia)
   prefs.init()
   const ui = useUiStore(pinia)

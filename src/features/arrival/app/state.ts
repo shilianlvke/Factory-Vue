@@ -7,6 +7,8 @@ import { runtime } from './runtime'
 import { sceneTypeOfBiome, defaultHomeworld, homeworldInfo, randomHomeworld } from './homeworld'
 
 const KEY = 'factory-vue.arrival.v2'
+/** 模组同步等场景留下的“重新验证口令”标记 */
+export const ARRIVAL_RELOGIN_KEY = 'factory-vue.arrival.relogin'
 
 export const DEFAULT_SETTINGS = {
   quality: 'high',
@@ -84,6 +86,24 @@ export function resetStore() {
   store = blankStore()
   persist()
   return store
+}
+
+/**
+ * 服务器更新后清理本机登录态与本地账号档案。
+ *
+ * 只清 `accounts` 与 `session`：单机存档、设置和统计留在原存储键里，
+ * 重新登录同一账号后仍按建档归属进入原存档。
+ */
+export function clearLocalAccountRecords() {
+  const s = loadStore()
+  s.accounts = []
+  s.session = null
+  persist()
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(ARRIVAL_RELOGIN_KEY)
+  } catch {
+    // 隐私模式下会话存储可能不可用
+  }
 }
 
 /* ---------- hashing ---------- */

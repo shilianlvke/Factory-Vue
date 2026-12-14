@@ -215,4 +215,22 @@ describe('arrival account storage', () => {
     expect(recoverRemoteAccount).toHaveBeenCalledTimes(1)
     expect(account.id).toBe(login.account.id)
   })
+
+  it('服务器更新清理本地账号档案时保留单机存档、设置与统计', async () => {
+    const { state } = await setup({})
+    seedLocalAccount(state)
+    const before = state.loadStore()
+    before.settings.quality = 'low'
+    before.stats.visits = 9
+    state.persist()
+
+    state.clearLocalAccountRecords()
+
+    const after = state.loadStore()
+    expect(after.accounts).toEqual([])
+    expect(after.session).toBeNull()
+    expect(after.saves['local-old']).toHaveLength(1)
+    expect(after.settings.quality).toBe('low')
+    expect(after.stats.visits).toBe(9)
+  })
 })

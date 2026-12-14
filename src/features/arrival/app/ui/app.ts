@@ -6,6 +6,7 @@ import { World } from '../engine/world'
 import { audio } from '../audio'
 import { SCENE_LABELS, UNIVERSES } from '../data'
 import {
+  ARRIVAL_RELOGIN_KEY,
   accountSession,
   formatClock,
   getSaves,
@@ -504,10 +505,10 @@ async function init(hostRoot: any, hostBridge: any) {
 
   let relogin: any = null
   try {
-    const raw = sessionStorage.getItem('factory-vue.arrival.relogin')
+    const raw = sessionStorage.getItem(ARRIVAL_RELOGIN_KEY)
     if (raw) {
       relogin = JSON.parse(raw)
-      sessionStorage.removeItem('factory-vue.arrival.relogin')
+      sessionStorage.removeItem(ARRIVAL_RELOGIN_KEY)
     }
   } catch {
     relogin = null
@@ -551,7 +552,7 @@ async function init(hostRoot: any, hostBridge: any) {
     const saves = ctx.account ? getSaves(ctx.account.id) : []
     opts = {
       mode: params.get('mode') === 'multi' ? 'multi' : 'single',
-      save: saves[0],
+      save: saves.find((save: any) => save.locked !== true),
       universe: UNIVERSES[0]
     }
     ctx.voyage = { mode: opts.mode, save: opts.save, universe: opts.universe }

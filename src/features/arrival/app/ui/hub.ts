@@ -29,7 +29,7 @@ export function createHub(ctx: any) {
   const profile = account.profile || {}
   const faction = factionById(profile.faction)
   const hw = account.homeworld ? homeworldInfo(account.homeworld) : null
-  const saves = getSaves(account.id)
+  const saves = getSaves(account.id).filter((save: any) => save.locked !== true)
   const totalHours = Math.round(playtimeTotal(saves) / 60)
   const days = Math.max(1, Math.floor((Date.now() - (account.createdAt || Date.now())) / 86400000))
   let rank = RANKS[0]

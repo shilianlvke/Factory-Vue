@@ -9,7 +9,8 @@
  * 就认为服务端已经部署了新构建，提示并（空闲/切后台时）自动刷新。
  * 单机存档在 IndexedDB/localStorage，刷新不会丢档。
  */
-import { flushSaveStorage } from '@/services/saveStorage'
+import { flushSaveStorage, saveStorage } from '@/services/saveStorage'
+import { clearAllDeviceSecrets } from '@/net/deviceIdentity'
 
 export interface BuildInfo {
   version: string
@@ -60,10 +61,59 @@ export const isBuildChanged = (latest: BuildInfo, current: BuildInfo = CURRENT_B
 
 let reloading = false
 
+/**
+ * 服务器更新后清理本机账户信息（单机存档不动）。
+ *
+ * - 抵达协议：清本地账号档案与登录会话，保留 `saves` / 设置 / 统计；
+ * - 联机：清令牌、账号名与设备密钥，保留服务器地址；
+ * - 单机存档文件、WebDAV 配置与界面偏好不在清理范围内。
+ */
+const clearLocalAccountInfo = async (): Promise<void> => {
+  try {
+    const { clearLocalAccountRecords } = await import('@/features/arrival/app/state')
+    clearLocalAccountRecords()
+  } catch (error) {
+    console.warn('[update] 清理本地账号档案失败', error)
+  }
+
+  try {
+    const { NET_STORAGE_KEY, TOKEN_STORAGE_KEY } = await import('@/stores/netStore')
+    if (typeof localStorage !== 'undefined') {
+      let serverUrl = ''
+      const raw = localStorage.getItem(NET_STORAGE_KEY)
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as { serverUrl?: unknown }
+          if (typeof parsed.serverUrl === 'string') serverUrl = parsed.serverUrl
+        } catch {
+          // 旧配置损坏时按空服务器地址回退；登录页会使用默认地址
+        }
+      }
+      localStorage.setItem(
+        NET_STORAGE_KEY,
+        JSON.stringify({ enabled: false, serverUrl, name: '', accountName: '' })
+      )
+      localStorage.removeItem(TOKEN_STORAGE_KEY)
+    }
+    saveStorage.removeItem(TOKEN_STORAGE_KEY)
+  } catch (error) {
+    console.warn('[update] 清理联机账号缓存失败', error)
+  }
+
+  clearAllDeviceSecrets()
+}
+
 /** 刷新前落盘、清理旧 Service Worker / CacheStorage，再带版本参数重载 */
 export const reloadForUpdate = async (): Promise<void> => {
   if (!isBrowserRuntime() || reloading) return
   reloading = true
+
+  try {
+    await clearLocalAccountInfo()
+  } catch (error) {
+    // 账号层不可用时也继续刷新
+    console.warn('[update] 清理本机账户信息失败', error)
+  }
 
   try {
     await flushSaveStorage()

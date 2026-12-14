@@ -21,7 +21,7 @@ const padSlot = (index: number) => String(index + 1).padStart(2, '0')
 
 export function createArchive(ctx: any) {
   const saves = ctx.account ? getSaves(ctx.account.id) : []
-  let selectedId = saves[0]?.id || 'new'
+  let selectedId = saves.find((save: any) => !save.locked)?.id || 'new'
   let launching = false
 
   const el: any = document.createElement('section')
@@ -62,19 +62,20 @@ export function createArchive(ctx: any) {
   function cardMarkup(save: any, index: number) {
     const planetId = String(save.planetId || 'verdant')
     const selected = save.id === selectedId
+    const locked = save.locked === true
     return `
-      <button class="universe-card archive-card ${selected ? 'is-selected' : ''}" type="button"
-        data-save="${escapeHTML(save.id)}" aria-pressed="${selected}"
+      <button class="universe-card archive-card ${selected ? 'is-selected' : ''} ${locked ? 'is-locked' : ''}" type="button"
+        data-save="${escapeHTML(save.id)}" aria-pressed="${selected}" aria-disabled="${locked}"
         style="--uglow:${ORB_COLOR[planetId] ? `${ORB_COLOR[planetId]}24` : 'rgba(224,160,97,.14)'}">
         <div class="u-top">
           <span class="u-code">SLOT-${padSlot(index)}</span>
-          <span class="pill is-on"><i></i>本地</span>
+          <span class="pill ${locked ? 'is-warn' : 'is-on'}"><i></i>${locked ? '已锁定' : '本地'}</span>
         </div>
         <div class="u-orb"><canvas data-orb="${escapeHTML(save.id)}"></canvas></div>
         <div class="u-body">
           <div class="u-name"><h3>${escapeHTML(save.name)}</h3><span>LOCAL SAVE</span></div>
-          <p class="u-desc">第 ${Number(save.day) || 1} 天 · 周期 ${Number(save.cycle) || 1}</p>
-          <div class="u-server">${icon('archive', 12)}<span>${escapeHTML(save.planet || '未知坐标')}</span></div>
+          <p class="u-desc">第 ${Number(save.day) || 1} 天 · 周期 ${Number(save.cycle) || 1}${locked ? ` · 归属 ${escapeHTML(save.ownerName || '未知账号')}` : ''}</p>
+          <div class="u-server">${icon(locked ? 'lock' : 'archive', 12)}<span>${escapeHTML(save.planet || '未知坐标')}</span></div>
           <div class="u-stats">
             <div class="u-stat"><span>周期</span><b>C${Number(save.cycle) || 1}</b></div>
             <div class="u-stat"><span>游玩</span><b>${escapeHTML(save.playtime || '—')}</b></div>
@@ -108,6 +109,8 @@ export function createArchive(ctx: any) {
       b.addEventListener('click', () => select(b.dataset.save))
       b.addEventListener('dblclick', () => {
         select(b.dataset.save)
+        const save = saves.find((s: any) => s.id === b.dataset.save)
+        if (save?.locked) return
         void launch()
       })
     })
@@ -121,12 +124,20 @@ export function createArchive(ctx: any) {
   function renderDock() {
     const save = saves.find((s: any) => s.id === selectedId) || null
     if (save) {
-      dock.innerHTML = `
+      const locked = save.locked === true
+      dock.innerHTML = locked
+        ? `
+        <span>LOCKED</span><b>SLOT-${padSlot(saves.indexOf(save))} · ${escapeHTML(save.name)}</b><span class="sep"></span>
+        <span>归属 ${escapeHTML(save.ownerName || '未知账号')}</span>
+      `
+        : `
         <span>SELECTED</span><b>SLOT-${padSlot(saves.indexOf(save))} · ${escapeHTML(save.name)}</b><span class="sep"></span>
         <span>LOCAL SAVE</span>
       `
-      loadBtn.disabled = launching
-      loadBtn.innerHTML = `${icon('play', 16)} ${launching ? '正在载入存档' : '载入该存档'}`
+      loadBtn.disabled = launching || locked
+      loadBtn.innerHTML = `${icon(locked ? 'lock' : 'play', 16)} ${
+        locked ? '仅建档账号可进入' : launching ? '正在载入存档' : '载入该存档'
+      }`
       return
     }
     dock.innerHTML = `
@@ -158,6 +169,7 @@ export function createArchive(ctx: any) {
   async function launch() {
     if (launching) return
     const save = saves.find((s: any) => s.id === selectedId) || null
+    if (save?.locked) return
     if (!save) {
       ctx.audio.open()
       const saveId = createLocalSaveId()

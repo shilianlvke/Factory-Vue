@@ -17,8 +17,13 @@ import {
   createLocalSaveId,
   getActiveLocalSaveId,
   loadLocalGame,
+  localSaveMatchesOwner,
+  localSaveOwnerOf,
+  localSaveOwnerOfAccount,
   readLocalSaveSummaries,
-  setActiveLocalSaveId
+  setActiveLocalSaveId,
+  setLocalSaveOwner,
+  type LocalSaveOwner
 } from '@/services/gamePersistence'
 import { remoteLogin } from '@/services/accountRecovery'
 import { flushSaveStorage, saveStorage } from '@/services/saveStorage'
@@ -64,6 +69,10 @@ export interface ArrivalSaveSummary {
   updated: number
   planetId?: string
   cycle?: number
+  /** 当前登录账号不是建档玩家时锁定，不可载入 */
+  locked?: boolean
+  /** 建档账号呼号，用于锁定卡展示 */
+  ownerName?: string
 }
 
 export interface ArrivalUniverse {
@@ -176,11 +185,23 @@ const DISCARD_PENDING_ERRORS = new Set([
 
 function readSavesFor(account: ArrivalAccount | null): ArrivalSaveSummary[] {
   if (!account) return []
-  return readLocalSaveSummaries().map(summary => ({
+  const owner = localSaveOwnerOfAccount(account)
+  return readLocalSaveSummaries(owner).map(summary => ({
     ...summary,
     planetId: summary.planetId,
-    cycle: summary.cycle
+    cycle: summary.cycle,
+    locked: summary.locked === true,
+    ownerName: summary.owner?.callsign || ''
   }))
+}
+
+/** 只有建档账号（呼号 + 邮箱一致）才能载入该存档 */
+function assertLocalSaveAccess(saveId: string, owner: LocalSaveOwner): void {
+  if (localSaveMatchesOwner(saveId, owner)) return
+  const actual = localSaveOwnerOf(saveId)
+  throw new Error(
+    actual ? `该存档属于 ${actual.callsign}，只有建档玩家能进入。` : '该存档没有归属记录，无法确认建档玩家。'
+  )
 }
 
 const homeworldBase = (homeworld: ArrivalHomeworld): HomeworldSelection => ({
@@ -772,6 +793,8 @@ export function createArrivalBridge(): ArrivalBridge {
       const gameStore = useGameStore()
       const netStore = useNetStore()
       const displayName = account.profile.displayName || account.callsign
+      const saveOwner = localSaveOwnerOfAccount(account)
+      setLocalSaveOwner(saveOwner)
 
       if (voyage.mode === 'multi') {
         if (netStore.status !== 'online') throw new Error('联机链路尚未建立，请重新选择宇宙。')
@@ -790,19 +813,25 @@ export function createArrivalBridge(): ArrivalBridge {
         if (netStore.enabled || netStore.status === 'online') clearNetSession()
         gameStore.$reset()
         const targetId = requestedSave?.id || voyage.saveId || createLocalSaveId()
+        // 已有存档必须由建档账号本人进入；新建存档写入当前账号归属
+        if (requestedSave) assertLocalSaveAccess(targetId, saveOwner)
         setActiveLocalSaveId(targetId)
-        if (requestedSave && !loadLocalGame(gameStore, targetId)) {
+        if (requestedSave && !loadLocalGame(gameStore, targetId, saveOwner)) {
           throw new Error('无法读取所选单机存档，请返回存档阵列重新选择。')
         }
-      } else if (netStore.enabled || netStore.status === 'online') {
-        // 打开数据管理时没有明确目标：退出联机并回到当前单机存档。
-        clearNetSession()
-        gameStore.$reset()
-        loadLocalGame(gameStore)
-        if (!getActiveLocalSaveId()) setActiveLocalSaveId('local')
-      } else if (!getActiveLocalSaveId()) {
-        // 旧版单存档没有活动 id 指针，打开数据管理时将它登记为 local。
-        setActiveLocalSaveId('local')
+      } else {
+        // 没有明确目标（例如从数据管理进入）：退出联机并载入当前账号自己的存档
+        if (netStore.enabled || netStore.status === 'online') {
+          clearNetSession()
+          gameStore.$reset()
+        }
+        const currentId = getActiveLocalSaveId()
+        if (currentId && localSaveMatchesOwner(currentId, saveOwner)) {
+          loadLocalGame(gameStore, currentId, saveOwner)
+        } else if (!loadLocalGame(gameStore, undefined, saveOwner)) {
+          // 当前指针不可用且没有自己的存档：换一个全新 id，绝不覆盖别人的存档
+          setActiveLocalSaveId(createLocalSaveId())
+        }
       }
 
       const hasSave = gameStore.player.planets.length > 0 && !gameStore.isUnstartedLocalGame

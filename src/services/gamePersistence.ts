@@ -26,6 +26,47 @@ import type { useGameStore } from '@/stores/gameStore'
 
 type GameStore = ReturnType<typeof useGameStore>
 
+/** 建档账号：呼号 + 邮箱，本地单机存档的唯一归属凭据 */
+export interface LocalSaveOwner {
+  callsign: string
+  email: string
+}
+
+const normalizeOwnerText = (value: string): string => value.trim().toLowerCase()
+
+/** 呼号与邮箱同时一致才算同一建档账号 */
+export const sameLocalSaveOwner = (
+  left: LocalSaveOwner | null | undefined,
+  right: LocalSaveOwner | null | undefined
+): boolean =>
+  Boolean(
+    left &&
+      right &&
+      normalizeOwnerText(left.callsign) === normalizeOwnerText(right.callsign) &&
+      normalizeOwnerText(left.email) === normalizeOwnerText(right.email)
+  )
+
+export const localSaveOwnerOfAccount = (account: { callsign: string; email?: string }): LocalSaveOwner => ({
+  callsign: String(account.callsign ?? '').trim(),
+  email: String(account.email ?? '').trim()
+})
+
+let saveOwnerContext: LocalSaveOwner | null = null
+
+/** 进入单机存档时由入口桥设置；新建存档据此写入归属 */
+export const setLocalSaveOwner = (owner: LocalSaveOwner | null): void => {
+  saveOwnerContext = owner ? { ...owner } : null
+}
+
+const normalizeLocalSaveOwner = (raw: unknown): LocalSaveOwner | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined
+  const source = raw as Partial<LocalSaveOwner>
+  if (typeof source.callsign !== 'string' || typeof source.email !== 'string') return undefined
+  const callsign = source.callsign.trim()
+  if (!callsign) return undefined
+  return { callsign, email: source.email.trim() }
+}
+
 const AUTOSAVE_INTERVAL_MS = 10_000
 const SAVE_ENVELOPE_VERSION = 1
 const LEGACY_SAVE_ID = 'local'
@@ -79,9 +120,31 @@ export function activeLocalSaveStorageKey(): string {
   return localSaveStorageKey(getActiveLocalSaveId() || activeSaveId || LEGACY_SAVE_ID)
 }
 
-/** 数据页导入时写回当前存档，同时维护 localStorage 兜底。 */
+/** 数据页导入时写回当前存档，同时维护 localStorage 兜底；没有归属的导入档绑定当前账号。 */
 export function writeActiveLocalSaveRaw(value: string): void {
-  writeLocalSaveRaw(getActiveLocalSaveId() || activeSaveId || LEGACY_SAVE_ID, value)
+  writeLocalSaveRaw(getActiveLocalSaveId() || activeSaveId || LEGACY_SAVE_ID, stampLocalSaveOwner(value))
+}
+
+/** 给旧外层补写建档账号；裸加密字符串包成新的存档外层 */
+function stampLocalSaveOwner(raw: string): string {
+  const owner = saveOwnerContext
+  if (!owner) return raw
+  try {
+    const parsed = JSON.parse(raw) as Partial<SaveEnvelope>
+    if (parsed && typeof parsed === 'object' && typeof parsed.data === 'string') {
+      if (normalizeLocalSaveOwner(parsed.owner)) return raw
+      return JSON.stringify({ ...parsed, owner })
+    }
+    return raw
+  } catch {
+    return JSON.stringify({
+      version: SAVE_ENVELOPE_VERSION,
+      content: contentMetaOf(getActiveContent()),
+      data: raw,
+      savedAt: Date.now(),
+      owner
+    } satisfies SaveEnvelope)
+  }
 }
 
 function writeLocalSaveRaw(id: string, value: string): void {
@@ -107,6 +170,8 @@ interface SaveEnvelope {
   data: string
   /** 落盘时间；旧存档没有该字段，读取时回退到 saveMeta.savedAt */
   savedAt?: number
+  /** 建档账号；没有归属记录的存档不允许进入 */
+  owner?: LocalSaveOwner
 }
 
 /** 解析新旧两种存档：旧格式是加密字符串，新格式是带内容元数据的外层 JSON。 */
@@ -114,11 +179,17 @@ function readSaveEnvelope(raw: string): {
   data: unknown
   content?: ReturnType<typeof contentMetaOf>
   savedAt?: number
+  owner?: LocalSaveOwner
 } | null {
   try {
     const parsed = JSON.parse(raw) as Partial<SaveEnvelope>
     if (parsed && typeof parsed === 'object' && typeof parsed.data === 'string') {
-      return { data: decryptData(parsed.data), content: parsed.content, savedAt: parsed.savedAt }
+      return {
+        data: decryptData(parsed.data),
+        content: parsed.content,
+        savedAt: parsed.savedAt,
+        owner: normalizeLocalSaveOwner(parsed.owner)
+      }
     }
   } catch {
     // 不是 JSON，按旧版加密字符串处理
@@ -136,6 +207,10 @@ export interface LocalSaveSummary {
   updated: number
   planetId?: string
   cycle: number
+  /** 建档账号；旧档没有归属时为空 */
+  owner?: LocalSaveOwner
+  /** 相对当前账号是否被锁定；查询时未指定账号则不计算 */
+  locked?: boolean
 }
 
 function saveSummaryFromRaw(id: string, raw: string): LocalSaveSummary | null {
@@ -162,7 +237,8 @@ function saveSummaryFromRaw(id: string, raw: string): LocalSaveSummary | null {
     planetId: planet?.id,
     playtime: '—',
     updated: parsed.savedAt ?? player.saveMeta?.savedAt ?? Date.now(),
-    cycle: player.cycle ?? 1
+    cycle: player.cycle ?? 1,
+    owner: parsed.owner
   }
 }
 
@@ -172,8 +248,31 @@ function readRawFor(id: string): string[] {
   return [localRaw, saveStorage.getItem(key)].filter((value): value is string => Boolean(value))
 }
 
+/** 只读外层归属，不解密存档数据 */
+function readOwnerFromRaw(raw: string): LocalSaveOwner | undefined {
+  try {
+    const parsed = JSON.parse(raw) as Partial<SaveEnvelope>
+    return normalizeLocalSaveOwner(parsed.owner)
+  } catch {
+    return undefined
+  }
+}
+
+/** 读取指定存档的建档账号；没有归属记录时返回 null */
+export function localSaveOwnerOf(id: string): LocalSaveOwner | null {
+  for (const raw of readRawFor(id)) {
+    const owner = readOwnerFromRaw(raw)
+    if (owner) return owner
+  }
+  return null
+}
+
+/** 当前账号是否为该存档的建档玩家 */
+export const localSaveMatchesOwner = (id: string, owner: LocalSaveOwner): boolean =>
+  sameLocalSaveOwner(localSaveOwnerOf(id), owner)
+
 /** 列出本机所有单机存档摘要；不启动世界，也不修改 store。 */
-export function readLocalSaveSummaries(): LocalSaveSummary[] {
+export function readLocalSaveSummaries(account?: LocalSaveOwner): LocalSaveSummary[] {
   const keys = new Set(saveStorage.keys())
   if (typeof localStorage !== 'undefined') {
     for (let i = 0; i < localStorage.length; i += 1) {
@@ -193,7 +292,9 @@ export function readLocalSaveSummaries(): LocalSaveSummary[] {
     for (const raw of readRawFor(id)) {
       const summary = saveSummaryFromRaw(id, raw)
       if (summary) {
-        summaries.push(summary)
+        summaries.push(
+          account ? { ...summary, locked: !sameLocalSaveOwner(summary.owner, account) } : summary
+        )
         break
       }
     }
@@ -219,15 +320,24 @@ function applySaveRaw(store: GameStore, raw: string): boolean {
 }
 
 /** 启动或选择存档时水合单机存档；返回是否读到了有效存档 */
-export function loadLocalGame(store: GameStore, saveId?: string): boolean {
-  const targetId =
-    saveId ||
-    activeSaveId ||
-    getActiveLocalSaveId() ||
-    (typeof localStorage !== 'undefined' && localStorage.getItem(APP_ID) ? LEGACY_SAVE_ID : null) ||
-    readLocalSaveSummaries()[0]?.id ||
-    null
+export function loadLocalGame(store: GameStore, saveId?: string, owner?: LocalSaveOwner): boolean {
+  const preferredIds = [
+    saveId,
+    activeSaveId,
+    getActiveLocalSaveId(),
+    typeof localStorage !== 'undefined' && localStorage.getItem(APP_ID) ? LEGACY_SAVE_ID : null
+  ].filter((value): value is string => Boolean(value))
+
+  let targetId: string | null
+  if (owner) {
+    // 只加载当前账号的存档；活动指针指向别人的存档时自动回退到自己的最近存档
+    targetId = preferredIds.find(id => localSaveMatchesOwner(id, owner)) ?? null
+    if (!targetId) targetId = readLocalSaveSummaries(owner).find(summary => !summary.locked)?.id ?? null
+  } else {
+    targetId = preferredIds[0] ?? readLocalSaveSummaries()[0]?.id ?? null
+  }
   if (!targetId) return false
+  if (owner && !localSaveMatchesOwner(targetId, owner)) return false
 
   const candidates = readRawFor(targetId)
   for (const raw of candidates) {
@@ -254,6 +364,12 @@ export function saveLocalGame(store: GameStore): boolean {
   if (persistenceSuspended) return false
   if (store.isUnstartedLocalGame && store.player.planets.length === 0) return false
   const id = activeSaveId || getActiveLocalSaveId() || LEGACY_SAVE_ID
+  // 归属一经写入不再变更：已有存档保留原建档玩家，新存档使用当前账号
+  const owner = localSaveOwnerOf(id) ?? saveOwnerContext
+  if (!owner) {
+    console.warn('[save] 当前没有建档账号，跳过本地存档写入')
+    return false
+  }
   activeSaveId = id
   setActiveLocalSaveId(id)
   const factory = store.player?.factory?.factory
@@ -264,7 +380,8 @@ export function saveLocalGame(store: GameStore): boolean {
     version: SAVE_ENVELOPE_VERSION,
     content: contentMetaOf(getActiveContent()),
     data,
-    savedAt: Date.now()
+    savedAt: Date.now(),
+    owner
   }
   writeLocalSaveRaw(id, JSON.stringify(envelope))
   void flushSaveStorage()

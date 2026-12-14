@@ -158,8 +158,10 @@ export function openSettings(ctx: any) {
 
 export function openSaves(ctx: any, account: any) {
   const saves = getSaves(account.id)
+  const playableSaves = saves.filter((save: any) => save.locked !== true)
   const hw = account.homeworld ? homeworldInfo(account.homeworld) : null
   const hasSave = saves.length > 0
+  const hasPlayable = playableSaves.length > 0
   openModal({
     title: '单机存档',
     sub: `LOCAL ARCHIVE · ${account.callsign} · ${saves.length ? `${saves.length} ${saves.length === 1 ? 'SLOT' : 'SLOTS'}` : 'EMPTY'}`,
@@ -170,15 +172,21 @@ export function openSaves(ctx: any, account: any) {
         ${saves
           .map(
             (s: any) => `
-          <div class="save-item">
+          <div class="save-item ${s.locked ? 'is-locked' : ''}">
             ${planetSlot(s.planetId || hw?.planet.id || 'verdant', 42)}
             <div class="save-item-main">
               <b>${escapeHTML(s.name)}</b>
-              <span>周期 ${Number(s.cycle) || 1} · ${escapeHTML(s.planet || hw?.name || '未知坐标')}</span>
+              <span>周期 ${Number(s.cycle) || 1} · ${escapeHTML(s.planet || hw?.name || '未知坐标')}${
+                s.locked ? ` · 归属 ${escapeHTML(s.ownerName || '未知账号')}` : ''
+              }</span>
               <em>${escapeHTML(s.playtime || '0h 00m')} · 更新于 ${relativeTime(s.updated)}</em>
             </div>
             <div class="save-actions">
-              <button class="btn btn-sm btn-amber" type="button" data-load="${s.id}">${icon('play', 11)} 载入</button>
+              ${
+                s.locked
+                  ? `<button class="btn btn-sm btn-ghost" type="button" disabled>${icon('lock', 11)} 已锁定</button>`
+                  : `<button class="btn btn-sm btn-amber" type="button" data-load="${s.id}">${icon('play', 11)} 载入</button>`
+              }
             </div>
           </div>
         `
@@ -191,7 +199,7 @@ export function openSaves(ctx: any, account: any) {
       <span class="foot-note">单机存档只保存在当前浏览器；导入、导出与清档在游戏内“数据”页完成。</span>
       <button class="btn btn-ghost" type="button" data-close>关闭</button>
       ${
-        hasSave
+        hasPlayable
           ? `<button class="btn btn-primary" type="button" data-manage>${icon('settings', 12)} 打开数据管理</button>`
           : `<button class="btn btn-primary" type="button" data-new>${icon('plus', 12)} 开始新远征</button>`
       }
@@ -209,10 +217,11 @@ export function openSaves(ctx: any, account: any) {
       })
       root.querySelectorAll('[data-load]').forEach((b: any) => {
         b.addEventListener('click', () => {
-          const save = saves.find((s: any) => s.id === b.dataset.load)
+          const save = playableSaves.find((s: any) => s.id === b.dataset.load)
+          if (!save) return
           closeModal()
           ctx.audio.open()
-          setTimeout(() => ctx.startVoyage({ mode: 'single', save: save || null }), 280)
+          setTimeout(() => ctx.startVoyage({ mode: 'single', save }), 280)
         })
       })
     }

@@ -6,8 +6,9 @@
  *
  * 母星地貌直接取业务星图的 `Biome`；这里只负责“地貌 → 星球贴图”。
  */
-import type { ArrivalPlanetType, HomeworldSelection } from './protocol'
+
 import type { PlanetVisualId } from '@/config/planetVisualIds'
+import type { ArrivalPlanetType, HomeworldSelection } from './protocol'
 
 export const HOMEWORLD_BIOME_VISUAL: Record<ArrivalPlanetType, PlanetVisualId> = {
   lush: 'verdant-home',
@@ -18,7 +19,7 @@ export const HOMEWORLD_BIOME_VISUAL: Record<ArrivalPlanetType, PlanetVisualId> =
   gas: 'storm-gas',
   toxic: 'violet-basin',
   rocky: 'ash-quarry',
-  barren: 'silver-moon'
+  barren: 'barren-planet'
 }
 
 export const visualForHomeworldBiome = (biome: ArrivalPlanetType): PlanetVisualId =>

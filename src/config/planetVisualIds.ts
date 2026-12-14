@@ -19,7 +19,21 @@ export const PLANET_VISUAL_IDS = [
   'storm-gas',
   'void-tide',
   'pale-freeze',
-  'ringed-relic'
+  'ringed-relic',
+  'tellus-verdant',
+  'frozeta-crater',
+  'frozeta-ocean',
+  'barren-planet',
+  'metal-moon',
+  'volcanic-moon',
+  'toxic-moon',
+  'carbon-moon',
+  'ancient-moon',
+  'ringed-warm',
+  'tidal-locked',
+  'high-gravity',
+  'low-gravity',
+  'ancient-world'
 ] as const
 
 export type PlanetVisualId = (typeof PLANET_VISUAL_IDS)[number]

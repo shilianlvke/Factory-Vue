@@ -149,7 +149,7 @@
 <script setup lang="ts">
   import { computed, ref } from 'vue'
   import { toast } from 'vue-sonner'
-  import { Database, Factory, Map, Package, PackageCheck, Rocket, RotateCcw, Sprout } from 'lucide-vue-next'
+  import { Database, Factory, Map as MapIcon, Package, PackageCheck, Rocket, RotateCcw, Sprout } from 'lucide-vue-next'
   import { Badge } from '@/components/ui/badge'
   import { Button } from '@/components/ui/button'
   import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -179,7 +179,7 @@
     { id: 'dataCore' as PayloadId, name: '数据核心', desc: '继承 1 项科技', icon: Database, cost: { processingUnit: 50 } },
     { id: 'industrialSeed' as PayloadId, name: '工业种子', desc: '保留 1 座建筑实例的等级', icon: Factory, cost: { lowDensityStructure: 50 } },
     { id: 'cargoPod' as PayloadId, name: '物资舱', desc: '下一周目初始材料 ×1 万', icon: Package, cost: { steel: 500 } },
-    { id: 'starChart' as PayloadId, name: '星图阵列', desc: '继承全部已发现星系', icon: Map, cost: { processingUnit: 200, solarPanel: 50 } }
+    { id: 'starChart' as PayloadId, name: '星图阵列', desc: '继承全部已发现星系', icon: MapIcon, cost: { processingUnit: 200, solarPanel: 50 } }
   ]
 
   const silos = computed(() => store.factory.buildings.filter(b => b.type === 'rocketSilo'))

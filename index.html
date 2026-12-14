@@ -13,6 +13,267 @@
 
   <body>
     <div id="app"></div>
+    <details id="load-diagnostics" hidden style="position:fixed;bottom:0;right:0;z-index:9999;max-width:min(44rem,100%);padding:0.65rem;background:#151c28;color:#edf2fa;border:1px solid #4b6078;font:14px system-ui">
+      <summary style="cursor:pointer">加载诊断</summary>
+      <button type="button" id="copy-load-diagnostics">复制报告</button>
+      <span id="copy-load-status" role="status"></span>
+      <textarea aria-label="可复制的加载日志" readonly rows="10" cols="60" style="display:block;width:100%;max-width:85vw;margin-top:0.5rem"></textarea>
+    </details>
+    <script>
+      // 在入口模块之前记录，入口脚本加载失败时也能看到日志。
+      (() => {
+        const panel = document.getElementById('load-diagnostics')
+        const field = panel.querySelector('textarea')
+        const records = []
+        let mounted = false
+        let pending = ''
+        const requests = new Map()
+        const evidence = new Map()
+        const maxRequests = 128
+        let activeRequests = 0
+        let peakRequests = 0
+
+        function report() {
+          const now = performance.now()
+          const waiting = [...requests.values()].sort((a, b) => a.start - b.start)
+          const summary = [...evidence.entries()]
+            .sort((a, b) => b[1].at - a[1].at)
+            .map(([label, item]) => label + ' ×' + item.count + ' · ' + item.detail)
+          const header = [
+            'Factory-Vue 诊断报告',
+            '页面在线状态 ' + (navigator.onLine ? '在线' : '离线') + ' · ' + document.visibilityState,
+            'Fetch 等待响应头 ' + activeRequests + '，本页峰值 ' + peakRequests,
+            pending ? '当前阶段 ' + pending : '当前无阶段计时',
+            ...waiting.slice(0, 8).map(item => '等待 ' + Math.round(now - item.start) + ' ms · ' + item.name),
+            '',
+            '初步判断（按最近一次出现排序）',
+            ...(summary.length ? summary : ['尚无异常证据']),
+            '',
+            '事件时间线'
+          ]
+          return [...header, ...records].join('\n')
+        }
+
+        function suspect(label, detail) {
+          const previous = evidence.get(label)
+          evidence.set(label, { count: (previous?.count || 0) + 1, detail, at: performance.now() })
+        }
+
+        function inspectHttp(status, name) {
+          if (status === 429) suspect('服务器限流', 'HTTP 429 · ' + name)
+          else if (status >= 500) suspect('服务器或网关异常', 'HTTP ' + status + ' · ' + name)
+          else if (status === 401 || status === 403) suspect('登录或权限受限', 'HTTP ' + status + ' · ' + name)
+          else if (status >= 400) suspect('请求失败', 'HTTP ' + status + ' · ' + name)
+          if (status >= 400) record('HTTP ' + status, name)
+        }
+
+        function record(event, detail = '') {
+          const line = Math.round(performance.now()) + ' ms  ' + event + (detail ? '  ' + detail : '')
+          records.push(line)
+          if (records.length > 120) records.shift()
+          if (panel.open && document.activeElement !== field) field.value = report()
+        }
+
+        function assetName(value) {
+          if (!value) return ''
+          try {
+            const url = new URL(value, location.href)
+            if (url.origin !== location.origin) return '[外部资源]'
+            return url.pathname.split('/').pop().slice(0, 140)
+          } catch {
+            return ''
+          }
+        }
+
+        function show() {
+          panel.hidden = false
+          panel.open = true
+          field.value = report()
+        }
+
+        let watchdog
+        function watch(stage) {
+          clearTimeout(watchdog)
+          pending = stage
+          watchdog = setTimeout(() => {
+            suspect('加载阶段超时', pending)
+            record('阶段超过 12 秒', pending)
+            show()
+          }, 12000)
+        }
+
+        window.factoryDiagnostics = {
+          record,
+          suspect,
+          report,
+          show,
+          watch,
+          done() {
+            pending = ''
+            clearTimeout(watchdog)
+          },
+          mounted() {
+            mounted = true
+            this.done()
+            record('游戏界面已挂载')
+          },
+          failure(stage) {
+            this.done()
+            suspect('启动或界面异常', stage)
+            record('失败', stage)
+            show()
+          }
+        }
+
+        if (typeof window.fetch === 'function') {
+          const originalFetch = window.fetch
+          window.fetch = function (...args) {
+            const response = originalFetch.apply(this, args)
+            const input = args[0]
+            // API 路径可能含账号或对象 ID，只显示已知公开文件名。
+            const name = assetName(typeof input === 'string' ? input : input?.url || input?.href)
+            const id = {}
+            const start = performance.now()
+            const label = name === 'version.json' ? name : 'API 或外部请求'
+            activeRequests += 1
+            peakRequests = Math.max(peakRequests, activeRequests)
+            if (requests.size < maxRequests) requests.set(id, {name: label, start})
+            function finish() {
+              activeRequests -= 1
+              requests.delete(id)
+              return Math.round(performance.now() - start)
+            }
+            return response.then(result => {
+              const duration = finish()
+              inspectHttp(result.status, label)
+              if (duration >= 1500) {
+                suspect('响应头等待较久', duration + ' ms · ' + label)
+                record('Fetch 等待响应头 ' + duration + ' ms', label)
+              }
+              return result
+            }, error => {
+              const duration = finish()
+              const aborted = error?.name === 'AbortError' || error?.name === 'TimeoutError'
+              if (!aborted || duration >= 1500) {
+                const kind = aborted ? 'Fetch 已取消或达到超时' : 'Fetch 网络异常'
+                suspect(kind, duration + ' ms · ' + label)
+                record(kind + ' ' + duration + ' ms', label)
+              }
+              throw error
+            })
+          }
+        }
+
+        let sampledAt = performance.now()
+        let lastPressure = 0
+        document.addEventListener('visibilitychange', () => { sampledAt = performance.now() })
+        setInterval(() => {
+          const now = performance.now()
+          const delay = now - sampledAt - 2000
+          sampledAt = now
+          if (document.hidden) return
+          if (delay >= 500) {
+            const detail = Math.round(delay) + ' ms'
+            suspect('主线程或浏览器定时器延迟', detail)
+            record('前台定时器延迟', detail)
+          }
+          const stalled = [...requests.values()].filter(item => now - item.start >= 3000).length
+          if (stalled >= 4 && now - lastPressure >= 10000) {
+            lastPressure = now
+            const detail = stalled + ' 个 Fetch 已等待响应头至少 3 秒'
+            suspect('疑似请求积压', detail)
+            record('疑似请求积压', detail)
+          }
+          if (panel.open && document.activeElement !== field) field.value = report()
+        }, 2000)
+
+        window.addEventListener('offline', () => {
+          suspect('浏览器网络离线', '触发 offline 事件')
+          record('浏览器网络离线')
+        })
+        window.addEventListener('online', () => record('浏览器网络恢复'))
+        window.addEventListener('webglcontextlost', () => {
+          suspect('图形上下文丢失', 'WebGL context lost')
+          record('WebGL 上下文丢失')
+        }, true)
+        window.addEventListener('webglcontextrestored', () => record('WebGL 上下文恢复'), true)
+        document.getElementById('copy-load-diagnostics').addEventListener('click', async () => {
+          const status = document.getElementById('copy-load-status')
+          field.value = report()
+          try {
+            await navigator.clipboard.writeText(field.value)
+            status.textContent = '已复制'
+          } catch {
+            field.focus()
+            field.select()
+            status.textContent = '已选中报告，请手动复制'
+          }
+        })
+
+        const navigation = performance.getEntriesByType('navigation')[0]
+        if (navigation) record('首页首字节', Math.round(navigation.responseStart) + ' ms')
+        record('HTML 已执行')
+        watch('等待应用入口')
+        if (new URLSearchParams(location.search).get('diagnostics') === '1') show()
+        panel.addEventListener('toggle', () => { if (panel.open) field.value = report() })
+        window.addEventListener('error', event => {
+          const target = event.target
+          if (target instanceof HTMLElement) {
+            if (!['IMG', 'SCRIPT', 'LINK'].includes(target.tagName)) return
+            const name = assetName(target.currentSrc || target.src || target.href)
+            suspect('贴图或静态资源加载失败', target.tagName + ' · ' + name)
+            record('资源加载失败 ' + target.tagName, name)
+            if (!mounted && target.tagName === 'SCRIPT') show()
+          } else {
+            const site = assetName(event.filename) + (event.lineno ? ':' + event.lineno : '')
+            const name = event.error?.name
+            const kind = typeof name === 'string' && /^[a-zA-Z]{1,30}Error$/.test(name) ? name : 'Error'
+            suspect('前端脚本异常', kind + ' · ' + site)
+            record('脚本异常 ' + kind, site)
+            if (!mounted) show()
+          }
+        }, true)
+        window.addEventListener('unhandledrejection', () => {
+          suspect('未处理的异步错误', '详情见浏览器 Console')
+          record('未处理的异步错误')
+          if (!mounted) show()
+        })
+        if (typeof PerformanceObserver !== 'undefined') {
+          const entries = PerformanceObserver.supportedEntryTypes || []
+          if (entries.includes('resource')) {
+            new PerformanceObserver(list => {
+              for (const entry of list.getEntries()) {
+                const name = assetName(entry.name)
+                const kind = /\.(webp|png|avif|jpe?g|svg)$/i.test(name) ? '图片' : '资源'
+                const staticAsset = kind === '图片' || ['script', 'link', 'css', 'img'].includes(entry.initiatorType)
+                if (entry.initiatorType !== 'fetch' && entry.responseStatus >= 400) {
+                  inspectHttp(entry.responseStatus, staticAsset ? name : 'API 或外部请求')
+                }
+                if (entry.duration < 1000 || (!staticAsset && !['fetch', 'xmlhttprequest'].includes(entry.initiatorType))) continue
+                const detail = [
+                  staticAsset ? name : 'API 或外部请求',
+                  entry.requestStart > 0 ? '发出请求前 ' + Math.round(entry.requestStart - entry.startTime) + ' ms' : '',
+                  entry.requestStart > 0 && entry.responseStart > 0 ? '等待首字节 ' + Math.round(entry.responseStart - entry.requestStart) + ' ms' : '',
+                  entry.responseStart > 0 ? '读取响应 ' + Math.round(entry.responseEnd - entry.responseStart) + ' ms' : ''
+                ].filter(Boolean).join(' · ')
+                suspect(staticAsset ? kind + '加载慢' : '接口响应慢', Math.round(entry.duration) + ' ms · ' + detail)
+                record(kind + '加载慢 ' + Math.round(entry.duration) + ' ms', detail)
+              }
+            }).observe({ type: 'resource', buffered: true })
+          }
+          if (entries.includes('longtask')) {
+            new PerformanceObserver(list => {
+              for (const entry of list.getEntries()) {
+                if (entry.duration < 200) continue
+                const detail = Math.round(entry.duration) + ' ms'
+                suspect('主线程繁忙', detail)
+                record('主线程繁忙', detail)
+              }
+            }).observe({ type: 'longtask', buffered: true })
+          }
+        }
+      })()
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 

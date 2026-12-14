@@ -32,6 +32,13 @@
     if (!el) return
 
     const shadow = el.attachShadow({ mode: 'open' })
+    shadow.addEventListener('webglcontextlost', () => {
+      window.factoryDiagnostics?.suspect('图形上下文丢失', '抵达界面 WebGL')
+      window.factoryDiagnostics?.record('抵达界面 WebGL 上下文丢失')
+    }, true)
+    shadow.addEventListener('webglcontextrestored', () => {
+      window.factoryDiagnostics?.record('抵达界面 WebGL 上下文恢复')
+    }, true)
     const logoUrl = `${import.meta.env.BASE_URL}Logo.svg`
     const css = scopeCss([fontsCss, baseCss, componentsCss, scenesCss].join('\n\n'))
     const extra = `
@@ -52,10 +59,23 @@
     `
     shadow.innerHTML = `<style>${css}\n${extra}</style>${templateHtml.replace(/__LOGO__/g, logoUrl)}`
 
-    const { startArrival, stopArrival } = await import('./app/ui/app')
+    // 让根应用先结束挂载计时，再开始跟踪抵达界面自己的加载阶段。
+    await Promise.resolve()
     if (disposed) return
-    void startArrival(shadow, createArrivalBridge())
-    cleanup = stopArrival
+    const diagnostics = window.factoryDiagnostics
+    diagnostics?.record('加载抵达界面模块')
+    diagnostics?.watch('加载抵达界面模块')
+    try {
+      const { startArrival, stopArrival } = await import('./app/ui/app')
+      if (disposed) return
+      diagnostics?.record('初始化抵达场景')
+      diagnostics?.watch('初始化抵达场景')
+      cleanup = stopArrival
+      await startArrival(shadow, createArrivalBridge())
+    } catch (error) {
+      diagnostics?.failure('抵达界面启动异常')
+      console.error('[arrival] 抵达界面启动异常', error)
+    }
   })
 
   onBeforeUnmount(() => {

@@ -48,7 +48,7 @@ export const fetchLatestBuildInfo = async (): Promise<BuildInfo | null> => {
     if (typeof data.version !== 'string' || typeof data.buildTime !== 'string') return null
     return { version: data.version, buildTime: data.buildTime }
   } catch {
-    // 离线、旧部署没有 version.json、请求超时都静默忽略
+    window.factoryDiagnostics?.record(controller?.signal.aborted ? '版本检查超时（5 秒）' : '版本检查请求失败')
     return null
   } finally {
     if (timer !== null) window.clearTimeout(timer)
@@ -107,6 +107,7 @@ const clearLocalAccountInfo = async (): Promise<void> => {
 export const reloadForUpdate = async (): Promise<void> => {
   if (!isBrowserRuntime() || reloading) return
   reloading = true
+  window.factoryDiagnostics?.record('检测到应用更新，准备刷新')
 
   try {
     await clearLocalAccountInfo()

@@ -34,6 +34,13 @@
         </DialogHeader>
       </template>
 
+      <form v-if="isMiner || def.categories.length" class="mb-4 flex flex-wrap items-center gap-2" @submit.prevent="saveOutputStockLimit">
+        <label for="output-stock-limit" class="text-xs font-medium">产物库存上限</label>
+        <Input id="output-stock-limit" v-model="outputLimitDraft" class="h-8 w-28" type="number" min="0" max="9007199254740991" step="1" placeholder="不限" />
+        <Button size="sm" variant="outline" type="submit">应用</Button>
+        <span class="text-2xs text-muted-foreground">按每种产物计算，留空恢复不限。</span>
+      </form>
+
       <!-- 状态与操作：全部只使用图标 -->
       <div class="mb-4 flex flex-wrap items-center gap-1.5">
         <Button
@@ -100,7 +107,7 @@
           <div v-for="(slot, index) in instance.slots" :key="index" class="rounded-lg border bg-muted/20 p-2">
             <div class="mb-1 flex items-center justify-between">
               <span class="text-2xs text-muted-foreground">槽 {{ index + 1 }}</span>
-              <Badge variant="outline" class="text-3xs">{{ STATUS_LABEL[slot.status] }}</Badge>
+              <Badge variant="outline" class="text-3xs">{{ slot.stockLimitWaitSince === undefined ? STATUS_LABEL[slot.status] : '等待入库' }}</Badge>
             </div>
             <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-[var(--warn)]">{{ slotIssue(slot) }}</p>
             <div v-if="slot.powerMachine" class="flex flex-col items-center gap-1 py-1">
@@ -185,7 +192,7 @@
           <div v-for="(slot, index) in instance.slots" :key="index" class="rounded-lg border bg-muted/20 p-2">
             <div class="mb-1 flex items-center justify-between">
               <span class="text-2xs text-muted-foreground">槽 {{ index + 1 }}</span>
-              <Badge variant="outline" class="text-3xs">{{ STATUS_LABEL[slot.status] }}</Badge>
+              <Badge variant="outline" class="text-3xs">{{ slot.stockLimitWaitSince === undefined ? STATUS_LABEL[slot.status] : '等待入库' }}</Badge>
             </div>
             <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-[var(--warn)]">{{ slotIssue(slot) }}</p>
 
@@ -376,6 +383,7 @@
   import { Progress } from '@/components/ui/progress'
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import PluginInspectorPanel from '@/components/factory/PluginInspectorPanel.vue'
+  import { Input } from '@/components/ui/input'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { BUILDINGS } from '@/config/gameConfig'
   import { MATERIALS, MINEABLE, FLUIDS } from '@/config/gameConfig'
@@ -399,6 +407,17 @@
   const lastRecipe = ref<string | null>(null)
 
   const instance = computed(() => store.factory.buildings.find(b => b.id === props.instanceId) ?? null)
+  const outputLimitDraft = ref('')
+  watch([() => instance.value?.id, () => instance.value?.outputStockLimit, () => props.open], () => {
+    outputLimitDraft.value = String(instance.value?.outputStockLimit ?? '')
+  }, { immediate: true })
+
+  function saveOutputStockLimit(): void {
+    if (!instance.value) return
+    const value = String(outputLimitDraft.value ?? '').trim()
+    void store.setOutputStockLimit(instance.value.id, value === '' ? null : Number(value))
+  }
+
   const def = computed(() => BUILDINGS[(instance.value?.type ?? 'mine') as BuildingId])
   const isMiner = computed(() => Boolean(def.value.yieldPerSlot))
   const isVent = computed(() => def.value.id === 'ventValve')

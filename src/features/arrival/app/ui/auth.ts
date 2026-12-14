@@ -95,7 +95,7 @@ function field({
         ${prefix ? `<span class="input-prefix">${prefix}</span>` : ''}
         <input type="${type}" name="${name}" value="${escapeHTML(value)}" placeholder="${escapeHTML(placeholder)}"
           ${maxlength ? `maxlength="${maxlength}"` : ''} autocomplete="${autocomplete}" spellcheck="false" />
-        ${type === 'password' ? `<button class="reveal-btn" type="button" data-pw-reveal="${name}" aria-label="显示密钥">${icon('eye', 14)}</button>` : ''}
+        ${type === 'password' ? `<button class="reveal-btn" type="button" tabindex="-1" data-pw-reveal="${name}" aria-label="显示密钥">${icon('eye', 14)}</button>` : ''}
       </span>
       <span class="field-msg"></span>
     </label>
@@ -373,7 +373,7 @@ export function createAuth(ctx: any, opts: any = {}) {
             <h2>写下你的名字</h2>
             <p>档案会出现在指挥甲板、联机名册与每一次跃迁记录中。徽记可以随时更换。</p>
           </div>
-          <span class="pill">${icon('user', 10)} ${escapeHTML(faction.en)}</span>
+          <span class="pill">${icon('user', 10)} <span data-faction-label>${escapeHTML(faction.en)}</span></span>
         </div>
 
         <div class="avatar-setup">
@@ -418,7 +418,7 @@ export function createAuth(ctx: any, opts: any = {}) {
         <div class="faction-grid">
           ${FACTIONS.map(
             (f: any) => `
-            <button class="faction-card ${draft.faction === f.id ? 'is-on' : ''}" type="button" data-faction="${f.id}">
+            <button class="faction-card ${draft.faction === f.id ? 'is-on' : ''}" type="button" data-faction="${f.id}" aria-pressed="${draft.faction === f.id}">
               <span class="f-ico">${icon(f.icon, 18)}</span>
               <b>${f.name}</b>
               <span>${f.desc}</span>
@@ -738,11 +738,20 @@ export function createAuth(ctx: any, opts: any = {}) {
       ctx.audio.click()
       render()
     })
-    body.querySelectorAll('[data-faction]').forEach((b: any) => {
-      b.addEventListener('click', () => {
-        draft.faction = b.dataset.faction
+    const factionCards = body.querySelectorAll('[data-faction]') as NodeListOf<HTMLButtonElement>
+    const factionLabel = body.querySelector('[data-faction-label]')
+    factionCards.forEach(button => {
+      button.addEventListener('click', () => {
+        const factionId = button.dataset.faction
+        if (!factionId) return
+        draft.faction = factionId
+        for (const card of factionCards) {
+          const selected = card === button
+          card.classList.toggle('is-on', selected)
+          card.setAttribute('aria-pressed', String(selected))
+        }
+        if (factionLabel) factionLabel.textContent = factionById(draft.faction).en
         ctx.audio.click()
-        render()
       })
     })
     const bio = body.querySelector('textarea[name="bio"]')

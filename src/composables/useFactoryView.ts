@@ -841,6 +841,14 @@ export function useFactoryView() {
     resetPointer()
   }
 
+  function onCanvasPointerCancel(): void {
+    cancelPendingPointerMove()
+    panning.value = null
+    dragState.value = null
+    dragCell.value = null
+    resetPointer()
+  }
+
   function onCanvasPointerLeave(): void {
     cancelPendingPointerMove()
     if (!panning.value && !dragState.value) {
@@ -885,15 +893,17 @@ export function useFactoryView() {
     starved: '断料',
     undervolt: '欠压',
     blocked: '堵塞',
+    stockLimited: '等待入库',
     disabled: '停用',
     idle: '空闲'
   }
 
-  function statusOf(inst: BuildingInstance): 'disabled' | 'undervolt' | 'starved' | 'blocked' | 'running' | 'idle' {
+  function statusOf(inst: BuildingInstance): 'disabled' | 'undervolt' | 'starved' | 'blocked' | 'stockLimited' | 'running' | 'idle' {
     if (!inst.enabled) return 'disabled'
     const statuses = inst.slots.map(slot => slot.status)
     if (statuses.includes('undervolt')) return 'undervolt'
     if (statuses.includes('starved')) return 'starved'
+    if (inst.slots.some(slot => slot.stockLimitWaitSince !== undefined)) return 'stockLimited'
     if (statuses.includes('blocked')) return 'blocked'
     if (statuses.includes('running')) return 'running'
     return 'idle'
@@ -1707,6 +1717,7 @@ export function useFactoryView() {
     onCanvasPointerMove,
     applyCanvasPointerMove,
     onCanvasPointerUp,
+    onCanvasPointerCancel,
     onCanvasPointerLeave,
     onCanvasDoubleClick,
     registerEmptyClick,

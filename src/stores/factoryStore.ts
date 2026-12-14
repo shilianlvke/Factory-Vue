@@ -342,6 +342,10 @@ export const useFactoryStore = defineStore('factory', {
       return dispatchCommand({ type: 'factory.assignOre', instanceId, slotIndex, ore })
     },
 
+    setOutputStockLimit(instanceId: string, limit: number | null) {
+      return dispatchCommand({ type: 'factory.setOutputStockLimit', instanceId, limit })
+    },
+
     setSlot(instanceId: string, slotIndex: number, recipeId: string | null) {
       return dispatchCommand({ type: 'factory.setSlot', instanceId, slotIndex, recipeId })
     },

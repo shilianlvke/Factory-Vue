@@ -27,7 +27,15 @@ import { setActivePlugins } from './plugins/active'
 import { readDisabledPlugins } from './plugins/preferences'
 import { createBrowserSandbox } from './plugins/sandbox/browser'
 
+const diagnostics = window.factoryDiagnostics
+diagnostics?.record('应用入口已执行', __BUILD_TIME__)
+diagnostics?.watch('内容包与插件初始化')
 const app = createApp(App)
+app.config.errorHandler = (error, _instance, info) => {
+  diagnostics?.suspect('界面组件异常', info)
+  diagnostics?.record('Vue 异常', info)
+  console.error('[app] Vue 渲染或交互失败', error)
+}
 const pinia = createPinia()
 
 pinia.use(piniaPluginPersistedstate)
@@ -38,7 +46,6 @@ setActivePinia(pinia)
 
 // 存档层初始化（IndexedDB 预载）必须在挂载前完成：
 // 这样 Pinia 的持久化插件仍能同步水合，不会出现"先渲染默认状态再被覆盖"的闪烁。
-initSaveStorage()
 void (async () => {
   try {
     const builtin = await loadBuiltinPlugin()
@@ -59,14 +66,21 @@ void (async () => {
     if (errors.length) console.warn('[plugin] 部分插件未加载', errors)
     provideContent(app, activeContent)
   } catch (error) {
+    diagnostics?.record('内容包初始化失败，回退 core')
     console.error('[content] 内容包初始化失败，使用 core', error)
     provideContent(app, getActiveContent())
   }
+  diagnostics?.record('内容包初始化结束')
+  diagnostics?.watch('读取浏览器存档')
   try {
     await initSaveStorage()
   } catch (error) {
+    diagnostics?.suspect('本地存档存储异常', 'IndexedDB 初始化失败')
+    diagnostics?.record('存档初始化失败，回退 localStorage')
     console.error('[save] 存档层初始化失败，回退到 localStorage', error)
   }
+  diagnostics?.record('存档存储初始化结束')
+  diagnostics?.watch('恢复会话与初始化界面')
   const gameStore = useGameStore(pinia)
   bindFactoryGameStore(gameStore)
   // 只预载当前登录账号自己的存档；没有本地登录会话时不提前读取任何存档
@@ -109,4 +123,8 @@ void (async () => {
   ui.initMedia()
   setupBackgroundRuntime()
   app.mount('#app')
-})()
+  diagnostics?.mounted()
+})().catch(error => {
+  diagnostics?.failure('游戏启动异常')
+  console.error('[app] 游戏启动异常', error)
+})

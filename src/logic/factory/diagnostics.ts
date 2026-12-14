@@ -31,6 +31,7 @@ export const MAIN_OUTPUT: Record<string, MaterialId> = (() => {
 
 /** 解释当前槽位的断料或堵塞状态。 */
 export function slotProductionIssue(state: PlanetFactory, building: BuildingInstance, slot: Slot): string {
+  if (slot.stockLimitWaitSince !== undefined) return '达到机器设置的产物库存上限，等待入库'
   if (slot.status !== 'starved' && slot.status !== 'blocked') return ''
   const names = slot.recipeId ? recipeMissing(state, slot.recipeId, slot.status) : []
   if (slot.status === 'blocked') {

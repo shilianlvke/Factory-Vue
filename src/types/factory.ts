@@ -327,6 +327,8 @@ export interface Slot {
   recipeId: string | null
   progress: number
   status: SlotStatus
+  /** 达到机器库存上限后首次等待的模拟时间。 */
+  stockLimitWaitSince?: number
   /** 拆解类配方的随机产出结果 */
   outputItem?: MaterialId
   /** 实验室槽位绑定的科技 */
@@ -349,6 +351,8 @@ export interface BuildingInstance {
   /** 36×36 生产格子图坐标（左上角，0 起） */
   x: number
   y: number
+  /** 每种物品或流体产物的库存上限。未设置时只受仓库容量限制。 */
+  outputStockLimit?: number
   /** 燃煤驱动标记，仅矿井与装配机可切换 */
   coalMode?: boolean
   /** 火力发电厂当前燃料 */

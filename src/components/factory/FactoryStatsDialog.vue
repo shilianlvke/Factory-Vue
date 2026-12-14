@@ -1,6 +1,6 @@
 <template>
   <Dialog v-model:open="open">
-    <DialogContent data-factory-statistics class="flex max-h-[92vh] w-[min(1180px,96vw)] max-w-none flex-col gap-0 overflow-hidden p-0">
+    <DialogContent data-factory-statistics @keydown="handleCategoryKey" class="flex max-h-[92vh] w-[min(1180px,96vw)] max-w-none flex-col gap-0 overflow-hidden p-0">
       <DialogHeader class="border-b px-4 py-3">
         <div class="pr-8">
           <DialogTitle class="flex flex-wrap items-center gap-2 text-base">
@@ -16,10 +16,12 @@
       <!-- 分类 -->
       <div class="flex flex-wrap items-center gap-1 border-b px-3 py-2">
         <Button
-          v-for="item in categories"
+          v-for="(item, index) in categories"
           :key="item.id"
           size="sm"
           :variant="category === item.id ? 'secondary' : 'ghost'"
+          :title="`${index + 1} · ${item.label}`"
+          :aria-keyshortcuts="String(index + 1)"
           class="h-7 gap-1 px-2 text-2xs"
           @click="selectCategory(item.id)"
         >
@@ -264,6 +266,19 @@
   const search = ref('')
   const tick = ref(0)
   let timer: ReturnType<typeof setInterval> | null = null
+
+  function handleCategoryKey(event: KeyboardEvent): void {
+    if (!open.value || selectedMaterial.value !== null || selectedPower.value !== null) return
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+    if (event.target instanceof Element && event.target.closest(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"]'
+    )) return
+    if (!/^[1-5]$/.test(event.key)) return
+    const item = categories[Number(event.key) - 1]
+    if (!item || item.id === category.value) return
+    event.preventDefault()
+    selectCategory(item.id)
+  }
 
   function selectCategory(id: Category): void {
     category.value = id

@@ -3,6 +3,7 @@
  *
  * 只负责「连接 / 重连 / 收发消息」，不碰任何游戏状态，便于单独测试与复用。
  */
+import { getFactoryDiagnostics } from '@/utils/factoryDiagnostics'
 import { PROTOCOL_VERSION } from '@/core/protocol'
 import type {
   AccountProfile,
@@ -101,6 +102,7 @@ export class OnlineClient {
     this.ws = socket
 
     socket.onopen = () => {
+      getFactoryDiagnostics()?.record('WebSocket 已打开')
       this.reconnectAttempt = 0
       const meta = contentMetaOf(getActiveContent())
       const plugins = getActivePlugins()
@@ -183,14 +185,26 @@ export class OnlineClient {
         case 'error':
           this.options.onError(message.message)
           break
-        case 'pong':
+        case 'pong': {
+          const elapsed = Date.now() - message.time
+          if (elapsed >= 1000) {
+            const detail = elapsed + ' ms'
+            getFactoryDiagnostics()?.suspect('联机往返延迟偏高', detail)
+            getFactoryDiagnostics()?.record('WebSocket ping 往返较慢', detail)
+          }
           break
+        }
         default:
           break
       }
     }
 
     socket.onclose = event => {
+      if (!this.manuallyClosed) {
+        const detail = '关闭码 ' + event.code + (event.wasClean ? '，正常关闭帧' : '，未收到完整关闭帧')
+        getFactoryDiagnostics()?.suspect('联机会话断开', detail)
+        getFactoryDiagnostics()?.record('WebSocket 断开', detail)
+      }
       for (const finish of this.commandWaiters.values()) finish({ ok: false, reason: 'connection_lost' })
       this.stopPing()
       this.ws = null
@@ -225,6 +239,8 @@ export class OnlineClient {
     }
 
     socket.onerror = () => {
+      getFactoryDiagnostics()?.suspect('联机传输异常', 'WebSocket error')
+      getFactoryDiagnostics()?.record('WebSocket 传输异常')
       this.options.onError('connection_failed')
     }
   }
@@ -314,7 +330,12 @@ export class OnlineClient {
         this.commandWaiters.delete(seq)
         resolve(result)
       }
-      const timer = setTimeout(() => finish({ ok: false, reason: 'upgrade_timeout' }), 8000)
+      const timer = setTimeout(() => {
+        const diagnostics = getFactoryDiagnostics()
+        diagnostics?.suspect('游戏指令确认超时', '8 秒内未收到服务器确认')
+        diagnostics?.record('游戏指令确认超时')
+        finish({ ok: false, reason: 'upgrade_timeout' })
+      }, 8000)
       this.commandWaiters.set(seq, finish)
       if (!this.send({ t: 'cmd', seq, command })) finish({ ok: false, reason: 'connection_lost' })
     })

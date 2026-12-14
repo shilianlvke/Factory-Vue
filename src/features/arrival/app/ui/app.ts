@@ -296,7 +296,18 @@ async function enterHost(voyage: any) {
     mount('preview', { ...voyage, reveal: true })
     return
   }
-  await ctx.bridge.enterGame(voyage, ctx.account)
+  const diagnostics = window.factoryDiagnostics
+  diagnostics?.record(voyage.mode === 'single' ? '开始载入单机存档' : '开始进入联机游戏')
+  try {
+    await ctx.bridge.enterGame(voyage, ctx.account)
+    diagnostics?.record('已进入游戏')
+  } catch (error) {
+    const name = error instanceof Error ? error.name : ''
+    const errorKind = /^(TypeError|ReferenceError|RangeError|SyntaxError|SecurityError|QuotaExceededError|InvalidStateError)$/.test(name) ? name : 'Error'
+    diagnostics?.record('进入游戏失败', errorKind)
+    diagnostics?.show()
+    throw error
+  }
 }
 
 async function startVoyage(voyage: any): Promise<boolean> {
@@ -338,9 +349,17 @@ async function startVoyage(voyage: any): Promise<boolean> {
     previous.el.style.transition = 'opacity 1.4s ease'
     previous.el.style.opacity = '0'
   }
-  const p = world.director.playWarp('preview', { duration: 3.2 })
+  let warpTimer: ReturnType<typeof setTimeout> | undefined
   try {
-    await p
+    const animation = world.director.playWarp('preview', { duration: 3.2 })
+    const deadline = new Promise<void>(resolve => {
+      warpTimer = setTimeout(() => {
+        window.factoryDiagnostics?.record('跃迁动画超时，继续载入游戏')
+        resolve()
+      }, 8000)
+    })
+    await Promise.race([animation, deadline])
+    clearTimeout(warpTimer)
     await enterHost(voyage)
     return true
   } catch (err) {
@@ -359,6 +378,7 @@ async function startVoyage(voyage: any): Promise<boolean> {
     }
     return false
   } finally {
+    clearTimeout(warpTimer)
     hud.classList.add('is-out')
     setTimeout(() => hud.remove(), 500)
     navLock = false

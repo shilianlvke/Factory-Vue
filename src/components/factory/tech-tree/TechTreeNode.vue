@@ -42,7 +42,7 @@
     </span>
 
     <span v-if="researching" class="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--tech-node-track)]">
-      <span class="block h-full bg-primary transition-[width] duration-500" :style="{ width: `${Math.max(2, Math.min(100, percent))}%` }" />
+      <span class="block h-full bg-primary" :style="{ width: `${Math.max(0, Math.min(100, percent))}%` }" />
     </span>
   </button>
 </template>

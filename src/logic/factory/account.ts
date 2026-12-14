@@ -6,6 +6,7 @@ import {
   normalizeFactoryState,
   storageCap,
   tickFactory,
+  productionProgressRate,
   type TickReport
 } from './engine'
 import { productionWindowOf } from './diagnostics'
@@ -144,6 +145,14 @@ const contextOf = (account: FactoryAccount, plugins?: PluginSupervisor | null) =
 /** 当前工厂配置对应的单位游戏秒产耗。 */
 export const liveMaterialRatesOfAccount = (account: FactoryAccount) =>
   liveMaterialRates(account.factory, contextOf(account))
+
+/** 读取一台机器各槽位的周期推进速率。 */
+export function productionProgressRatesOfAccount(account: FactoryAccount, machineId: string): number[] {
+  const machine = account.factory.buildings.find(building => building.id === machineId)
+  if (!machine) return []
+  const context = contextOf(account)
+  return machine.slots.map(slot => productionProgressRate(account.factory, context, machine, slot))
+}
 
 /** 读取派系声望 */
 export const repOfAccount = (account: FactoryAccount, id: FactionId): number => {

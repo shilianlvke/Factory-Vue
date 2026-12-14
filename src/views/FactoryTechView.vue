@@ -31,7 +31,7 @@
             :title="nodeProps.data.tech.name"
             :subtitle="`${branchLabelOf(nodeProps.data.branch)} · ${nodeStatusText(nodeProps.data.tech)}`"
             :state="techState(nodeProps.data.tech)"
-            :percent="statusFor(nodeProps.data.tech.id).percent"
+            :percent="displayResearchPercent(nodeProps.data.tech.id)"
             :badge="nodeProps.data.tech.index"
             :researching="statusFor(nodeProps.data.tech.id).researching"
             :selected="selectedKey === nodeProps.data.tech.id"
@@ -116,7 +116,7 @@
             @click="focusTech(row.techId)"
           >
             <span class="hidden max-w-[82px] truncate sm:inline">{{ row.name }}</span>
-            <span class="tabular-nums text-primary">{{ Math.floor(row.percent) }}%</span>
+            <span class="tabular-nums text-primary">{{ Math.floor(displayResearchPercent(row.techId)) }}%</span>
           </button>
           <button
             v-if="activeResearch.length > visibleResearch.length"
@@ -259,6 +259,8 @@
     type TechEdgeVisual,
     type TechNodePlacement
   } from '@/components/factory/tech-tree/techTreeLayout'
+  import { useFactoryProgress } from '@/composables/useFactoryProgress'
+  import { packsForLayer, researchProgressRate } from '@/logic/factory/engine'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { INFINITE_RESEARCH, LAYER_PACKS, TECH_MAP, TECHS } from '@/config/gameConfig'
   import { MATERIALS } from '@/config/gameConfig'
@@ -682,7 +684,24 @@
     const id = branchOfKey(selectedKey.value)
     return { ...TECH_BRANCHES[id], color: branchColorOf(id) }
   })
-  const selectedTechStatus = computed(() => (selectedTech.value ? statusFor(selectedTech.value.id) : null))
+  const { elapsedGameSeconds } = useFactoryProgress(computed(() => researchSlots.value.size > 0))
+  const researchRates = computed(() => {
+    void store.revision
+    return new Map([...researchSlots.value.keys()].map(id => [id, researchProgressRate(store.factory, id)]))
+  })
+
+  function displayResearchPercent(id: TechId): number {
+    const status = statusFor(id)
+    const rate = researchRates.value.get(id)
+    if (!rate || status.state !== 'running') return status.percent
+    const stock = Math.min(...packsForLayer(TECH_MAP[id].layer).map(pack => store.factory.stock[pack] ?? 0))
+    return Math.min(100, 100 * (status.progress + Math.min(stock, rate * elapsedGameSeconds.value)) / status.cost)
+  }
+
+  const selectedTechStatus = computed(() => {
+    const tech = selectedTech.value
+    return tech ? { ...statusFor(tech.id), percent: displayResearchPercent(tech.id) } : null
+  })
   const selectedPacks = computed(() => (selectedTech.value ? packStatus(selectedTech.value.id) : []))
   const selectedPrerequisites = computed(() =>
     selectedTech.value

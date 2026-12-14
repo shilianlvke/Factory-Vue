@@ -32,7 +32,7 @@
             </span>
             <span class="shrink-0 tabular-nums text-muted-foreground">{{ Math.floor(status.progress) }} / {{ tech.cost }}</span>
           </div>
-          <Progress :model-value="status.percent" class="h-1.5" />
+          <Progress live :model-value="status.percent" class="h-1.5" />
           <div class="mt-1 flex items-center justify-between text-3xs text-muted-foreground">
             <span>{{ slotCount }} 个实验室槽位</span>
             <span class="tabular-nums">{{ Math.floor(status.percent) }}%</span>
@@ -62,7 +62,7 @@
               <span class="min-w-0 flex-1 truncate text-muted-foreground">{{ pack.name }}</span>
               <span class="shrink-0 font-medium tabular-nums">{{ status.researching ? `${pack.consumed} / ${pack.required}` : `×${tech.cost}` }}</span>
             </div>
-            <Progress v-if="status.researching" :model-value="pack.percent" class="mt-1 h-0.5" />
+            <Progress v-if="status.researching" live :model-value="status.percent" class="mt-1 h-0.5" />
           </div>
         </div>
       </div>

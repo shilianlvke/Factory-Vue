@@ -41,9 +41,7 @@
                   <span class="text-muted-foreground">{{ rocketParts >= ROCKET_PARTS ? '装配中' : '缺火箭部件' }}</span>
                 </div>
                 <div class="grid grid-cols-8 gap-1">
-                  <div v-for="(slot, i) in silo.slots" :key="i" class="h-1.5 overflow-hidden rounded bg-muted">
-                    <div class="h-full bg-primary transition-all" :style="{ width: `${(slot.progress * 100).toFixed(0)}%` }" />
-                  </div>
+                  <Progress v-for="(slot, i) in silo.slots" :key="i" live :model-value="cycleProgressPercent(slot.progress, siloRates.get(silo.id)?.[i] ?? 0, elapsedGameSeconds)" class="h-1.5" />
                 </div>
               </div>
             </div>
@@ -160,6 +158,9 @@
   import FactoryIcon from '@/components/factory/FactoryIcon.vue'
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
   import FactoryMetric from '@/components/factory/FactoryMetric.vue'
+  import { Progress } from '@/components/ui/progress'
+  import { cycleProgressPercent, useFactoryProgress } from '@/composables/useFactoryProgress'
+  import { productionProgressRatesOfAccount } from '@/logic/factory/account'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { BUILDINGS } from '@/config/gameConfig'
   import { TECH_MAP } from '@/config/gameConfig'
@@ -182,6 +183,11 @@
   ]
 
   const silos = computed(() => store.factory.buildings.filter(b => b.type === 'rocketSilo'))
+  const { elapsedGameSeconds } = useFactoryProgress(computed(() => silos.value.some(silo => silo.enabled)))
+  const siloRates = computed(() => {
+    void store.revision
+    return new Map(silos.value.map(silo => [silo.id, productionProgressRatesOfAccount(store.account, silo.id)]))
+  })
   const siloSlots = computed(() => silos.value.reduce((a, b) => a + b.slots.length, 0))
   const rocketParts = computed(() => store.factory.stock.rocketPart ?? 0)
   const canLaunch = computed(() => (store.factory.rockets ?? 0) >= 1 && (store.factory.payloads.seedPod ?? 0) >= 1)

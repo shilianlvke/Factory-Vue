@@ -1388,6 +1388,54 @@ function miningRate(
   return rate
 }
 
+/** 采掘槽每游戏秒的实际推进量，供结算和进度显示共用。 */
+export function miningProgressRate(
+  state: PlanetFactory,
+  ctx: FactoryContext,
+  inst: BuildingInstance,
+  ore: MaterialId,
+  ratio: number,
+  speedContext?: SpeedContext
+): number {
+  const def = BUILDINGS[inst.type]
+  const power = inst.coalMode || (def.powerPerSlot ?? 0) <= 0 ? 1 : ratio
+  return miningRate(inst, ctx, state, ore, speedContext) * power
+}
+
+/** 当前生产槽每游戏秒的周期进度，和结算使用相同的速度规则。 */
+export function productionProgressRate(state: PlanetFactory, ctx: FactoryContext, inst: BuildingInstance, slot: Slot): number {
+  if (!inst.enabled || slot.status !== 'running') return 0
+  const def = BUILDINGS[inst.type]
+  const ratio = state.powerRatio ?? 1
+  if (inst.type === 'rocketSilo') {
+    if ((state.stock.rocketPart ?? 0) < ROCKET_PARTS) return 0
+    return (def.speed ?? 1) * buildingLevelSpeed(inst) * ratio / ROCKET_ASSEMBLY_SECONDS
+  }
+  if (!slot.recipeId) return 0
+  if (def.yieldPerSlot) return miningProgressRate(state, ctx, inst, slot.recipeId as MaterialId, ratio)
+  const recipe = RECIPE_MAP[slot.recipeId]
+  if (!def.categories.length || !recipe) return 0
+  const behavior = def.behavior
+  const multiplier = behavior && !behavior.startsWith('core:')
+    ? resolvePlugins(ctx.plugins)?.buildingSpeed(behavior, inst.id) ?? 0
+    : 1
+  return slotSpeed(inst, recipe, ctx, state) * (inst.coalMode ? 1 : ratio) * multiplier / recipe.time
+}
+
+/** 科技在当前运行中的实验室合计每游戏秒推进多少研究单位。 */
+export function researchProgressRate(state: PlanetFactory, techId: TechId): number {
+  if (!TECH_MAP[techId] || state.techs.includes(techId)) return 0
+  const power = state.techs.includes('power') ? state.powerRatio ?? 1 : 1
+  let rate = 0
+  for (const lab of state.buildings) {
+    if (lab.type !== 'lab' || !lab.enabled) continue
+    for (const slot of lab.slots) {
+      if (slot.techId === techId && slot.status === 'running') rate += RESEARCH_UNITS_PER_SLOT * labResearchSpeed(lab) * power
+    }
+  }
+  return rate
+}
+
 /**
  * 库存还能再放多少（整数）。
  * `fluidLimit` 由调用方在 tick 开始时算一次：fluidCap 会遍历全部建筑，
@@ -1753,8 +1801,7 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
       slot.status = 'undervolt'
       return
     }
-    const rate =
-      miningRate(inst, ctx, state, ore, speedContext) * (inst.coalMode || (def.powerPerSlot ?? 0) <= 0 ? 1 : ratio)
+    const rate = miningProgressRate(state, ctx, inst, ore, ratio, speedContext)
     slot.progress += rate * dt
     if (slot.progress >= 1) {
       const infiniteWater = inst.type === 'waterPump' && ore === 'water'

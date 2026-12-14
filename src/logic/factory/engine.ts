@@ -736,6 +736,18 @@ export function batchBuildings(state: PlanetFactory, ids: string[], action: Buil
   return validIds.length
 }
 
+/** 设置库存目标。清空目标后恢复按物理仓容生产。 */
+export function setOutputStockLimit(state: PlanetFactory, instanceId: string, limit: number | null): boolean {
+  const inst = state.buildings.find(building => building.id === instanceId)
+  if (!inst || (limit !== null && (!Number.isSafeInteger(limit) || limit < 0))) return false
+  const def = BUILDINGS[inst.type]
+  if (!def.yieldPerSlot && !def.categories.length) return false
+  if (limit === null) delete inst.outputStockLimit
+  else inst.outputStockLimit = limit
+  for (const slot of inst.slots) clearStockLimitWait(slot)
+  return true
+}
+
 /** 分配槽位配方 */
 export function setSlot(state: PlanetFactory, instanceId: string, slotIndex: number, recipeId: string | null): boolean {
   const inst = state.buildings.find(b => b.id === instanceId)
@@ -750,7 +762,9 @@ export function setSlot(state: PlanetFactory, instanceId: string, slotIndex: num
     if (!def.categories.length) return false
     if (!isRecipeUnlocked(state, recipeId)) return false
   }
+  clearStockLimitWait(slot)
   slot.recipeId = recipeId
+  slot.outputItem = undefined
   slot.progress = 0
   slot.status = recipeId ? 'running' : 'idle'
   return true
@@ -782,6 +796,7 @@ export function setOreSlot(
   if (!isOreAllowedForBuilding(state, inst.type, ore)) return false
   const slot = inst.slots[slotIndex]
   if (!slot) return false
+  clearStockLimitWait(slot)
   slot.recipeId = ore
   slot.progress = 0
   slot.status = ore ? 'running' : 'idle'
@@ -1239,7 +1254,9 @@ function accumulatorOutput(state: PlanetFactory, includeDisabled = false): numbe
 /** 单个槽位的“有效电力需求”：断料/堵塞/停用不计入，空槽不计入 */
 export function slotPowerDemand(state: PlanetFactory, inst: BuildingInstance, slot: Slot): number {
   if (!inst.enabled) return 0
-  if (slot.status === 'starved' || slot.status === 'blocked') return 0
+  if (slot.status === 'starved') return 0
+  if (slot.status === 'blocked' && slot.stockLimitWaitSince === undefined) return 0
+  if (inst.outputStockLimit !== undefined && !hasOutputStockRoom(state, inst, slot)) return 0
   const def = BUILDINGS[inst.type]
   if (inst.type === 'lab') {
     return state.techs.includes('power') && slot.techId ? (def.powerPerSlot ?? 0) * buildingLevelSpeed(inst) : 0
@@ -1380,6 +1397,37 @@ function stockRoom(state: PlanetFactory, material: MaterialId, cap: number, flui
   const def = MATERIALS[material]
   if (def?.fluid) return Math.max(0, Math.floor(fluidLimit - (state.fluids[material] ?? 0)))
   return Math.max(0, Math.floor(cap - (state.stock[material] ?? 0)))
+}
+
+function fitsOutputStockLimit(state: PlanetFactory, limit: number, material: MaterialId, amount: number): boolean {
+  const inventory = MATERIALS[material]?.fluid ? state.fluids : state.stock
+  return (inventory[material] ?? 0) + amount <= limit
+}
+
+function hasOutputStockRoom(state: PlanetFactory, inst: BuildingInstance, slot: Slot): boolean {
+  const limit = inst.outputStockLimit
+  if (limit === undefined || !slot.recipeId) return true
+  if (BUILDINGS[inst.type].yieldPerSlot) {
+    return fitsOutputStockLimit(state, limit, slot.recipeId as MaterialId, 1)
+  }
+  const recipe = RECIPE_MAP[slot.recipeId]
+  if (!recipe) return true
+  if (slot.outputItem) {
+    const bonus = 1 + inst.modules.filter(module => module === 'productivity').length * MODULE_PRODUCTIVITY_BONUS
+    if (!fitsOutputStockLimit(state, limit, slot.outputItem, 400 * bonus)) return false
+  }
+  return recipeEntriesOf(recipe).outputs.every(([id, amount]) => fitsOutputStockLimit(state, limit, id, amount))
+}
+
+function waitForStockLimit(slot: Slot, now: number): void {
+  slot.stockLimitWaitSince ??= now
+  slot.status = 'blocked'
+}
+
+function clearStockLimitWait(slot: Slot): void {
+  if (slot.stockLimitWaitSince === undefined) return
+  delete slot.stockLimitWaitSince
+  if (slot.status === 'blocked') slot.status = 'running'
 }
 
 /** 批量入库：调用前必须用 stockRoom 确认不会超过上限 */
@@ -1674,56 +1722,71 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
   power.storageAvailable = storagePower
   state.powerStats = power
 
+  // 达到上限的机器共用等待顺序。每个槽位每 tick 最多尝试一次，避免满仓反复扫描。
+  const limitedOutputQueue: Array<{ slot: Slot; advance: () => void }> = []
+  function advanceMining(inst: BuildingInstance, slot: Slot): void {
+    const def = BUILDINGS[inst.type]
+    if (!slot.recipeId) return
+    const ore = slot.recipeId as MaterialId
+    if (!MATERIALS[ore]) return
+    if (!isOreAllowedForBuilding(state, inst.type, ore)) {
+      clearStockLimitWait(slot)
+      slot.recipeId = null
+      slot.progress = 0
+      slot.status = 'idle'
+      return
+    }
+    if (!hasOutputStockRoom(state, inst, slot)) {
+      waitForStockLimit(slot, ctx.now)
+      return
+    }
+    clearStockLimitWait(slot)
+    if (inst.coalMode) {
+      const need = (def.coalPerSlot ?? 0) * dt
+      if ((state.stock.coal ?? 0) < need) {
+        slot.status = 'starved'
+        return
+      }
+      state.stock.coal = (state.stock.coal ?? 0) - need
+      consumed.coal = (consumed.coal ?? 0) + need
+    } else if ((def.powerPerSlot ?? 0) > 0 && ratio <= 0) {
+      slot.status = 'undervolt'
+      return
+    }
+    const rate =
+      miningRate(inst, ctx, state, ore, speedContext) * (inst.coalMode || (def.powerPerSlot ?? 0) <= 0 ? 1 : ratio)
+    slot.progress += rate * dt
+    if (slot.progress >= 1) {
+      const infiniteWater = inst.type === 'waterPump' && ore === 'water'
+      // 一次性结算整批产量：逐单位循环在 dt=60 或高等级矿机下会跑上百万次
+      let units = Math.floor(slot.progress)
+      if (!infiniteWater) units = Math.min(units, Math.floor(state.oreReserve[ore] ?? 0))
+      const limit = inst.outputStockLimit ?? Infinity
+      units = Math.min(units, stockRoom(state, ore, Math.min(cap, limit), Math.min(fluidLimit, limit)))
+      if (units > 0) {
+        addStockBulk(state, ore, units)
+        if (!infiniteWater) state.oreReserve[ore] = (state.oreReserve[ore] ?? 0) - units
+        if (inst.type === 'oilWell') state.oilExtracted += units
+        produced[ore] = (produced[ore] ?? 0) + units
+        slot.progress -= units
+        if (!hasOutputStockRoom(state, inst, slot)) slot.progress = Math.min(slot.progress, 1)
+        slot.status = 'running'
+      } else {
+        // 库存满 / 矿脉枯竭：进度必须封顶，否则堵塞越久积压越多，
+        // 一旦腾出空间就会在单个 tick 内结算掉全部积压（线上白屏的根因）
+        slot.progress = Math.min(slot.progress, 1)
+        slot.status = infiniteWater || (state.oreReserve[ore] ?? 0) >= 1 ? 'blocked' : 'starved'
+      }
+    }
+  }
+
   // 2. 采掘
   for (const inst of state.buildings) {
-    if (!inst.enabled) continue
-    const def = BUILDINGS[inst.type]
-    if (!def.yieldPerSlot) continue
+    if (!inst.enabled || !BUILDINGS[inst.type].yieldPerSlot) continue
     for (const slot of inst.slots) {
       if (!slot.recipeId) continue
-      const ore = slot.recipeId as MaterialId
-      if (!MATERIALS[ore]) continue
-      if (!isOreAllowedForBuilding(state, inst.type, ore)) {
-        slot.recipeId = null
-        slot.progress = 0
-        slot.status = 'idle'
-        continue
-      }
-      if (inst.coalMode) {
-        const need = (def.coalPerSlot ?? 0) * dt
-        if ((state.stock.coal ?? 0) < need) {
-          slot.status = 'starved'
-          continue
-        }
-        state.stock.coal = (state.stock.coal ?? 0) - need
-        consumed.coal = (consumed.coal ?? 0) + need
-      } else if ((def.powerPerSlot ?? 0) > 0 && ratio <= 0) {
-        slot.status = 'undervolt'
-        continue
-      }
-      const rate =
-        miningRate(inst, ctx, state, ore, speedContext) * (inst.coalMode || (def.powerPerSlot ?? 0) <= 0 ? 1 : ratio)
-      slot.progress += rate * dt
-      if (slot.progress >= 1) {
-        const infiniteWater = inst.type === 'waterPump' && ore === 'water'
-        // 一次性结算整批产量：逐单位循环在 dt=60 或高等级矿机下会跑上百万次
-        let units = Math.floor(slot.progress)
-        if (!infiniteWater) units = Math.min(units, Math.floor(state.oreReserve[ore] ?? 0))
-        units = Math.min(units, stockRoom(state, ore, cap, fluidLimit))
-        if (units > 0) {
-          addStockBulk(state, ore, units)
-          if (!infiniteWater) state.oreReserve[ore] = (state.oreReserve[ore] ?? 0) - units
-          if (inst.type === 'oilWell') state.oilExtracted += units
-          produced[ore] = (produced[ore] ?? 0) + units
-          slot.progress -= units
-          slot.status = 'running'
-        } else {
-          // 库存满 / 矿脉枯竭：进度必须封顶，否则堵塞越久积压越多，
-          // 一旦腾出空间就会在单个 tick 内结算掉全部积压（线上白屏的根因）
-          slot.progress = Math.min(slot.progress, 1)
-          slot.status = infiniteWater || (state.oreReserve[ore] ?? 0) >= 1 ? 'blocked' : 'starved'
-        }
-      }
+      if (inst.outputStockLimit === undefined) advanceMining(inst, slot)
+      else limitedOutputQueue.push({ slot, advance: () => advanceMining(inst, slot) })
     }
   }
 
@@ -1790,52 +1853,74 @@ export function tickFactory(state: PlanetFactory, ctx: FactoryContext, dt = 1): 
       recipePriorityScore(a.recipe, priorityRanks) - recipePriorityScore(b.recipe, priorityRanks) || a.order - b.order
   )
 
-  for (const { inst, slot, recipe, slotIndex } of recipeSlots) {
+  function advanceRecipe(inst: BuildingInstance, slot: Slot, recipe: RecipeDef, slotIndex: number): void {
+    if (inst.outputStockLimit !== undefined && recipe.randomOutput && slot.progress >= 1 && !slot.outputItem) {
+      slot.outputItem = pickRandom(recipe.randomOutput)
+    }
+    if (!hasOutputStockRoom(state, inst, slot)) {
+      waitForStockLimit(slot, ctx.now)
+      return
+    }
     const def = BUILDINGS[inst.type]
     const speedMult = inst.coalMode ? 1 : ratio
     let pluginSpeed = 1
     if (def.behavior && !def.behavior.startsWith('core:')) {
       const multiplier = pluginRuntime?.buildingSpeed(def.behavior, inst.id)
       if (multiplier === undefined) {
+        clearStockLimitWait(slot)
         slot.status = 'idle'
-        continue
+        return
       }
       pluginSpeed = multiplier
     }
     if (!inst.coalMode && speedMult <= 0) {
+      clearStockLimitWait(slot)
       slot.status = 'undervolt'
-      continue
+      return
     }
     if (def.coalPerSlot) {
       const need = def.coalPerSlot * dt
       if ((state.stock.coal ?? 0) < need) {
+        clearStockLimitWait(slot)
         slot.status = 'starved'
-        continue
+        return
       }
       state.stock.coal = (state.stock.coal ?? 0) - need
       consumed.coal = (consumed.coal ?? 0) + need
     }
     if (slot.progress >= 1) {
       // 等待产出，先尝试结算
-      if (tryProduce(state, inst, slot, recipe, cap, produced, consumed, fluidLimit)) {
+      if (tryProduce(state, inst, slot, recipe, cap, produced, consumed, fluidLimit, ctx.now)) {
+        clearStockLimitWait(slot)
         slot.progress = 0
         slot.status = 'running'
         pluginRuntime?.afterRecipe(state, inst.id, slotIndex, recipe.id, produced)
       }
-      continue
+      return
     }
     slot.progress += (slotSpeed(inst, recipe, ctx, state, speedContext) * speedMult * pluginSpeed * dt) / recipe.time
     if (slot.progress >= 1) {
       slot.progress = 1
-      if (tryProduce(state, inst, slot, recipe, cap, produced, consumed, fluidLimit)) {
+      if (tryProduce(state, inst, slot, recipe, cap, produced, consumed, fluidLimit, ctx.now)) {
+        clearStockLimitWait(slot)
         slot.progress = 0
         slot.status = 'running'
         pluginRuntime?.afterRecipe(state, inst.id, slotIndex, recipe.id, produced)
       }
     } else {
+      clearStockLimitWait(slot)
       slot.status = 'running'
     }
   }
+
+  for (const { inst, slot, recipe, slotIndex } of recipeSlots) {
+    if (inst.outputStockLimit === undefined) advanceRecipe(inst, slot, recipe, slotIndex)
+    else limitedOutputQueue.push({ slot, advance: () => advanceRecipe(inst, slot, recipe, slotIndex) })
+  }
+  limitedOutputQueue.sort((a, b) =>
+    (a.slot.stockLimitWaitSince ?? Number.MAX_VALUE) - (b.slot.stockLimitWaitSince ?? Number.MAX_VALUE)
+  )
+  for (const job of limitedOutputQueue) job.advance()
 
   // 5. 研究
   for (const inst of state.buildings) {
@@ -1967,11 +2052,13 @@ function tryProduce(
   cap: number,
   produced: Partial<Record<MaterialId, number>>,
   consumed: Partial<Record<MaterialId, number>>,
-  fluidLimit: number = fluidCap(state)
+  fluidLimit: number,
+  now: number
 ): boolean {
   const entries = recipeEntriesOf(recipe)
   for (const [material, amount] of entries.inputs) {
     if (!hasInput(state, material, amount)) {
+      clearStockLimitWait(slot)
       slot.status = 'starved'
       return false
     }
@@ -1988,11 +2075,17 @@ function tryProduce(
     outputs[randomOre!] = 400 * bonus
   }
   for (const [id, amount] of Object.entries(outputs)) {
+    if (inst.outputStockLimit !== undefined && !fitsOutputStockLimit(state, inst.outputStockLimit, id as MaterialId, amount)) {
+      waitForStockLimit(slot, now)
+      return false
+    }
     if (!MATERIALS[id as MaterialId].fluid && (state.stock[id as MaterialId] ?? 0) + amount > cap) {
+      clearStockLimitWait(slot)
       slot.status = 'blocked'
       return false
     }
     if (MATERIALS[id as MaterialId].fluid && (state.fluids[id as MaterialId] ?? 0) + amount > fluidLimit) {
+      clearStockLimitWait(slot)
       slot.status = 'blocked'
       return false
     }

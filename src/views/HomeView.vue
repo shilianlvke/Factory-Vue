@@ -300,6 +300,7 @@
                             <button
                               type="button"
                               class="absolute right-1 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                              tabindex="-1"
                               :aria-label="showPassword ? t('online.hidePassword') : t('online.showPassword')"
                               :title="showPassword ? t('online.hidePassword') : t('online.showPassword')"
                               @click="showPassword = !showPassword"

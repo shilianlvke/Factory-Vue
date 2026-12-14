@@ -12,6 +12,7 @@
  * 3. 首次启动会把 localStorage 里的旧存档迁移到 IDB，迁移成功后删除旧键；
  * 4. 没有 IndexedDB 的环境（Node 冒烟测试、老浏览器）自动退回 localStorage。
  */
+import { getFactoryDiagnostics } from '@/utils/factoryDiagnostics'
 import { APP_ID } from '@/config/brand'
 
 const DB_NAME = `${APP_ID}-save`
@@ -31,6 +32,12 @@ const pending = new Map<string, string | null>()
 const supportsIndexedDb = (): boolean => typeof indexedDB !== 'undefined'
 const supportsLocalStorage = (): boolean => typeof localStorage !== 'undefined'
 
+function reportStorageIssue(stage: string): void {
+  const diagnostics = getFactoryDiagnostics()
+  diagnostics?.suspect('本地存档存储异常', stage)
+  diagnostics?.record('IndexedDB 异常', stage)
+}
+
 const openDatabase = (): Promise<IDBDatabase | null> =>
   new Promise(resolve => {
     if (!supportsIndexedDb()) {
@@ -44,8 +51,14 @@ const openDatabase = (): Promise<IDBDatabase | null> =>
         if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME)
       }
       request.onsuccess = () => resolve(request.result)
-      request.onerror = () => resolve(null)
-      request.onblocked = () => resolve(null)
+      request.onerror = () => {
+        reportStorageIssue('打开失败')
+        resolve(null)
+      }
+      request.onblocked = () => {
+        reportStorageIssue('打开被其他页面阻塞')
+        resolve(null)
+      }
     } catch {
       resolve(null)
     }
@@ -66,7 +79,10 @@ const readAll = (db: IDBDatabase): Promise<Array<[string, string]>> =>
           resolve(out)
         }
       }
-      cursor.onerror = () => resolve(out)
+      cursor.onerror = () => {
+        reportStorageIssue('读取存档失败')
+        resolve(out)
+      }
     } catch {
       resolve(out)
     }
@@ -92,6 +108,7 @@ const flushPending = (db: IDBDatabase): Promise<void> =>
       }
       tx.oncomplete = () => resolve()
       const restore = () => {
+        reportStorageIssue('写入事务失败')
         for (const [key, value] of entries) pending.set(key, value)
         if (doClear) clearRequested = true
         resolve()

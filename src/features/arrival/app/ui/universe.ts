@@ -197,10 +197,15 @@ export function createUniverse(ctx: any) {
     ctx.audio.open()
     connect.disabled = true
     connect.innerHTML = `${icon('refresh', 15)} 正在建立光链路`
+    const diagnostics = window.factoryDiagnostics
+    diagnostics?.record('连接联机服务器')
+    diagnostics?.watch('等待联机服务器确认')
     try {
       if (ctx.bridge?.connectUniverse) {
         await ctx.bridge.connectUniverse(u, account)
       }
+      diagnostics?.record('联机服务器已确认')
+      diagnostics?.watch('等待跃迁与游戏界面切换')
       saveStates.set(u.id, 'joined')
       // 宇宙页会比相机转场更早可交互；必须等场景时间轴释放 navLock，
       // 否则 startVoyage 会静默拒绝，按钮会永远停在“正在建立光链路”。
@@ -210,10 +215,14 @@ export function createUniverse(ctx: any) {
       }
       const started = await ctx.startVoyage({ mode: 'multi', universe: u })
       if (!started) throw new Error('跃迁未能启动，请重试。')
+      diagnostics?.record('跃迁已完成')
     } catch (err) {
+      diagnostics?.record('联机接入失败，开始核对存档状态')
       // 建链中途失败时，服务端可能已经写入玩家存档；以实际存档刷新锁定状态。
       await refreshState(u)
       throw err
+    } finally {
+      diagnostics?.done()
     }
   }
 

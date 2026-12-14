@@ -34,6 +34,7 @@ import {
   setModuleCount,
   setOreSlot,
   setSlot,
+  setOutputStockLimit,
   storageCap,
   swapBuildingGroups,
   swapBuildingPositions,
@@ -324,6 +325,10 @@ export const assignOreAccount = (
   slotIndex: number,
   ore: MaterialId | null
 ) => setOreSlot(account.factory, instanceId, slotIndex, ore)
+
+/** 设置指定机器的产物库存上限。 */
+export const setOutputStockLimitAccount = (account: FactoryAccount, instanceId: string, limit: number | null) =>
+  setOutputStockLimit(account.factory, instanceId, limit)
 
 export const setSlotAccount = (
   account: FactoryAccount,

@@ -103,14 +103,15 @@
         <!-- 36×36 格子画布：不套外层 Card，直接铺满剩余空间 -->
         <div
           ref="gridScroll"
-          class="relative min-h-0 flex-1 touch-none select-none overflow-hidden bg-muted/10"
+          class="relative min-h-0 flex-1 touch-none select-none overflow-clip bg-muted/10"
           data-tutorial="factory-canvas"
           style="background-image: radial-gradient(color-mix(in srgb, var(--border) 45%, transparent) 1px, transparent 1px); background-size: 24px 24px"
           :class="panMode ? (panning ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'"
           @pointerdown="onCanvasPointerDown"
           @pointermove="onCanvasPointerMove"
           @pointerup="onCanvasPointerUp"
-          @pointercancel="onCanvasPointerUp"
+          @pointercancel="onCanvasPointerCancel"
+          @lostpointercapture="onCanvasPointerCancel"
           @pointerleave="onCanvasPointerLeave"
           @wheel.prevent="onCanvasWheel"
           @dblclick="onCanvasDoubleClick"
@@ -419,7 +420,7 @@ import { useFactoryView } from '../composables/useFactoryView'
 
 const props = defineProps<{ embedded?: boolean }>()
 
-const { store, isDark, buildings, runningCount, selectedIds, selectedSet, selectedBuildings, panelOpen, activeId, selectedCells, selectedRegionCells, selectedCellPath, zones, zoneManagerOpen, managedZoneId, zoneDialogOpen, zoneCells, buildDialogOpen, buildCells, cellContextMenu, clearSelection, selectAll, selectSameType, openSelected, cellSize, tool, gridScroll, gridEl, panning, hoverCell, dragState, tooltipInstance, tooltipProductionIssues, contextMenu, gridPixels, minCell, zoomPercent, panMode, gridStyle, renderedBuildings, hoveredZoneId, zoneFillPath, zoneLabelStyle, zoneBorderPath, openZoneManager, createFromManager, locateZone, createZoneFromDialog, openZoneDialogFromContext, openZoneDialogFromCellMenu, openBuildDialogForSelection, buildFromLibrary, openBuildFromSelection, openBuildFromCellMenu, clearCellContextSelection, onCanvasContextMenu, closeCellContextMenu, slotIconId, slotCellClass, contextMenuInstance, contextZone, contextSelectionTargets, canPasteContext, marquee, marqueeStyle, resetCanvas, zoomBy, onCanvasWheel, onCanvasPointerDown, onCanvasPointerMove, onCanvasPointerUp, onCanvasPointerLeave, onCanvasDoubleClick, STATUS_LABEL, statusOf, activeSlotCount, demolishOpen, pendingDemolishIds, batchConfigOpen, applyBatch, requestDemolish, batchUpgrade, upgradeBuildings, batchRecipe, batchOre, batchModule, batchCopyConfig, closeContextMenu, dragTargetIds, dragGhostPath, tooltipStyle, tooltipSlotCells, openContextInstance, copyContextConfig, pasteContextConfig, pasteContextToSelection, toggleContextEnabled, upgradeContext, clearContextSlots, selectContextType, focusContextInstance, demolishContext, confirmDemolish, autoSort, shortcutHint, canvasActionTitle, pendingShortcutAction, focusConfirmation, confirmShortcutAction, requestClearSelection } = useFactoryView()
+const { store, isDark, buildings, runningCount, selectedIds, selectedSet, selectedBuildings, panelOpen, activeId, selectedCells, selectedRegionCells, selectedCellPath, zones, zoneManagerOpen, managedZoneId, zoneDialogOpen, zoneCells, buildDialogOpen, buildCells, cellContextMenu, clearSelection, selectAll, selectSameType, openSelected, cellSize, tool, gridScroll, gridEl, panning, hoverCell, dragState, tooltipInstance, tooltipProductionIssues, contextMenu, gridPixels, minCell, zoomPercent, panMode, gridStyle, renderedBuildings, hoveredZoneId, zoneFillPath, zoneLabelStyle, zoneBorderPath, openZoneManager, createFromManager, locateZone, createZoneFromDialog, openZoneDialogFromContext, openZoneDialogFromCellMenu, openBuildDialogForSelection, buildFromLibrary, openBuildFromSelection, openBuildFromCellMenu, clearCellContextSelection, onCanvasContextMenu, closeCellContextMenu, slotIconId, slotCellClass, contextMenuInstance, contextZone, contextSelectionTargets, canPasteContext, marquee, marqueeStyle, resetCanvas, zoomBy, onCanvasWheel, onCanvasPointerDown, onCanvasPointerMove, onCanvasPointerUp, onCanvasPointerCancel, onCanvasPointerLeave, onCanvasDoubleClick, STATUS_LABEL, statusOf, activeSlotCount, demolishOpen, pendingDemolishIds, batchConfigOpen, applyBatch, requestDemolish, batchUpgrade, upgradeBuildings, batchRecipe, batchOre, batchModule, batchCopyConfig, closeContextMenu, dragTargetIds, dragGhostPath, tooltipStyle, tooltipSlotCells, openContextInstance, copyContextConfig, pasteContextConfig, pasteContextToSelection, toggleContextEnabled, upgradeContext, clearContextSlots, selectContextType, focusContextInstance, demolishContext, confirmDemolish, autoSort, shortcutHint, canvasActionTitle, pendingShortcutAction, focusConfirmation, confirmShortcutAction, requestClearSelection } = useFactoryView()
 // 模板 ref 由 Vue 在挂载时写入；显式引用避免 noUnusedLocals 误报。
 void gridScroll
 void gridEl

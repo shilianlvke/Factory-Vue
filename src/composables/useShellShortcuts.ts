@@ -45,6 +45,8 @@ export function useShellShortcuts(): void {
         ui.closePalette()
         return
       }
+      // 统计面板及其弹窗交给 Dialog 按层处理 Esc。
+      if (ui.activeTool === 'statistics') return
       if (ui.activeTool) {
         ui.closeTool()
         return

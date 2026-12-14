@@ -99,6 +99,7 @@ export type GameCommand =
   | { type: 'factory.assign'; instanceId: string; recipeId: string; count: number }
   | { type: 'factory.priority.set'; material: MaterialId; recipeIds: string[] }
   | { type: 'factory.assignOre'; instanceId: string; slotIndex: number; ore: MaterialId | null }
+  | { type: 'factory.setOutputStockLimit'; instanceId: string; limit: number | null }
   | { type: 'factory.setSlot'; instanceId: string; slotIndex: number; recipeId: string | null }
   | { type: 'factory.setModule'; instanceId: string; moduleType: ModuleType; count: number }
   | { type: 'factory.equipment.equip'; equipmentId: EquipmentId }
@@ -580,6 +581,11 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
     }
     case 'factory.assignOre': {
       return factoryActions.assignOreAccount(player.factory, command.instanceId, command.slotIndex, command.ore)
+        ? succeed()
+        : fail('errors.requirementsNotMet')
+    }
+    case 'factory.setOutputStockLimit': {
+      return factoryActions.setOutputStockLimitAccount(player.factory, command.instanceId, command.limit)
         ? succeed()
         : fail('errors.requirementsNotMet')
     }

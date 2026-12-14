@@ -479,6 +479,8 @@ async function runBoot() {
   bootEl?.classList.add('is-done')
   current?.el.classList.add('is-live')
   bootTimer = setTimeout(() => bootEl?.remove(), 1200)
+  window.factoryDiagnostics?.record('抵达界面已就绪')
+  window.factoryDiagnostics?.done()
 }
 
 /* ---------- init ---------- */

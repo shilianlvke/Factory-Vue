@@ -135,10 +135,10 @@ export const assertShareCodeUsable = (
   now = Date.now()
 ): void => {
   const compact = normalizeShareCode(input)
+  if (template.shareRevokedAt) throw new TemplateError('SHARE_CODE_REVOKED', '分享码已撤销')
   if (!template.shareCode || normalizeShareCode(template.shareCode) !== compact) {
     throw new TemplateError('SHARE_CODE_INVALID', '分享码不属于该模板')
   }
-  if (template.shareRevokedAt) throw new TemplateError('SHARE_CODE_REVOKED', '分享码已撤销')
   if (template.shareExpiresAt !== undefined && now > template.shareExpiresAt) {
     throw new TemplateError('SHARE_CODE_EXPIRED', '分享码已过期')
   }

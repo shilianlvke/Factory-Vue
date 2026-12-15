@@ -324,7 +324,7 @@ export const generateSystem = (
   validateTemplate(template)
   const config = normalizeConfig(template, overrides)
   const hash = configHash(config)
-  const key = buildGenerationKey(parts, template.id, template.version, hash)
+  const key = buildGenerationKey(parts, config.templateId, template.version, hash)
   const starClass = config.starClass ?? pickWeighted('star-class', key, undefined, STAR_CLASSES, template.starClassWeights)
   const starCount = config.starCount
   const [lo, hi] = config.planetCount
@@ -363,7 +363,7 @@ export const generateSystem = (
     region: parts.region,
     galaxy: parts.galaxy,
     system: parts.system,
-    templateId: template.id,
+    templateId: config.templateId,
     templateVersion: template.version,
     configHash: hash,
     generationVersion: GENERATION_VERSION,

@@ -66,10 +66,12 @@ export const createCustomTemplate = (input: CreateCustomTemplateInput): CustomTe
   const name = input.name.trim()
   if (!name || name.length > 32) throw new TemplateError('CUSTOM_TEMPLATE_INVALID', '模板名必须是 1–32 字符')
   validateTemplate(input.baseTemplate)
-  const config = normalizeConfig(input.baseTemplate, input.overrides)
+  const provisional = normalizeConfig(input.baseTemplate, input.overrides)
+  const id = customId(input.ownerAccountId, name, configHash(provisional))
+  const config = { ...provisional, templateId: id }
   const hash = configHash(config)
   return {
-    id: customId(input.ownerAccountId, name, hash),
+    id,
     ownerAccountId: input.ownerAccountId,
     name,
     baseTemplateId: input.baseTemplate.id,
@@ -88,13 +90,19 @@ export const cloneCustomTemplate = (
   ownerAccountId: string,
   name = source.name,
   createdAt = Date.now()
-): CustomTemplate => ({
-  ...source,
-  id: customId(ownerAccountId, name, source.configHash),
-  ownerAccountId,
-  name,
-  createdAt,
-  version: 1,
-  visibility: 'private',
-  shareCode: undefined
-})
+): CustomTemplate => {
+  const id = customId(ownerAccountId, name, source.configHash)
+  const config = { ...source.config, templateId: id }
+  return {
+    ...source,
+    id,
+    ownerAccountId,
+    name,
+    config,
+    configHash: configHash(config),
+    version: 1,
+    visibility: 'private',
+    shareCode: undefined,
+    createdAt
+  }
+}

@@ -124,7 +124,15 @@ describe('worldgen templates', () => {
       overrides: { richness: 3 }
     })
     expect(custom.id.startsWith('custom_')).toBe(true)
+    expect(custom.config.templateId).toBe(custom.id)
     expect(custom.homeworldAllowed).toBe(true)
+    const customRecord = generateSystem(
+      parts,
+      { ...base, id: custom.id, version: custom.version },
+      custom.config
+    )
+    expect(customRecord.templateId).toBe(custom.id)
+    expect(customRecord.configHash).toBe(custom.configHash)
     const code = createShareCode('test-seed')
     expect(isValidShareCode(code)).toBe(true)
     expect(isValidShareCode('SHR-AAAA-AAAA-AAAA')).toBe(false)

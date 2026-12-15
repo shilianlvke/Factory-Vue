@@ -683,6 +683,21 @@ export const useNetStore = defineStore('net', {
       return client.requestTemplates(scope)
     },
 
+    async requestStarmapRegion(universeId: string, region: number) {
+      if (!client || !this.isOnline) return null
+      return client.requestStarmapRegion(universeId, region)
+    },
+
+    async requestStarmapGalaxy(universeId: string, region: number, galaxy: string) {
+      if (!client || !this.isOnline) return null
+      return client.requestStarmapGalaxy(universeId, region, galaxy)
+    },
+
+    async requestStarmapSystem(universeId: string, region: number, galaxy: string, system: string) {
+      if (!client || !this.isOnline) return null
+      return client.requestStarmapSystem(universeId, region, galaxy, system)
+    },
+
     async previewTemplate(
       templateId: string,
       config?: import('@/logic/worldgen').GenerationConfig,

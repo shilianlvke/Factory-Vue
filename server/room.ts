@@ -16,6 +16,7 @@ import type { GameCommand } from '@/core/commands'
 import { createGlobalMarketState, syncGlobalMarketMirror } from '@/logic/factory/globalMarket'
 import { VisitService, type VisitGrant } from './visits/service'
 import { CandidateService } from './candidates/service'
+import { galaxyView, regionView, systemView } from './starmap/service'
 import {
   deleteCustomTemplate,
   importSharedTemplate,
@@ -391,6 +392,27 @@ export class Room {
   }
 
   /** 生成或刷新当前账号的候选批次；不写注册表。 */
+  starmapRegion(playerId: string, universeId: string, region: number) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    return regionView(this.state, viewer, region)
+  }
+
+  starmapGalaxy(playerId: string, universeId: string, region: number, galaxy: bigint) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    return galaxyView(this.state, this.world, viewer, region, galaxy)
+  }
+
+  starmapSystem(playerId: string, universeId: string, region: number, galaxy: bigint, system: bigint) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    return systemView(this.state, this.world, viewer, region, galaxy, system)
+  }
+
   requestCandidates(
     playerId: string,
     universeId: string,

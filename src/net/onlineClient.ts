@@ -14,6 +14,9 @@ import type {
   SiteSelfResultMessage,
   HomeworldCandidatesResultMessage,
   HomeworldClaimResultMessage,
+  StarmapGalaxyResultMessage,
+  StarmapRegionResultMessage,
+  StarmapSystemResultMessage,
   TemplateListResultMessage,
   TemplatePreviewResultMessage,
   TemplateCustomSaveResultMessage,
@@ -92,6 +95,10 @@ export class OnlineClient {
   private claim?: {
     requestId: number
     finish: (result: HomeworldClaimResultMessage | null) => void
+  }
+  private starmap?: {
+    requestId: number
+    finish: (result: StarmapRegionResultMessage | StarmapGalaxyResultMessage | StarmapSystemResultMessage | null) => void
   }
   private templateList?: {
     requestId: number
@@ -233,6 +240,11 @@ export class OnlineClient {
         case 'homeworld.claim':
           if (this.claim?.requestId === message.requestId) this.claim.finish(message)
           break
+        case 'starmap.region':
+        case 'starmap.galaxy':
+        case 'starmap.system':
+          if (this.starmap?.requestId === message.requestId) this.starmap.finish(message)
+          break
         case 'template.list':
           if (this.templateList?.requestId === message.requestId) this.templateList.finish(message)
           break
@@ -278,6 +290,7 @@ export class OnlineClient {
       this.visit?.finish(null)
       this.candidates?.finish(null)
       this.claim?.finish(null)
+      this.starmap?.finish(null)
       this.templateList?.finish(null)
       this.templatePreview?.finish(null)
       this.templateMutation?.finish(null)
@@ -324,6 +337,7 @@ export class OnlineClient {
     this.visit?.finish(null)
     this.candidates?.finish(null)
       this.claim?.finish(null)
+      this.starmap?.finish(null)
       this.templateList?.finish(null)
       this.templatePreview?.finish(null)
       this.templateMutation?.finish(null)
@@ -453,6 +467,47 @@ export class OnlineClient {
       const timer = setTimeout(() => finish(null), 10000)
       this.claim = { requestId, finish }
       if (!this.send({ t: 'homeworld.claim', requestId, ...input })) finish(null)
+    })
+  }
+
+  requestStarmapRegion(universeId: string, region: number): Promise<StarmapRegionResultMessage | null> {
+    return this.requestStarmap({ t: 'starmap.region', universeId, region }) as Promise<StarmapRegionResultMessage | null>
+  }
+
+  requestStarmapGalaxy(universeId: string, region: number, galaxy: string): Promise<StarmapGalaxyResultMessage | null> {
+    return this.requestStarmap({ t: 'starmap.galaxy', universeId, region, galaxy }) as Promise<StarmapGalaxyResultMessage | null>
+  }
+
+  requestStarmapSystem(
+    universeId: string,
+    region: number,
+    galaxy: string,
+    system: string
+  ): Promise<StarmapSystemResultMessage | null> {
+    return this.requestStarmap({ t: 'starmap.system', universeId, region, galaxy, system }) as Promise<
+      StarmapSystemResultMessage | null
+    >
+  }
+
+  private requestStarmap(
+    message:
+      | { t: 'starmap.region'; universeId: string; region: number }
+      | { t: 'starmap.galaxy'; universeId: string; region: number; galaxy: string }
+      | { t: 'starmap.system'; universeId: string; region: number; galaxy: string; system: string }
+  ): Promise<StarmapRegionResultMessage | StarmapGalaxyResultMessage | StarmapSystemResultMessage | null> {
+    this.starmap?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (
+        result: StarmapRegionResultMessage | StarmapGalaxyResultMessage | StarmapSystemResultMessage | null
+      ): void => {
+        clearTimeout(timer)
+        if (this.starmap?.requestId === requestId) this.starmap = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.starmap = { requestId, finish }
+      if (!this.send({ ...message, requestId } as ClientMessage)) finish(null)
     })
   }
 

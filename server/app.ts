@@ -1133,6 +1133,54 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           requestId: message.requestId,
           ...result
         })
+      } else if (message.t === 'starmap.region' || message.t === 'starmap.galaxy' || message.t === 'starmap.system') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const access = room.checkAccess('starmap', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: message.t,
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        if (message.universeId !== universeId || !Number.isInteger(message.region) || message.region < 0 || message.region > 0xffff) {
+          connection.send({ t: message.t, requestId: message.requestId, ok: false, error: 'CROSS_UNIVERSE_UNAVAILABLE' })
+          return
+        }
+        const parseId = (value: unknown): bigint | null => {
+          if (typeof value !== 'string' || !/^[0-9]{1,32}$/.test(value)) return null
+          try {
+            const id = BigInt(value)
+            return id > 0n ? id : null
+          } catch {
+            return null
+          }
+        }
+        if (message.t === 'starmap.region') {
+          const result = room.starmapRegion(playerId, universeId, message.region)
+          connection.send({ ...(result ?? { ok: false, error: 'PLAYER_REQUIRED' }), t: 'starmap.region', requestId: message.requestId })
+          return
+        }
+        const galaxy = parseId(message.galaxy)
+        if (!galaxy) {
+          connection.send({ t: message.t, requestId: message.requestId, ok: false, error: 'INVALID_COORDINATE' })
+          return
+        }
+        if (message.t === 'starmap.galaxy') {
+          const result = room.starmapGalaxy(playerId, universeId, message.region, galaxy)
+          connection.send({ ...(result ?? { ok: false, error: 'PLAYER_REQUIRED' }), t: 'starmap.galaxy', requestId: message.requestId })
+          return
+        }
+        const system = parseId(message.system)
+        if (!system) {
+          connection.send({ t: 'starmap.system', requestId: message.requestId, ok: false, error: 'INVALID_COORDINATE' })
+          return
+        }
+        const result = room.starmapSystem(playerId, universeId, message.region, galaxy, system)
+        connection.send({ ...(result ?? { ok: false, error: 'PLAYER_REQUIRED' }), t: 'starmap.system', requestId: message.requestId })
       } else if (message.t === 'site.self') {
         if (!Number.isSafeInteger(message.requestId)) return
         const site = room.selfSiteDetails(playerId)

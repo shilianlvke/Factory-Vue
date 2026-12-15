@@ -10,6 +10,7 @@ export type AccessAction =
   | 'template.custom.save'
   | 'template.share.create'
   | 'template.share.import'
+  | 'starmap'
 
 interface WindowState {
   start: number
@@ -27,7 +28,8 @@ const LIMITS: Record<AccessAction, { max: number; windowMs: number }> = {
   'template.preview': { max: 60, windowMs: 60_000 },
   'template.custom.save': { max: 20, windowMs: 60_000 },
   'template.share.create': { max: 20, windowMs: 60_000 },
-  'template.share.import': { max: 20, windowMs: 60_000 }
+  'template.share.import': { max: 20, windowMs: 60_000 },
+  starmap: { max: 120, windowMs: 60_000 }
 }
 
 const MAX_KEYS_PER_ACTION = 10_000

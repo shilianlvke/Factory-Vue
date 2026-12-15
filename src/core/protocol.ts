@@ -125,6 +125,30 @@ export interface CandidateBatchView {
   candidates: CandidateSystemView[]
 }
 
+/** 星图发行区聚合，只包含已注册恒星系。 */
+export interface StarmapRegionSummaryView {
+  galaxy: string
+  systemCount: number
+  planetCount: number
+}
+
+/** 星图恒星系骨架；未扫描时没有 `planets`。 */
+export interface StarmapSystemSummaryView {
+  galaxy: string
+  system: string
+  starClass: string
+  starCount: number
+  planetCount: number
+  satelliteCount: number
+  scanned: boolean
+}
+
+export interface StarmapSystemDetailView extends StarmapSystemSummaryView {
+  planets?: CandidatePlanetView[]
+  /** 同系邻居投影；只给渲染位置，不给坐标或归属。 */
+  neighbors?: Array<{ position: number; name: string; visualId: string; occupied: true }>
+}
+
 export interface HomeworldCandidatesRequestMessage {
   t: 'homeworld.candidates'
   requestId: number
@@ -144,6 +168,66 @@ export interface HomeworldClaimRequestMessage {
   candidateId: string
   planetIndex: number
   name?: string
+}
+
+export interface StarmapRegionRequestMessage {
+  t: 'starmap.region'
+  requestId: number
+  universeId: string
+  region: number
+}
+
+export interface StarmapGalaxyRequestMessage {
+  t: 'starmap.galaxy'
+  requestId: number
+  universeId: string
+  region: number
+  galaxy: string
+}
+
+export interface StarmapSystemRequestMessage {
+  t: 'starmap.system'
+  requestId: number
+  universeId: string
+  region: number
+  galaxy: string
+  system: string
+}
+
+export interface StarmapRegionResultMessage {
+  t: 'starmap.region'
+  requestId: number
+  ok: boolean
+  universeId?: string
+  region?: number
+  galaxies?: StarmapRegionSummaryView[]
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface StarmapGalaxyResultMessage {
+  t: 'starmap.galaxy'
+  requestId: number
+  ok: boolean
+  universeId?: string
+  region?: number
+  galaxy?: string
+  systems?: StarmapSystemSummaryView[]
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface StarmapSystemResultMessage {
+  t: 'starmap.system'
+  requestId: number
+  ok: boolean
+  universeId?: string
+  region?: number
+  galaxy?: string
+  system?: string
+  detail?: StarmapSystemDetailView
+  error?: string
+  retryAfterMs?: number
 }
 
 /** 模板列表摘要；权重、范围和阈值不下发，预览时由服务端生成。 */
@@ -447,6 +531,9 @@ export type ClientMessage =
   | AccountRequestMessage
   | HomeworldCandidatesRequestMessage
   | HomeworldClaimRequestMessage
+  | StarmapRegionRequestMessage
+  | StarmapGalaxyRequestMessage
+  | StarmapSystemRequestMessage
   | TemplateListRequestMessage
   | TemplatePreviewRequestMessage
   | TemplateCustomSaveRequestMessage
@@ -701,6 +788,9 @@ export type ServerMessage =
   | SiteSelfResultMessage
   | HomeworldCandidatesResultMessage
   | HomeworldClaimResultMessage
+  | StarmapRegionResultMessage
+  | StarmapGalaxyResultMessage
+  | StarmapSystemResultMessage
   | TemplateListResultMessage
   | TemplatePreviewResultMessage
   | TemplateCustomSaveResultMessage

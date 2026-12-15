@@ -29,6 +29,7 @@
 #    --yes                            跳过 --clear 的交互确认
 #    --port 8080                      改游戏宿主机端口（正式 25122 / 测试 25124）
 #    --admin-port 25124               改后台宿主机端口（正式 25123 / 测试 25125）
+#    --admin-bind 0.0.0.0             后台绑定的宿主网卡（默认 127.0.0.1 仅本机；0.0.0.0 开放到局域网）
 #    --admin-password "***"           设置后台密码（至少 8 位；首次部署不填会自动生成）
 #    --registry https://registry.npmmirror.com   国内 npm 加速
 #    --base-image docker.m.daocloud.io/library/node:22-alpine   基础镜像换源
@@ -46,6 +47,7 @@ REG="https://registry.npmjs.org"
 BASE_IMAGE="node:22-alpine"
 PORT=""
 ADMIN_PORT=""
+ADMIN_BIND="127.0.0.1"
 PROFILE="prod"
 SELF_IS_TEST=0
 PROD_ROOT=""
@@ -74,6 +76,17 @@ require_value() {
 
 valid_port() {
   [[ "$1" =~ ^[0-9]+$ ]] && (( $1 >= 1 && $1 <= 65535 ))
+}
+
+# 后台宿主机绑定地址：只接受 IPv4 字面量（0.0.0.0 表示所有网卡）或 IPv6 通配 ::
+valid_bind() {
+  [[ "$1" == "::" ]] && return 0
+  [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  local octet
+  for octet in ${1//./ }; do
+    (( octet <= 255 )) || return 1
+  done
+  return 0
 }
 
 usage() {
@@ -106,6 +119,7 @@ Git 维护：
   --yes                            跳过 --clear 的交互确认
   --port 8080                      改游戏宿主机端口（正式 25122 / 测试 25124）
   --admin-port 25124               改后台宿主机端口（正式 25123 / 测试 25125）
+  --admin-bind 0.0.0.0             后台绑定的宿主网卡（默认 127.0.0.1 仅本机；0.0.0.0 开放到局域网）
   --admin-password "***"           设置后台密码（至少 8 位；首次部署不填会自动生成）
   --registry https://registry.npmmirror.com   国内 npm 加速
   --base-image docker.m.daocloud.io/library/node:22-alpine   基础镜像换源
@@ -184,6 +198,12 @@ while [[ $# -gt 0 ]]; do
       require_value "$1" "${2:-}"
       ADMIN_PORT="$2"
       valid_port "$ADMIN_PORT" || { echo "错误：后台端口必须是 1-65535 的整数" >&2; exit 1; }
+      shift 2
+      ;;
+    --admin-bind)
+      require_value "$1" "${2:-}"
+      ADMIN_BIND="$2"
+      valid_bind "$ADMIN_BIND" || { echo "错误：--admin-bind 需要 IPv4 地址，例如 127.0.0.1 或 0.0.0.0" >&2; exit 1; }
       shift 2
       ;;
     --agent-interval)
@@ -342,8 +362,10 @@ fi
 
 if docker info >/dev/null 2>&1; then
   DOCKER="docker"
+  NEED_SUDO=0
 else
   DOCKER="$SUDO docker"
+  NEED_SUDO=1
 fi
 
 # ---------- Compose ----------
@@ -367,8 +389,9 @@ fi
 compose() {
   local -a pass=()
   local key
-  if [[ -n "$SUDO" ]]; then
-    for key in FACTORIO_PORT FACTORY_ADMIN_PORT FACTORY_IMAGE FACTORY_CONTAINER \
+  if [[ "$NEED_SUDO" == "1" ]] && [[ -n "$SUDO" ]]; then
+    for key in FACTORIO_PORT FACTORY_ADMIN_PORT FACTORY_ADMIN_BIND \
+               FACTORY_IMAGE FACTORY_CONTAINER \
                COMPOSE_PROJECT_NAME PUID PGID FACTORY_ADMIN_PASSWORD; do
       [[ -n "${!key-}" ]] && pass+=("$key=${!key}")
     done
@@ -388,6 +411,7 @@ compose() {
 
 export FACTORIO_PORT="$PORT"
 export FACTORY_ADMIN_PORT="$ADMIN_PORT"
+export FACTORY_ADMIN_BIND="$ADMIN_BIND"
 # compose 里的镜像、容器名随实例变化，正式服保持 noskyman / noskyman:latest
 export FACTORY_IMAGE="$TAG"
 export FACTORY_CONTAINER="$CONTAINER"
@@ -395,6 +419,11 @@ if [[ -n "$COMPOSE_PROJECT" ]]; then
   export COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT"
 fi
 mkdir -p data
+
+if [[ "$ADMIN_BIND" != "127.0.0.1" ]]; then
+  echo "警告：后台绑定 $ADMIN_BIND:$ADMIN_PORT，网络内可直接访问管理页。" >&2
+  echo "      确认使用强密码，并用防火墙或反向代理限制来源。" >&2
+fi
 
 # 代理每轮从基准值重新套用请求参数，避免上一个任务的端口/分支污染下一个
 BASE_PORT="$PORT"
@@ -438,7 +467,11 @@ ensure_admin_password() {
   fi
   echo ""
   echo "==> [$INSTANCE_LABEL] 已生成后台初始密码：$ADMIN_PASSWORD"
-  echo "    后台仅监听宿主机回环：http://127.0.0.1:${ADMIN_PORT}/（远程请用 SSH 隧道）"
+  if [[ "$ADMIN_BIND" == "127.0.0.1" ]]; then
+    echo "    后台仅监听宿主机回环：http://127.0.0.1:${ADMIN_PORT}/（远程请用 SSH 隧道）"
+  else
+    echo "    后台绑定 $ADMIN_BIND：http://<本机IP>:${ADMIN_PORT}/（已开放到网络，请限制来源）"
+  fi
   echo "    请登录后台后立即修改密码，并妥善保存。"
 }
 
@@ -731,7 +764,11 @@ do_status() {
   echo ""
   echo "==> 端口"
   echo "游戏：$PORT → 容器 25122"
-  echo "后台：$ADMIN_PORT → 容器 25123（compose 默认只绑定宿主机回环）"
+  if [[ "$ADMIN_BIND" == "127.0.0.1" ]]; then
+    echo "后台：$ADMIN_BIND:$ADMIN_PORT → 容器 25123（仅本机，远程用 SSH 隧道）"
+  else
+    echo "后台：$ADMIN_BIND:$ADMIN_PORT → 容器 25123（已开放到网络）"
+  fi
   echo ""
   echo "==> 数据目录"
   du -sh data 2>/dev/null || echo "data/（大小未知）"
@@ -887,6 +924,7 @@ write_agent_state() {
     printf 'last_job=%s\n' "$LAST_JOB_ID"
     printf 'game_port=%s\n' "$PORT"
     printf 'admin_port=%s\n' "$ADMIN_PORT"
+    printf 'admin_bind=%s\n' "$ADMIN_BIND"
     printf 'last_deploy_at=%s\n' "$deploy_at"
     printf 'script_version=%s\n' "$AGENT_VERSION"
   } > "$tmp"
@@ -1286,5 +1324,10 @@ case "$ACTION" in
     echo ""
     echo "==> [$INSTANCE_LABEL] 访问地址： http://$IP:$PORT"
     echo "    首次打开若显示旧界面：http://$IP:$PORT/reset-sw"
+    if [[ "$ADMIN_BIND" == "127.0.0.1" ]]; then
+      echo "    后台（仅本机 / SSH 隧道）：http://127.0.0.1:$ADMIN_PORT/"
+    else
+      echo "    后台：http://$IP:$ADMIN_PORT/"
+    fi
     ;;
 esac

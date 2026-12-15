@@ -145,6 +145,8 @@ export interface TemplateSummaryView {
   planetMin: number
   planetMax: number
   satelliteMax: number
+  custom: boolean
+  baseTemplateId?: string
 }
 
 export interface TemplatePlanetPreviewView {
@@ -187,6 +189,40 @@ export interface TemplatePreviewRequestMessage {
   templateId: string
   templateVersion?: number
   config?: GenerationConfig
+}
+
+/** 保存自制模板：只收参数快照，不收脚本。 */
+export interface TemplateCustomSaveRequestMessage {
+  t: 'template.custom.save'
+  requestId: number
+  name: string
+  baseTemplateId: string
+  config?: Partial<GenerationConfig>
+}
+
+export interface TemplateCustomDeleteRequestMessage {
+  t: 'template.custom.delete'
+  requestId: number
+  templateId: string
+}
+
+export interface TemplateShareCreateRequestMessage {
+  t: 'template.share.create'
+  requestId: number
+  templateId: string
+}
+
+export interface TemplateShareRevokeRequestMessage {
+  t: 'template.share.revoke'
+  requestId: number
+  templateId: string
+}
+
+export interface TemplateShareImportRequestMessage {
+  t: 'template.share.import'
+  requestId: number
+  code: string
+  name?: string
 }
 
 export const ARRIVAL_FACTION_IDS: readonly ArrivalFactionId[] = ['industry', 'frontier', 'council']
@@ -400,6 +436,11 @@ export type ClientMessage =
   | HomeworldCandidatesRequestMessage
   | TemplateListRequestMessage
   | TemplatePreviewRequestMessage
+  | TemplateCustomSaveRequestMessage
+  | TemplateCustomDeleteRequestMessage
+  | TemplateShareCreateRequestMessage
+  | TemplateShareRevokeRequestMessage
+  | TemplateShareImportRequestMessage
   | { t: 'site.self'; requestId: number }
   | { t: 'visit.grant'; requestId: number }
   | { t: 'visit.resolve'; requestId: number; token: string }
@@ -561,6 +602,45 @@ export interface TemplatePreviewResultMessage {
   error?: string
 }
 
+export interface TemplateCustomSaveResultMessage {
+  t: 'template.custom.save'
+  requestId: number
+  ok: boolean
+  template?: TemplateSummaryView
+  error?: string
+}
+
+export interface TemplateCustomDeleteResultMessage {
+  t: 'template.custom.delete'
+  requestId: number
+  ok: boolean
+  error?: string
+}
+
+export interface TemplateShareCreateResultMessage {
+  t: 'template.share.create'
+  requestId: number
+  ok: boolean
+  code?: string
+  expiresAt?: number
+  error?: string
+}
+
+export interface TemplateShareRevokeResultMessage {
+  t: 'template.share.revoke'
+  requestId: number
+  ok: boolean
+  error?: string
+}
+
+export interface TemplateShareImportResultMessage {
+  t: 'template.share.import'
+  requestId: number
+  ok: boolean
+  template?: TemplateSummaryView
+  error?: string
+}
+
 export interface VisitGrantResultMessage {
   t: 'visit.grant'
   requestId: number
@@ -594,6 +674,11 @@ export type ServerMessage =
   | HomeworldCandidatesResultMessage
   | TemplateListResultMessage
   | TemplatePreviewResultMessage
+  | TemplateCustomSaveResultMessage
+  | TemplateCustomDeleteResultMessage
+  | TemplateShareCreateResultMessage
+  | TemplateShareRevokeResultMessage
+  | TemplateShareImportResultMessage
   | VisitGrantResultMessage
   | VisitResolveResultMessage
   | VisitRevokeResultMessage

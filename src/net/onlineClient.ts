@@ -15,6 +15,11 @@ import type {
   HomeworldCandidatesResultMessage,
   TemplateListResultMessage,
   TemplatePreviewResultMessage,
+  TemplateCustomSaveResultMessage,
+  TemplateCustomDeleteResultMessage,
+  TemplateShareCreateResultMessage,
+  TemplateShareRevokeResultMessage,
+  TemplateShareImportResultMessage,
   VisitGrantResultMessage,
   VisitResolveResultMessage,
   VisitRevokeResultMessage
@@ -90,6 +95,19 @@ export class OnlineClient {
   private templatePreview?: {
     requestId: number
     finish: (result: TemplatePreviewResultMessage | null) => void
+  }
+  private templateMutation?: {
+    t: 'template.custom.save' | 'template.custom.delete' | 'template.share.create' | 'template.share.revoke' | 'template.share.import'
+    requestId: number
+    finish: (
+      result:
+        | TemplateCustomSaveResultMessage
+        | TemplateCustomDeleteResultMessage
+        | TemplateShareCreateResultMessage
+        | TemplateShareRevokeResultMessage
+        | TemplateShareImportResultMessage
+        | null
+    ) => void
   }
   private accountSeq = 0
   private readonly accountWaiters = new Map<
@@ -213,6 +231,15 @@ export class OnlineClient {
         case 'template.preview':
           if (this.templatePreview?.requestId === message.requestId) this.templatePreview.finish(message)
           break
+        case 'template.custom.save':
+        case 'template.custom.delete':
+        case 'template.share.create':
+        case 'template.share.revoke':
+        case 'template.share.import':
+          if (this.templateMutation?.requestId === message.requestId && this.templateMutation.t === message.t) {
+            this.templateMutation.finish(message)
+          }
+          break
         case 'error':
           this.options.onError(message.message)
           break
@@ -244,6 +271,7 @@ export class OnlineClient {
       this.candidates?.finish(null)
       this.templateList?.finish(null)
       this.templatePreview?.finish(null)
+      this.templateMutation?.finish(null)
       this.rejectAccountWaiters('connection_closed')
       if (this.manuallyClosed) {
         this.options.onStatus('idle')
@@ -288,6 +316,7 @@ export class OnlineClient {
     this.candidates?.finish(null)
       this.templateList?.finish(null)
       this.templatePreview?.finish(null)
+      this.templateMutation?.finish(null)
     this.rejectAccountWaiters('client_closed')
     if (this.ws) {
       try {
@@ -427,6 +456,66 @@ export class OnlineClient {
       this.templatePreview = { requestId, finish }
       if (!this.send({ t: 'template.preview', requestId, templateId, templateVersion, config })) finish(null)
     })
+  }
+
+  private requestTemplateMutation<T>(
+    t: 'template.custom.save' | 'template.custom.delete' | 'template.share.create' | 'template.share.revoke' | 'template.share.import',
+    send: (requestId: number) => boolean
+  ): Promise<T | null> {
+    this.templateMutation?.finish(null)
+    const requestId = ++this.seq
+    return new Promise<T | null>(resolve => {
+      const finish = (
+        result:
+          | TemplateCustomSaveResultMessage
+          | TemplateCustomDeleteResultMessage
+          | TemplateShareCreateResultMessage
+          | TemplateShareRevokeResultMessage
+          | TemplateShareImportResultMessage
+          | null
+      ): void => {
+        clearTimeout(timer)
+        if (this.templateMutation?.requestId === requestId) this.templateMutation = undefined
+        resolve(result as T | null)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.templateMutation = { t, requestId, finish }
+      if (!send(requestId)) finish(null)
+    })
+  }
+
+  saveTemplate(input: {
+    name: string
+    baseTemplateId: string
+    config?: Partial<GenerationConfig>
+  }): Promise<TemplateCustomSaveResultMessage | null> {
+    return this.requestTemplateMutation<TemplateCustomSaveResultMessage>('template.custom.save', requestId =>
+      this.send({ t: 'template.custom.save', requestId, ...input })
+    )
+  }
+
+  deleteTemplate(templateId: string): Promise<TemplateCustomDeleteResultMessage | null> {
+    return this.requestTemplateMutation<TemplateCustomDeleteResultMessage>('template.custom.delete', requestId =>
+      this.send({ t: 'template.custom.delete', requestId, templateId })
+    )
+  }
+
+  shareTemplate(templateId: string): Promise<TemplateShareCreateResultMessage | null> {
+    return this.requestTemplateMutation<TemplateShareCreateResultMessage>('template.share.create', requestId =>
+      this.send({ t: 'template.share.create', requestId, templateId })
+    )
+  }
+
+  revokeTemplateShare(templateId: string): Promise<TemplateShareRevokeResultMessage | null> {
+    return this.requestTemplateMutation<TemplateShareRevokeResultMessage>('template.share.revoke', requestId =>
+      this.send({ t: 'template.share.revoke', requestId, templateId })
+    )
+  }
+
+  importTemplate(code: string, name?: string): Promise<TemplateShareImportResultMessage | null> {
+    return this.requestTemplateMutation<TemplateShareImportResultMessage>('template.share.import', requestId =>
+      this.send({ t: 'template.share.import', requestId, code, name })
+    )
   }
 
   private rejectAccountWaiters(reason: string): void {

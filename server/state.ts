@@ -17,6 +17,8 @@ import { CoordinateRegistry, type CoordinateKeyRing, type RegistrySnapshot } fro
 import { contentMetaOf } from '@/content/active'
 import { sanitizeFactoryAccount } from '@/content/saveSanitize'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
+import type { CustomTemplate } from '@/logic/worldgen'
+import { configHash } from '@/logic/worldgen'
 import type { GlobalMarketState } from '@/logic/factory/globalMarket'
 import { resolveContent, resolvePlugins, type GameContext, type GameContextRef } from '@/core/context'
 import {
@@ -72,6 +74,8 @@ export interface Account {
   passwordWeak?: boolean
   /** 注册时绑定的发行区；账号创建后不可更改 */
   regionBinding?: RegionBinding
+  /** 账号级自制模板；跨宇宙共用，不随玩家存档删除 */
+  templates?: CustomTemplate[]
 }
 
 /** 服务端完整世界 */
@@ -205,6 +209,49 @@ const normalizeSpawns = (raw: unknown): Record<string, PlayerSpawn> => {
   return spawns
 }
 
+const normalizeTemplates = (raw: unknown, ownerAccountId: string): CustomTemplate[] => {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const templates: CustomTemplate[] = []
+  for (const value of raw) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+    const template = value as Partial<CustomTemplate>
+    let hashMatches = false
+    if (template.config && typeof template.config === 'object' && typeof template.configHash === 'string') {
+      try {
+        hashMatches = configHash(template.config) === template.configHash
+      } catch {
+        hashMatches = false
+      }
+    }
+    if (
+      typeof template.id !== 'string' ||
+      !template.id.startsWith('custom_') ||
+      seen.has(template.id) ||
+      template.ownerAccountId !== ownerAccountId ||
+      typeof template.name !== 'string' ||
+      template.name.length === 0 ||
+      template.name.length > 32 ||
+      typeof template.baseTemplateId !== 'string' ||
+      typeof template.configHash !== 'string' ||
+      !hashMatches ||
+      typeof template.version !== 'number' ||
+      !Number.isSafeInteger(template.version) ||
+      template.version < 1 ||
+      typeof template.homeworldAllowed !== 'boolean' ||
+      !template.config ||
+      typeof template.config !== 'object' ||
+      (template.visibility !== 'private' && template.visibility !== 'share_code') ||
+      typeof template.createdAt !== 'number'
+    ) {
+      continue
+    }
+    seen.add(template.id)
+    templates.push(template as CustomTemplate)
+  }
+  return templates.slice(0, 64)
+}
+
 /**
  * 账号归一化（幂等）。
  *
@@ -264,6 +311,9 @@ export const normalizeAccount = (account: Account): Account => {
   else delete account.regionBinding
   if (account.status !== 'disabled') account.status = 'active'
   if (account.role !== 'admin') account.role = 'player'
+  const templates = normalizeTemplates(account.templates, account.id)
+  if (templates.length > 0) account.templates = templates
+  else delete account.templates
   return account
 }
 

@@ -17,8 +17,15 @@ import { createGlobalMarketState, syncGlobalMarketMirror } from '@/logic/factory
 import { VisitService, type VisitGrant } from './visits/service'
 import { CandidateService } from './candidates/service'
 import {
-  getTemplate,
-  listTemplateSummaries,
+  deleteCustomTemplate,
+  importSharedTemplate,
+  listTemplatesFor,
+  resolveTemplate,
+  revokeCustomTemplateShare,
+  saveCustomTemplate,
+  shareCustomTemplate
+} from './templates/service'
+import {
   previewTemplate,
   type GenerationConfig,
   type TemplateScope,
@@ -379,7 +386,7 @@ export class Room {
     if (!code || !Number.isInteger(region)) {
       return { ok: false, error: 'REGION_REQUIRED' }
     }
-    const template = getTemplate(request.templateId)
+    const template = account ? resolveTemplate(account, request.templateId) : undefined
     if (!template) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
     if (request.templateVersion !== undefined && request.templateVersion !== template.version) {
       return { ok: false, error: 'TEMPLATE_VERSION_UNSUPPORTED' }
@@ -389,8 +396,8 @@ export class Room {
         accountId: playerId,
         universeId,
         region,
-        template,
-        config: request.config,
+        template: template.template,
+        config: template.config ? { ...template.config, ...request.config } : request.config,
         refresh: Boolean(request.refresh)
       })
       if (!result.ok || !result.batch) {
@@ -423,23 +430,29 @@ export class Room {
   }
 
   /** 内置模板目录；不返回权重与阈值。 */
-  templateList(scope: TemplateScope): TemplateSummaryView[] {
-    return listTemplateSummaries(scope)
+  templateList(playerId: string, scope: TemplateScope): TemplateSummaryView[] {
+    const account = this.state.accounts[playerId]
+    return account ? listTemplatesFor(account, scope) : []
   }
 
   /** 模板示例预览；固定种子，不写注册表，也不代表真实坐标。 */
   templatePreview(
+    playerId: string,
     templateId: string,
     config?: GenerationConfig,
     templateVersion?: number
   ): { ok: true; preview: TemplatePreviewView } | { ok: false; error: string } {
-    const template = getTemplate(templateId)
-    if (!template) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
-    if (templateVersion !== undefined && templateVersion !== template.version) {
+    const account = this.state.accounts[playerId]
+    const resolved = account ? resolveTemplate(account, templateId) : undefined
+    if (!resolved) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    if (templateVersion !== undefined && templateVersion !== resolved.version) {
       return { ok: false, error: 'TEMPLATE_VERSION_UNSUPPORTED' }
     }
     try {
-      const preview = previewTemplate(template, config)
+      const preview = previewTemplate(resolved.template, {
+        ...resolved.config,
+        ...config
+      })
       return {
         ok: true,
         preview: {
@@ -453,6 +466,76 @@ export class Room {
           summary: preview.summary
         }
       }
+    } catch (error) {
+      if (error instanceof TemplateError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  /** 保存自制模板；同一名称生成新版本，不覆盖旧版本。 */
+  saveTemplate(
+    playerId: string,
+    input: { name: string; baseTemplateId: string; config?: Partial<GenerationConfig> }
+  ): { ok: true; template: TemplateSummaryView } | { ok: false; error: string } {
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    try {
+      return { ok: true, template: saveCustomTemplate(account, input) as TemplateSummaryView }
+    } catch (error) {
+      if (error instanceof TemplateError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  deleteTemplate(playerId: string, templateId: string): { ok: true } | { ok: false; error: string } {
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    try {
+      deleteCustomTemplate(account, templateId)
+      return { ok: true }
+    } catch (error) {
+      if (error instanceof TemplateError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  shareTemplate(
+    playerId: string,
+    templateId: string
+  ): { ok: true; code: string; expiresAt: number } | { ok: false; error: string } {
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    try {
+      const shared = shareCustomTemplate(account, templateId, Object.values(this.state.accounts))
+      return { ok: true, ...shared }
+    } catch (error) {
+      if (error instanceof TemplateError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  revokeTemplateShare(playerId: string, templateId: string): { ok: true } | { ok: false; error: string } {
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    try {
+      revokeCustomTemplateShare(account, templateId)
+      return { ok: true }
+    } catch (error) {
+      if (error instanceof TemplateError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  importTemplate(
+    playerId: string,
+    code: string,
+    name?: string
+  ): { ok: true; template: TemplateSummaryView } | { ok: false; error: string } {
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    try {
+      const template = importSharedTemplate(account, code, Object.values(this.state.accounts), name)
+      return { ok: true, template: template as TemplateSummaryView }
     } catch (error) {
       if (error instanceof TemplateError) return { ok: false, error: error.code }
       throw error

@@ -681,6 +681,35 @@ export const useNetStore = defineStore('net', {
       return client.previewTemplate(templateId, config, templateVersion)
     },
 
+    async saveTemplate(input: {
+      name: string
+      baseTemplateId: string
+      config?: Partial<import('@/logic/worldgen').GenerationConfig>
+    }) {
+      if (!client || !this.isOnline) return null
+      return client.saveTemplate(input)
+    },
+
+    async deleteTemplate(templateId: string) {
+      if (!client || !this.isOnline) return null
+      return client.deleteTemplate(templateId)
+    },
+
+    async shareTemplate(templateId: string) {
+      if (!client || !this.isOnline) return null
+      return client.shareTemplate(templateId)
+    },
+
+    async revokeTemplateShare(templateId: string) {
+      if (!client || !this.isOnline) return null
+      return client.revokeTemplateShare(templateId)
+    },
+
+    async importTemplate(code: string, name?: string) {
+      if (!client || !this.isOnline) return null
+      return client.importTemplate(code, name)
+    },
+
     async deleteAccount(password: string): Promise<boolean> {
       const result = await this.performAccountRequest({ action: 'delete', password })
       if (result?.ok) this.closeAccountSession()

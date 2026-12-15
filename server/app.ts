@@ -944,7 +944,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           t: 'template.list',
           requestId: message.requestId,
           ok: true,
-          templates: room.templateList(message.scope === 'library' ? 'library' : 'homeworld')
+          templates: room.templateList(playerId, message.scope === 'library' ? 'library' : 'homeworld')
         })
       } else if (message.t === 'template.preview') {
         if (!Number.isSafeInteger(message.requestId)) return
@@ -957,9 +957,67 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           })
           return
         }
-        const result = room.templatePreview(message.templateId, message.config, message.templateVersion)
+        const result = room.templatePreview(playerId, message.templateId, message.config, message.templateVersion)
         connection.send({
           t: 'template.preview',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'template.custom.save') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (
+          typeof message.name !== 'string' ||
+          !message.name.trim() ||
+          typeof message.baseTemplateId !== 'string' ||
+          !message.baseTemplateId
+        ) {
+          connection.send({
+            t: 'template.custom.save',
+            requestId: message.requestId,
+            ok: false,
+            error: 'CUSTOM_TEMPLATE_INVALID'
+          })
+          return
+        }
+        const result = room.saveTemplate(playerId, {
+          name: message.name,
+          baseTemplateId: message.baseTemplateId,
+          config: message.config
+        })
+        connection.send({
+          t: 'template.custom.save',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'template.custom.delete') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const result = room.deleteTemplate(playerId, message.templateId)
+        connection.send({
+          t: 'template.custom.delete',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'template.share.create') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const result = room.shareTemplate(playerId, message.templateId)
+        connection.send({
+          t: 'template.share.create',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'template.share.revoke') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const result = room.revokeTemplateShare(playerId, message.templateId)
+        connection.send({
+          t: 'template.share.revoke',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'template.share.import') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const result = room.importTemplate(playerId, message.code, message.name)
+        connection.send({
+          t: 'template.share.import',
           requestId: message.requestId,
           ...result
         })

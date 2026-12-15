@@ -44,9 +44,10 @@ export class VisitService {
     if (recent.length >= MAX_GRANTS_PER_WINDOW) return null
 
     const token = randomBytes(18).toString('base64url')
+    const hash = hashToken(token)
     const expiresAt = now + TOKEN_TTL_MS
-    this.tickets.set(hashToken(token), {
-      hash: hashToken(token),
+    this.tickets.set(hash, {
+      hash,
       granterId,
       position: { ...position },
       createdAt: now,

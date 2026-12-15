@@ -5,6 +5,7 @@ import { CoordinateAllocator } from '../../server/registry/allocator'
 import { CoordinateRegistry } from '../../server/registry/registry'
 import { RegistryError } from '../../server/registry/types'
 import { getTemplate } from '@/logic/worldgen'
+import { createState, parseState, serializeState } from '../../server/state'
 
 const keyRing = createCoordinateKeyRing({ test: 'registry-secret' }, 'test', 1)
 
@@ -150,5 +151,20 @@ describe('coordinate registry', () => {
     expect(loaded.findBody(body.coordinate)?.ownerId).toBe('account-a')
     expect(loaded.listSystems()).toHaveLength(1)
     expect(loaded.listBodies()).toHaveLength(1)
+  })
+
+  it('世界状态序列化后可恢复注册表', () => {
+    const state = createState({ coordinateKeys: keyRing })
+    const galaxy = state.coordinateRegistry!.registerGalaxy({ universeId: 'origin', region: 0x240e })
+    state.coordinateRegistry!.registerSystem({
+      universeId: 'origin',
+      region: 0x240e,
+      galaxy: galaxy.galaxy,
+      template: getTemplate('temperate')!
+    })
+    const raw = serializeState(state)
+    const loaded = parseState(raw, undefined, keyRing)
+    expect(loaded?.coordinateRegistry?.listSystems()).toHaveLength(1)
+    expect(parseState(raw, undefined)).toBeNull()
   })
 })

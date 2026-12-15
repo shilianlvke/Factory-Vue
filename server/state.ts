@@ -13,6 +13,7 @@ import type {
 } from '@/core/protocol'
 import { ARRIVAL_FACTION_IDS, ARRIVAL_PLANET_TYPES, HOMEWORLD_LIMITS } from '@/core/protocol'
 import { deserializeSiteCoordinate } from '@/core/coordinates'
+import { CoordinateRegistry, type CoordinateKeyRing, type RegistrySnapshot } from './registry'
 import { contentMetaOf } from '@/content/active'
 import { sanitizeFactoryAccount } from '@/content/saveSanitize'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
@@ -124,6 +125,8 @@ export interface ServerState {
   lastTickAt?: number
   /** 动态分配的发行区表；静态国家表固定在代码中 */
   regions?: RegionRegistry
+  /** 该宇宙的坐标注册表；只在配置了坐标密钥时创建 */
+  coordinateRegistry?: CoordinateRegistry
 }
 
 export interface CreateStateOptions {
@@ -132,6 +135,8 @@ export interface CreateStateOptions {
   content?: ContentHandshake
   /** 显式内容/插件上下文；未提供时回退进程级单例（迁移期兼容） */
   context?: GameContext
+  /** 提供时创建该宇宙的坐标注册表 */
+  coordinateKeys?: CoordinateKeyRing
 }
 
 /** 创建一份全新的世界状态（NPC 已下线，星球由玩家前哨/信号系统承载） */
@@ -150,7 +155,8 @@ export const createState = (options: CreateStateOptions = {}): ServerState => {
     debrisFields: {},
     content: options.content ?? contentMetaOf(options.context?.content),
     lastTickAt: Date.now(),
-    regions: createRegionRegistry()
+    regions: createRegionRegistry(),
+    ...(options.coordinateKeys ? { coordinateRegistry: new CoordinateRegistry(options.coordinateKeys) } : {})
   }
 }
 
@@ -353,7 +359,11 @@ export const serializeState = (state: ServerState, context?: GameContextRef): st
 }
 
 /** 反序列化（带版本校验，失败返回 null） */
-export const parseState = (raw: string, context?: GameContextRef): ServerState | null => {
+export const parseState = (
+  raw: string,
+  context?: GameContextRef,
+  coordinateKeys?: CoordinateKeyRing
+): ServerState | null => {
   try {
     const parsed = JSON.parse(raw) as ServerState
     if (!parsed || typeof parsed !== 'object') return null
@@ -373,6 +383,14 @@ export const parseState = (raw: string, context?: GameContextRef): ServerState |
     parsed.planets ??= {}
     parsed.debrisFields ??= {}
     parsed.regions = normalizeRegionRegistry(parsed.regions)
+    const rawRegistry = (parsed as unknown as { coordinateRegistry?: unknown }).coordinateRegistry
+    if (rawRegistry) {
+      if (!coordinateKeys) {
+        console.error('[state] 存档包含坐标注册表，但当前进程没有配置坐标密钥')
+        return null
+      }
+      parsed.coordinateRegistry = CoordinateRegistry.fromJSON(rawRegistry as RegistrySnapshot, coordinateKeys)
+    }
     for (const player of Object.values(parsed.players)) {
       if (!player.factory) player.factory = createFactoryAccount()
       else {

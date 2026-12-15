@@ -83,3 +83,15 @@ export const loadCoordinateKeyRing = (
   }
   throw new Error('缺少坐标密钥：设置 COORD_KEY_<ID> 或 data/keys/coordinates.json')
 }
+
+/** 过渡期启动入口：没有密钥时返回 null，由调用方决定是否启用注册表。 */
+export const tryLoadCoordinateKeyRing = (
+  env: NodeJS.ProcessEnv = process.env,
+  filePath = 'data/keys/coordinates.json'
+): CoordinateKeyRing | null => {
+  try {
+    return loadCoordinateKeyRing(env, filePath)
+  } catch {
+    return null
+  }
+}

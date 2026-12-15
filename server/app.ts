@@ -26,6 +26,7 @@ import { loadWorld, saveWorld } from './persist'
 import { acquireServerLock } from './lock'
 import { buildModManifest, normalizeModDownload } from './modDistribution'
 import { createState, normalizeHomeworld } from './state'
+import { CoordinateRegistry, tryLoadCoordinateKeyRing } from './registry'
 import { checkHomeworldAvailability } from './playerFactory'
 import type { ServerState } from './state'
 import { ServerConfigStore } from './config'
@@ -108,6 +109,10 @@ const readJsonBody = async (req: http.IncomingMessage, limit: number): Promise<u
 export const startServer = async (options: StartOptions): Promise<RunningServer> => {
   const stateFile = options.dataDir ? join(options.dataDir, 'world.json') : null
   const context = options.context ?? defaultGameContext()
+  const coordinateKeys = tryLoadCoordinateKeyRing(
+    process.env,
+    options.dataDir ? join(options.dataDir, 'keys', 'coordinates.json') : undefined
+  )
 
   const config =
     options.config ??
@@ -124,12 +129,13 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     })
   const initialConfig: OnlineConfig = { ...config.get() }
 
-  let state: ServerState | null = stateFile ? loadWorld(stateFile, context) : null
+  let state: ServerState | null = stateFile ? loadWorld(stateFile, context, coordinateKeys ?? undefined) : null
   if (!state) {
     state = createState({
       gameSpeed: initialConfig.gameSpeed,
       locale: initialConfig.locale,
-      context
+      context,
+      coordinateKeys: coordinateKeys ?? undefined
     })
     console.log('[server] 创建新世界：NPC 已按工厂版 §14.2 下线，星图地点由信号系统生成')
   } else {
@@ -142,6 +148,9 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     }
     state.content = activeContent
     state.gameSpeed = initialConfig.gameSpeed
+    if (coordinateKeys && !state.coordinateRegistry) {
+      state.coordinateRegistry = new CoordinateRegistry(coordinateKeys)
+    }
   }
 
   const geoIpDbPath =

@@ -25,6 +25,7 @@ import {
 import { dirname, join } from 'node:path'
 import { parseState, serializeState, STATE_VERSION } from './state'
 import type { ServerState } from './state'
+import type { CoordinateKeyRing } from './registry'
 import { contentMetaOf } from '@/content/active'
 import { resolvePlugins, type GameContextRef } from '@/core/context'
 import type { PluginSupervisor } from '@/plugins/supervisor'
@@ -81,12 +82,20 @@ const loadPlayerShards = (playersDir: string): Record<string, Player> => {
 }
 
 /** 读取存档；不存在或损坏时返回 null */
-export const loadWorld = (file: string, context?: GameContextRef): ServerState | null => {
+export const loadWorld = (
+  file: string,
+  context?: GameContextRef,
+  coordinateKeys?: CoordinateKeyRing
+): ServerState | null => {
   if (!existsSync(file)) return null
+  const raw = readFileSync(file, 'utf8')
+  if (!coordinateKeys && raw.includes('"coordinateRegistry"')) {
+    throw new Error('存档包含坐标注册表，但当前进程没有配置坐标密钥')
+  }
   const journal = join(dirname(file), 'save.txn')
   const pendingTransaction = existsSync(journal)
   try {
-    const parsed = parseState(readFileSync(file, 'utf8'), context)
+    const parsed = parseState(raw, context, coordinateKeys)
     if (!parsed) return null
     const playersDir = join(dirname(file), 'players')
     const shards = loadPlayerShards(playersDir)

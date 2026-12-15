@@ -600,6 +600,7 @@ export interface TemplatePreviewResultMessage {
   ok: boolean
   preview?: TemplatePreviewView
   error?: string
+  retryAfterMs?: number
 }
 
 export interface TemplateCustomSaveResultMessage {
@@ -608,6 +609,7 @@ export interface TemplateCustomSaveResultMessage {
   ok: boolean
   template?: TemplateSummaryView
   error?: string
+  retryAfterMs?: number
 }
 
 export interface TemplateCustomDeleteResultMessage {
@@ -624,6 +626,7 @@ export interface TemplateShareCreateResultMessage {
   code?: string
   expiresAt?: number
   error?: string
+  retryAfterMs?: number
 }
 
 export interface TemplateShareRevokeResultMessage {
@@ -639,6 +642,7 @@ export interface TemplateShareImportResultMessage {
   ok: boolean
   template?: TemplateSummaryView
   error?: string
+  retryAfterMs?: number
 }
 
 export interface VisitGrantResultMessage {

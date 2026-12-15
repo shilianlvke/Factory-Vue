@@ -957,6 +957,17 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           })
           return
         }
+        const access = room.checkAccess('template.preview', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'template.preview',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
         const result = room.templatePreview(playerId, message.templateId, message.config, message.templateVersion)
         connection.send({
           t: 'template.preview',
@@ -976,6 +987,17 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             requestId: message.requestId,
             ok: false,
             error: 'CUSTOM_TEMPLATE_INVALID'
+          })
+          return
+        }
+        const access = room.checkAccess('template.custom.save', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'template.custom.save',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
           })
           return
         }
@@ -999,6 +1021,17 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         })
       } else if (message.t === 'template.share.create') {
         if (!Number.isSafeInteger(message.requestId)) return
+        const access = room.checkAccess('template.share.create', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'template.share.create',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
         const result = room.shareTemplate(playerId, message.templateId)
         connection.send({
           t: 'template.share.create',
@@ -1015,6 +1048,17 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         })
       } else if (message.t === 'template.share.import') {
         if (!Number.isSafeInteger(message.requestId)) return
+        const access = room.checkAccess('template.share.import', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'template.share.import',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
         const result = room.importTemplate(playerId, message.code, message.name)
         connection.send({
           t: 'template.share.import',
@@ -1038,6 +1082,17 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             requestId: message.requestId,
             ok: false,
             error: 'TEMPLATE_NOT_FOUND'
+          })
+          return
+        }
+        const access = room.checkAccess('homeworld.candidates', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'homeworld.candidates',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
           })
           return
         }

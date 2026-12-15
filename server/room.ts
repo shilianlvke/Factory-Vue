@@ -46,6 +46,7 @@ import { createPlayerForAccount, syncWorldPlayers } from './playerFactory'
 import { createRoomServices } from './roomServices'
 import type { RoomServices } from './roomServices'
 import type { RegionBinder } from './regions/binder'
+import { QueryGuard, type AccessAction } from './access/queryGuard'
 
 export type { ClientConnection, Session } from './session'
 export type { JoinInput, JoinFailure, JoinResult } from './joinService'
@@ -85,6 +86,7 @@ export class Room {
   private readonly services: RoomServices
   private readonly visits = new VisitService()
   private readonly candidates = new CandidateService()
+  private readonly access = new QueryGuard()
   private readonly audit?: (event: AccountAuditEvent) => void
 
   /** 启动期离线补算的秒数与基准时间；由 settleServerRestart 消费。 */
@@ -427,6 +429,11 @@ export class Room {
       }
       throw error
     }
+  }
+
+  /** 账号 + IP 双键限流；只用于高成本入口。 */
+  checkAccess(action: AccessAction, playerId: string, ip?: string) {
+    return this.access.check(action, playerId, ip)
   }
 
   /** 内置模板目录；不返回权重与阈值。 */

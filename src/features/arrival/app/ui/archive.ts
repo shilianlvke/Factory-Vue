@@ -167,18 +167,46 @@ export function createArchive(ctx: any) {
     renderDock()
   }
 
+  /**
+   * 取当前账号已落户的母星：本机档案优先，缺少时向服务器核对一次。
+   *
+   * 返回 null 表示还没有母星，需要走候选页；网络失败也返回 null，
+   * 让候选页给出可读的失败原因，而不是在这里静默吞掉。
+   */
+  async function resolveHomeworld(universe: any): Promise<any | null> {
+    if (ctx.account?.homeworld) return ctx.account.homeworld
+    const result = await ctx.bridge?.universeArrivalState?.(universe, ctx.account)
+    if (result?.ok && result.homeworld) return result.homeworld
+    return null
+  }
+
   async function launch() {
     if (launching) return
     const save = saves.find((s: any) => s.id === selectedId) || null
     if (save?.locked) return
     if (!save) {
       ctx.audio.open()
+      launching = true
+      renderDock()
       const saveId = createLocalSaveId()
       const base = UNIVERSES.find((item: any) => item.id === 'origin') || UNIVERSES[0]
       if (!base) throw new Error('没有可用于开局的宇宙。')
       // 单机只用账号服务器出候选，地址跟随当前部署（开发机即本机 25122），
       // 不指向内置公网宇宙，否则本地开局会打到线上服。
       const universe = { ...base, address: '—' }
+      // 单机与联机共用同一个服务器账号的母星：账号已落户就沿用同一坐标，
+      // 不再开候选批次（服务端对已有 spawn 的账号会拒绝再选母星）。
+      const homeworld = await resolveHomeworld(universe)
+      if (homeworld) {
+        const started = await ctx.startVoyage({ mode: 'single', save: null, saveId })
+        if (!started) {
+          launching = false
+          renderDock()
+        }
+        return
+      }
+      launching = false
+      renderDock()
       ctx.go('candidates', {
         mode: 'solo',
         universe,

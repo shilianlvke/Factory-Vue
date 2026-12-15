@@ -89,7 +89,7 @@ export class CoordinateRegistry {
 
   registerSystem(input: RegisterSystemInput): SystemEntry {
     const galaxy = this.findGalaxy(input.universeId, input.region, input.galaxy)
-    if (!galaxy || galaxy.status !== 'active') {
+    if (galaxy?.status !== 'active') {
       throw new RegistryError('PARENT_NOT_REGISTERED', '恒星系必须先注册所属星系')
     }
     const scope = `${input.universeId}:${hex(input.region, 4)}:${hex(input.galaxy, 12)}`
@@ -157,7 +157,7 @@ export class CoordinateRegistry {
     name?: string
   }): BodyEntry {
     const entry = this.findSystem(input.universeId, input.region, input.galaxy, input.system)
-    if (!entry || entry.status !== 'active') throw new RegistryError('PARENT_NOT_REGISTERED', '恒星系不存在')
+    if (entry?.status !== 'active') throw new RegistryError('PARENT_NOT_REGISTERED', '恒星系不存在')
     const planet = entry.record.planets.find(item => item.index === input.planet)
     if (!planet) throw new RegistryError('PLANET_NOT_FOUND', '行星编号不存在')
     if (!planet.homeworldEligible) throw new RegistryError('PLANET_NOT_FOUND', '该行星不可作为基地/母星')
@@ -216,7 +216,7 @@ export class CoordinateRegistry {
     satellite: number
   }): BodyEntry {
     const entry = this.findSystem(input.universeId, input.region, input.galaxy, input.system)
-    if (!entry || entry.status !== 'active') throw new RegistryError('PARENT_NOT_REGISTERED', '恒星系不存在')
+    if (entry?.status !== 'active') throw new RegistryError('PARENT_NOT_REGISTERED', '恒星系不存在')
     const planet = entry.record.planets.find(item => item.index === input.planet)
     if (!planet) throw new RegistryError('PLANET_NOT_FOUND', '行星编号不存在')
     if (input.satellite < 1 || input.satellite > planet.satelliteCount) {

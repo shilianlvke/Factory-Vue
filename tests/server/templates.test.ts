@@ -75,6 +75,18 @@ describe('custom templates', () => {
     expect(() => importSharedTemplate(receiver, code, [owner, receiver])).toThrowError(/撤销|失效/)
   })
 
+  it('模板列表暴露当前分享码，撤销后立即消失', () => {
+    const owner = account('account-a')
+    const saved = saveCustomTemplate(owner, { name: '分享态', baseTemplateId: 'garden' })
+    const { code } = shareCustomTemplate(owner, saved.id, [owner])
+    const listed = listTemplatesFor(owner, 'homeworld').find(template => template.id === saved.id)!
+    expect(listed.shareCode).toBe(code)
+    expect(listed.shareExpiresAt).toBeGreaterThan(Date.now())
+    revokeCustomTemplateShare(owner, saved.id)
+    const revoked = listTemplatesFor(owner, 'homeworld').find(template => template.id === saved.id)!
+    expect(revoked.shareCode).toBeUndefined()
+  })
+
   it('非法分享码与删除不存在模板给出明确错误', () => {
     const owner = account('account-a')
     expect(() => importSharedTemplate(owner, 'SHR-AAAA-BBBB-CCCC', [owner])).toThrowError(/不存在|非法/)

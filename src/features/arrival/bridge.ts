@@ -34,11 +34,13 @@ import type {
   HomeworldCandidatesResultMessage,
   HomeworldClaimResultMessage,
   HomeworldSelection,
+  TemplateCustomDeleteResultMessage,
   TemplateCustomSaveResultMessage,
   TemplateListResultMessage,
   TemplatePreviewResultMessage,
   TemplateShareCreateResultMessage,
-  TemplateShareImportResultMessage
+  TemplateShareImportResultMessage,
+  TemplateShareRevokeResultMessage
 } from '@/core/protocol'
 import { positionOfHomeworld, visualForHomeworldBiome } from '@/core/arrivalHomeworld'
 import { homeworldLabelOf } from '@/logic/homeworld'
@@ -178,6 +180,14 @@ export interface ArrivalBridge {
     input: { name: string; baseTemplateId: string; config?: Partial<import('@/logic/worldgen').GenerationConfig> }
   ): Promise<TemplateCustomSaveResultMessage | { ok: false; error: string }>
   shareTemplate(universe: ArrivalUniverse, templateId: string): Promise<TemplateShareCreateResultMessage | { ok: false; error: string }>
+  revokeTemplateShare(
+    universe: ArrivalUniverse,
+    templateId: string
+  ): Promise<TemplateShareRevokeResultMessage | { ok: false; error: string }>
+  deleteTemplate(
+    universe: ArrivalUniverse,
+    templateId: string
+  ): Promise<TemplateCustomDeleteResultMessage | { ok: false; error: string }>
   importTemplate(
     universe: ArrivalUniverse,
     code: string,
@@ -876,6 +886,28 @@ export function createArrivalBridge(): ArrivalBridge {
         return { ok: false, error: String((error as Error)?.message || 'network') }
       }
       return (await useNetStore().shareTemplate(templateId)) ?? { ok: false, error: 'network' }
+    },
+
+    async revokeTemplateShare(universe, templateId) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return { ok: false, error: String((error as Error)?.message || 'network') }
+      }
+      return (await useNetStore().revokeTemplateShare(templateId)) ?? { ok: false, error: 'network' }
+    },
+
+    async deleteTemplate(universe, templateId) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return { ok: false, error: String((error as Error)?.message || 'network') }
+      }
+      return (await useNetStore().deleteTemplate(templateId)) ?? { ok: false, error: 'network' }
     },
 
     async importTemplate(universe, code, name) {

@@ -243,6 +243,9 @@ export interface TemplateSummaryView {
   satelliteMax: number
   custom: boolean
   baseTemplateId?: string
+  /** 自制模板当前有效的分享码；内置模板没有。 */
+  shareCode?: string
+  shareExpiresAt?: number
 }
 
 export interface TemplatePlanetPreviewView {

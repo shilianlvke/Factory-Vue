@@ -17,6 +17,8 @@ export interface TemplateSummary {
   satelliteMax: number
   custom: boolean
   baseTemplateId?: string
+  shareCode?: string
+  shareExpiresAt?: number
 }
 
 const planetRange = (count: PlanetCount): [number, number] =>
@@ -49,7 +51,9 @@ export const summarizeCustomTemplate = (
   name: custom.name,
   homeworldAllowed: custom.homeworldAllowed,
   custom: true,
-  baseTemplateId: custom.baseTemplateId
+  baseTemplateId: custom.baseTemplateId,
+  ...(custom.shareCode ? { shareCode: custom.shareCode } : {}),
+  ...(custom.shareExpiresAt ? { shareExpiresAt: custom.shareExpiresAt } : {})
 })
 
 export const listTemplateSummaries = (scope: TemplateScope = 'homeworld'): TemplateSummary[] =>

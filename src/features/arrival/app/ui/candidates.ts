@@ -287,6 +287,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
   let templateNameValue = ''
   let shareCodeValue = ''
   let templateMessage = ''
+  let pendingDeleteId = ''
 
   const selectCandidate = (candidateId: string) => {
     if (busy || candidateId === selectedCandidateId) return
@@ -360,6 +361,101 @@ export function createCandidates(ctx: any, opts: any = {}) {
     return Object.keys(config).length > 0 ? config : null
   }
 
+  const renderMyTemplates = () => {
+    const root: any = panel.querySelector('[data-my-templates]')
+    if (!root) return
+    const customs = templates.filter(item => item.custom)
+    if (customs.length === 0) {
+      root.innerHTML = `<div class="birth-my-head"><span>我的模板</span><em>0 / 64</em></div><p class="birth-my-empty">还没有自制模板；调整参数后可在上方保存。</p>`
+      return
+    }
+    root.innerHTML = `
+      <div class="birth-my-head"><span>我的模板</span><em>${customs.length} / 64</em></div>
+      <div class="birth-my-list">
+        ${customs.map(item => {
+          const expired = Boolean(item.shareExpiresAt && item.shareExpiresAt <= Date.now())
+          const shareText = item.shareCode
+            ? expired ? `分享码已过期` : `分享码 ${item.shareCode}`
+            : '未分享'
+          return `<div class="birth-my-item">
+            <div class="birth-my-info">
+              <strong>${esc(item.name)}</strong>
+              <span>v${item.version} · ${item.planetMin}–${item.planetMax} 行星 · 卫星 ≤ ${item.satelliteMax}</span>
+              <code class="${item.shareCode && !expired ? 'is-live' : ''}">${esc(shareText)}</code>
+            </div>
+            <div class="birth-my-actions">
+              <button class="text-btn" type="button" data-my-share="${esc(item.id)}">${item.shareCode ? '重签分享' : '分享'}</button>
+              <button class="text-btn" type="button" data-my-revoke="${esc(item.id)}" ${item.shareCode && !expired ? '' : 'disabled'}>撤销</button>
+              <button class="text-btn is-danger" type="button" data-my-delete="${esc(item.id)}">${pendingDeleteId === item.id ? '确认删除' : '删除'}</button>
+            </div>
+          </div>`
+        }).join('')}
+      </div>
+    `
+    root.querySelectorAll('[data-my-share]').forEach((button: any) => {
+      button.addEventListener('click', async () => {
+        if (busy) return
+        setBusy(true, '正在生成分享码…')
+        try {
+          const result = await ctx.bridge?.shareTemplate?.(universe, button.dataset.myShare)
+          templateMessage = result?.ok && result.code
+            ? `分享码 ${result.code}，有效期至 ${new Date(result.expiresAt).toLocaleDateString()}`
+            : `分享码生成失败：${result?.error || 'network'}`
+          const list = await ctx.bridge?.requestTemplates?.(universe)
+          if (list?.ok && Array.isArray(list.templates)) templates = list.templates
+          renderTemplates()
+          renderPanel()
+        } finally {
+          if (!destroyed) setBusy(false)
+        }
+      })
+    })
+    root.querySelectorAll('[data-my-revoke]').forEach((button: any) => {
+      button.addEventListener('click', async () => {
+        if (busy) return
+        setBusy(true, '正在撤销分享…')
+        try {
+          const result = await ctx.bridge?.revokeTemplateShare?.(universe, button.dataset.myRevoke)
+          templateMessage = result?.ok ? '分享码已撤销。' : `撤销失败：${result?.error || 'network'}`
+          const list = await ctx.bridge?.requestTemplates?.(universe)
+          if (list?.ok && Array.isArray(list.templates)) templates = list.templates
+          renderTemplates()
+          renderPanel()
+        } finally {
+          if (!destroyed) setBusy(false)
+        }
+      })
+    })
+    root.querySelectorAll('[data-my-delete]').forEach((button: any) => {
+      button.addEventListener('click', async () => {
+        if (busy) return
+        const id = String(button.dataset.myDelete || '')
+        if (pendingDeleteId !== id) {
+          pendingDeleteId = id
+          renderMyTemplates()
+          return
+        }
+        pendingDeleteId = ''
+        setBusy(true, '正在删除模板…')
+        try {
+          const result = await ctx.bridge?.deleteTemplate?.(universe, id)
+          if (!result?.ok) {
+            templateMessage = `删除失败：${result?.error || 'network'}`
+          } else {
+            templateMessage = '模板已删除。'
+            if (templateId === id) templateId = 'temperate'
+          }
+          const list = await ctx.bridge?.requestTemplates?.(universe)
+          if (list?.ok && Array.isArray(list.templates)) templates = list.templates
+          renderTemplates()
+          renderPanel()
+        } finally {
+          if (!destroyed) setBusy(false)
+        }
+      })
+    })
+  }
+
   const renderPanel = () => {
     panel.hidden = !advancedOpen
     if (!advancedOpen) return
@@ -395,6 +491,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
         </div>
         ${templateMessage ? `<p class="birth-note">${icon('info', 13)} ${esc(templateMessage)}</p>` : ''}
       </div>
+      <div class="birth-my-templates" data-my-templates></div>
       <div class="birth-panel-foot">
         <span>参数只改变生成权重，不会复制固定行星表；资源不设上限。</span>
         <button class="btn btn-amber" type="button" data-apply>${icon('check', 14)} 应用并重新生成</button>
@@ -476,6 +573,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
         if (!destroyed) setBusy(false)
       }
     })
+    renderMyTemplates()
   }
 
   const claim = async () => {

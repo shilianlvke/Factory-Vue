@@ -938,6 +938,37 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       // 已登录：命令 / 心跳 / 菜单暂停 / 账号管理
       if (message.t === 'cmd') {
         room.enqueueCommandFor(playerId, message.seq, message.command)
+      } else if (message.t === 'homeworld.candidates') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.universeId !== 'string' || message.universeId !== universeId) {
+          connection.send({
+            t: 'homeworld.candidates',
+            requestId: message.requestId,
+            ok: false,
+            error: 'CROSS_UNIVERSE_UNAVAILABLE'
+          })
+          return
+        }
+        if (typeof message.templateId !== 'string' || !message.templateId) {
+          connection.send({
+            t: 'homeworld.candidates',
+            requestId: message.requestId,
+            ok: false,
+            error: 'TEMPLATE_NOT_FOUND'
+          })
+          return
+        }
+        const result = room.requestCandidates(playerId, universeId, {
+          templateId: message.templateId,
+          templateVersion: message.templateVersion,
+          config: message.config,
+          refresh: message.refresh
+        })
+        connection.send({
+          t: 'homeworld.candidates',
+          requestId: message.requestId,
+          ...result
+        })
       } else if (message.t === 'site.self') {
         if (!Number.isSafeInteger(message.requestId)) return
         connection.send({

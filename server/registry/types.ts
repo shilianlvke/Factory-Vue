@@ -62,6 +62,8 @@ export interface RegistryClaim {
 export interface RegisterGalaxyInput {
   universeId: string
   region: number
+  /** 候选落位时显式指定；缺省由分配器生成。 */
+  galaxy?: bigint
   seed?: string
   keyId?: string
 }
@@ -70,6 +72,8 @@ export interface RegisterSystemInput {
   universeId: string
   region: number
   galaxy: bigint
+  /** 候选落位时显式指定；缺省由分配器生成。 */
+  system?: bigint
   template: SystemTemplate
   config?: Partial<GenerationConfig>
   keyId?: string
@@ -87,6 +91,7 @@ export type RegistryErrorCode =
   | 'BODY_NOT_FOUND'
   | 'INVALID_BODY'
   | 'COORDINATE_ALLOCATION_EXHAUSTED'
+  | 'COORDINATE_TAKEN'
 
 export class RegistryError extends Error {
   readonly code: RegistryErrorCode

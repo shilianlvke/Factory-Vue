@@ -16,6 +16,7 @@ import { allPlayers, inCurrentCycle, positionKey } from './world'
 import { systemIdAt } from './galaxyContext'
 import { diffFactory, applyFactoryDelta, type FactoryDelta } from './factoryDelta'
 import type { FactoryScore } from '@/logic/progression/contracts'
+import type { GenerationConfig } from '@/logic/worldgen'
 
 /** 内容哈希算法；旧版本只有 64 位非密码学哈希，没有该字段 */
 export type HashAlgorithm = 'sha256'
@@ -84,6 +85,53 @@ export interface HomeworldSelection {
   planetType: ArrivalPlanetType
   /** 入口展示用名称，例如“乐土·Xeloth III”；不参与身份判定 */
   label?: string
+}
+
+/** 候选行星摘要；不包含卫星详情、归属或基地。 */
+export interface CandidatePlanetView {
+  index: number
+  biome: string
+  size: string
+  hazard: string
+  habitability: number
+  resourceBias: string
+  richness: number
+  satelliteCount: number
+  homeworldEligible: boolean
+}
+
+/** 候选恒星系摘要；编号只对当前账号的当前批次有效。 */
+export interface CandidateSystemView {
+  candidateId: string
+  galaxy: string
+  system: string
+  templateId: string
+  templateVersion: number
+  starClass: string
+  starCount: number
+  planetCount: number
+  planets: CandidatePlanetView[]
+}
+
+export interface CandidateBatchView {
+  batchId: string
+  nonce: number
+  templateId: string
+  templateVersion: number
+  configHash: string
+  expiresAt: number
+  refreshAvailableAt: number
+  candidates: CandidateSystemView[]
+}
+
+export interface HomeworldCandidatesRequestMessage {
+  t: 'homeworld.candidates'
+  requestId: number
+  universeId: string
+  templateId: string
+  templateVersion?: number
+  config?: GenerationConfig
+  refresh?: boolean
 }
 
 export const ARRIVAL_FACTION_IDS: readonly ArrivalFactionId[] = ['industry', 'frontier', 'council']
@@ -294,6 +342,7 @@ export type ClientMessage =
   | ResumeMessage
   | FocusMessage
   | AccountRequestMessage
+  | HomeworldCandidatesRequestMessage
   | { t: 'site.self'; requestId: number }
   | { t: 'visit.grant'; requestId: number }
   | { t: 'visit.resolve'; requestId: number; token: string }
@@ -430,6 +479,15 @@ export interface SiteSelfResultMessage {
   position: import('@/types/game').Position | null
 }
 
+export interface HomeworldCandidatesResultMessage {
+  t: 'homeworld.candidates'
+  requestId: number
+  ok: boolean
+  batch?: CandidateBatchView
+  error?: string
+  retryAfterMs?: number
+}
+
 export interface VisitGrantResultMessage {
   t: 'visit.grant'
   requestId: number
@@ -460,6 +518,7 @@ export type ServerMessage =
   | ScanMessage
   | AccountResultMessage
   | SiteSelfResultMessage
+  | HomeworldCandidatesResultMessage
   | VisitGrantResultMessage
   | VisitResolveResultMessage
   | VisitRevokeResultMessage

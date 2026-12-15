@@ -656,6 +656,17 @@ export const useNetStore = defineStore('net', {
       return client.revokeVisit(token)
     },
 
+    async requestCandidates(input: {
+      universeId: string
+      templateId: string
+      templateVersion?: number
+      config?: import('@/logic/worldgen').GenerationConfig
+      refresh?: boolean
+    }) {
+      if (!client || !this.isOnline) return null
+      return client.requestCandidates(input)
+    },
+
     async deleteAccount(password: string): Promise<boolean> {
       const result = await this.performAccountRequest({ action: 'delete', password })
       if (result?.ok) this.closeAccountSession()

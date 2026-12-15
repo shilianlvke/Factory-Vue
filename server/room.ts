@@ -10,11 +10,14 @@ import type { TranslateFn, World } from '@/core/types'
 import { createWorld } from '@/core/world'
 import { defaultGameContext, type GameContext } from '@/core/context'
 import type { Planet, Player } from '@/types/game'
-import type { VisibilityMode, WorldSnapshot } from '@/core/protocol'
+import type { VisibilityMode, WorldSnapshot, CandidateBatchView, CandidateSystemView } from '@/core/protocol'
 import type { AccountRequestMessage, AccountResultMessage } from '@/core/protocol'
 import type { GameCommand } from '@/core/commands'
 import { createGlobalMarketState, syncGlobalMarketMirror } from '@/logic/factory/globalMarket'
 import { VisitService, type VisitGrant } from './visits/service'
+import { CandidateService } from './candidates/service'
+import { getTemplate, type GenerationConfig, TemplateError } from '@/logic/worldgen'
+import { candidateView } from '@/logic/starmap'
 import * as playerBootstrap from '@/logic/playerBootstrap'
 import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
 import { AccountService } from './accounts'
@@ -67,6 +70,7 @@ export class Room {
   private readonly translators: TranslatorRegistry
   private readonly services: RoomServices
   private readonly visits = new VisitService()
+  private readonly candidates = new CandidateService()
   private readonly audit?: (event: AccountAuditEvent) => void
 
   /** 启动期离线补算的秒数与基准时间；由 settleServerRestart 消费。 */
@@ -145,6 +149,7 @@ export class Room {
       createPlayer: account =>
         createPlayerForAccount(this.state, this.world, account, player => this.dirtyPlayers.add(player.id)),
       revokeVisits: playerId => this.revokeVisits(playerId),
+      clearCandidates: playerId => this.clearCandidates(playerId),
       kick: (playerId, reason) => this.kick(playerId, reason)
     })
 
@@ -339,6 +344,75 @@ export class Room {
   /** 账号或玩家数据被删除时清空其签发的来访票据。 */
   revokeVisits(playerId: string): void {
     this.visits.revokeAll(playerId)
+  }
+
+  clearCandidates(playerId: string): void {
+    this.candidates.clear(playerId)
+  }
+
+  /** 生成或刷新当前账号的候选批次；不写注册表。 */
+  requestCandidates(
+    playerId: string,
+    universeId: string,
+    request: {
+      templateId: string
+      templateVersion?: number
+      config?: GenerationConfig
+      refresh?: boolean
+    }
+  ):
+    | { ok: true; batch: CandidateBatchView }
+    | { ok: false; error: string; retryAfterMs?: number } {
+    const account = this.state.accounts[playerId]
+    if (account?.profile?.spawns?.[universeId]) {
+      return { ok: false, error: 'SPAWN_ALREADY_CLAIMED' }
+    }
+    const code = account?.regionBinding?.regionCode
+    const region = code ? Number.parseInt(code, 16) : Number.NaN
+    if (!code || !Number.isInteger(region)) {
+      return { ok: false, error: 'REGION_REQUIRED' }
+    }
+    const template = getTemplate(request.templateId)
+    if (!template) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    if (request.templateVersion !== undefined && request.templateVersion !== template.version) {
+      return { ok: false, error: 'TEMPLATE_VERSION_UNSUPPORTED' }
+    }
+    try {
+      const result = this.candidates.request({
+        accountId: playerId,
+        universeId,
+        region,
+        template,
+        config: request.config,
+        refresh: Boolean(request.refresh)
+      })
+      if (!result.ok || !result.batch) {
+        return {
+          ok: false,
+          error: result.error ?? 'CANDIDATE_INVALID',
+          retryAfterMs: result.retryAfterMs
+        }
+      }
+      const batch = result.batch
+      return {
+        ok: true,
+        batch: {
+          batchId: batch.batchId,
+          nonce: batch.nonce,
+          templateId: batch.templateId,
+          templateVersion: batch.templateVersion,
+          configHash: batch.configHash,
+          expiresAt: batch.expiresAt,
+          refreshAvailableAt: batch.refreshAvailableAt,
+          candidates: batch.systems.map(candidateView) as CandidateSystemView[]
+        }
+      }
+    } catch (error) {
+      if (error instanceof TemplateError) {
+        return { ok: false, error: error.code }
+      }
+      throw error
+    }
   }
 
   snapshotFor(playerId: string): WorldSnapshot | null {

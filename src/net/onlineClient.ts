@@ -12,12 +12,14 @@ import type {
   ClientMessage,
   ServerMessage,
   SiteSelfResultMessage,
+  HomeworldCandidatesResultMessage,
   VisitGrantResultMessage,
   VisitResolveResultMessage,
   VisitRevokeResultMessage
 } from '@/core/protocol'
 import type { CommandResult, GameCommand } from '@/core/commands'
 import type { Locale } from '@/locales'
+import type { GenerationConfig } from '@/logic/worldgen'
 import { contentMetaOf, getActiveContent } from '@/content/active'
 import { getActivePlugins } from '@/plugins/active'
 
@@ -74,6 +76,10 @@ export class OnlineClient {
     finish: (
       result: VisitGrantResultMessage | VisitResolveResultMessage | VisitRevokeResultMessage | null
     ) => void
+  }
+  private candidates?: {
+    requestId: number
+    finish: (result: HomeworldCandidatesResultMessage | null) => void
   }
   private accountSeq = 0
   private readonly accountWaiters = new Map<
@@ -188,6 +194,9 @@ export class OnlineClient {
         case 'visit.revoke':
           if (this.visit?.requestId === message.requestId) this.visit.finish(message)
           break
+        case 'homeworld.candidates':
+          if (this.candidates?.requestId === message.requestId) this.candidates.finish(message)
+          break
         case 'error':
           this.options.onError(message.message)
           break
@@ -216,6 +225,7 @@ export class OnlineClient {
       this.ws = null
       this.selfSite?.finish(null)
       this.visit?.finish(null)
+      this.candidates?.finish(null)
       this.rejectAccountWaiters('connection_closed')
       if (this.manuallyClosed) {
         this.options.onStatus('idle')
@@ -256,7 +266,8 @@ export class OnlineClient {
     this.clearReconnect()
     this.stopPing()
     this.selfSite?.finish(null)
-      this.visit?.finish(null)
+    this.visit?.finish(null)
+    this.candidates?.finish(null)
     this.rejectAccountWaiters('client_closed')
     if (this.ws) {
       try {
@@ -341,6 +352,27 @@ export class OnlineClient {
     return this.requestVisit<VisitRevokeResultMessage>(requestId =>
       this.send({ t: 'visit.revoke', requestId, token })
     )
+  }
+
+  requestCandidates(input: {
+    universeId: string
+    templateId: string
+    templateVersion?: number
+    config?: GenerationConfig
+    refresh?: boolean
+  }): Promise<HomeworldCandidatesResultMessage | null> {
+    this.candidates?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: HomeworldCandidatesResultMessage | null): void => {
+        clearTimeout(timer)
+        if (this.candidates?.requestId === requestId) this.candidates = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.candidates = { requestId, finish }
+      if (!this.send({ t: 'homeworld.candidates', requestId, ...input })) finish(null)
+    })
   }
 
   private rejectAccountWaiters(reason: string): void {

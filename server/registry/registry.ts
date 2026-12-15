@@ -6,7 +6,9 @@
  */
 import { randomBytes } from 'node:crypto'
 import {
+  assertGalaxy,
   assertRegion,
+  assertSystem,
   formatFixed,
   siteKey,
   systemKey as coordinateSystemKey,
@@ -60,21 +62,41 @@ export class CoordinateRegistry {
       throw new RegistryError('UNIVERSE_CONTEXT_REQUIRED', 'universeId 非法')
     }
     const scope = `${input.universeId}:${hex(input.region, 4)}`
-    const allocation = this.allocator.allocate({
-      scope,
-      bits: 48,
-      domain: 'galaxy',
-      keyId: input.keyId,
-      isUsed: value => {
-        const key = galaxyKeyOf(input.universeId, input.region, value)
-        return this.galaxies.has(key) || this.isTombstoned({ universeId: input.universeId, region: input.region, galaxy: value })
+    let galaxyValue: bigint
+    let keyId: string
+    if (input.galaxy !== undefined) {
+      assertGalaxy(input.galaxy)
+      const key = galaxyKeyOf(input.universeId, input.region, input.galaxy)
+      if (
+        this.galaxies.has(key) ||
+        this.isTombstoned({ universeId: input.universeId, region: input.region, galaxy: input.galaxy })
+      ) {
+        throw new RegistryError('COORDINATE_TAKEN', '星系坐标已被占用或退役')
       }
-    })
+      galaxyValue = input.galaxy
+      keyId = input.keyId ?? 'explicit'
+    } else {
+      const allocation = this.allocator.allocate({
+        scope,
+        bits: 48,
+        domain: 'galaxy',
+        keyId: input.keyId,
+        isUsed: value => {
+          const key = galaxyKeyOf(input.universeId, input.region, value)
+          return (
+            this.galaxies.has(key) ||
+            this.isTombstoned({ universeId: input.universeId, region: input.region, galaxy: value })
+          )
+        }
+      })
+      galaxyValue = allocation.value
+      keyId = allocation.keyId
+    }
     const record: GalaxyRecord = {
       universeId: input.universeId,
       region: input.region,
-      galaxy: allocation.value,
-      keyId: allocation.keyId,
+      galaxy: galaxyValue,
+      keyId,
       seed: input.seed ?? randomBytes(8).toString('hex'),
       status: 'active',
       createdAt: Date.now()
@@ -93,39 +115,69 @@ export class CoordinateRegistry {
       throw new RegistryError('PARENT_NOT_REGISTERED', '恒星系必须先注册所属星系')
     }
     const scope = `${input.universeId}:${hex(input.region, 4)}:${hex(input.galaxy, 12)}`
-    const allocation = this.allocator.allocate({
-      scope,
-      bits: 56,
-      domain: 'system',
-      keyId: input.keyId,
-      isUsed: value => {
-        const key = coordinateSystemKey({
+    let systemValue: bigint
+    let keyId: string
+    if (input.system !== undefined) {
+      assertSystem(input.system)
+      const key = coordinateSystemKey({
+        universeId: input.universeId,
+        region: input.region,
+        galaxy: input.galaxy,
+        system: input.system
+      })
+      if (
+        this.systems.has(key) ||
+        this.isTombstoned({
           universeId: input.universeId,
           region: input.region,
           galaxy: input.galaxy,
-          system: value
+          system: input.system
         })
-        return this.systems.has(key) || this.isTombstoned({
-          universeId: input.universeId,
-          region: input.region,
-          galaxy: input.galaxy,
-          system: value
-        })
+      ) {
+        throw new RegistryError('COORDINATE_TAKEN', '恒星系坐标已被占用或退役')
       }
-    })
+      systemValue = input.system
+      keyId = input.keyId ?? 'explicit'
+    } else {
+      const allocation = this.allocator.allocate({
+        scope,
+        bits: 56,
+        domain: 'system',
+        keyId: input.keyId,
+        isUsed: value => {
+          const key = coordinateSystemKey({
+            universeId: input.universeId,
+            region: input.region,
+            galaxy: input.galaxy,
+            system: value
+          })
+          return (
+            this.systems.has(key) ||
+            this.isTombstoned({
+              universeId: input.universeId,
+              region: input.region,
+              galaxy: input.galaxy,
+              system: value
+            })
+          )
+        }
+      })
+      systemValue = allocation.value
+      keyId = allocation.keyId
+    }
     const record = generateSystem(
       {
         universeId: input.universeId,
         region: input.region,
         galaxy: input.galaxy,
-        system: allocation.value
+        system: systemValue
       },
       input.template,
       input.config
     )
     const entry: SystemEntry = {
       record,
-      keyId: allocation.keyId,
+      keyId,
       status: 'active',
       createdAt: Date.now()
     }
@@ -134,7 +186,7 @@ export class CoordinateRegistry {
         universeId: input.universeId,
         region: input.region,
         galaxy: input.galaxy,
-        system: allocation.value
+        system: systemValue
       }),
       entry
     )

@@ -53,6 +53,42 @@ describe('coordinate registry', () => {
     expect(allocator.counter('origin:240e:0000000019e2')).toBe(3n)
   })
 
+  it('候选落位可以显式注册星系与恒星系', () => {
+    const registry = newRegistry()
+    const region = 0x240e
+    const galaxy = registry.registerGalaxy({
+      universeId: 'origin',
+      region,
+      galaxy: 12345n,
+      seed: '0123456789abcdef'
+    })
+    expect(galaxy.galaxy).toBe(12345n)
+    const system = registry.registerSystem({
+      universeId: 'origin',
+      region,
+      galaxy: galaxy.galaxy,
+      system: 67890n,
+      template: getTemplate('temperate')!,
+      config: { seed: '0123456789abcdef' }
+    })
+    expect(system.record.galaxy).toBe(12345n)
+    expect(system.record.system).toBe(67890n)
+    expect(registry.findSystem('origin', region, 12345n, 67890n)).toBe(system)
+
+    expect(() =>
+      registry.registerGalaxy({ universeId: 'origin', region, galaxy: 12345n })
+    ).toThrowError(/已被占用/)
+    expect(() =>
+      registry.registerSystem({
+        universeId: 'origin',
+        region,
+        galaxy: 12345n,
+        system: 67890n,
+        template: getTemplate('temperate')!
+      })
+    ).toThrowError(/已被占用/)
+  })
+
   it('父级优先、行星唯一、卫星不可归属', () => {
     const registry = newRegistry()
     expect(() =>

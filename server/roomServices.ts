@@ -40,6 +40,7 @@ export interface RoomRuntime {
   syncPlayers(): void
   createPlayer(account: Account): Player
   revokeVisits(playerId: string): void
+  clearCandidates(playerId: string): void
   kick(playerId: string, reason?: string): boolean
 }
 
@@ -130,6 +131,7 @@ export const createRoomServices = (runtime: RoomRuntime): RoomServices => {
     persistNow: () => saveAdmin.persistNow(),
     removePlayerData: playerId => {
       runtime.revokeVisits(playerId)
+      runtime.clearCandidates(playerId)
       saveAdmin.removePlayerData(playerId)
     }
   })

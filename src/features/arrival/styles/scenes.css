@@ -5554,6 +5554,11 @@ body[data-scene='preview'] .hud {
   line-height: 1.5;
 }
 
+.birth-loading[hidden],
+.birth-advanced[hidden] {
+  display: none;
+}
+
 .birth-loading {
   position: absolute;
   z-index: 6;

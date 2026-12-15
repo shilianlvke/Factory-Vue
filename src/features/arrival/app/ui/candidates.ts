@@ -169,7 +169,9 @@ export function createCandidates(ctx: any, opts: any = {}) {
     templates.find(item => item.id === id)?.name || id
 
   const renderTemplates = () => {
-    const visible = templates.slice(0, 10)
+    const custom = templates.filter(item => item.custom)
+    const builtin = templates.filter(item => !item.custom)
+    const visible = [...custom.slice(0, 4), ...builtin.slice(0, 8)]
     templateRoot.innerHTML = `
       <span class="birth-label">生成模板</span>
       ${visible
@@ -383,13 +385,13 @@ export function createCandidates(ctx: any, opts: any = {}) {
           <label class="birth-field"><span>保存为自制模板</span>
             <input data-template-name maxlength="32" placeholder="模板名称" value="${esc(templateNameValue)}" />
           </label>
-          <button class="btn btn-ghost" type="button" data-template-save>${icon('save', 14)} 保存并生成分享码</button>
+          <button class="btn btn-ghost" type="button" data-template-save>${icon('archive', 14)} 保存并生成分享码</button>
         </div>
         <div class="birth-template-row">
           <label class="birth-field"><span>导入分享码</span>
             <input data-share-code maxlength="64" placeholder="SHR-XXXXXXXXXXXX" value="${esc(shareCodeValue)}" />
           </label>
-          <button class="btn btn-ghost" type="button" data-share-import>${icon('download', 14)} 导入</button>
+          <button class="btn btn-ghost" type="button" data-share-import>${icon('plus', 14)} 导入</button>
         </div>
         ${templateMessage ? `<p class="birth-note">${icon('info', 13)} ${esc(templateMessage)}</p>` : ''}
       </div>

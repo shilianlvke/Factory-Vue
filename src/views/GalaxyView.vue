@@ -212,6 +212,51 @@
                   <Radar class="mr-2 h-4 w-4" />{{ t('galaxyMap.unscanned') }}
                 </Button>
               </div>
+
+              <div v-if="selectedSlot.own" class="galaxy-invites">
+                <Button variant="outline" class="galaxy-action w-full" :disabled="inviteBusy" @click="toggleInvites">
+                  <Share2 class="mr-2 h-4 w-4" />邀请好友
+                </Button>
+                <div v-if="inviteOpen" class="galaxy-invite-panel">
+                  <div class="galaxy-invite-form">
+                    <label>
+                      <span>有效期</span>
+                      <select v-model.number="inviteTtl">
+                        <option :value="7">7 天</option>
+                        <option :value="30">30 天</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>可用次数</span>
+                      <select v-model.number="inviteUses">
+                        <option :value="1">1 次</option>
+                        <option :value="3">3 次</option>
+                        <option :value="5">5 次</option>
+                      </select>
+                    </label>
+                    <label class="galaxy-invite-note">
+                      <span>留言（可选）</span>
+                      <input v-model="inviteNote" maxlength="80" placeholder="给新玩家的短句" />
+                    </label>
+                    <Button class="galaxy-action w-full" :disabled="inviteBusy" @click="createInvite">生成邀请码</Button>
+                  </div>
+                  <p class="galaxy-invite-hint">邀请码只暴露到恒星系层级，不授予基地权限。</p>
+                  <div v-if="inviteList.length" class="galaxy-invite-list">
+                    <div v-for="item in inviteList" :key="item.code" class="galaxy-invite-item">
+                      <div>
+                        <div class="galaxy-invite-code">{{ item.code }}</div>
+                        <div class="galaxy-invite-meta">
+                          {{ inviteStatusLabel(item.status) }} · {{ item.usedCount }}/{{ item.maxUses }} 次 · 至 {{ new Date(item.expiresAt).toLocaleDateString() }}
+                        </div>
+                      </div>
+                      <div class="galaxy-invite-ops">
+                        <button type="button" @click="copyInvite(item.code)"><Copy class="h-3.5 w-3.5" /></button>
+                        <button v-if="item.status === 'active'" type="button" @click="revokeInvite(item.code)"><X class="h-3.5 w-3.5" /></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </template>
             <div v-else class="galaxy-empty">{{ t('galaxyMap.selectHint') }}</div>
           </template>
@@ -280,6 +325,7 @@ import StarMapCanvas from '@/components/starmap/StarMapCanvas.vue'
 import { toast } from 'vue-sonner'
 import { ArrowLeft, Copy, Home, Maximize2, Navigation, Radar, Share2, Ticket, X } from 'lucide-vue-next'
 import { useGalaxyView, shortCoordinate } from '../composables/useGalaxyView'
+import type { InviteSummaryView } from '@/core/protocol'
 
 const {
   netStore,
@@ -308,6 +354,7 @@ const {
   currentRegionHex,
   currentGalaxy,
   currentSystem,
+  universeId,
   closeFocus,
   exitGalaxy,
   setView,
@@ -324,6 +371,15 @@ const visitOpen = ref(false)
 const visitToken = ref('')
 const visitInput = ref('')
 const visitBusy = ref(false)
+
+const inviteOpen = ref(false)
+const inviteBusy = ref(false)
+const inviteList = ref<InviteSummaryView[]>([])
+const inviteTtl = ref<7 | 30>(7)
+const inviteUses = ref<1 | 3 | 5>(1)
+const inviteNote = ref('')
+const inviteStatusLabel = (status: InviteSummaryView['status']): string =>
+  ({ active: '可用', expired: '已过期', revoked: '已撤销', exhausted: '已用完' })[status] || status
 
 const currentUniverseLabel = computed(() => `发行区 ${currentRegionHex.value}`)
 const coordinateLabel = computed(() => {
@@ -366,6 +422,58 @@ async function revokeVisitToken(): Promise<void> {
   toast.success(t('galaxyMap.visitRevoked'))
 }
 
+async function toggleInvites(): Promise<void> {
+  inviteOpen.value = !inviteOpen.value
+  if (!inviteOpen.value) return
+  inviteBusy.value = true
+  const result = await netStore.listInvites(universeId.value)
+  inviteBusy.value = false
+  if (result?.ok && Array.isArray(result.invites)) inviteList.value = result.invites
+}
+
+async function createInvite(): Promise<void> {
+  if (inviteBusy.value) return
+  inviteBusy.value = true
+  const result = await netStore.createInvite({
+    universeId: universeId.value,
+    ttlDays: inviteTtl.value,
+    maxUses: inviteUses.value,
+    ...(inviteNote.value.trim() ? { note: inviteNote.value.trim() } : {})
+  })
+  inviteBusy.value = false
+  if (!result?.ok || !result.invite) {
+    toast.error('邀请码生成失败，请稍后重试')
+    return
+  }
+  inviteList.value = [result.invite, ...inviteList.value]
+  inviteNote.value = ''
+  toast.success('邀请码已生成')
+}
+
+async function copyInvite(code: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(code)
+    toast.success('邀请码已复制')
+  } catch {
+    toast.error('复制失败')
+  }
+}
+
+async function revokeInvite(code: string): Promise<void> {
+  if (inviteBusy.value) return
+  inviteBusy.value = true
+  const result = await netStore.revokeInvite(code)
+  inviteBusy.value = false
+  if (!result?.ok) {
+    toast.error('撤销失败')
+    return
+  }
+  inviteList.value = inviteList.value.map(item =>
+    item.code === code ? { ...item, status: 'revoked' as const } : item
+  )
+  toast.success('邀请码已撤销')
+}
+
 async function useVisit(): Promise<void> {
   const token = visitInput.value.trim()
   if (!token) return
@@ -382,3 +490,4 @@ async function useVisit(): Promise<void> {
 </script>
 
 <style scoped src="./GalaxyView.css"></style>
+<style scoped src="./GalaxyInvite.css"></style>

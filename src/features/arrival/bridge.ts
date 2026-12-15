@@ -33,6 +33,8 @@ import type {
   ArrivalPlanetType,
   HomeworldCandidatesResultMessage,
   HomeworldClaimResultMessage,
+  InviteClaimResultMessage,
+  InviteResolveResultMessage,
   HomeworldSelection,
   TemplateCustomDeleteResultMessage,
   TemplateCustomSaveResultMessage,
@@ -169,6 +171,16 @@ export interface ArrivalBridge {
     universe: ArrivalUniverse,
     input: { candidateId: string; planetIndex: number; claimId: string; name?: string }
   ): Promise<HomeworldClaimResultMessage | { ok: false; error: string }>
+  /** 邀请码预览：只到恒星系层级，行星仅列未占可落户对象 */
+  resolveInvite(
+    universe: ArrivalUniverse,
+    code: string
+  ): Promise<InviteResolveResultMessage | { ok: false; error: string }>
+  /** 邀请码落位：成功后服务器扣减邀请次数并写入 spawn */
+  claimInvite(
+    universe: ArrivalUniverse,
+    input: { code: string; planetIndex: number; claimId: string; name?: string }
+  ): Promise<InviteClaimResultMessage | { ok: false; error: string }>
   requestTemplates(universe: ArrivalUniverse): Promise<TemplateListResultMessage | { ok: false; error: string }>
   previewTemplate(
     universe: ArrivalUniverse,
@@ -836,6 +848,30 @@ export function createArrivalBridge(): ArrivalBridge {
         return { ok: false, error: String((error as Error)?.message || 'network') }
       }
       const result = await useNetStore().claimHomeworld({ universeId: universe.id, ...input })
+      return result ?? { ok: false, error: 'network' }
+    },
+
+    async resolveInvite(universe, code) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return { ok: false, error: String((error as Error)?.message || 'network') }
+      }
+      const result = await useNetStore().resolveInvite(code)
+      return result ?? { ok: false, error: 'network' }
+    },
+
+    async claimInvite(universe, input) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return { ok: false, error: String((error as Error)?.message || 'network') }
+      }
+      const result = await useNetStore().claimInvite({ universeId: universe.id, ...input })
       return result ?? { ok: false, error: 'network' }
     },
 

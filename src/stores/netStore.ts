@@ -678,6 +678,42 @@ export const useNetStore = defineStore('net', {
       return client.claimHomeworld(input)
     },
 
+    async createInvite(input: {
+      universeId: string
+      ttlDays?: 7 | 30
+      maxUses?: 1 | 3 | 5
+      note?: string
+    }) {
+      if (!client || !this.isOnline) return null
+      return client.createInvite(input)
+    },
+
+    async listInvites(universeId: string) {
+      if (!client || !this.isOnline) return null
+      return client.listInvites(universeId)
+    },
+
+    async revokeInvite(code: string) {
+      if (!client || !this.isOnline) return null
+      return client.revokeInvite(code)
+    },
+
+    async resolveInvite(code: string) {
+      if (!client || !this.isOnline) return null
+      return client.resolveInvite(code)
+    },
+
+    async claimInvite(input: {
+      universeId: string
+      code: string
+      planetIndex: number
+      claimId?: string
+      name?: string
+    }) {
+      if (!client || !this.isOnline) return null
+      return client.claimInvite(input)
+    },
+
     async requestTemplates(scope: 'homeworld' | 'library' = 'homeworld') {
       if (!client || !this.isOnline) return null
       return client.requestTemplates(scope)

@@ -524,6 +524,44 @@ export interface AccountRequestMessage {
   password?: string
 }
 
+export interface InviteCreateRequestMessage {
+  t: 'invite.create'
+  requestId: number
+  universeId: string
+  ttlDays?: 7 | 30
+  maxUses?: 1 | 3 | 5
+  note?: string
+}
+
+export interface InviteListRequestMessage {
+  t: 'invite.list'
+  requestId: number
+  universeId: string
+}
+
+export interface InviteRevokeRequestMessage {
+  t: 'invite.revoke'
+  requestId: number
+  code: string
+}
+
+export interface InviteResolveRequestMessage {
+  t: 'invite.resolve'
+  requestId: number
+  code: string
+}
+
+export interface InviteClaimRequestMessage {
+  t: 'invite.claim'
+  requestId: number
+  /** 稳定落位幂等键；重试复用。 */
+  claimId?: string
+  universeId: string
+  code: string
+  planetIndex: number
+  name?: string
+}
+
 export type ClientMessage =
   | HelloMessage
   | CommandMessage
@@ -534,6 +572,11 @@ export type ClientMessage =
   | AccountRequestMessage
   | HomeworldCandidatesRequestMessage
   | HomeworldClaimRequestMessage
+  | InviteCreateRequestMessage
+  | InviteListRequestMessage
+  | InviteRevokeRequestMessage
+  | InviteResolveRequestMessage
+  | InviteClaimRequestMessage
   | StarmapRegionRequestMessage
   | StarmapGalaxyRequestMessage
   | StarmapSystemRequestMessage
@@ -700,6 +743,76 @@ export interface HomeworldClaimResultMessage {
   retryAfterMs?: number
 }
 
+export interface InviteSummaryView {
+  code: string
+  universeId: string
+  regionCode: string
+  galaxy: string
+  system: string
+  createdAt: number
+  expiresAt: number
+  maxUses: number
+  usedCount: number
+  status: 'active' | 'expired' | 'revoked' | 'exhausted'
+  note?: string
+}
+
+/** 邀请锚点：只到恒星系层级；行星只列未占、可落户对象。 */
+export interface InviteAnchorView {
+  regionCode: string
+  galaxy: string
+  system: string
+  starClass: string
+  starCount: number
+  planetCount: number
+  planets: CandidatePlanetView[]
+}
+
+export interface InviteCreateResultMessage {
+  t: 'invite.create'
+  requestId: number
+  ok: boolean
+  invite?: InviteSummaryView
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface InviteListResultMessage {
+  t: 'invite.list'
+  requestId: number
+  ok: boolean
+  invites?: InviteSummaryView[]
+  error?: string
+}
+
+export interface InviteRevokeResultMessage {
+  t: 'invite.revoke'
+  requestId: number
+  ok: boolean
+  error?: string
+}
+
+export interface InviteResolveResultMessage {
+  t: 'invite.resolve'
+  requestId: number
+  ok: boolean
+  scope?: 'invite' | 'system'
+  reason?: 'INVITE_UNIVERSE_MISMATCH' | 'INVITE_REGION_MISMATCH'
+  invite?: InviteSummaryView
+  anchor?: InviteAnchorView
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface InviteClaimResultMessage {
+  t: 'invite.claim'
+  requestId: number
+  ok: boolean
+  spawn?: PlayerSpawn
+  error?: string
+  retryAfterMs?: number
+}
+
 export interface TemplateListResultMessage {
   t: 'template.list'
   requestId: number
@@ -793,6 +906,11 @@ export type ServerMessage =
   | SiteSelfResultMessage
   | HomeworldCandidatesResultMessage
   | HomeworldClaimResultMessage
+  | InviteCreateResultMessage
+  | InviteListResultMessage
+  | InviteRevokeResultMessage
+  | InviteResolveResultMessage
+  | InviteClaimResultMessage
   | StarmapRegionResultMessage
   | StarmapGalaxyResultMessage
   | StarmapSystemResultMessage

@@ -127,8 +127,6 @@ describe('homeworld claim', () => {
       account: other,
       universeId: 'origin',
       candidate,
-      template,
-      config: batch.config,
       planetIndex: eligible[1]!.index,
       requestId: 22
     })

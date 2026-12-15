@@ -19,6 +19,7 @@ import { sanitizeFactoryAccount } from '@/content/saveSanitize'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
 import type { CustomTemplate } from '@/logic/worldgen'
 import { configHash } from '@/logic/worldgen'
+import { normalizeInviteRecords, type InviteRecord } from './invites/service'
 import type { GlobalMarketState } from '@/logic/factory/globalMarket'
 import { resolveContent, resolvePlugins, type GameContext, type GameContextRef } from '@/core/context'
 import {
@@ -106,6 +107,8 @@ export interface ServerState {
   coordinateRegistry?: CoordinateRegistry
   /** 真实恒星系 → 旧快照显示槽位的稳定映射。 */
   viewSystems?: Record<string, { galaxy: number; system: number }>
+  /** 邀请码记录；只保存短引用与锚定恒星系，不保存明文坐标。 */
+  invites?: InviteRecord[]
 }
 
 export interface CreateStateOptions {
@@ -392,6 +395,7 @@ export const parseState = (
     parsed.content ??= contentMetaOf(context?.content)
     if (typeof parsed.universeId !== 'string' || !parsed.universeId) parsed.universeId = 'default'
     parsed.viewSystems = normalizeViewSystems(parsed.viewSystems)
+    parsed.invites = normalizeInviteRecords(parsed.invites)
     parsed.accounts ??= {}
     parsed.players ??= {}
     parsed.planets ??= {}

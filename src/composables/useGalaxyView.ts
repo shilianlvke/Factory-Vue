@@ -441,6 +441,7 @@ export function useGalaxyView() {
     mapView,
     currentRegion,
     currentRegionHex,
+    universeId,
     currentGalaxy,
     currentSystem,
     currentGalaxyId,

@@ -1133,6 +1133,133 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           requestId: message.requestId,
           ...result
         })
+      } else if (message.t === 'invite.create') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.universeId !== 'string' || message.universeId !== universeId) {
+          connection.send({
+            t: 'invite.create',
+            requestId: message.requestId,
+            ok: false,
+            error: 'CROSS_UNIVERSE_UNAVAILABLE'
+          })
+          return
+        }
+        const access = room.checkAccess('invite.create', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'invite.create',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const result = room.createInvite(playerId, universeId, {
+          ttlDays: message.ttlDays === 30 ? 30 : 7,
+          maxUses: message.maxUses === 3 || message.maxUses === 5 ? message.maxUses : 1,
+          note: typeof message.note === 'string' ? message.note : undefined
+        })
+        connection.send({
+          t: 'invite.create',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'invite.list') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.universeId !== 'string' || message.universeId !== universeId) {
+          connection.send({
+            t: 'invite.list',
+            requestId: message.requestId,
+            ok: false,
+            error: 'CROSS_UNIVERSE_UNAVAILABLE'
+          })
+          return
+        }
+        connection.send({
+          t: 'invite.list',
+          requestId: message.requestId,
+          ok: true,
+          invites: room.listInvites(playerId, universeId)
+        })
+      } else if (message.t === 'invite.revoke') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.code !== 'string' || !message.code) {
+          connection.send({ t: 'invite.revoke', requestId: message.requestId, ok: false, error: 'INVITE_INVALID' })
+          return
+        }
+        const result = room.revokeInvite(playerId, message.code)
+        connection.send({
+          t: 'invite.revoke',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'invite.resolve') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.code !== 'string' || !message.code) {
+          connection.send({ t: 'invite.resolve', requestId: message.requestId, ok: false, error: 'INVITE_INVALID' })
+          return
+        }
+        const access = room.checkAccess('invite.resolve', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'invite.resolve',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const result = room.resolveInvite(playerId, message.code)
+        connection.send({
+          t: 'invite.resolve',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'invite.claim') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.code !== 'string' || !message.code || !Number.isSafeInteger(message.planetIndex)) {
+          connection.send({
+            t: 'invite.claim',
+            requestId: message.requestId,
+            ok: false,
+            error: 'INVITE_INVALID'
+          })
+          return
+        }
+        if (typeof message.universeId !== 'string' || message.universeId !== universeId) {
+          connection.send({
+            t: 'invite.claim',
+            requestId: message.requestId,
+            ok: false,
+            error: 'CROSS_UNIVERSE_UNAVAILABLE'
+          })
+          return
+        }
+        const access = room.checkAccess('invite.claim', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'invite.claim',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const result = room.claimInvite(playerId, universeId, {
+          code: message.code,
+          planetIndex: message.planetIndex,
+          requestId: message.requestId,
+          claimId: typeof message.claimId === 'string' && message.claimId.trim() ? message.claimId.trim() : undefined,
+          name: typeof message.name === 'string' ? message.name : undefined
+        })
+        connection.send({
+          t: 'invite.claim',
+          requestId: message.requestId,
+          ...result
+        })
       } else if (message.t === 'starmap.region' || message.t === 'starmap.galaxy' || message.t === 'starmap.system') {
         if (!Number.isSafeInteger(message.requestId)) return
         const access = room.checkAccess('starmap', playerId, request.socket.remoteAddress)

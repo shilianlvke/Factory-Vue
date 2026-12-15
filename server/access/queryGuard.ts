@@ -10,6 +10,9 @@ export type AccessAction =
   | 'template.custom.save'
   | 'template.share.create'
   | 'template.share.import'
+  | 'invite.create'
+  | 'invite.resolve'
+  | 'invite.claim'
   | 'starmap'
 
 interface WindowState {
@@ -29,6 +32,9 @@ const LIMITS: Record<AccessAction, { max: number; windowMs: number }> = {
   'template.custom.save': { max: 20, windowMs: 60_000 },
   'template.share.create': { max: 20, windowMs: 60_000 },
   'template.share.import': { max: 20, windowMs: 60_000 },
+  'invite.create': { max: 10, windowMs: 60_000 },
+  'invite.resolve': { max: 30, windowMs: 60_000 },
+  'invite.claim': { max: 5, windowMs: 60_000 },
   starmap: { max: 120, windowMs: 60_000 }
 }
 

@@ -25,8 +25,8 @@ export interface ClaimHomeworldInput {
   account: Account
   universeId: string
   candidate: CandidateSystem
-  template: SystemTemplate
-  config: GenerationConfig
+  template?: SystemTemplate
+  config?: GenerationConfig
   planetIndex: number
   requestId: number
   /** 稳定幂等键；重试复用，缺省退回 requestId。 */
@@ -78,6 +78,9 @@ export const claimHomeworld = (input: ClaimHomeworldInput): PlayerSpawn => {
 
   let system = registry.findSystem(universeId, region, candidate.galaxy, candidate.system)
   if (!system) {
+    if (!template || !config) {
+      throw new HomeworldClaimError('COORDINATE_UNAVAILABLE', '目标恒星系不存在，且没有生成模板')
+    }
     try {
       system = registry.registerSystem({
         universeId,

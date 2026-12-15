@@ -14,6 +14,11 @@ import type {
   SiteSelfResultMessage,
   HomeworldCandidatesResultMessage,
   HomeworldClaimResultMessage,
+  InviteCreateResultMessage,
+  InviteListResultMessage,
+  InviteRevokeResultMessage,
+  InviteResolveResultMessage,
+  InviteClaimResultMessage,
   StarmapGalaxyResultMessage,
   StarmapRegionResultMessage,
   StarmapSystemResultMessage,
@@ -95,6 +100,11 @@ export class OnlineClient {
   private claim?: {
     requestId: number
     finish: (result: HomeworldClaimResultMessage | null) => void
+  }
+  private invite?: {
+    t: 'invite.create' | 'invite.list' | 'invite.revoke' | 'invite.resolve' | 'invite.claim'
+    requestId: number
+    finish: (result: InviteCreateResultMessage | InviteListResultMessage | InviteRevokeResultMessage | InviteResolveResultMessage | InviteClaimResultMessage | null) => void
   }
   private starmap?: {
     requestId: number
@@ -239,6 +249,15 @@ export class OnlineClient {
           break
         case 'homeworld.claim':
           if (this.claim?.requestId === message.requestId) this.claim.finish(message)
+          break
+        case 'invite.create':
+        case 'invite.list':
+        case 'invite.revoke':
+        case 'invite.resolve':
+        case 'invite.claim':
+          if (this.invite?.requestId === message.requestId && this.invite.t === message.t) {
+            this.invite.finish(message)
+          }
           break
         case 'starmap.region':
         case 'starmap.galaxy':
@@ -470,11 +489,60 @@ export class OnlineClient {
     })
   }
 
+  createInvite(input: {
+    universeId: string
+    ttlDays?: 7 | 30
+    maxUses?: 1 | 3 | 5
+    note?: string
+  }): Promise<InviteCreateResultMessage | null> {
+    return this.requestInvite<InviteCreateResultMessage>('invite.create', input)
+  }
+
+  listInvites(universeId: string): Promise<InviteListResultMessage | null> {
+    return this.requestInvite<InviteListResultMessage>('invite.list', { universeId })
+  }
+
+  revokeInvite(code: string): Promise<InviteRevokeResultMessage | null> {
+    return this.requestInvite<InviteRevokeResultMessage>('invite.revoke', { code })
+  }
+
+  resolveInvite(code: string): Promise<InviteResolveResultMessage | null> {
+    return this.requestInvite<InviteResolveResultMessage>('invite.resolve', { code })
+  }
+
+  claimInvite(input: {
+    universeId: string
+    code: string
+    planetIndex: number
+    claimId?: string
+    name?: string
+  }): Promise<InviteClaimResultMessage | null> {
+    return this.requestInvite<InviteClaimResultMessage>('invite.claim', input, 10000)
+  }
+
+  private requestInvite<T extends ServerMessage>(
+    t: 'invite.create' | 'invite.list' | 'invite.revoke' | 'invite.resolve' | 'invite.claim',
+    payload: Record<string, unknown>,
+    timeoutMs = 8000
+  ): Promise<T | null> {
+    this.invite?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: ServerMessage | null): void => {
+        clearTimeout(timer)
+        if (this.invite?.requestId === requestId) this.invite = undefined
+        resolve(result as T | null)
+      }
+      const timer = setTimeout(() => finish(null), timeoutMs)
+      this.invite = { t, requestId, finish }
+      if (!this.send({ t, requestId, ...payload } as ClientMessage)) finish(null)
+    })
+  }
+
   requestStarmapRegion(universeId: string, region: number): Promise<StarmapRegionResultMessage | null> {
     return this.requestStarmap({ t: 'starmap.region', universeId, region }) as Promise<StarmapRegionResultMessage | null>
   }
-
-  requestStarmapGalaxy(universeId: string, region: number, galaxy: string): Promise<StarmapGalaxyResultMessage | null> {
+    requestStarmapGalaxy(universeId: string, region: number, galaxy: string): Promise<StarmapGalaxyResultMessage | null> {
     return this.requestStarmap({ t: 'starmap.galaxy', universeId, region, galaxy }) as Promise<StarmapGalaxyResultMessage | null>
   }
 

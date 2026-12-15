@@ -5475,7 +5475,8 @@ body[data-scene='preview'] .hud {
   white-space: nowrap;
 }
 
-.birth-advanced {
+.birth-advanced,
+.birth-invite {
   position: absolute;
   z-index: 5;
   right: clamp(24px, 4vw, 58px);
@@ -5489,6 +5490,27 @@ body[data-scene='preview'] .hud {
   background: color-mix(in srgb, var(--surface-solid) 94%, transparent);
   box-shadow: var(--shadow-pop);
   pointer-events: auto;
+}
+
+.birth-invite-anchor {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-card, 8px);
+  background: color-mix(in srgb, var(--surface-raised) 70%, transparent);
+}
+
+.birth-invite-anchor b {
+  font-size: 13px;
+}
+
+.birth-invite-anchor em {
+  color: var(--ink-dim);
+  font-size: 12px;
+  font-style: normal;
 }
 
 .birth-panel-head,
@@ -5645,7 +5667,8 @@ body[data-scene='preview'] .hud {
 }
 
 .birth-loading[hidden],
-.birth-advanced[hidden] {
+.birth-advanced[hidden],
+.birth-invite[hidden] {
   display: none;
 }
 

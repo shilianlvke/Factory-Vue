@@ -1,0 +1,96 @@
+.galaxy-invites {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.galaxy-invite-panel {
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-card, 8px);
+  background: color-mix(in srgb, var(--surface-raised) 70%, transparent);
+}
+
+.galaxy-invite-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.galaxy-invite-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+.galaxy-invite-form select,
+.galaxy-invite-form input {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-solid);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.galaxy-invite-note,
+.galaxy-invite-form .galaxy-action {
+  grid-column: 1 / -1;
+}
+
+.galaxy-invite-hint {
+  margin: 8px 0;
+  color: var(--ink-dim);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.galaxy-invite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.galaxy-invite-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.galaxy-invite-code {
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+.galaxy-invite-meta {
+  margin-top: 2px;
+  color: var(--ink-dim);
+  font-size: 10px;
+}
+
+.galaxy-invite-ops {
+  display: flex;
+  gap: 4px;
+}
+
+.galaxy-invite-ops button {
+  display: inline-flex;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--ink-dim);
+}
+
+.galaxy-invite-ops button:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}

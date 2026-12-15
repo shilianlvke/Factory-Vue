@@ -7,6 +7,7 @@ import type {
   CandidateBatchView,
   CandidatePlanetView,
   CandidateSystemView,
+  InviteResolveResultMessage,
   TemplateSummaryView
 } from '@/core/protocol'
 import { updateAccount } from '../state'
@@ -102,11 +103,13 @@ export function createCandidates(ctx: any, opts: any = {}) {
       <div class="birth-templates" data-templates></div>
       <div class="birth-actions">
         <button class="btn btn-ghost" type="button" data-advanced>${icon('settings', 14)} 高级参数</button>
+        <button class="btn btn-ghost" type="button" data-invite-open>${icon('user', 14)} 邀请码</button>
         <button class="btn btn-ghost" type="button" data-refresh>${icon('refresh', 14)} 刷新候选</button>
         <button class="btn btn-amber" type="button" data-claim disabled>${icon('check', 15)} 确认落户</button>
       </div>
     </footer>
     <div class="birth-advanced" data-panel hidden></div>
+    <div class="birth-invite" data-invite-panel hidden></div>
     <div class="birth-loading" data-loading hidden><span class="birth-spinner"></span>正在生成星图…</div>
   `
 
@@ -120,6 +123,8 @@ export function createCandidates(ctx: any, opts: any = {}) {
   const panel: any = el.querySelector('[data-panel]')
   const loading: any = el.querySelector('[data-loading]')
   const backBtn: any = el.querySelector('[data-back]')
+  const inviteOpenBtn: any = el.querySelector('[data-invite-open]')
+  const invitePanel: any = el.querySelector('[data-invite-panel]')
 
   let batch: CandidateBatchView | null = null
   let templates: TemplateSummaryView[] = []
@@ -130,6 +135,11 @@ export function createCandidates(ctx: any, opts: any = {}) {
   let destroyed = false
   let countdownTimer: any = null
   let advancedOpen = false
+  let inviteOpen = false
+  let inviteCode = ''
+  let inviteLoading = false
+  let inviteResult: InviteResolveResultMessage | null = null
+  let invitePlanetIndex: number | null = null
   const advanced = {
     planetMin: '',
     planetMax: '',
@@ -150,6 +160,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
     refreshBtn.disabled = value || countdownLeft() > 0
     loading.hidden = !value
     if (text) loading.lastChild.textContent = text
+    if (inviteOpen) renderInvite()
   }
 
   const countdownLeft = (): number =>
@@ -576,6 +587,161 @@ export function createCandidates(ctx: any, opts: any = {}) {
     renderMyTemplates()
   }
 
+  const finishHomeworld = async (spawn: any) => {
+    const homeworld = spawnHomeworld(spawn)
+    const updated = updateAccount(account.id, { homeworld })
+    ctx.account = updated || account
+    toast({
+      title: '落户完成',
+      kicker: 'HOMEWORLD CLAIMED',
+      desc: `${homeworld.label} · ${spawn.coordinate.galaxy.slice(-4)}:${spawn.coordinate.system.slice(-4)}`,
+      tone: 'cool',
+      icon: 'orbit'
+    })
+    if (opts.onConfirm) {
+      try {
+        await opts.onConfirm(ctx.account)
+      } catch (error) {
+        toast({
+          title: '落户已写入，但未能进入宇宙',
+          kicker: 'ENTRY FAILED',
+          desc: String((error as Error)?.message || '请返回宇宙页重新接入。'),
+          tone: 'red',
+          icon: 'alert',
+          duration: 7600
+        })
+      }
+    } else {
+      ctx.go(opts.returnTo || (opts.mode === 'universe' ? 'universe' : 'hub'), { force: true, fast: true })
+    }
+  }
+
+  const renderInvite = () => {
+    invitePanel.hidden = !inviteOpen
+    if (!inviteOpen) return
+    const result: any = inviteResult
+    const anchor = result?.ok ? result.anchor : undefined
+    const systemScope = result?.ok && result.scope === 'system'
+    const reason =
+      result?.reason === 'INVITE_REGION_MISMATCH'
+        ? '该邀请码属于其他发行区，只能查看恒星系层级。'
+        : result?.reason === 'INVITE_UNIVERSE_MISMATCH'
+          ? '该邀请码属于其他宇宙，只能查看恒星系层级。'
+          : ''
+    invitePanel.innerHTML = `
+      <div class="birth-panel-head">
+        <div><div class="eyebrow">INVITE LANDING</div><h3>用邀请码落户</h3></div>
+        <button class="text-btn" type="button" data-invite-close>${icon('close', 14)} 收起</button>
+      </div>
+      <div class="birth-template-row">
+        <label class="birth-field"><span>邀请码</span>
+          <input data-invite-code maxlength="16" placeholder="ABCD-EFGH-JKLM" value="${esc(inviteCode)}" />
+        </label>
+        <button class="btn btn-ghost" type="button" data-invite-resolve ${inviteLoading ? 'disabled' : ''}>${icon('compass', 14)} 查看</button>
+      </div>
+      <p class="birth-note">${icon('info', 13)} 邀请码只显示到恒星系层级，不授予邀请人基地权限；卫星不可作为母星。</p>
+      ${
+        result && !result.ok
+          ? `<p class="birth-note">邀请码无效、已过期或已用完。</p>`
+          : systemScope
+            ? `<p class="birth-note">${esc(reason)}${anchor ? ` ${esc(anchor.regionCode)} · 星系 ${esc(anchor.galaxy)} · 恒星系 ${esc(anchor.system)}` : ''}</p>`
+            : anchor
+              ? `
+                <div class="birth-invite-anchor">
+                  <span class="birth-badge">${esc(anchor.starClass)} · ${anchor.starCount} 星</span>
+                  <b>星系 ${esc(anchor.galaxy)} · 恒星系 ${esc(anchor.system)}</b>
+                  <em>${anchor.planetCount} 颗行星，${anchor.planets.length} 颗未占可落户</em>
+                </div>
+                <div class="birth-planets">
+                  ${anchor.planets
+                    .map(
+                      (planet: CandidatePlanetView) => `
+                      <button class="birth-planet ${invitePlanetIndex === planet.index ? 'is-on' : ''}" type="button" data-invite-planet="${planet.index}">
+                        <span class="birth-planet-orbit">${String(planet.index + 1).padStart(2, '0')}</span>
+                        <span class="birth-planet-main">
+                          <b>${esc(LABELS[planet.biome] || planet.biome)} · ${esc(SIZES[planet.size] || planet.size)}</b>
+                          <em>${esc(HAZARDS[planet.hazard] || planet.hazard)} · 资源 ${planet.richness.toFixed(2)} · 卫星 ${planet.satelliteCount}</em>
+                        </span>
+                        <span class="birth-planet-hab">${percent(planet.habitability)}</span>
+                      </button>
+                    `
+                    )
+                    .join('')}
+                </div>
+                <div class="birth-panel-foot">
+                  <span>同系入住继承原模板与天体记录，不重新生成。</span>
+                  <button class="btn btn-amber" type="button" data-invite-claim ${invitePlanetIndex === null || busy ? 'disabled' : ''}>${icon('check', 14)} 确认落户</button>
+                </div>
+              `
+              : ''
+      }
+    `
+    invitePanel.querySelector('[data-invite-close]')?.addEventListener('click', () => {
+      inviteOpen = false
+      renderInvite()
+    })
+    const codeInput = invitePanel.querySelector('[data-invite-code]')
+    codeInput?.addEventListener('input', () => {
+      inviteCode = String(codeInput.value || '').slice(0, 16)
+    })
+    invitePanel.querySelector('[data-invite-resolve]')?.addEventListener('click', async () => {
+      const code = inviteCode.trim()
+      if (busy || inviteLoading || !code) return
+      inviteLoading = true
+      renderInvite()
+      try {
+        const resolved = await ctx.bridge?.resolveInvite?.(universe, code)
+        inviteResult = (resolved ?? { ok: false, error: 'network' }) as InviteResolveResultMessage
+        const planets = inviteResult?.ok && inviteResult.scope === 'invite' ? inviteResult.anchor?.planets ?? [] : []
+        invitePlanetIndex = planets[0]?.index ?? null
+      } finally {
+        inviteLoading = false
+        if (!destroyed) renderInvite()
+      }
+    })
+    invitePanel.querySelectorAll('[data-invite-planet]').forEach((button: any) => {
+      button.addEventListener('click', () => {
+        if (busy) return
+        invitePlanetIndex = Number(button.dataset.invitePlanet)
+        renderInvite()
+      })
+    })
+    invitePanel.querySelector('[data-invite-claim]')?.addEventListener('click', async () => {
+      if (busy || invitePlanetIndex === null) return
+      setBusy(true, '正在写入邀请坐标…')
+      const claimId = `ui_invite_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+      try {
+        const claimed = await ctx.bridge?.claimInvite?.(universe, {
+          code: inviteCode.trim(),
+          planetIndex: invitePlanetIndex,
+          claimId,
+          ...(nameValue.trim() ? { name: nameValue.trim() } : {})
+        })
+        if (!claimed?.ok || !claimed.spawn) {
+          const error = String(claimed?.error || 'network')
+          toast({
+            title: '未能通过邀请码落户',
+            kicker: 'INVITE CLAIM FAILED',
+            desc:
+              error === 'PLANET_OCCUPIED'
+                ? '该行星已被其他玩家占用，请换一颗。'
+                : error === 'INVITE_INVALID'
+                  ? '邀请码已失效或次数已用完。'
+                  : error === 'SPAWN_ALREADY_CLAIMED'
+                    ? '该账号在当前宇宙已有母星。'
+                    : '落位没有完成，请稍后重试。',
+            tone: 'red',
+            icon: 'alert'
+          })
+          return
+        }
+        await finishHomeworld(claimed.spawn)
+      } finally {
+        if (!destroyed) setBusy(false)
+      }
+    })
+  }
+
   const claim = async () => {
     const candidate = selectedCandidate()
     if (!candidate || !selectedPlanet || busy) return
@@ -603,32 +769,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
         toast({ title: '未能落户', kicker: 'CLAIM FAILED', desc: text, tone: 'red', icon: 'alert' })
         return
       }
-      const homeworld = spawnHomeworld(result.spawn)
-      const updated = updateAccount(account.id, { homeworld })
-      ctx.account = updated || account
-      toast({
-        title: '落户完成',
-        kicker: 'HOMEWORLD CLAIMED',
-        desc: `${homeworld.label} · ${result.spawn.coordinate.galaxy.slice(-4)}:${result.spawn.coordinate.system.slice(-4)}`,
-        tone: 'cool',
-        icon: 'orbit'
-      })
-      if (opts.onConfirm) {
-        try {
-          await opts.onConfirm(ctx.account)
-        } catch (error) {
-          toast({
-            title: '落户已写入，但未能进入宇宙',
-            kicker: 'ENTRY FAILED',
-            desc: String((error as Error)?.message || '请返回宇宙页重新接入。'),
-            tone: 'red',
-            icon: 'alert',
-            duration: 7600
-          })
-        }
-      } else {
-        ctx.go(opts.returnTo || (opts.mode === 'universe' ? 'universe' : 'hub'), { force: true, fast: true })
-      }
+      await finishHomeworld(result.spawn)
     } finally {
       if (!destroyed) setBusy(false)
     }
@@ -646,13 +787,27 @@ export function createCandidates(ctx: any, opts: any = {}) {
   claimBtn.addEventListener('click', () => void claim())
   advancedBtn.addEventListener('click', () => {
     advancedOpen = !advancedOpen
+    if (advancedOpen) {
+      inviteOpen = false
+      renderInvite()
+      panel.hidden = false
+    }
     renderPanel()
+  })
+  inviteOpenBtn.addEventListener('click', () => {
+    inviteOpen = !inviteOpen
+    if (inviteOpen) {
+      advancedOpen = false
+      renderPanel()
+    }
+    renderInvite()
   })
 
   for (const key of ['planetMin', 'planetMax', 'satelliteMax', 'richness', 'habitabilityTarget', 'starCount', 'starClass'] as const) {
     advanced[key] = ''
   }
   renderPanel()
+  renderInvite()
   ctx.world.setScene?.('sector')
   void (async () => {
     try {

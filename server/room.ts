@@ -10,7 +10,7 @@ import type { TranslateFn, World } from '@/core/types'
 import { createWorld } from '@/core/world'
 import { defaultGameContext, type GameContext } from '@/core/context'
 import type { Planet, Player, PlayerSpawn } from '@/types/game'
-import type { VisibilityMode, WorldSnapshot, CandidateBatchView, CandidateSystemView, TemplateSummaryView, TemplatePreviewView } from '@/core/protocol'
+import type { VisibilityMode, WorldSnapshot, CandidateBatchView, CandidateSystemView, TemplateSummaryView, TemplatePreviewView, InviteSummaryView, InviteAnchorView } from '@/core/protocol'
 import type { AccountRequestMessage, AccountResultMessage } from '@/core/protocol'
 import type { GameCommand } from '@/core/commands'
 import { createGlobalMarketState, syncGlobalMarketMirror } from '@/logic/factory/globalMarket'
@@ -34,9 +34,18 @@ import {
 } from '@/logic/worldgen'
 import { candidateView } from '@/logic/starmap'
 import { claimHomeworld, HomeworldClaimError } from './homeworld/service'
+import {
+  consumeInvite,
+  createInvite as createInviteRecord,
+  inviteStatusOf,
+  resolveInvite,
+  revokeInvite,
+  type InviteRecord
+} from './invites/service'
 import * as playerBootstrap from '@/logic/playerBootstrap'
 import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
 import { deserializeSiteCoordinate } from '@/core/coordinates/serialize'
+import { sha256Hex } from '@/core/sha256'
 import { AccountService } from './accounts'
 import type { AccountAuditEvent } from './accounts'
 import type { MailService } from './mail/mailService'
@@ -516,12 +525,210 @@ export class Room {
     }
   }
 
+  /** 邀请码只锚定邀请人母星所在恒星系，不暴露行星/基地坐标。 */
+  createInvite(
+    playerId: string,
+    universeId: string,
+    input: { ttlDays?: 7 | 30; maxUses?: 1 | 3 | 5; note?: string }
+  ): { ok: true; invite: InviteSummaryView } | { ok: false; error: string } {
+    if (universeId !== this.state.universeId) return { ok: false, error: 'CROSS_UNIVERSE_UNAVAILABLE' }
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'ACCOUNT_NOT_FOUND' }
+    const regionCode = account.regionBinding?.regionCode
+    const spawn = account.profile?.spawns?.[universeId]
+    if (!regionCode || !spawn) return { ok: false, error: 'HOMEWORLD_REQUIRED' }
+    const coordinate = deserializeSiteCoordinate(spawn.coordinate)
+    if (coordinate.universeId !== universeId || coordinate.region !== Number.parseInt(regionCode, 16)) {
+      return { ok: false, error: 'HOMEWORLD_REQUIRED' }
+    }
+    try {
+      const record = createInviteRecord((this.state.invites ??= []), {
+        inviterId: playerId,
+        universeId,
+        regionCode,
+        galaxyId: coordinate.galaxy,
+        systemId: coordinate.system,
+        ttlMs: input.ttlDays === 30 ? 30 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000,
+        maxUses: input.maxUses,
+        note: input.note
+      })
+      this.state.invites.push(record)
+      this.audit?.({ type: 'invite.created', accountId: playerId, detail: sha256Hex(record.code).slice(0, 16) })
+      return { ok: true, invite: this.inviteSummary(record) }
+    } catch {
+      return { ok: false, error: 'INVITE_CREATE_FAILED' }
+    }
+  }
+
+  listInvites(playerId: string, universeId: string): InviteSummaryView[] {
+    if (universeId !== this.state.universeId) return []
+    return (this.state.invites ?? [])
+      .filter(record => record.inviterId === playerId && record.universeId === universeId)
+      .sort((left, right) => right.createdAt - left.createdAt)
+      .map(record => this.inviteSummary(record))
+  }
+
+  revokeInvite(playerId: string, code: string): { ok: true } | { ok: false; error: string } {
+    const record = (this.state.invites ?? []).find(
+      item => item.inviterId === playerId && item.code.replace(/-/g, '') === code.replace(/-/g, '').toUpperCase()
+    )
+    if (!record) return { ok: false, error: 'INVITE_INVALID' }
+    revokeInvite(record)
+    this.audit?.({ type: 'invite.revoked', accountId: playerId, detail: sha256Hex(record.code).slice(0, 16) })
+    return { ok: true }
+  }
+
+  /** 兑换预览：跨区/跨宇宙只返回恒星系骨架，不返回行星。 */
+  resolveInvite(
+    playerId: string,
+    code: string
+  ): { ok: true; scope: 'invite' | 'system'; reason?: 'INVITE_UNIVERSE_MISMATCH' | 'INVITE_REGION_MISMATCH'; invite: InviteSummaryView; anchor?: InviteAnchorView } | { ok: false; error: string } {
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'ACCOUNT_NOT_FOUND' }
+    const regionCode = account.regionBinding?.regionCode
+    if (!regionCode) return { ok: false, error: 'REGION_REQUIRED' }
+    const result = resolveInvite(this.state.invites ?? [], {
+      code,
+      universeId: this.state.universeId,
+      regionCode
+    })
+    if (!result.ok) {
+      this.audit?.({ type: 'invite.invalid', accountId: playerId, detail: sha256Hex(code).slice(0, 16) })
+      return { ok: false, error: result.error }
+    }
+    if (result.scope !== 'invite') {
+      this.audit?.({ type: 'invite.scope_denied', accountId: playerId, detail: sha256Hex(code).slice(0, 16) })
+    }
+    const anchor = this.inviteAnchor(result.record, result.scope === 'invite')
+    if (!anchor) return { ok: false, error: 'INVITE_INVALID' }
+    return {
+      ok: true,
+      scope: result.scope,
+      ...(result.scope === 'system' ? { reason: result.reason } : {}),
+      invite: this.inviteSummary(result.record),
+      anchor
+    }
+  }
+
+  /** 邀请落位：锚定恒星系内选未占行星；成功后才消耗邀请次数。 */
+  claimInvite(
+    playerId: string,
+    universeId: string,
+    request: { code: string; planetIndex: number; requestId: number; claimId?: string; name?: string }
+  ): { ok: true; spawn: PlayerSpawn } | { ok: false; error: string } {
+    if (universeId !== this.state.universeId) return { ok: false, error: 'CROSS_UNIVERSE_UNAVAILABLE' }
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'ACCOUNT_NOT_FOUND' }
+    const claimId = request.claimId || String(request.requestId)
+    const existing = account.profile?.spawns?.[universeId]
+    if (existing?.claimId === `claim_${claimId}`) return { ok: true, spawn: existing }
+    if (existing) return { ok: false, error: 'SPAWN_ALREADY_CLAIMED' }
+    const regionCode = account.regionBinding?.regionCode
+    if (!regionCode) return { ok: false, error: 'REGION_REQUIRED' }
+    const resolved = resolveInvite(this.state.invites ?? [], {
+      code: request.code,
+      universeId,
+      regionCode
+    })
+    if (!resolved.ok) return { ok: false, error: resolved.error }
+    if (resolved.scope !== 'invite') return { ok: false, error: resolved.reason }
+    const record = resolved.record
+    const galaxy = BigInt(record.galaxyId)
+    const system = BigInt(record.systemId)
+    const region = Number.parseInt(record.regionCode, 16)
+    const entry = this.state.coordinateRegistry?.findSystem(universeId, region, galaxy, system)
+    if (!entry) return { ok: false, error: 'INVITE_INVALID' }
+    try {
+      const spawn = claimHomeworld({
+        state: this.state,
+        account,
+        universeId,
+        candidate: {
+          candidateId: `invite_${record.inviteId}`,
+          galaxy,
+          system,
+          record: entry.record
+        },
+        planetIndex: request.planetIndex,
+        requestId: request.requestId,
+        claimId,
+        name: request.name
+      })
+      consumeInvite(record)
+      this.audit?.({ type: 'invite.redeemed', accountId: playerId, detail: sha256Hex(record.code).slice(0, 16) })
+      this.candidates.clear(playerId)
+      return { ok: true, spawn }
+    } catch (error) {
+      if (error instanceof HomeworldClaimError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  private inviteSummary(record: InviteRecord): InviteSummaryView {
+    return {
+      code: record.code,
+      universeId: record.universeId,
+      regionCode: record.regionCode,
+      galaxy: record.galaxyId,
+      system: record.systemId,
+      createdAt: record.createdAt,
+      expiresAt: record.expiresAt,
+      maxUses: record.maxUses,
+      usedCount: record.usedCount,
+      status: inviteStatusOf(record),
+      ...(record.note ? { note: record.note } : {})
+    }
+  }
+
+  private inviteAnchor(record: InviteRecord, withPlanets: boolean): InviteAnchorView | undefined {
+    const region = Number.parseInt(record.regionCode, 16)
+    if (!Number.isInteger(region)) return undefined
+    const galaxy = BigInt(record.galaxyId)
+    const system = BigInt(record.systemId)
+    const entry = this.state.coordinateRegistry?.findSystem(record.universeId, region, galaxy, system)
+    if (!entry) return undefined
+    const occupied = new Set(
+      (this.state.coordinateRegistry?.listBodies() ?? [])
+        .filter(
+          body =>
+            body.status === 'active' &&
+            body.coordinate.universeId === record.universeId &&
+            body.coordinate.region === region &&
+            body.coordinate.galaxy === galaxy &&
+            body.coordinate.system === system
+        )
+        .map(body => body.coordinate.planet)
+    )
+    return {
+      regionCode: record.regionCode,
+      galaxy: record.galaxyId,
+      system: record.systemId,
+      starClass: entry.record.starClass,
+      starCount: entry.record.starCount,
+      planetCount: entry.record.planetCount,
+      planets: withPlanets
+        ? entry.record.planets
+            .filter(planet => planet.homeworldEligible && !occupied.has(planet.index))
+            .map(planet => ({
+              index: planet.index,
+              biome: planet.biome,
+              size: planet.size,
+              hazard: planet.hazard,
+              habitability: planet.habitability,
+              resourceBias: planet.resourceBias,
+              richness: planet.richness,
+              satelliteCount: planet.satelliteCount,
+              homeworldEligible: true
+            }))
+        : []
+    }
+  }
+
   /** 账号 + IP 双键限流；只用于高成本入口。 */
   checkAccess(action: AccessAction, playerId: string, ip?: string) {
     return this.access.check(action, playerId, ip)
   }
 
-  /** 内置模板目录；不返回权重与阈值。 */
   templateList(playerId: string, scope: TemplateScope): TemplateSummaryView[] {
     const account = this.state.accounts[playerId]
     return account ? listTemplatesFor(account, scope) : []

@@ -6,50 +6,26 @@
 import { sha256Hex } from '@/core/sha256'
 import { configHash, normalizeConfig, validateTemplate } from './validate'
 import { TemplateError, type CustomTemplate, type GenerationConfig, type SystemTemplate } from './types'
+import {
+  createShortCode,
+  isValidShortCode,
+  normalizeShortCode
+} from '@/core/shortCode'
 
-const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
-
-const randomSeed = (): string => `${Date.now()}-${Math.random()}-${Math.random()}`
-
-const encodeBase32 = (value: bigint, length: number): string => {
-  let cursor = value
-  let output = ''
-  for (let index = 0; index < length; index += 1) {
-    output = CROCKFORD[Number(cursor & 31n)]! + output
-    cursor >>= 5n
-  }
-  return output
-}
-
-const checksum = (data: string): string => {
-  let sum = 0
-  for (const char of data) sum = (sum * 33 + CROCKFORD.indexOf(char)) % 32
-  return CROCKFORD[sum]!
-}
+const SHARE_PREFIX = 'SHR-'
 
 /** SHR-ABCD-EFGH-JKLM；输入忽略前缀/连字符/大小写。 */
-export const createShareCode = (seed: string = randomSeed()): string => {
-  const data = encodeBase32(BigInt(`0x${sha256Hex(`factory:share:${seed}`).slice(0, 16)}`), 11)
-  const full = `${data}${checksum(data)}`
-  return `SHR-${full.slice(0, 4)}-${full.slice(4, 8)}-${full.slice(8, 12)}`
-}
+export const createShareCode = (seed?: string): string => `SHR-${createShortCode(seed)}`
 
 export const normalizeShareCode = (input: string): string => {
-  const compact = input.trim().toUpperCase().replace(/^SHR-?/, '').replace(/-/g, '')
-  if (compact.length !== 12 || ![...compact].every(char => CROCKFORD.includes(char))) {
+  try {
+    return normalizeShortCode(input, SHARE_PREFIX)
+  } catch {
     throw new TemplateError('SHARE_CODE_INVALID', '分享码格式非法')
   }
-  return compact
 }
 
-export const isValidShareCode = (input: string): boolean => {
-  try {
-    const compact = normalizeShareCode(input)
-    return checksum(compact.slice(0, 11)) === compact.slice(11)
-  } catch {
-    return false
-  }
-}
+export const isValidShareCode = (input: string): boolean => isValidShortCode(input, SHARE_PREFIX)
 
 const customId = (ownerAccountId: string, name: string, hash: string): string =>
   `custom_${sha256Hex(`${ownerAccountId}:${name}:${hash}`).slice(0, 12)}`

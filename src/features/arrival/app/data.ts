@@ -390,7 +390,5 @@ export const SCENE_LABELS = {
   universe: 'UNIVERSE ARRAY',
   archive: 'ARCHIVE ARRAY',
   preview: 'COLONY PREVIEW',
-  sector: 'HOMEWORLD SECTOR',
-  system: 'HOMEWORLD SYSTEM',
-  orbit: 'HOMEWORLD ORBIT'
+  candidates: 'HOMEWORLD CANDIDATES'
 }

@@ -506,6 +506,13 @@ export interface PlayerSpawn {
   templateVersion: number
   claimId: string
   claimedAt: number
+  /** 玩家为母星起的名字；缺省由服务端生成。 */
+  name?: string
+  /** 生成结果快照，供单机首次建档投影视觉，不参与坐标权威。 */
+  biome?: string
+  size?: string
+  hazard?: string
+  satelliteCount?: number
 }
 
 export interface Planet {

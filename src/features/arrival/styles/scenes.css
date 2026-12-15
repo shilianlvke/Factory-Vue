@@ -5153,3 +5153,444 @@ body[data-scene='preview'] .hud {
     width: 100%;
   }
 }
+
+/* ============================================================
+   birth candidates · 候选恒星系与落户
+   ============================================================ */
+
+.birth-view {
+  pointer-events: none;
+}
+
+.birth-sub {
+  margin: 10px 0 0;
+  max-width: 58ch;
+  color: var(--ink-3, rgba(235, 229, 214, 0.62));
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.birth-body {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: minmax(230px, 0.82fr) minmax(320px, 1.35fr);
+  gap: 16px;
+  min-height: 0;
+  flex: 1;
+  padding: 18px 0 12px;
+  pointer-events: none;
+}
+
+.birth-list,
+.birth-detail {
+  min-height: 0;
+  overflow: auto;
+  pointer-events: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card, 8px);
+  background: color-mix(in srgb, var(--surface-solid) 78%, transparent);
+  backdrop-filter: blur(16px);
+  padding: 10px;
+}
+
+.birth-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.birth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 12px;
+  text-align: left;
+  color: var(--text-1);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl, 5px);
+  cursor: pointer;
+  transition: border-color var(--dur, 150ms), background var(--dur, 150ms);
+}
+
+.birth-card:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+
+.birth-card.is-on {
+  background: var(--selection-bg);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.birth-card-top,
+.birth-card-foot,
+.birth-card-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.birth-card-top span,
+.birth-card-foot span {
+  color: var(--text-3);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.birth-card-main b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.birth-card-main span {
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.birth-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.birth-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.birth-detail-head h2 {
+  margin: 4px 0 0;
+  font-family: var(--font-d);
+  font-size: 24px;
+  font-weight: 500;
+  color: var(--bone);
+}
+
+.birth-badge,
+.birth-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.birth-planets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.birth-planet {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl, 5px);
+  background: var(--surface-2);
+  color: var(--text-1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.birth-planet:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+
+.birth-planet.is-on {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  background: var(--selection-bg);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.birth-planet.is-locked {
+  color: var(--disabled-ink, var(--text-3));
+  background: var(--disabled-bg, var(--surface-3));
+  cursor: not-allowed;
+}
+
+.birth-planet-orbit {
+  font-family: var(--font-m);
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.birth-planet-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.birth-planet-main b {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.birth-planet-main em {
+  color: var(--text-3);
+  font-size: 10px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.birth-planet-hab {
+  color: var(--accent-ink);
+  font-family: var(--font-m);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.birth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-3);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.birth-field input,
+.birth-field textarea,
+.birth-grid input {
+  width: 100%;
+  min-height: 32px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl, 5px);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+  outline: none;
+}
+
+.birth-field textarea {
+  resize: vertical;
+  font-family: var(--font-m);
+  line-height: 1.5;
+}
+
+.birth-field input:focus,
+.birth-field textarea:focus,
+.birth-grid input:focus {
+  border-color: var(--focus, var(--accent));
+}
+
+.birth-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.birth-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 180px;
+  color: var(--text-3);
+  font-size: 11px;
+  text-align: center;
+}
+
+.birth-foot {
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.birth-templates {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  pointer-events: auto;
+  max-width: 62%;
+}
+
+.birth-label,
+.birth-more {
+  color: var(--text-3);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.birth-chip {
+  cursor: pointer;
+  font-family: var(--font-ui);
+  transition: border-color var(--dur, 150ms), color var(--dur, 150ms);
+}
+
+.birth-chip:hover {
+  border-color: var(--line-strong);
+  color: var(--text-1);
+}
+
+.birth-chip.is-on {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.birth-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.birth-actions .btn {
+  white-space: nowrap;
+}
+
+.birth-advanced {
+  position: absolute;
+  z-index: 5;
+  right: clamp(24px, 4vw, 58px);
+  bottom: 84px;
+  width: min(620px, calc(100vw - 48px));
+  max-height: min(58vh, 520px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-card, 8px);
+  background: color-mix(in srgb, var(--surface-solid) 94%, transparent);
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+}
+
+.birth-panel-head,
+.birth-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.birth-panel-head h3 {
+  margin: 4px 0 0;
+  font-family: var(--font-d);
+  font-size: 19px;
+  font-weight: 500;
+  color: var(--bone);
+}
+
+.birth-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.birth-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--text-3);
+  font-size: 10px;
+}
+
+.birth-panel-foot {
+  margin-top: 12px;
+}
+
+.birth-panel-foot span {
+  max-width: 34ch;
+  color: var(--text-3);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.birth-loading {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(4, 8, 13, 0.55);
+  color: var(--bone);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  pointer-events: auto;
+}
+
+.birth-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: birth-spin 900ms linear infinite;
+}
+
+@keyframes birth-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 900px) {
+  .birth-body {
+    grid-template-columns: 1fr;
+    overflow: auto;
+  }
+
+  .birth-templates {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .birth-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .birth-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .birth-actions .btn {
+    flex: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .birth-spinner {
+    animation-duration: 0.01ms;
+  }
+}

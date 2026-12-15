@@ -20,9 +20,7 @@ import { setRuntime } from '../runtime'
 import { setDomRoot } from '../dom'
 import { createBrand } from './brand'
 import { createAuth } from './auth'
-import { createSector } from './sector'
-import { createSystem } from './system'
-import { createOrbit } from './orbit'
+import { createCandidates } from './candidates'
 import { createHub } from './hub'
 import { createUniverse } from './universe'
 import { createArchive } from './archive'
@@ -33,9 +31,7 @@ import { icon, orbitMark, toast, wait, hydrateAvatars, hydratePlanets } from './
 const FACTORIES: Record<string, any> = {
   brand: createBrand,
   auth: createAuth,
-  sector: createSector,
-  system: createSystem,
-  orbit: createOrbit,
+  candidates: createCandidates,
   hub: createHub,
   universe: createUniverse,
   archive: createArchive,

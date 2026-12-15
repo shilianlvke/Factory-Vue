@@ -5,6 +5,7 @@
  */
 export type AccessAction =
   | 'homeworld.candidates'
+  | 'homeworld.claim'
   | 'template.preview'
   | 'template.custom.save'
   | 'template.share.create'
@@ -22,6 +23,7 @@ export interface AccessDecision {
 
 const LIMITS: Record<AccessAction, { max: number; windowMs: number }> = {
   'homeworld.candidates': { max: 30, windowMs: 60_000 },
+  'homeworld.claim': { max: 5, windowMs: 60_000 },
   'template.preview': { max: 60, windowMs: 60_000 },
   'template.custom.save': { max: 20, windowMs: 60_000 },
   'template.share.create': { max: 20, windowMs: 60_000 },

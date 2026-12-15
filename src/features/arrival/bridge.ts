@@ -28,7 +28,15 @@ import {
 import { remoteLogin } from '@/services/accountRecovery'
 import { flushSaveStorage, saveStorage } from '@/services/saveStorage'
 import { APP_ID } from '@/config/brand'
-import type { ArrivalFactionId, ArrivalPlanetType, HomeworldSelection } from '@/core/protocol'
+import type {
+  ArrivalFactionId,
+  ArrivalPlanetType,
+  HomeworldCandidatesResultMessage,
+  HomeworldClaimResultMessage,
+  HomeworldSelection,
+  TemplateListResultMessage,
+  TemplatePreviewResultMessage
+} from '@/core/protocol'
 import { positionOfHomeworld, visualForHomeworldBiome } from '@/core/arrivalHomeworld'
 import { homeworldLabelOf } from '@/logic/homeworld'
 
@@ -141,11 +149,27 @@ export interface ArrivalBridge {
     avatar?: string
     homeworld?: ArrivalHomeworld
   }): Promise<{ ok: true; account: ArrivalAccount; token: string } | { ok: false; error: string }>
-  /** 出生坐标预检：只查询占用，不建立玩家 */
-  checkHomeworld(
+  /** 开局候选：由服务器按账号、宇宙与模板生成，不写注册表 */
+  requestCandidates(
     universe: ArrivalUniverse,
-    selection: HomeworldSelection
-  ): Promise<{ ok: true; valid: boolean; occupied: boolean } | { ok: false; error: string }>
+    options?: {
+      templateId?: string
+      templateVersion?: number
+      config?: Partial<import('@/logic/worldgen').GenerationConfig>
+      refresh?: boolean
+    }
+  ): Promise<HomeworldCandidatesResultMessage | { ok: false; error: string }>
+  /** 确认落位：成功后服务器写入注册表与账号 spawn */
+  claimHomeworld(
+    universe: ArrivalUniverse,
+    input: { candidateId: string; planetIndex: number; claimId: string; name?: string }
+  ): Promise<HomeworldClaimResultMessage | { ok: false; error: string }>
+  requestTemplates(universe: ArrivalUniverse): Promise<TemplateListResultMessage | { ok: false; error: string }>
+  previewTemplate(
+    universe: ArrivalUniverse,
+    templateId: string,
+    config?: Partial<import('@/logic/worldgen').GenerationConfig>
+  ): Promise<TemplatePreviewResultMessage | { ok: false; error: string }>
   accountAuthenticated(account: ArrivalAccount): Promise<void>
   loggedOut(): void
   accountUpdated(account: ArrivalAccount): void
@@ -762,31 +786,61 @@ export function createArrivalBridge(): ArrivalBridge {
       }
     },
 
-    async checkHomeworld(universe, selection) {
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 8000)
+    async requestCandidates(universe, options = {}) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
       try {
-        const url = new URL('/api/world/homeworld', universeHttpBase(universe))
-        url.searchParams.set('galaxy', String(selection.galaxy))
-        url.searchParams.set('system', String(selection.system))
-        url.searchParams.set('orbit', String(selection.orbit))
-        const response = await fetch(url, { signal: controller.signal })
-        const data = (await response.json().catch(() => null)) as {
-          ok?: boolean
-          valid?: boolean
-          occupied?: boolean
-          error?: string
-        } | null
-        if (!data || data.ok !== true) {
-          return { ok: false, error: String(data?.error || 'request_failed') }
-        }
-        return { ok: true, valid: data.valid === true, occupied: data.occupied === true }
+        await this.connectUniverse(universe, account)
       } catch (error) {
-        const aborted = error instanceof DOMException && error.name === 'AbortError'
-        return { ok: false, error: aborted ? 'timeout' : 'network' }
-      } finally {
-        clearTimeout(timer)
+        return { ok: false, error: String((error as Error)?.message || 'network') }
       }
+      const result = await useNetStore().requestCandidates({
+        universeId: universe.id,
+        templateId: options.templateId || 'temperate',
+        ...(options.templateVersion !== undefined ? { templateVersion: options.templateVersion } : {}),
+        ...(options.config ? { config: options.config as import('@/logic/worldgen').GenerationConfig } : {}),
+        ...(options.refresh ? { refresh: true } : {})
+      })
+      return result ?? { ok: false, error: 'network' }
+    },
+
+    async claimHomeworld(universe, input) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return { ok: false, error: String((error as Error)?.message || 'network') }
+      }
+      const result = await useNetStore().claimHomeworld({ universeId: universe.id, ...input })
+      return result ?? { ok: false, error: 'network' }
+    },
+
+    async requestTemplates(universe) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return { ok: false, error: String((error as Error)?.message || 'network') }
+      }
+      const result = await useNetStore().requestTemplates('homeworld')
+      return result ?? { ok: false, error: 'network' }
+    },
+
+    async previewTemplate(universe, templateId, config) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return { ok: false, error: String((error as Error)?.message || 'network') }
+      }
+      const result = await useNetStore().previewTemplate(
+        templateId,
+        config as import('@/logic/worldgen').GenerationConfig | undefined
+      )
+      return result ?? { ok: false, error: 'network' }
     },
 
     async connectUniverse(universe, account) {

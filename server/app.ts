@@ -26,9 +26,8 @@ import { logEvent, metrics, renderMetrics } from './observability'
 import { loadWorld, saveWorld } from './persist'
 import { acquireServerLock } from './lock'
 import { buildModManifest, normalizeModDownload } from './modDistribution'
-import { createState, normalizeHomeworld } from './state'
+import { createState } from './state'
 import { CoordinateRegistry, prepareWorldReset, tryLoadCoordinateKeyRing } from './registry'
-import { checkHomeworldAvailability } from './playerFactory'
 import type { ServerState } from './state'
 import { ServerConfigStore } from './config'
 import type { OnlineConfig } from './config'
@@ -147,6 +146,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
   }
   if (!state) {
     state = createState({
+      universeId,
       gameSpeed: initialConfig.gameSpeed,
       locale: initialConfig.locale,
       context,
@@ -167,6 +167,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       state.coordinateRegistry = new CoordinateRegistry(coordinateKeys)
     }
   }
+  state.universeId = universeId
 
   const geoIpDbPath =
     options.geoIpDbPath ?? (options.dataDir ? join(options.dataDir, 'GeoLite2-Country.mmdb') : undefined)
@@ -601,30 +602,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       }
     }
 
-    if (pathname === '/api/world/homeworld' && req.method === 'GET') {
-      const url = new URL(req.url ?? '/', 'http://localhost')
-      const selection = normalizeHomeworld({
-        galaxy: Number(url.searchParams.get('galaxy')),
-        system: Number(url.searchParams.get('system')),
-        orbit: Number(url.searchParams.get('orbit')),
-        planetType: 'lush'
-      })
-      if (!selection) {
-        res.setHeader('Access-Control-Allow-Origin', '*')
-        res.setHeader('Cache-Control', 'no-store')
-        sendJson(res, 200, { ok: true, valid: false, occupied: false, reason: 'invalid', cycle: room.world.cycle ?? 1 })
-        return
-      }
-      res.setHeader('Access-Control-Allow-Origin', '*')
-      res.setHeader('Cache-Control', 'no-store')
-      sendJson(res, 200, {
-        ok: true,
-        ...checkHomeworldAvailability(state, room.world, selection),
-        cycle: room.world.cycle ?? 1
-      })
-      return
-    }
-
     if (
       pathname === '/api/world/arrival-state' &&
       (req.method === 'GET' || req.method === 'POST' || req.method === 'OPTIONS')
@@ -672,11 +649,13 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         return
       }
       const player = state.players[account.id]
+      const spawn = account.profile?.spawns?.[universeId]
       sendJson(res, 200, {
         ok: true,
         accountId: account.id,
         callsign: account.name,
-        joined: Boolean(player && Object.keys(player.planets ?? {}).length > 0),
+        // 已有 spawn 但玩家尚未建号时，仍视为已落户：再次接入会由 join 按 spawn 建首档。
+        joined: Boolean((player && Object.keys(player.planets ?? {}).length > 0) || spawn),
         homeworld: account.profile?.homeworld ?? null
       })
       return
@@ -1107,12 +1086,61 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           requestId: message.requestId,
           ...result
         })
+      } else if (message.t === 'homeworld.claim') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.universeId !== 'string' || message.universeId !== universeId) {
+          connection.send({
+            t: 'homeworld.claim',
+            requestId: message.requestId,
+            ok: false,
+            error: 'CROSS_UNIVERSE_UNAVAILABLE'
+          })
+          return
+        }
+        if (
+          typeof message.candidateId !== 'string' ||
+          !message.candidateId ||
+          !Number.isSafeInteger(message.planetIndex)
+        ) {
+          connection.send({
+            t: 'homeworld.claim',
+            requestId: message.requestId,
+            ok: false,
+            error: 'CANDIDATE_INVALID'
+          })
+          return
+        }
+        const access = room.checkAccess('homeworld.claim', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'homeworld.claim',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const result = room.claimHomeworld(playerId, universeId, {
+          candidateId: message.candidateId,
+          planetIndex: message.planetIndex,
+          requestId: message.requestId,
+          claimId: typeof message.claimId === 'string' && message.claimId.trim() ? message.claimId.trim() : undefined,
+          name: message.name
+        })
+        connection.send({
+          t: 'homeworld.claim',
+          requestId: message.requestId,
+          ...result
+        })
       } else if (message.t === 'site.self') {
         if (!Number.isSafeInteger(message.requestId)) return
+        const site = room.selfSiteDetails(playerId)
         connection.send({
           t: 'site.self',
           requestId: message.requestId,
-          position: room.selfSite(playerId)
+          position: site?.position ?? null,
+          ...(site?.coordinate ? { coordinate: site.coordinate } : {})
         })
       } else if (message.t === 'visit.grant') {
         if (!Number.isSafeInteger(message.requestId)) return

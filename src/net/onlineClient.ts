@@ -13,6 +13,7 @@ import type {
   ServerMessage,
   SiteSelfResultMessage,
   HomeworldCandidatesResultMessage,
+  HomeworldClaimResultMessage,
   TemplateListResultMessage,
   TemplatePreviewResultMessage,
   TemplateCustomSaveResultMessage,
@@ -87,6 +88,10 @@ export class OnlineClient {
   private candidates?: {
     requestId: number
     finish: (result: HomeworldCandidatesResultMessage | null) => void
+  }
+  private claim?: {
+    requestId: number
+    finish: (result: HomeworldClaimResultMessage | null) => void
   }
   private templateList?: {
     requestId: number
@@ -225,6 +230,9 @@ export class OnlineClient {
         case 'homeworld.candidates':
           if (this.candidates?.requestId === message.requestId) this.candidates.finish(message)
           break
+        case 'homeworld.claim':
+          if (this.claim?.requestId === message.requestId) this.claim.finish(message)
+          break
         case 'template.list':
           if (this.templateList?.requestId === message.requestId) this.templateList.finish(message)
           break
@@ -269,6 +277,7 @@ export class OnlineClient {
       this.selfSite?.finish(null)
       this.visit?.finish(null)
       this.candidates?.finish(null)
+      this.claim?.finish(null)
       this.templateList?.finish(null)
       this.templatePreview?.finish(null)
       this.templateMutation?.finish(null)
@@ -314,6 +323,7 @@ export class OnlineClient {
     this.selfSite?.finish(null)
     this.visit?.finish(null)
     this.candidates?.finish(null)
+      this.claim?.finish(null)
       this.templateList?.finish(null)
       this.templatePreview?.finish(null)
       this.templateMutation?.finish(null)
@@ -421,6 +431,28 @@ export class OnlineClient {
       const timer = setTimeout(() => finish(null), 8000)
       this.candidates = { requestId, finish }
       if (!this.send({ t: 'homeworld.candidates', requestId, ...input })) finish(null)
+    })
+  }
+
+  claimHomeworld(input: {
+    universeId: string
+    candidateId: string
+    planetIndex: number
+    /** 跨重试保持不变的幂等键 */
+    claimId?: string
+    name?: string
+  }): Promise<HomeworldClaimResultMessage | null> {
+    this.claim?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: HomeworldClaimResultMessage | null): void => {
+        clearTimeout(timer)
+        if (this.claim?.requestId === requestId) this.claim = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 10000)
+      this.claim = { requestId, finish }
+      if (!this.send({ t: 'homeworld.claim', requestId, ...input })) finish(null)
     })
   }
 

@@ -33,6 +33,8 @@ export interface CandidateBatch {
   templateId: string
   templateVersion: number
   configHash: string
+  /** 归一化后的模板参数；落位时与 `record.seed` 一起重放。 */
+  config: GenerationConfig
   nonce: number
   createdAt: number
   expiresAt: number
@@ -111,6 +113,7 @@ export const createCandidateBatch = (input: CandidateInput): CandidateBatch => {
     templateId: input.template.id,
     templateVersion: input.template.version,
     configHash: hash,
+    config,
     nonce: input.nonce,
     createdAt: now,
     expiresAt: now + 15 * 60 * 1000,

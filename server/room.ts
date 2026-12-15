@@ -9,7 +9,7 @@ import type { Locale } from '@/locales'
 import type { TranslateFn, World } from '@/core/types'
 import { createWorld } from '@/core/world'
 import { defaultGameContext, type GameContext } from '@/core/context'
-import type { Planet, Player } from '@/types/game'
+import type { Planet, Player, PlayerSpawn } from '@/types/game'
 import type { VisibilityMode, WorldSnapshot, CandidateBatchView, CandidateSystemView, TemplateSummaryView, TemplatePreviewView } from '@/core/protocol'
 import type { AccountRequestMessage, AccountResultMessage } from '@/core/protocol'
 import type { GameCommand } from '@/core/commands'
@@ -32,8 +32,10 @@ import {
   TemplateError
 } from '@/logic/worldgen'
 import { candidateView } from '@/logic/starmap'
+import { claimHomeworld, HomeworldClaimError } from './homeworld/service'
 import * as playerBootstrap from '@/logic/playerBootstrap'
 import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
+import { deserializeSiteCoordinate } from '@/core/coordinates/serialize'
 import { AccountService } from './accounts'
 import type { AccountAuditEvent } from './accounts'
 import type { MailService } from './mail/mailService'
@@ -165,6 +167,7 @@ export class Room {
       createPlayer: account =>
         createPlayerForAccount(this.state, this.world, account, player => this.dirtyPlayers.add(player.id)),
       revokeVisits: playerId => this.revokeVisits(playerId),
+      releaseHomeworld: playerId => this.releaseHomeworld(playerId),
       clearCandidates: playerId => this.clearCandidates(playerId),
       kick: (playerId, reason) => this.kick(playerId, reason)
     })
@@ -317,10 +320,16 @@ export class Room {
 
   /** 只定位当前账号自己的母星；不接受地址，也不遍历其他玩家。 */
   selfSite(playerId: string): Planet['position'] | null {
+    return this.selfSiteDetails(playerId)?.position ?? null
+  }
+
+  /** 本人母星的渲染位置与权威地址；旧存档没有 coordinate 时只给位置。 */
+  selfSiteDetails(playerId: string): { position: Planet['position']; coordinate?: Planet['coordinate'] } | null {
     const viewer = this.profileOf(playerId)
     if (!viewer) return null
-    const planet = viewer.planets.find(candidate => candidate.id === viewer.homeworldPlanetId) ?? null
-    return planet?.position ?? null
+    const planet = viewer.planets.find(candidate => candidate.id === viewer.homeworldPlanetId)
+    if (!planet) return null
+    return { position: planet.position, ...(planet.coordinate ? { coordinate: planet.coordinate } : {}) }
   }
 
   /** 为自己当前母星签发一张短时来访票据；没有母星时返回 null。 */
@@ -360,6 +369,21 @@ export class Room {
   /** 账号或玩家数据被删除时清空其签发的来访票据。 */
   revokeVisits(playerId: string): void {
     this.visits.revokeAll(playerId)
+  }
+
+  /** 账号删除时释放注册表里的母星与基地，旧存档没有坐标则跳过。 */
+  releaseHomeworld(playerId: string): void {
+    const player = this.state.players[playerId]
+    const registry = this.state.coordinateRegistry
+    if (!player || !registry) return
+    for (const planet of player.planets) {
+      if (!planet.coordinate) continue
+      const coordinate = deserializeSiteCoordinate(planet.coordinate)
+      const body = registry.findBody(coordinate)
+      if (body?.ownerId === playerId && body.status === 'active') {
+        registry.retireBody(coordinate, 'account_deleted')
+      }
+    }
   }
 
   clearCandidates(playerId: string): void {
@@ -427,6 +451,45 @@ export class Room {
       if (error instanceof TemplateError) {
         return { ok: false, error: error.code }
       }
+      throw error
+    }
+  }
+
+  /** 候选落位：注册表 + 账号 spawn 原子写入；玩家首档由下一次 join 创建。 */
+  claimHomeworld(
+    playerId: string,
+    universeId: string,
+    request: { candidateId: string; planetIndex: number; requestId: number; claimId?: string; name?: string }
+  ): { ok: true; spawn: PlayerSpawn } | { ok: false; error: string } {
+    const claimId = request.claimId || String(request.requestId)
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'ACCOUNT_NOT_FOUND' }
+    const existing = account.profile?.spawns?.[universeId]
+    if (existing?.claimId === `claim_${claimId}`) return { ok: true, spawn: existing }
+    if (existing) return { ok: false, error: 'SPAWN_ALREADY_CLAIMED' }
+    const batch = this.candidates.current(playerId)
+    const candidate = this.candidates.find(playerId, request.candidateId)
+    if (!batch || !candidate) return { ok: false, error: 'CANDIDATE_INVALID' }
+    const resolved = resolveTemplate(account, batch.templateId)
+    if (!resolved) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    try {
+      const spawn = claimHomeworld({
+        state: this.state,
+        account,
+        universeId,
+        candidate,
+        template: resolved.template,
+        config: batch.config,
+        planetIndex: request.planetIndex,
+        requestId: request.requestId,
+        claimId,
+        name: request.name
+      })
+      this.candidates.clear(playerId)
+      return { ok: true, spawn }
+    } catch (error) {
+      if (error instanceof HomeworldClaimError) return { ok: false, error: error.code }
+      if (error instanceof TemplateError) return { ok: false, error: error.code }
       throw error
     }
   }

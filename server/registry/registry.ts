@@ -376,8 +376,13 @@ export class CoordinateRegistry {
     const key = siteKey(coordinate)
     const body = this.bodies.get(key)
     if (!body) throw new RegistryError('BODY_NOT_FOUND', '天体不存在')
+    const wasActive = body.status === 'active'
     body.status = 'retired'
     body.retiredAt = Date.now()
+    if (wasActive && body.kind === 'planet') {
+      const system = this.findSystem(coordinate.universeId, coordinate.region, coordinate.galaxy, coordinate.system)
+      if (system) system.record.settlerCount = Math.max(0, system.record.settlerCount - 1)
+    }
     this.tombstones.set(
       tombstoneKey({ universeId: coordinate.universeId, region: coordinate.region, galaxy: coordinate.galaxy, system: coordinate.system, planet: coordinate.planet, satellite: coordinate.satellite }),
       {
@@ -400,6 +405,7 @@ export class CoordinateRegistry {
     if (!entry) throw new RegistryError('SYSTEM_NOT_FOUND', '恒星系不存在')
     entry.status = 'retired'
     entry.retiredAt = Date.now()
+    let activePlanets = 0
     for (const body of this.bodies.values()) {
       if (
         body.coordinate.universeId === universeId &&
@@ -408,10 +414,12 @@ export class CoordinateRegistry {
         body.coordinate.system === system &&
         body.status === 'active'
       ) {
+        if (body.kind === 'planet') activePlanets += 1
         body.status = 'retired'
         body.retiredAt = entry.retiredAt
       }
     }
+    entry.record.settlerCount = Math.max(0, entry.record.settlerCount - activePlanets)
     this.tombstones.set(
       tombstoneKey({ universeId, region, galaxy, system }),
       { scope: 'system', universeId, region, galaxy, system, retiredAt: entry.retiredAt, reason }

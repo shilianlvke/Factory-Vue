@@ -1,0 +1,501 @@
+/* ============================================================
+   ui · 开局候选与落位
+   候选只对当前账号、当前宇宙、当前批次有效；确认后服务器写入注册表。
+   ============================================================ */
+
+import type {
+  CandidateBatchView,
+  CandidatePlanetView,
+  CandidateSystemView,
+  TemplateSummaryView
+} from '@/core/protocol'
+import { updateAccount } from '../state'
+import { icon, toast } from './components'
+
+const LABELS: Record<string, string> = {
+  lush: '乐土',
+  rocky: '岩质',
+  ocean: '海洋',
+  desert: '荒漠',
+  frozen: '冰封',
+  toxic: '毒气',
+  lava: '熔岩',
+  gas: '气态',
+  barren: '荒芜',
+  superEarth: '超地球',
+  crystal: '晶体',
+  radioactive: '辐射'
+}
+
+const HAZARDS: Record<string, string> = {
+  none: '无害',
+  low: '低危',
+  moderate: '中危',
+  high: '高危',
+  extreme: '极端'
+}
+
+const SIZES: Record<string, string> = {
+  tiny: '微型',
+  small: '小型',
+  medium: '中型',
+  large: '大型'
+}
+
+const esc = (value: unknown): string =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+
+const percent = (value: number): string => `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`
+
+const spawnHomeworld = (spawn: any): any => {
+  const coordinate = spawn?.coordinate || {}
+  const text = `${coordinate.universeId || ''}:${coordinate.galaxy || ''}:${coordinate.system || ''}:${coordinate.planet || 0}`
+  let hash = 2166136261
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  const galaxy = (hash >>> 0) % 192 + 1
+  const system = ((hash >>> 8) >>> 0) % 64 + 1
+  const biome = String(spawn?.biome || 'lush')
+  const planet = (['lush', 'ocean', 'desert', 'frozen', 'lava', 'gas', 'toxic', 'rocky', 'barren'].includes(biome)
+    ? biome
+    : 'lush') as any
+  return {
+    galaxy,
+    system,
+    orbit: Math.max(1, Math.min(10, Number(coordinate.planet) + 1 || 1)),
+    planet,
+    label: spawn?.name || '未命名母星'
+  }
+}
+
+export function createCandidates(ctx: any, opts: any = {}) {
+  const universe = opts.universe
+  const account = ctx.account
+  const el: any = document.createElement('section')
+  el.className = 'view map-view birth-view'
+  el.innerHTML = `
+    <header class="map-head">
+      <button class="text-btn map-back" type="button" data-back>${icon('back', 12)} 返回</button>
+      <div class="map-title">
+        <div class="eyebrow">${opts.mode === 'solo' ? 'SOLO BIRTH · 单机开局' : 'UNIVERSE BIRTH · 联机开局'}</div>
+        <h1>选择<em>候选恒星系</em></h1>
+        <p class="birth-sub" data-sub>正在读取当前账号的候选批次…</p>
+      </div>
+    </header>
+
+    <div class="birth-body">
+      <div class="birth-list" data-list>
+        <div class="birth-empty">${icon('orbit', 22)}<span>正在生成候选</span></div>
+      </div>
+      <aside class="birth-detail" data-detail>
+        <div class="birth-empty">${icon('planet', 22)}<span>选择左侧候选查看行星</span></div>
+      </aside>
+    </div>
+
+    <footer class="map-foot birth-foot">
+      <div class="birth-templates" data-templates></div>
+      <div class="birth-actions">
+        <button class="btn btn-ghost" type="button" data-advanced>${icon('settings', 14)} 高级参数</button>
+        <button class="btn btn-ghost" type="button" data-refresh>${icon('refresh', 14)} 刷新候选</button>
+        <button class="btn btn-amber" type="button" data-claim disabled>${icon('check', 15)} 确认落户</button>
+      </div>
+    </footer>
+    <div class="birth-advanced" data-panel hidden></div>
+    <div class="birth-loading" data-loading hidden><span class="birth-spinner"></span>正在生成星图…</div>
+  `
+
+  const listRoot = el.querySelector('[data-list]')
+  const detailRoot = el.querySelector('[data-detail]')
+  const templateRoot = el.querySelector('[data-templates]')
+  const sub = el.querySelector('[data-sub]')
+  const refreshBtn: any = el.querySelector('[data-refresh]')
+  const claimBtn: any = el.querySelector('[data-claim]')
+  const advancedBtn: any = el.querySelector('[data-advanced]')
+  const panel: any = el.querySelector('[data-panel]')
+  const loading: any = el.querySelector('[data-loading]')
+  const backBtn: any = el.querySelector('[data-back]')
+
+  let batch: CandidateBatchView | null = null
+  let templates: TemplateSummaryView[] = []
+  let templateId = 'temperate'
+  let selectedCandidateId = ''
+  let selectedPlanet: CandidatePlanetView | null = null
+  let busy = false
+  let destroyed = false
+  let countdownTimer: any = null
+  let advancedOpen = false
+  const advanced = {
+    planetMin: '',
+    planetMax: '',
+    satelliteMax: '',
+    richness: '',
+    habitabilityTarget: '',
+    starCount: '',
+    starClass: '',
+    weights: ''
+  }
+
+  const selectedCandidate = (): CandidateSystemView | undefined =>
+    batch?.candidates.find(candidate => candidate.candidateId === selectedCandidateId)
+
+  const setBusy = (value: boolean, text = '') => {
+    busy = value
+    claimBtn.disabled = value || !selectedPlanet
+    refreshBtn.disabled = value || countdownLeft() > 0
+    loading.hidden = !value
+    if (text) loading.lastChild.textContent = text
+  }
+
+  const countdownLeft = (): number =>
+    batch ? Math.max(0, batch.refreshAvailableAt - Date.now()) : 0
+
+  const tickCountdown = () => {
+    if (destroyed) return
+    const left = countdownLeft()
+    refreshBtn.disabled = busy || left > 0
+    refreshBtn.innerHTML = left > 0
+      ? `${icon('clock', 14)} ${Math.ceil(left / 1000)}s 后可刷新`
+      : `${icon('refresh', 14)} 刷新候选`
+    countdownTimer = setTimeout(tickCountdown, 250)
+  }
+
+  const templateName = (id: string): string =>
+    templates.find(item => item.id === id)?.name || id
+
+  const renderTemplates = () => {
+    const visible = templates.slice(0, 10)
+    templateRoot.innerHTML = `
+      <span class="birth-label">生成模板</span>
+      ${visible
+        .map(
+          item => `<button class="birth-chip ${item.id === templateId ? 'is-on' : ''}" type="button" data-template="${esc(item.id)}" title="${esc(item.description)}">${esc(item.name)}</button>`
+        )
+        .join('')}
+      ${templates.length > visible.length ? `<span class="birth-more">+${templates.length - visible.length}</span>` : ''}
+    `
+    templateRoot.querySelectorAll('[data-template]').forEach((button: any) => {
+      button.addEventListener('click', () => {
+        if (busy || button.dataset.template === templateId) return
+        templateId = button.dataset.template
+        renderTemplates()
+        void load(false)
+      })
+    })
+  }
+
+  const renderList = () => {
+    if (!batch || batch.candidates.length === 0) {
+      listRoot.innerHTML = `<div class="birth-empty">${icon('orbit', 22)}<span>当前没有可用候选，请刷新</span></div>`
+      return
+    }
+    listRoot.innerHTML = batch.candidates
+      .map((candidate, index) => {
+        const eligible = candidate.planets.filter(planet => planet.homeworldEligible)
+        const best = Math.max(0, ...candidate.planets.map(planet => planet.habitability))
+        return `
+          <button class="birth-card ${candidate.candidateId === selectedCandidateId ? 'is-on' : ''}" type="button" data-candidate="${esc(candidate.candidateId)}">
+            <div class="birth-card-top">
+              <span class="birth-index">候选 ${String(index + 1).padStart(2, '0')}</span>
+              <span class="birth-star">${esc(candidate.starClass)} · ${candidate.starCount} 星</span>
+            </div>
+            <div class="birth-card-main">
+              <b>${candidate.planetCount} 颗行星</b>
+              <span>${eligible.length} 颗可落户</span>
+            </div>
+            <div class="birth-card-foot">
+              <span>${esc(templateName(candidate.templateId))}</span>
+              <span>最高宜居 ${percent(best)}</span>
+            </div>
+          </button>
+        `
+      })
+      .join('')
+    listRoot.querySelectorAll('[data-candidate]').forEach((button: any) => {
+      button.addEventListener('click', () => selectCandidate(button.dataset.candidate))
+    })
+  }
+
+  const renderDetail = () => {
+    if (!batch) return
+    const candidate = selectedCandidate()
+    if (!candidate) {
+      detailRoot.innerHTML = `<div class="birth-empty">${icon('planet', 22)}<span>选择左侧候选查看行星</span></div>`
+      claimBtn.disabled = true
+      return
+    }
+    detailRoot.innerHTML = `
+      <div class="birth-detail-head">
+        <div>
+          <div class="eyebrow">CANDIDATE ${esc(candidate.candidateId.slice(-6).toUpperCase())}</div>
+          <h2>${esc(templateName(candidate.templateId))}</h2>
+        </div>
+        <span class="birth-badge">${esc(candidate.starClass)} · ${candidate.starCount} 星</span>
+      </div>
+      <div class="birth-planets">
+        ${candidate.planets
+          .map(
+            planet => `
+            <button class="birth-planet ${selectedPlanet?.index === planet.index ? 'is-on' : ''} ${planet.homeworldEligible ? '' : 'is-locked'}"
+              type="button" data-planet="${planet.index}" ${planet.homeworldEligible ? '' : 'disabled'}>
+              <span class="birth-planet-orbit">${String(planet.index + 1).padStart(2, '0')}</span>
+              <span class="birth-planet-main">
+                <b>${esc(LABELS[planet.biome] || planet.biome)} · ${esc(SIZES[planet.size] || planet.size)}</b>
+                <em>${esc(HAZARDS[planet.hazard] || planet.hazard)} · 资源 ${planet.richness.toFixed(2)} · 卫星 ${planet.satelliteCount}</em>
+              </span>
+              <span class="birth-planet-hab">${percent(planet.habitability)}</span>
+            </button>
+          `
+          )
+          .join('')}
+      </div>
+      <label class="birth-field">
+        <span>母星名称（可选）</span>
+        <input data-name maxlength="48" placeholder="留空则使用坐标代号" />
+      </label>
+      <p class="birth-note">${icon('info', 13)} 每个行星只能落户一名玩家；确认后不可跨宇宙迁移。</p>
+    `
+    detailRoot.querySelectorAll('[data-planet]').forEach((button: any) => {
+      button.addEventListener('click', () => {
+        const planet = candidate.planets.find(item => item.index === Number(button.dataset.planet))
+        if (!planet || !planet.homeworldEligible) return
+        selectedPlanet = planet
+        claimBtn.disabled = busy
+        renderDetail()
+        const nameInput = detailRoot.querySelector('[data-name]')
+        if (nameInput) nameInput.value = nameValue
+      })
+    })
+    const nameInput = detailRoot.querySelector('[data-name]')
+    if (nameInput) {
+      nameInput.value = nameValue
+      nameInput.addEventListener('input', () => {
+        nameValue = String(nameInput.value || '').slice(0, 48)
+      })
+    }
+    claimBtn.disabled = busy || !selectedPlanet
+  }
+
+  let nameValue = ''
+
+  const selectCandidate = (candidateId: string) => {
+    if (busy || candidateId === selectedCandidateId) return
+    selectedCandidateId = candidateId
+    const candidate = selectedCandidate()
+    selectedPlanet = candidate?.planets.find(planet => planet.homeworldEligible) || null
+    nameValue = ''
+    renderList()
+    renderDetail()
+  }
+
+  const load = async (refresh: boolean) => {
+    if (busy || destroyed) return
+    setBusy(true, refresh ? '正在刷新候选…' : '正在生成候选…')
+    try {
+      const result = await ctx.bridge?.requestCandidates?.(universe, {
+        templateId,
+        ...(refresh ? { refresh: true } : {}),
+        ...(overrides() ? { config: overrides() } : {})
+      })
+      if (destroyed) return
+      if (!result?.ok || !result.batch) {
+        const code = String(result?.error || 'network')
+        const message =
+          code === 'CANDIDATE_REFRESH_COOLDOWN'
+            ? '刷新太快了，请等待冷却结束。'
+            : code === 'RATE_LIMITED'
+              ? '请求过于频繁，请稍后再试。'
+              : code === 'SPAWN_ALREADY_CLAIMED'
+                ? '该账号在当前宇宙已有母星。'
+                : '候选生成失败，请检查网络后重试。'
+        toast({ title: '未能生成候选', kicker: 'CANDIDATE FAILED', desc: message, tone: 'red', icon: 'alert' })
+        return
+      }
+      const nextBatch = result.batch as CandidateBatchView
+      batch = nextBatch
+      sub.textContent = `批次 ${nextBatch.batchId.slice(-6).toUpperCase()} · ${templateName(nextBatch.templateId)} · ${nextBatch.candidates.length} 个候选 · 15 分钟内有效`
+      if (!nextBatch.candidates.some((candidate: CandidateSystemView) => candidate.candidateId === selectedCandidateId)) {
+        selectedCandidateId = nextBatch.candidates[0]?.candidateId || ''
+        selectedPlanet = nextBatch.candidates[0]?.planets.find((planet: CandidatePlanetView) => planet.homeworldEligible) || null
+      }
+      renderList()
+      renderDetail()
+      tickCountdown()
+    } finally {
+      if (!destroyed) setBusy(false)
+    }
+  }
+
+  const overrides = (): Record<string, unknown> | null => {
+    const config: Record<string, unknown> = {}
+    const min = Number(advanced.planetMin)
+    const max = Number(advanced.planetMax)
+    if (Number.isInteger(min) && Number.isInteger(max) && min >= 5 && max <= 15 && min <= max) {
+      config.planetCount = [min, max]
+    }
+    if (advanced.satelliteMax !== '') config.satelliteMax = Number(advanced.satelliteMax)
+    if (advanced.richness !== '') config.richness = Number(advanced.richness)
+    if (advanced.habitabilityTarget !== '') config.habitabilityTarget = Number(advanced.habitabilityTarget)
+    if (advanced.starCount !== '') config.starCount = Number(advanced.starCount)
+    if (advanced.starClass) config.starClass = advanced.starClass
+    if (advanced.weights.trim()) {
+      try {
+        const parsed = JSON.parse(advanced.weights)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) Object.assign(config, parsed)
+      } catch {
+        toast({ title: '权重 JSON 无法解析', kicker: 'INVALID JSON', desc: '请检查格式后再应用。', tone: 'red', icon: 'alert' })
+        return null
+      }
+    }
+    return Object.keys(config).length > 0 ? config : null
+  }
+
+  const renderPanel = () => {
+    panel.hidden = !advancedOpen
+    if (!advancedOpen) return
+    panel.innerHTML = `
+      <div class="birth-panel-head">
+        <div><div class="eyebrow">ADVANCED GENERATION</div><h3>高级生成参数</h3></div>
+        <button class="text-btn" type="button" data-close>${icon('close', 14)} 收起</button>
+      </div>
+      <div class="birth-grid">
+        <label><span>行星下限</span><input data-key="planetMin" type="number" min="5" max="15" value="${esc(advanced.planetMin)}" placeholder="5" /></label>
+        <label><span>行星上限</span><input data-key="planetMax" type="number" min="5" max="15" value="${esc(advanced.planetMax)}" placeholder="15" /></label>
+        <label><span>卫星上限</span><input data-key="satelliteMax" type="number" min="0" max="2" value="${esc(advanced.satelliteMax)}" placeholder="0–2" /></label>
+        <label><span>资源丰富度</span><input data-key="richness" type="number" min="0" step="0.05" value="${esc(advanced.richness)}" placeholder="模板默认" /></label>
+        <label><span>目标宜居度</span><input data-key="habitabilityTarget" type="number" min="0" max="1" step="0.01" value="${esc(advanced.habitabilityTarget)}" placeholder="0–1" /></label>
+        <label><span>恒星数量</span><input data-key="starCount" type="number" min="1" max="2" value="${esc(advanced.starCount)}" placeholder="1–2" /></label>
+      </div>
+      <label class="birth-field"><span>恒星类型</span><input data-key="starClass" value="${esc(advanced.starClass)}" placeholder="yellow / red / blue / green / white，留空随机" /></label>
+      <label class="birth-field"><span>权重覆盖（JSON，可选）</span>
+        <textarea data-key="weights" rows="5" placeholder='{"biomeWeights":{"lush":3},"resourceWeights":{"ironOre":2}}'>${esc(advanced.weights)}</textarea>
+      </label>
+      <div class="birth-panel-foot">
+        <span>参数只改变生成权重，不会复制固定行星表；资源不设上限。</span>
+        <button class="btn btn-amber" type="button" data-apply>${icon('check', 14)} 应用并重新生成</button>
+      </div>
+    `
+    panel.querySelector('[data-close]').addEventListener('click', () => {
+      advancedOpen = false
+      renderPanel()
+    })
+    panel.querySelectorAll('[data-key]').forEach((input: any) => {
+      input.addEventListener('input', () => {
+        const key = input.dataset.key as keyof typeof advanced
+        if (key in advanced) advanced[key] = String(input.value || '')
+      })
+    })
+    panel.querySelector('[data-apply]').addEventListener('click', () => {
+      if (busy) return
+      const config = overrides()
+      if (advanced.weights.trim() && !config) return
+      advancedOpen = false
+      renderPanel()
+      void load(false)
+    })
+  }
+
+  const claim = async () => {
+    const candidate = selectedCandidate()
+    if (!candidate || !selectedPlanet || busy) return
+    setBusy(true, '正在写入坐标注册表…')
+    const claimId = `ui_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+    try {
+      const result = await ctx.bridge?.claimHomeworld?.(universe, {
+        candidateId: candidate.candidateId,
+        planetIndex: selectedPlanet.index,
+        claimId,
+        ...(nameValue.trim() ? { name: nameValue.trim() } : {})
+      })
+      if (!result?.ok || !result.spawn) {
+        const code = String(result?.error || 'network')
+        const text =
+          code === 'SPAWN_ALREADY_CLAIMED'
+            ? '该账号在当前宇宙已有母星。'
+            : code === 'COORDINATE_TAKEN'
+              ? '候选坐标已被占用，请刷新候选。'
+              : code === 'PLANET_NOT_SETTLEABLE'
+                ? '该行星不可作为母星。'
+                : code === 'RATE_LIMITED'
+                  ? '落位请求过于频繁，请稍后再试。'
+                  : '落位没有完成，请稍后重试。'
+        toast({ title: '未能落户', kicker: 'CLAIM FAILED', desc: text, tone: 'red', icon: 'alert' })
+        return
+      }
+      const homeworld = spawnHomeworld(result.spawn)
+      const updated = updateAccount(account.id, { homeworld })
+      ctx.account = updated || account
+      toast({
+        title: '落户完成',
+        kicker: 'HOMEWORLD CLAIMED',
+        desc: `${homeworld.label} · ${result.spawn.coordinate.galaxy.slice(-4)}:${result.spawn.coordinate.system.slice(-4)}`,
+        tone: 'cool',
+        icon: 'orbit'
+      })
+      if (opts.onConfirm) {
+        try {
+          await opts.onConfirm(ctx.account)
+        } catch (error) {
+          toast({
+            title: '落户已写入，但未能进入宇宙',
+            kicker: 'ENTRY FAILED',
+            desc: String((error as Error)?.message || '请返回宇宙页重新接入。'),
+            tone: 'red',
+            icon: 'alert',
+            duration: 7600
+          })
+        }
+      } else {
+        ctx.go(opts.returnTo || (opts.mode === 'universe' ? 'universe' : 'hub'), { force: true, fast: true })
+      }
+    } finally {
+      if (!destroyed) setBusy(false)
+    }
+  }
+
+  const leave = () => {
+    if (busy) return
+    ctx.audio.click()
+    if (opts.onCancel) opts.onCancel()
+    else ctx.go(opts.returnTo || (opts.mode === 'universe' ? 'universe' : 'hub'), { force: true, fast: true })
+  }
+
+  backBtn.addEventListener('click', leave)
+  refreshBtn.addEventListener('click', () => void load(true))
+  claimBtn.addEventListener('click', () => void claim())
+  advancedBtn.addEventListener('click', () => {
+    advancedOpen = !advancedOpen
+    renderPanel()
+  })
+
+  for (const key of ['planetMin', 'planetMax', 'satelliteMax', 'richness', 'habitabilityTarget', 'starCount', 'starClass'] as const) {
+    advanced[key] = ''
+  }
+  renderPanel()
+  ctx.world.setScene?.('sector')
+  void (async () => {
+    try {
+      const list = await ctx.bridge?.requestTemplates?.(universe)
+      if (!destroyed && list?.ok && Array.isArray(list.templates)) {
+        templates = list.templates
+        renderTemplates()
+      }
+    } catch {
+      // 模板目录失败时仍可用默认模板开局
+    }
+    await load(false)
+  })()
+
+  return {
+    el,
+    destroy() {
+      destroyed = true
+      if (countdownTimer) clearTimeout(countdownTimer)
+    }
+  }
+}

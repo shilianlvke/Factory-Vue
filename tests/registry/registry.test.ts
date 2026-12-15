@@ -156,8 +156,10 @@ describe('coordinate registry', () => {
     const first = registry.claimPlanet(input)
     const second = registry.claimPlanet(input)
     expect(second.body.createdAt).toBe(first.body.createdAt)
+    expect(registry.findSystem('origin', system.record.region, system.record.galaxy, system.record.system)!.record.settlerCount).toBe(1)
 
     registry.retireBody(first.body.coordinate)
+    expect(registry.findSystem('origin', system.record.region, system.record.galaxy, system.record.system)!.record.settlerCount).toBe(0)
     expect(() =>
       registry.materializePlanet({
         universeId: 'origin',

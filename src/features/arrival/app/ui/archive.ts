@@ -3,6 +3,7 @@
    ============================================================ */
 
 import { escapeHTML, getSaves, relativeTime } from '../state'
+import { UNIVERSES } from '../data'
 import { createLocalSaveId } from '@/services/gamePersistence'
 import { icon, drawOrb } from './components'
 
@@ -173,10 +174,12 @@ export function createArchive(ctx: any) {
     if (!save) {
       ctx.audio.open()
       const saveId = createLocalSaveId()
-      ctx.go('sector', {
+      const universe = UNIVERSES.find((item: any) => item.id === 'origin') || UNIVERSES[0]
+      if (!universe) throw new Error('没有可用于开局的宇宙。')
+      ctx.go('candidates', {
         mode: 'solo',
+        universe,
         destination: '本地单机',
-        initial: ctx.account?.homeworld,
         returnTo: 'archive',
         onConfirm: async () => ctx.startVoyage({ mode: 'single', save: null, saveId })
       })

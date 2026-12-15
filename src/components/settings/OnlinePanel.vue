@@ -107,8 +107,6 @@
         <b>{{ net.playerCount }} / {{ net.totalPlayerCount }}</b>
       </div>
 
-      </div>
-
       <div class="sw-account-actions">
         <SettingsButton size="sm" variant="ghost" @click="openAccount">
           {{ t('online.moveToAccount') }}

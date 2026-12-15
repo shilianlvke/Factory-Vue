@@ -9,6 +9,7 @@
  * 注意：本文件是纯函数/纯类型，客户端与服务端共用，不依赖 Node 或 DOM。
  */
 import type { DebrisField, FleetMission, Planet, Player, PlayerSpawn } from '@/types/game'
+import type { SerializedSiteCoordinate } from '@/core/coordinates'
 import type { Locale } from '@/locales'
 import type { EngineEvent, World } from './types'
 import type { GameCommand } from './commands'
@@ -132,6 +133,17 @@ export interface HomeworldCandidatesRequestMessage {
   templateVersion?: number
   config?: GenerationConfig
   refresh?: boolean
+}
+
+export interface HomeworldClaimRequestMessage {
+  t: 'homeworld.claim'
+  requestId: number
+  /** 稳定的落位幂等键；重试必须复用，缺省退回消息 requestId。 */
+  claimId?: string
+  universeId: string
+  candidateId: string
+  planetIndex: number
+  name?: string
 }
 
 /** 模板列表摘要；权重、范围和阈值不下发，预览时由服务端生成。 */
@@ -434,6 +446,7 @@ export type ClientMessage =
   | FocusMessage
   | AccountRequestMessage
   | HomeworldCandidatesRequestMessage
+  | HomeworldClaimRequestMessage
   | TemplateListRequestMessage
   | TemplatePreviewRequestMessage
   | TemplateCustomSaveRequestMessage
@@ -575,6 +588,8 @@ export interface SiteSelfResultMessage {
   t: 'site.self'
   requestId: number
   position: import('@/types/game').Position | null
+  /** 新坐标模型的权威地址；旧存档玩家可能为空。 */
+  coordinate?: SerializedSiteCoordinate
 }
 
 export interface HomeworldCandidatesResultMessage {
@@ -582,6 +597,15 @@ export interface HomeworldCandidatesResultMessage {
   requestId: number
   ok: boolean
   batch?: CandidateBatchView
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface HomeworldClaimResultMessage {
+  t: 'homeworld.claim'
+  requestId: number
+  ok: boolean
+  spawn?: PlayerSpawn
   error?: string
   retryAfterMs?: number
 }
@@ -676,6 +700,7 @@ export type ServerMessage =
   | AccountResultMessage
   | SiteSelfResultMessage
   | HomeworldCandidatesResultMessage
+  | HomeworldClaimResultMessage
   | TemplateListResultMessage
   | TemplatePreviewResultMessage
   | TemplateCustomSaveResultMessage

@@ -167,23 +167,34 @@ export class JoinService {
 
     let player = state.players[resolvedAccount.id]
     if (!player) {
-      // 首次入驻前，客户端提交的坐标是权威来源：允许“占用→改选→重试”，
-      // 但一旦已有玩家，母星位置只认存档，避免用重连改坐标。
-      const spawnHomeworld = homeworld ?? resolvedAccount.profile?.homeworld
-      if (!spawnHomeworld) return { ok: false, error: 'homeworld_required' }
-      const accountForSpawn = {
-        ...resolvedAccount,
-        profile: { bio: '', avatarUrl: '', ...resolvedAccount.profile, homeworld: spawnHomeworld }
+      const spawn = resolvedAccount.profile?.spawns?.[state.universeId]
+      if (spawn) {
+        try {
+          player = this.host.createPlayer(resolvedAccount)
+        } catch (error) {
+          if (error instanceof HomeworldOccupied) return { ok: false, error: 'homeworld_occupied' }
+          if (error instanceof HomeworldRequired) return { ok: false, error: 'homeworld_required' }
+          if (error instanceof HomeworldInvalid) return { ok: false, error: 'homeworld_invalid' }
+          throw error
+        }
+      } else {
+        // 旧账号迁移：首次入驻前，客户端提交的坐标是权威来源；一旦已有玩家，只认存档。
+        const spawnHomeworld = homeworld ?? resolvedAccount.profile?.homeworld
+        if (!spawnHomeworld) return { ok: false, error: 'homeworld_required' }
+        const accountForSpawn = {
+          ...resolvedAccount,
+          profile: { bio: '', avatarUrl: '', ...resolvedAccount.profile, homeworld: spawnHomeworld }
+        }
+        try {
+          player = this.host.createPlayer(accountForSpawn)
+        } catch (error) {
+          if (error instanceof HomeworldOccupied) return { ok: false, error: 'homeworld_occupied' }
+          if (error instanceof HomeworldRequired) return { ok: false, error: 'homeworld_required' }
+          if (error instanceof HomeworldInvalid) return { ok: false, error: 'homeworld_invalid' }
+          throw error
+        }
+        resolvedAccount.profile = accountForSpawn.profile
       }
-      try {
-        player = this.host.createPlayer(accountForSpawn)
-      } catch (error) {
-        if (error instanceof HomeworldOccupied) return { ok: false, error: 'homeworld_occupied' }
-        if (error instanceof HomeworldRequired) return { ok: false, error: 'homeworld_required' }
-        if (error instanceof HomeworldInvalid) return { ok: false, error: 'homeworld_invalid' }
-        throw error
-      }
-      resolvedAccount.profile = accountForSpawn.profile
     } else {
       // 账号资料是昵称/头像/简介的权威来源；旧玩家分片登录时补齐
       player.name = resolvedAccount.profile?.displayName?.trim() || resolvedAccount.name

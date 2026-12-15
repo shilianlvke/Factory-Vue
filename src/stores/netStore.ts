@@ -667,6 +667,17 @@ export const useNetStore = defineStore('net', {
       return client.requestCandidates(input)
     },
 
+    async claimHomeworld(input: {
+      universeId: string
+      candidateId: string
+      planetIndex: number
+      claimId?: string
+      name?: string
+    }) {
+      if (!client || !this.isOnline) return null
+      return client.claimHomeworld(input)
+    },
+
     async requestTemplates(scope: 'homeworld' | 'library' = 'homeworld') {
       if (!client || !this.isOnline) return null
       return client.requestTemplates(scope)

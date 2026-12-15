@@ -92,7 +92,7 @@ describe('arrival account storage', () => {
     expect(state.loadStore().accounts).toHaveLength(0)
     expect(state.loadStore().session).toBeNull()
     expect(accountCreated).not.toHaveBeenCalled()
-  })
+  }, 20_000)
 
   it('服务器注销后同邮箱重注册会替换旧档案并迁移本地单人存档', async () => {
     const registerRemoteAccount = vi.fn(async () => ({

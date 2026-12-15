@@ -81,6 +81,8 @@ export interface Account {
 /** 服务端完整世界 */
 export interface ServerState {
   version: number
+  /** 当前世界文件所属宇宙；账号 `spawns` 以它为键。 */
+  universeId: string
   createdAt: number
   addressPrefix?: string
   gameSpeed: number
@@ -102,9 +104,13 @@ export interface ServerState {
   regions?: RegionRegistry
   /** 该宇宙的坐标注册表；只在配置了坐标密钥时创建 */
   coordinateRegistry?: CoordinateRegistry
+  /** 真实恒星系 → 旧快照显示槽位的稳定映射。 */
+  viewSystems?: Record<string, { galaxy: number; system: number }>
 }
 
 export interface CreateStateOptions {
+  /** 世界文件所属宇宙；缺省为 default。 */
+  universeId?: string
   gameSpeed?: number
   locale?: Locale
   content?: ContentHandshake
@@ -119,6 +125,7 @@ export const createState = (options: CreateStateOptions = {}): ServerState => {
   const locale = options.locale ?? 'zh-CN'
   return {
     version: STATE_VERSION,
+    universeId: options.universeId ?? 'default',
     createdAt: Date.now(),
     addressPrefix: randomBytes(6).toString('hex'),
     gameSpeed: options.gameSpeed ?? 1,
@@ -186,13 +193,21 @@ export const normalizeSpawn = (raw: unknown): PlayerSpawn | undefined => {
   try {
     const coordinate = deserializeSiteCoordinate(source.coordinate as PlayerSpawn['coordinate'])
     if (coordinate.universeId !== source.universeId || coordinate.satellite !== 0) return undefined
+    const name = typeof source.name === 'string' ? Array.from(source.name.trim()).slice(0, 48).join('') : ''
     return {
       universeId: source.universeId,
       coordinate: source.coordinate as PlayerSpawn['coordinate'],
       templateId: source.templateId,
       templateVersion: source.templateVersion as number,
       claimId: source.claimId,
-      claimedAt: source.claimedAt
+      claimedAt: source.claimedAt,
+      ...(name ? { name } : {}),
+      ...(typeof source.biome === 'string' ? { biome: source.biome } : {}),
+      ...(typeof source.size === 'string' ? { size: source.size } : {}),
+      ...(typeof source.hazard === 'string' ? { hazard: source.hazard } : {}),
+      ...(Number.isInteger(source.satelliteCount) && (source.satelliteCount as number) >= 0
+        ? { satelliteCount: source.satelliteCount as number }
+        : {})
     }
   } catch {
     return undefined
@@ -250,6 +265,25 @@ const normalizeTemplates = (raw: unknown, ownerAccountId: string): CustomTemplat
     templates.push(template as CustomTemplate)
   }
   return templates.slice(0, 64)
+}
+
+const normalizeViewSystems = (raw: unknown): Record<string, { galaxy: number; system: number }> => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const result: Record<string, { galaxy: number; system: number }> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+    const item = value as { galaxy?: unknown; system?: unknown }
+    if (
+      !Number.isInteger(item.galaxy) ||
+      !Number.isInteger(item.system) ||
+      !inRange(item.galaxy as number, HOMEWORLD_LIMITS.galaxy) ||
+      !inRange(item.system as number, HOMEWORLD_LIMITS.system)
+    ) {
+      continue
+    }
+    result[key] = { galaxy: item.galaxy as number, system: item.system as number }
+  }
+  return result
 }
 
 /**
@@ -356,6 +390,8 @@ export const parseState = (
       return null
     }
     parsed.content ??= contentMetaOf(context?.content)
+    if (typeof parsed.universeId !== 'string' || !parsed.universeId) parsed.universeId = 'default'
+    parsed.viewSystems = normalizeViewSystems(parsed.viewSystems)
     parsed.accounts ??= {}
     parsed.players ??= {}
     parsed.planets ??= {}

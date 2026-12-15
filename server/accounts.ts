@@ -509,6 +509,10 @@ export class AccountService {
         this.isReplacedSession(account, presented)
       )
       if (replaced) return { ok: false, error: 'session_replaced' }
+      // 只带失效令牌、没有昵称/邮箱/密码时不能落到新建账号分支
+      if (!String(input.name ?? '').trim() && !input.email && !input.password) {
+        return { ok: false, error: 'token_expired' }
+      }
     }
 
     const name = sanitizeName(input.name)

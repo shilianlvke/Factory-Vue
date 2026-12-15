@@ -85,6 +85,13 @@ describe('AccountService', () => {
     expect(resumed.ok).toBe(false)
   })
 
+  it('只带失效令牌时不会新建账号', async () => {
+    const { state, service } = setup()
+    const result = await service.authenticate({ token: 'f'.repeat(48), address: '10.0.0.9' })
+    expect(result).toEqual({ ok: false, error: 'token_expired' })
+    expect(Object.keys(state.accounts)).toHaveLength(0)
+  })
+
   it('合并账号只保留账号资料与落位记录', async () => {
     const { state, service } = setup()
     const keep = await service.authenticate(credentials('Keep'))

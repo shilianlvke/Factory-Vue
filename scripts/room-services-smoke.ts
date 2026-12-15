@@ -63,7 +63,7 @@ const main = async (): Promise<void> => {
   // 1) SessionRegistry：事件溢出
   {
     const registry = new SessionRegistry(2)
-    const { connection } = makeConnection()
+    const { connection, closed } = makeConnection()
     registry.set(makeSession('p1', connection))
     registry.pushEvent('p1', { kind: 'toast', messageKey: 'a' } as never)
     registry.pushEvent('p1', { kind: 'toast', messageKey: 'b' } as never)
@@ -73,7 +73,7 @@ const main = async (): Promise<void> => {
     assert.equal((session.events[1] as { messageKey: string }).messageKey, 'c', '事件缓冲保留了错误的事件')
     registry.close('p1', 'replaced')
     assert.equal(registry.size, 0, '会话关闭没有移除会话')
-    assert.deepEqual(closed, ['device_replaced'])
+    assert.deepEqual(closed, ['replaced'])
   }
   console.log('[room] SessionRegistry 事件与断开正常')
 

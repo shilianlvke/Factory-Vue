@@ -51,7 +51,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
     id: 'account',
     label: '账号管理',
-    hint: '联机账号、设备绑定、密码与注销。',
+    hint: '联机账号、单会话、密码与注销。',
     group: '账户',
     icon: ShieldCheck,
     keywords: '账号 账号管理 设备 绑定 解绑 密码 注销 安全 令牌 登录 换设备'

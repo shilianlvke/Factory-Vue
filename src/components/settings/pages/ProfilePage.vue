@@ -30,7 +30,7 @@
         </div>
         <button v-if="online" type="button" class="sw-profile-account-link" @click="openAccount">
           <ShieldCheck />
-          设备绑定与密码
+          账号与密码
         </button>
       </div>
 

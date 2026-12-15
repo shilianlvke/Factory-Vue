@@ -59,6 +59,14 @@ describe('候选批次服务', () => {
     expect(switched.batch?.templateId).toBe('ocean')
   })
 
+  it('刷新后旧 candidateId 立即失效', () => {
+    const service = new CandidateService()
+    const first = service.request(base)
+    const oldId = first.batch!.systems[0]!.candidateId
+    service.request({ ...base, refresh: true, now: base.now + 6000 })
+    expect(service.find(base.accountId, oldId, base.now + 6000)).toBeUndefined()
+  })
+
   it('批次过期后重新生成', () => {
     const service = new CandidateService()
     const first = service.request(base)

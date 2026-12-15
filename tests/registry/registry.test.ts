@@ -170,6 +170,32 @@ describe('coordinate registry', () => {
     ).toThrowError(RegistryError)
   })
 
+  it('同一账号在同一宇宙只能落位一个行星', () => {
+    const registry = newRegistry()
+    const first = registerSystem(registry)
+    const second = registerSystem(registry)
+    const firstHome = first.system.record.planets.find(planet => planet.homeworldEligible)!
+    const secondHome = second.system.record.planets.find(planet => planet.homeworldEligible)!
+    registry.claimPlanet({
+      universeId: 'origin',
+      requestId: 'claim-a',
+      accountId: 'account-a',
+      galaxy: first.system.record.galaxy,
+      system: first.system.record.system,
+      planet: firstHome.index
+    })
+    expect(() =>
+      registry.claimPlanet({
+        universeId: 'origin',
+        requestId: 'claim-b',
+        accountId: 'account-a',
+        galaxy: second.system.record.galaxy,
+        system: second.system.record.system,
+        planet: secondHome.index
+      })
+    ).toThrowError(RegistryError)
+  })
+
   it('快照往返保留坐标与计数器', () => {
     const registry = newRegistry()
     const { system } = registerSystem(registry)

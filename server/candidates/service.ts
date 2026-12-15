@@ -59,6 +59,11 @@ export class CandidateService {
     return batch
   }
 
+  /** 只认当前批次；刷新后的旧 candidateId 立即失效。 */
+  find(accountId: string, candidateId: string, now = Date.now()): CandidateBatch['systems'][number] | undefined {
+    return this.current(accountId, now)?.systems.find(system => system.candidateId === candidateId)
+  }
+
   clear(accountId: string): void {
     this.batches.delete(accountId)
   }

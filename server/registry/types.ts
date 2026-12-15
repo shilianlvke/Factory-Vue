@@ -92,6 +92,7 @@ export type RegistryErrorCode =
   | 'INVALID_BODY'
   | 'COORDINATE_ALLOCATION_EXHAUSTED'
   | 'COORDINATE_TAKEN'
+  | 'ACCOUNT_ALREADY_SETTLED'
 
 export class RegistryError extends Error {
   readonly code: RegistryErrorCode

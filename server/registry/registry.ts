@@ -299,6 +299,16 @@ export class CoordinateRegistry {
     return this.bodies.get(siteKey(coordinate))
   }
 
+  /** 一个账号在同一宇宙只能有一个母星/基地行星。 */
+  findOwnedPlanet(universeId: string, ownerId: string): BodyEntry | undefined {
+    for (const body of this.bodies.values()) {
+      if (body.status === 'active' && body.kind === 'planet' && body.ownerId === ownerId && body.coordinate.universeId === universeId) {
+        return body
+      }
+    }
+    return undefined
+  }
+
   isPlanetOccupied(universeId: string, region: number, galaxy: bigint, system: bigint, planet: number): boolean {
     const body = this.findBody({ universeId, region, galaxy, system, planet, satellite: 0 })
     return Boolean(body && body.status === 'active' && body.ownerId)
@@ -325,6 +335,10 @@ export class CoordinateRegistry {
         existing.coordinate.planet === input.planet
       if (!sameTarget) throw new RegistryError('PLANET_OCCUPIED', 'requestId 已用于其他落位')
       return { body: this.findBody(existing.coordinate)!, claim: existing }
+    }
+    const owned = this.findOwnedPlanet(input.universeId, input.accountId)
+    if (owned) {
+      throw new RegistryError('ACCOUNT_ALREADY_SETTLED', '该账号在当前宇宙已有母星')
     }
     const region = this.regionOfSystem(input.universeId, input.galaxy, input.system)
     const body = this.materializePlanet({

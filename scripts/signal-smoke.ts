@@ -10,14 +10,14 @@ import { createEngineContext } from '@/core/types'
 import { applyCommand } from '@/core/commands'
 import { getWorldLayout } from '@/core/galaxyContext'
 import { signalOf, tradeBucketOf, TRADE_REFRESH_MS, type SignalKind } from '@/logic/signalLogic'
-import * as gameLogic from '@/logic/gameLogic'
+import * as playerBootstrap from '@/logic/playerBootstrap'
 import * as planetLogic from '@/logic/planetLogic'
 import type { EngineEvent } from '@/core/types'
 
 const SEED = 20261018
 const NOW = 1_700_000_000_000
 
-const player = gameLogic.initializePlayer('poi-player', 'POI Tester')
+const player = playerBootstrap.initializePlayer('poi-player', 'POI Tester')
 const home = planetLogic.createInitialPlanet(player.id, 'Home')
 player.planets = [home]
 

@@ -9,18 +9,15 @@ import assert from 'node:assert/strict'
 import { GALAXY_CONFIG, LAYOUT_CONFIG } from '@/config/galaxyConfig'
 import { buildCycleLayout, clearLayoutCache, cycleLayoutSeed, getPlanetProfile } from '@/logic/galaxyGen'
 import { distance, laneHops, planRoute } from '@/logic/hyperlaneLogic'
-import { depthAlpha, nodeRadius, projectPoint, regionDepth } from '@/logic/starMapCamera'
 import { buildGateInfos, gatewaySystemOf } from '@/logic/gateLogic'
 import { advanceGateControl, controlRateOf, createGateState } from '@/logic/gateCaptureLogic'
 import { tickGatePhase } from '@/core/gatePhase'
 import { SIGNAL_CHANCE, signalOf } from '@/logic/signalLogic'
-import { buildCycleRankings } from '@/logic/cycleRankingLogic'
 import { buildSnapshot } from '@/core/protocol'
 import { MissionType } from '@/types/game'
-import { diskDepth, fogAlpha, movedCamera, projectInView, spiralWarp } from '@/logic/galaxyFlight'
 import { applyCommand, GALAXY_SCAN_COOLDOWN_MS } from '@/core/commands'
 import { createWorld } from '@/core/world'
-import * as gameLogic from '@/logic/gameLogic'
+import * as playerBootstrap from '@/logic/playerBootstrap'
 import * as planetLogic from '@/logic/planetLogic'
 import { ShipType } from '@/types/game'
 import type { EngineContext } from '@/core/types'
@@ -154,7 +151,7 @@ const main = async () => {
 
   // 11) 扫描 / 发现 / 命名
   const ctx = { t: Date.now(), emit: () => {} } as unknown as EngineContext
-  const player = gameLogic.initializePlayer('p_scan', 'Scanner')
+  const player = playerBootstrap.initializePlayer('p_scan', 'Scanner')
   const home = planetLogic.createInitialPlanet('p_scan', 'Test Home')
   home.position = { galaxy: 1, system: 1, position: 1 }
   player.planets = [home]
@@ -211,7 +208,7 @@ const main = async () => {
   assert.equal(tooShort.ok === false && tooShort.reason === 'errors.renameTooShort', true, '过短名称没有被拒绝')
 
   // 别人不能改这个名字
-  const intruder = gameLogic.initializePlayer('p_other', 'Intruder')
+  const intruder = playerBootstrap.initializePlayer('p_other', 'Intruder')
   intruder.planets = [planetLogic.createInitialPlanet('p_other', 'Other Home')]
   intruder.discoveredSystems = { [homeSystemId]: { at: Date.now(), scans: 1 } }
   scanWorld.players = [player, intruder]
@@ -224,46 +221,7 @@ const main = async () => {
     `[galaxy] 扫描/命名：tier ${secondScan.ok ? secondScan.galaxyScan?.tier : '?'}，命名「${player.discoveredSystems?.[homeSystemId]?.name}」`
   )
 
-  // 12) 3D 相机数学（V1 星图）
-  const viewport = { width: 1000, height: 800, space: LAYOUT_CONFIG.SPACE }
-  const camera = { yaw: 0.62, pitch: 0.34, distance: 3, focal: 2.6 }
-  const screenCenter = projectPoint({ x: LAYOUT_CONFIG.SPACE / 2, y: LAYOUT_CONFIG.SPACE / 2, z: 0 }, camera, viewport)
-  assert.ok(Math.abs(screenCenter.x - 500) < 1 && Math.abs(screenCenter.y - 400) < 1, '中心点没有投影到屏幕中心')
-
-  const samplePoint = { x: LAYOUT_CONFIG.SPACE / 2 + 18000, y: LAYOUT_CONFIG.SPACE / 2 - 9000, z: 3000 }
-  const viewA = projectPoint(samplePoint, camera, viewport)
-  const viewB = projectPoint(samplePoint, { ...camera, yaw: 2.2 }, viewport)
-  assert.ok(Number.isFinite(viewA.x) && Number.isFinite(viewA.y), '投影出现 NaN')
-  assert.notEqual(viewA.x, viewB.x, '旋转后屏幕位置应改变（说明是真 3D）')
-  assert.ok(nodeRadius(4, 3) < nodeRadius(3, 3), '远处节点应更小')
-  assert.ok(depthAlpha(4, 3) < depthAlpha(3, 3), '远处节点应更暗')
-  assert.equal(regionDepth(layout.seed, 3, 6000), regionDepth(layout.seed, 3, 6000), '区域深度不确定')
-  console.log(
-    `[galaxy] 3D：中心投影 (${screenCenter.x.toFixed(0)}, ${screenCenter.y.toFixed(0)})，旋转视差 Δx=${Math.abs(viewA.x - viewB.x).toFixed(0)}px`
-  )
-
-  // 13) 飞行相机（第一人称视图）
-  const flightCam = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }
-  const flightView = { width: 1000, height: 800 }
-  const frontPoint = projectInView({ x: 1000, y: 0, z: 0 }, flightCam, flightView)
-  assert.ok(
-    frontPoint && Math.abs(frontPoint.x - 500) < 1 && Math.abs(frontPoint.y - 400) < 1,
-    '正前方应投影到屏幕中心'
-  )
-  assert.equal(projectInView({ x: -1000, y: 0, z: 0 }, flightCam, flightView), null, '相机后方的点应被剔除')
-  assert.ok(fogAlpha(0, 1000) > fogAlpha(500, 1000), '雾化应随距离递减')
-  assert.equal(fogAlpha(1000, 1000), 0, '超出视距应完全不可见')
-
-  const warped = spiralWarp(100, 0, 1000, 6)
-  const before = Math.hypot(100 - 500, 0 - 500)
-  const after = Math.hypot(warped.x - 500, warped.y - 500)
-  assert.ok(Math.abs(before - after) < 1e-6, '旋臂扭曲不应改变半径')
-  assert.equal(diskDepth(1, 'x', 5000), diskDepth(1, 'x', 5000), '盘面厚度不确定')
-  const moved = movedCamera(flightCam, 100, 0, 0)
-  assert.ok(moved.x > flightCam.x, '前进应改变位置')
-  console.log(`[galaxy] 飞行：前方投影 (${frontPoint!.x.toFixed(0)}, ${frontPoint!.y.toFixed(0)})，雾化与剔除正常`)
-
-  // 15) 星门归属（P5 只读模型）
+  // 12) 星门归属（P5 只读模型）
   const gateInfos = buildGateInfos(layout)
   const gatewayIds = new Set(layout.gates.map(lane => gatewaySystemOf(lane)))
   assert.equal(Object.keys(gateInfos).length, gatewayIds.size, '星门归属表数量应等于星门恒星系数')
@@ -409,19 +367,6 @@ const main = async () => {
   assert.equal(unknown.ok, false, '未发现的恒星系不可领取')
   console.log(`[signal] 领取：${collectible!.systemId} 奖励到账，重复领取被拒绝`)
 
-  // 25) 周目排行榜：按周目分组、按积分排序
-  const rankPlayers = [
-    { ...player, id: 'r1', name: 'A', cycle: 1, points: 100 },
-    { ...player, id: 'r2', name: 'B', cycle: 1, points: 300 },
-    { ...player, id: 'r3', name: 'C', cycle: 2, points: 50 }
-  ] as never[]
-  const rankings = buildCycleRankings(rankPlayers)
-  assert.deepEqual(Object.keys(rankings).sort(), ['1', '2'])
-  assert.equal(rankings[1]![0]!.playerId, 'r2', '第 1 周目榜首应为 B')
-  assert.equal(rankings[1]![1]!.rank, 2)
-  assert.equal(rankings[2]![0]!.playerId, 'r3', '第 2 周目应独立排名')
-  console.log(`[cycle] 排行榜：第 1 周目 ${rankings[1]!.length} 人、第 2 周目 ${rankings[2]!.length} 人，互不影响`)
-
   // 26) signal.warp：虫洞侦察，发现目标星系并扣重氢
   const wormhole = signals.find(signal => signal.kind === 'wormhole' && signal.targetSystemId)
   assert.ok(wormhole, '应存在虫洞信号')
@@ -465,7 +410,7 @@ const main = async () => {
   console.log('[gate] 快照：商队已暴露给客户端')
 
   console.log(
-    '✅ 星图冒烟通过：规模 / 确定性 / 布局 / 连通 / 属性 / 路径 / 性能 / 经济 / 跳数 / 扫描命名 / 3D / 飞行 全部正常'
+    '✅ 星图冒烟通过：规模 / 确定性 / 布局 / 连通 / 属性 / 路径 / 性能 / 经济 / 跳数 / 扫描命名 / 星门 / 信号 全部正常'
   )
 }
 

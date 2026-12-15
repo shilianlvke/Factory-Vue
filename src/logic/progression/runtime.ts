@@ -6,7 +6,7 @@
  */
 import { shallowRef } from 'vue'
 import { BUILTIN_CATALOG } from '@/config/progression/builtin'
-import type { AchievementDefV2, CampaignQuestDef, ProgressionCatalog } from './contracts'
+import type { AchievementDef, CampaignQuestDef, ProgressionCatalog } from './contracts'
 import { normalizeCatalog } from './catalog'
 
 let active: ProgressionCatalog = BUILTIN_CATALOG
@@ -25,10 +25,10 @@ export const activeCampaignQuests = (): CampaignQuestDef[] =>
 export const activeCampaignQuestMap = (): Map<string, CampaignQuestDef> =>
   new Map(activeCampaignQuests().map(quest => [quest.id, quest]))
 
-export const activeAchievements = (): AchievementDefV2[] =>
+export const activeAchievements = (): AchievementDef[] =>
   active.achievements.filter(achievement => achievement.enabled).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
 
-export const activeAchievementMap = (): Map<string, AchievementDefV2> =>
+export const activeAchievementMap = (): Map<string, AchievementDef> =>
   new Map(activeAchievements().map(achievement => [achievement.id, achievement]))
 
 export const setActiveProgressionCatalog = (catalog: ProgressionCatalog | null | undefined): ProgressionCatalog => {

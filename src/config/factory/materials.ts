@@ -1,10 +1,10 @@
 import type { MaterialDef, MaterialId, MaterialTier } from '@/types/factory'
 import { getActiveContent } from '@/content/active'
-import { liveArray, liveRecord } from '@/content/compat'
+import { liveArray, liveRecord } from '@/content/liveViews'
 
 /**
  * 材料清单由当前内容包提供。
- * icon 取值见内容包 assets；旧图标解析逻辑保留在 config/factory/icons.ts。
+ * icon 取值见内容包 assets；解析入口统一为 config/factory/icons.ts。
  */
 export const MATERIALS = liveRecord(() => getActiveContent().materials) as Record<MaterialId, MaterialDef>
 

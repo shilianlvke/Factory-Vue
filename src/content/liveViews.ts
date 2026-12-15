@@ -1,12 +1,12 @@
 /**
- * 旧配置形状的实时视图。
+ * 内容索引的实时视图。
  *
- * 阶段一保留 `MATERIALS` / `RECIPES` 等旧导出名，但它们不再在模块加载时
- * 复制内容，而是把读取转发到当前 ContentIndex。这样旧组件无需一次性重写，
- * 切换内容包后也不会读到启动时的旧快照。
+ * `BUILDINGS` / `RECIPES` 等常量需要在内容包切换后读到最新快照，因此这里用
+ * Proxy 把属性读取、遍历与展开转发到 `getActiveContent()`，而不是在模块加载时
+ * 复制一份快照。业务层只通过这些视图读取内容，不直接持有旧快照。
  */
 
-/** 以对象/数组形式暴露当前内容，属性读取、遍历、展开都转发到最新快照。 */
+/** 以对象形式暴露当前内容，属性读取、遍历、展开都转发到最新快照。 */
 export function liveRecord<T>(get: () => Record<string, T>): Record<string, T> {
   const target: Record<string, T> = {}
   return new Proxy(target, {

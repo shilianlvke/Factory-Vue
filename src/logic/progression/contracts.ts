@@ -82,7 +82,8 @@ export type AchievementRule =
   | { kind: 'builtin'; evaluator: 'calculator'; params: { ratio: number } }
   | { kind: 'builtin'; evaluator: 'bankrupt'; params: { minTotal: number; windowSeconds: number } }
 
-export interface AchievementDefV2 {
+/** 成就定义（后台可编辑的当前结构）；内置 JSON 先经 `BuiltinAchievementDef` 归一化 */
+export interface AchievementDef {
   id: string
   name: string
   desc: string
@@ -98,6 +99,17 @@ export interface AchievementDefV2 {
   builtinHash?: string
 }
 
+/** 内置成就 JSON 的原始形状；缺省规则在装配时回退为 flag */
+export interface BuiltinAchievementDef {
+  id: string
+  name: string
+  desc: string
+  reward: CampaignReward
+  rule?: AchievementRule
+  order?: number
+  hidden?: boolean
+}
+
 export interface ProgressionCatalog {
   schemaVersion: 1
   revision: string
@@ -105,7 +117,7 @@ export interface ProgressionCatalog {
   rewardScale: number
   chapters: CampaignChapterDef[]
   quests: CampaignQuestDef[]
-  achievements: AchievementDefV2[]
+  achievements: AchievementDef[]
   retired: {
     quests: Record<string, RetiredEntry>
     achievements: Record<string, RetiredEntry>

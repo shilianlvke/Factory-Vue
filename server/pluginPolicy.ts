@@ -1,17 +1,15 @@
 /**
  * 服务端插件策略环境变量解析。
  *
- * allowlist 既控制代码加载，也控制内容装配；strict 内容策略下未授权/失败插件的内容
- * 不能继续留在官方房间存档里。
+ * allowlist 既控制代码加载，也控制内容装配；未授权/失败插件的内容不会进入
+ * 官方房间的 ContentIndex，也不会留在存档里。
  */
 import type { PluginAllowlistEntry, PluginTrustMode, PluginTrustPolicy } from '@/plugins/trust'
-import type { PluginContentPolicy } from '@/plugins/contentPolicy'
 
 export interface ServerPluginPolicy {
   allowlist: PluginAllowlistEntry[]
   allowlistIds: string[]
   trust: PluginTrustPolicy
-  contentPolicy: PluginContentPolicy
   disabledPlugins: string[]
 }
 
@@ -89,7 +87,6 @@ export function parseServerPluginPolicy(
 ): ServerPluginPolicy {
   const allowlist = parseAllowlist(env.FACTORY_PLUGIN_ALLOWLIST)
   const mode = (env.FACTORY_PLUGIN_TRUST ?? (allowlist.length ? 'required' : 'optional')) as PluginTrustMode
-  const contentPolicy = (env.FACTORY_PLUGIN_CONTENT_POLICY ?? 'strict') as PluginContentPolicy
   return {
     allowlist,
     allowlistIds: [...new Set(allowlist.map(entry => entry.id))],
@@ -101,7 +98,6 @@ export function parseServerPluginPolicy(
       revokedKeys: splitIds(env.FACTORY_PLUGIN_REVOKED_KEYS),
       revokedPublishers: splitIds(env.FACTORY_PLUGIN_REVOKED_PUBLISHERS)
     },
-    contentPolicy: contentPolicy === 'compat' ? 'compat' : 'strict',
     disabledPlugins: [...new Set([...splitIds(env.FACTORY_DISABLED_PLUGINS), ...(extra.disabledPlugins ?? [])])]
   }
 }

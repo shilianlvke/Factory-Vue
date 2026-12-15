@@ -5,7 +5,7 @@ import {
   CYCLE_MAX,
   CYCLE_RARE_ORE_FACTOR
 } from '@/config/gameConfig'
-import type { OrePreset } from '@/config/gameConfig'
+import type { OrePreset } from '@/types/factory'
 import { createFactoryState } from './engine'
 import { cancelAllOrders, type MarketState } from './market'
 

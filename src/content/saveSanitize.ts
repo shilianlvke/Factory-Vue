@@ -1,13 +1,14 @@
 /**
- * 旧存档 / 内容包变更后的兼容清洗。
+ * 存档清洗：存储边界上唯一一次结构归一。
  *
- * 只处理“无法被当前 ContentIndex 解析”的引用，不改变可解析数据的数值。
- * 未知材料进入 `orphaned`，未知配方槽位清空，未知建筑/科技移除。
+ * 读档时只处理“无法被当前 ContentIndex 解析”的引用，不改变可解析数据的数值；
+ * 未知材料进入 `orphaned`，未知配方槽位清空，未知建筑/科技移除。业务层拿到的
+ * 始终是当前结构，不再保留旧字段分支。
  */
 import type { FactoryAccount, PlanetFactory } from '@/types/factory'
 import type { ContentIndex } from './runtime'
 
-export interface SaveCompatReport {
+export interface SaveSanitizeReport {
   orphaned: number
   clearedSlots: number
   removedBuildings: number
@@ -19,8 +20,8 @@ function addOrphan(state: PlanetFactory, key: string, amount = 1): void {
   state.orphaned[key] = (state.orphaned[key] ?? 0) + amount
 }
 
-export function sanitizePlanetFactory(state: PlanetFactory, content: ContentIndex): SaveCompatReport {
-  const report: SaveCompatReport = { orphaned: 0, clearedSlots: 0, removedBuildings: 0, removedTechs: 0 }
+export function sanitizePlanetFactory(state: PlanetFactory, content: ContentIndex): SaveSanitizeReport {
+  const report: SaveSanitizeReport = { orphaned: 0, clearedSlots: 0, removedBuildings: 0, removedTechs: 0 }
 
   for (const [id, amount] of Object.entries(state.stock ?? {})) {
     if (!content.materials[id]) {
@@ -107,6 +108,6 @@ export function sanitizePlanetFactory(state: PlanetFactory, content: ContentInde
   return report
 }
 
-export function sanitizeFactoryAccount(account: FactoryAccount, content: ContentIndex): SaveCompatReport {
+export function sanitizeFactoryAccount(account: FactoryAccount, content: ContentIndex): SaveSanitizeReport {
   return sanitizePlanetFactory(account.factory, content)
 }

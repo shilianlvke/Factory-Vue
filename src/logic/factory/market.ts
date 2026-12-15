@@ -196,7 +196,7 @@ function refundOrder(market: MarketState, factory: PlanetFactory, order: MarketO
   else market.credit = round2(market.credit + order.price * order.amount)
 }
 
-/** 撤回挂单：仅旧版预扣订单需要返还；新版挂单不占用资产 */
+/** 撤回挂单：escrow 挂单返还预扣资产；当前挂单不占用资产，直接移除 */
 export function cancelOrder(market: MarketState, factory: PlanetFactory, orderId: string): boolean {
   const idx = market.orders.findIndex(o => o.id === orderId)
   if (idx < 0) return false

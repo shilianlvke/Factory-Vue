@@ -1,4 +1,4 @@
-import type { InfiniteResearchId, MaterialId } from '@/types/factory'
+import type { InfiniteResearchId, MaterialId, OrePreset } from '@/types/factory'
 
 /** 建筑等级与实例上限 */
 export const MAX_LEVEL = 16
@@ -118,8 +118,6 @@ export const OVERLOAD_DPS = 1.5
 export const OVERLOAD_AMMO = 2.0
 
 /** 矿石方案 */
-export type OrePreset = 'poor' | 'standard' | 'rich'
-
 export interface OrePresetDef {
   id: OrePreset
   name: string

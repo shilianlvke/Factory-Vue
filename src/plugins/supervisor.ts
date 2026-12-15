@@ -29,7 +29,7 @@ import {
 import { combineHashes } from './hash'
 import type { PluginHostBindings } from './wasmHost'
 import { normalizeTrustPolicy, type PluginTrustPolicy } from './trust'
-import { migratePluginContent, type PluginContentMigrationReport, type PluginContentPolicy } from './contentPolicy'
+import { migratePluginContent, type PluginContentMigrationReport } from './contentPolicy'
 import type { PluginSandbox } from './sandbox/client'
 import type { PluginCommandResult, PluginSimulationState, RuntimePlugin } from './pluginRuntime'
 import { sortPackages, stableJson } from './manifestValidator'
@@ -69,8 +69,6 @@ export interface PluginSupervisorOptions {
   disabledPlugins?: string[]
   /** 发布者签名/密钥库/哈希 allowlist；undefined 时使用兼容默认值。 */
   trust?: Partial<PluginTrustPolicy>
-  /** 内容策略：strict 时禁用/失败插件的内容也会从存档移除。 */
-  contentPolicy?: PluginContentPolicy
   /** 传入时每个 WASM 插件在独立 Worker 中运行；不传则使用进程内宿主（测试/离线兼容）。 */
   sandboxFactory?: (pluginId: string) => PluginSandbox
 }
@@ -89,7 +87,6 @@ export class PluginSupervisor {
   readonly safeMode: boolean
   readonly limits: PluginHostLimits
   readonly trustPolicy: PluginTrustPolicy
-  readonly contentPolicy: PluginContentPolicy
   readonly sandboxFactory?: (pluginId: string) => PluginSandbox
   readonly source: string
 
@@ -110,7 +107,6 @@ export class PluginSupervisor {
     safeMode: boolean,
     limits: PluginHostLimits,
     trustPolicy: PluginTrustPolicy,
-    contentPolicy: PluginContentPolicy,
     sandboxFactory: ((pluginId: string) => PluginSandbox) | undefined,
     source: string
   ) {
@@ -121,7 +117,6 @@ export class PluginSupervisor {
     this.safeMode = safeMode
     this.limits = limits
     this.trustPolicy = trustPolicy
-    this.contentPolicy = contentPolicy
     this.sandboxFactory = sandboxFactory
     this.source = source
   }
@@ -145,7 +140,6 @@ export class PluginSupervisor {
       Boolean(options.safeMode),
       limits,
       trustPolicy,
-      options.contentPolicy ?? 'compat',
       options.sandboxFactory,
       options.source ?? 'runtime'
     )
@@ -424,16 +418,13 @@ export class PluginSupervisor {
     return this.registry.allBehaviorIds()
   }
 
-  /**
-   * strict 内容策略下，只有当前真正加载成功的插件内容可用。
-   * compat 保留所有已装配插件包的内容，用于旧存档/单机受信任环境。
-   */
+  /** 只有当前真正加载成功的插件内容可用。 */
   allowedContentPluginIds(): string[] {
-    return loadedContentPluginIds(this.order, this.plugins, this.contentPolicy)
+    return loadedContentPluginIds(this.order, this.plugins)
   }
 
-  /** 把 strict 内容策略应用到工厂存档；返回移除统计，幂等。 */
+  /** 把禁用插件的内容从工厂存档移除；返回移除统计，幂等。 */
   sanitizeFactoryState(state: PlanetFactory): PluginContentMigrationReport {
-    return migratePluginContent(state, this.allowedContentPluginIds(), this.contentPolicy)
+    return migratePluginContent(state, this.allowedContentPluginIds())
   }
 }

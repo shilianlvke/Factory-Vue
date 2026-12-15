@@ -57,8 +57,6 @@ void (async () => {
       gameVersion: '2.0.0',
       source: 'browser',
       disabledPlugins: readDisabledPlugins(),
-      // 单机默认保留旧存档内容；官方服务端默认 strict。需要彻底隔离时显式切 strict。
-      contentPolicy: 'compat',
       sandboxFactory: () => createBrowserSandbox()
     })
     setActivePlugins(supervisor)

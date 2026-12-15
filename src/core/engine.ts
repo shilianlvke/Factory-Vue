@@ -1,8 +1,8 @@
 /**
  * 游戏主循环（无头引擎）
  *
- * 工厂版 §14.1：旧建筑/研究/舰队/导弹/军官阶段已退役，玩家阶段只推进工厂。
- * 单机模式用 `tick()` 执行「工厂 → 星门 → 报告裁剪」；服务端对每个玩家执行工厂阶段。
+ * 玩家阶段只推进工厂；单机模式用 `tick()` 执行「工厂 → 星门 → 报告裁剪」，
+ * 服务端对每个玩家执行工厂阶段。
  */
 import type { EngineContext, World } from './types'
 import { tickGatePhase } from './gatePhase'
@@ -11,7 +11,7 @@ import { tickFactoryAccountAsync } from '@/logic/factory/account'
 /**
  * 阶段 1：玩家自身的推进（每个玩家执行一次）
  *
- * 唯一权威状态在 Player.factory；旧队列、舰队任务与导弹不再推进。
+ * 唯一权威状态在 Player.factory。
  */
 export const tickPlayerPhase = async (
   world: World,
@@ -34,7 +34,7 @@ export const trimReportArrays = (player: World['player']): void => {
 /**
  * 阶段 2：玩家相关的收尾（每个玩家执行一次）
  *
- * 旧玩家成就已退役；工厂成就由 tickFactoryAccount 内部结算。
+ * 工厂成就由 tickFactoryAccount 内部结算，这里只裁剪报告数组。
  */
 export const tickPlayerPostPhase = (world: World, _ctx: EngineContext, _deltaSeconds: number = 1): void => {
   // 报告上限（消息中心仍保留）

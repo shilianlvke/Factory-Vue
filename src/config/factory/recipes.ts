@@ -1,6 +1,6 @@
 import type { RecipeDef } from '@/types/factory'
 import { getActiveContent } from '@/content/active'
-import { liveArray, liveRecord } from '@/content/compat'
+import { liveArray, liveRecord } from '@/content/liveViews'
 
 /**
  * 配方表由当前内容包编译而来。

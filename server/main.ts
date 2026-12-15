@@ -17,13 +17,12 @@
  *   TICK_MS=1000          tick 间隔
  *   AUTOSAVE_MS=30000     自动存档间隔
  *   ACCOUNT_TOKEN_TTL_DAYS=30   登录令牌有效期（天）；每次使用滑动续期
- *   FACTORY_DISABLED_PLUGINS=a,b  兼容别名：strict 内容策略下同时禁用代码与内容
+ *   FACTORY_DISABLED_PLUGINS=a,b  同时禁用这些插件的代码与内容
  *   FACTORY_PLUGIN_ALLOWLIST=a,b  非空时只允许列表内插件（官方房间；未列出插件的内容也会排除）
  *   FACTORY_PLUGIN_ALLOWLIST 可写 JSON 或 id@version#codeHash#contentHash~publisherKeyId
  *   FACTORY_PLUGIN_TRUST=required|optional|off  默认有 allowlist 时 required，否则 optional
  *   FACTORY_PLUGIN_TRUST_KEYS={"keyId":"base64url-ed25519-public-key"}
  *   FACTORY_ALLOW_UNSIGNED=1      仅本地/受信任环境允许无签名插件
- *   FACTORY_PLUGIN_CONTENT_POLICY=strict|compat  默认 strict；compat 仅用于旧存档兼容
  *   FACTORY_SAFE_MODE=1   只加载纯数据插件，禁用所有 WASM 行为
  *   FACTORY_CONTENT_ALLOWLIST=id@version#sha256,...  非空时只加载哈希匹配的内容包
  *   FACTORY_CONTENT_ALLOWED_ASSETS=https://cdn.example/  允许的外部资源前缀（逗号分隔）
@@ -124,21 +123,14 @@ const allowlistExcludedDirs =
         .filter(pkg => !pluginAllowlist.includes(pkg.manifest.id))
         .map(pkg => pkg.dirName)
         .filter((name): name is string => Boolean(name))
-// 兼容别名 FACTORY_DISABLED_PLUGINS 在 strict 内容策略下必须同时移除内容；
-// compat 模式保留旧行为：只禁用代码，存档和内容仍按旧版本读取。
-const disabledContentIds =
-  pluginPolicy.contentPolicy === 'strict'
-    ? allPluginPackages
-        .filter(pkg => pluginPolicy.disabledPlugins.includes(pkg.manifest.id))
-        .flatMap(pkg => [pkg.manifest.id, pkg.content?.manifest.id].filter((id): id is string => Boolean(id)))
-    : []
-const disabledContentDirs =
-  pluginPolicy.contentPolicy === 'strict'
-    ? allPluginPackages
-        .filter(pkg => pluginPolicy.disabledPlugins.includes(pkg.manifest.id))
-        .map(pkg => pkg.dirName)
-        .filter((name): name is string => Boolean(name))
-    : []
+// 禁用插件的代码与内容必须一起移除，避免“插件已禁用但建筑还在跑”。
+const disabledContentIds = allPluginPackages
+  .filter(pkg => pluginPolicy.disabledPlugins.includes(pkg.manifest.id))
+  .flatMap(pkg => [pkg.manifest.id, pkg.content?.manifest.id].filter((id): id is string => Boolean(id)))
+const disabledContentDirs = allPluginPackages
+  .filter(pkg => pluginPolicy.disabledPlugins.includes(pkg.manifest.id))
+  .map(pkg => pkg.dirName)
+  .filter((name): name is string => Boolean(name))
 // 后台按模组 ID / 目录名禁用内容包（重启生效）
 const adminDisabledMods = config.get().disabledMods
 const adminDisabledEntries = readModDirectoryEntries(modsDir).filter(
@@ -193,7 +185,7 @@ if (loadedContent.packs.length === 1) {
 }
 if (excludedPackIds.length > 0) {
   console.log(
-    `[content] 已排除插件内容：${excludedPackIds.join(', ')}（allowlist/disabled，content=${pluginPolicy.contentPolicy}）`
+    `[content] 已排除插件内容：${excludedPackIds.join(', ')}（allowlist/disabled）`
   )
 }
 
@@ -201,7 +193,7 @@ if (excludedPackIds.length > 0) {
 // FACTORY_PLUGIN_ALLOWLIST 非空时作为官方房间白名单：未列出插件不进入服务端模拟。
 if (pluginAllowlist.length > 0) {
   console.log(
-    `[plugin] allowlist 已启用：${pluginAllowlist.join(', ')}（trust=${pluginPolicy.trust.mode}，content=${pluginPolicy.contentPolicy}）`
+    `[plugin] allowlist 已启用：${pluginAllowlist.join(', ')}（trust=${pluginPolicy.trust.mode}）`
   )
 }
 const pluginSupervisor = await PluginSupervisor.create(pluginPackages, {
@@ -211,7 +203,6 @@ const pluginSupervisor = await PluginSupervisor.create(pluginPackages, {
   safeMode: env.FACTORY_SAFE_MODE === '1' || config.get().safeMode,
   disabledPlugins: pluginPolicy.disabledPlugins,
   trust: pluginPolicy.trust,
-  contentPolicy: pluginPolicy.contentPolicy,
   sandboxFactory: () => createNodeSandbox()
 })
 setActivePlugins(pluginSupervisor)

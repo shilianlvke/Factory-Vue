@@ -10,14 +10,14 @@ import { tickGatePhase } from '@/core/gatePhase'
 import { buildCycleLayout } from '@/logic/galaxyGen'
 import { signalOf } from '@/logic/signalLogic'
 import { DEFAULT_LAYOUT_SEED, regionOfGalaxy } from '@/config/galaxyConfig'
-import * as gameLogic from '@/logic/gameLogic'
+import * as playerBootstrap from '@/logic/playerBootstrap'
 import * as planetLogic from '@/logic/planetLogic'
 import { MissionType } from '@/types/game'
 import type { Player } from '@/types/game'
 import { MATERIAL_IDS } from '@/config/factory/materials'
 
 const main = async () => {
-  const player = gameLogic.initializePlayer('p_max', 'MaxTester')
+  const player = playerBootstrap.initializePlayer('p_max', 'MaxTester')
   const planet = planetLogic.createInitialPlanet('p_max', 'Max Home')
   planet.position = { galaxy: 1, system: 1, position: 1 }
   player.planets = [planet]

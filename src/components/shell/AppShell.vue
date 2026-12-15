@@ -38,7 +38,7 @@
 
 <script setup lang="ts">
   import { computed, onMounted, watch } from 'vue'
-  import { RouterView, useRoute, useRouter } from 'vue-router'
+  import { RouterView, useRoute } from 'vue-router'
   import NavRail from './NavRail.vue'
   import NavDrawer from './NavDrawer.vue'
   import TitleBar from './TitleBar.vue'
@@ -61,7 +61,6 @@
 
   const ui = useUiStore()
   const route = useRoute()
-  const router = useRouter()
 
   // 登录页（首页）独立全屏：隐藏六区壳的导航、标题栏与状态栏，页面铺满整个窗口
   const isLogin = computed(() => route.path === '/')
@@ -91,9 +90,6 @@
         ui.closeDrawer()
         ui.closeRight()
       }
-      if (path !== '/settings') return
-      ui.openSettings('appearance')
-      void router.replace('/overview')
     },
     { immediate: true }
   )

@@ -1,7 +1,6 @@
 /**
- * 插件诊断视图：只读汇总运行时状态，供诊断页、握手与内容策略使用。
+ * 插件诊断视图：只读汇总运行时状态，供诊断页、握手与内容清理使用。
  */
-import type { PluginContentPolicy } from './contentPolicy'
 import type { PluginDiagnostic, PluginRuntimeSnapshot } from './schema'
 import type { RuntimePlugin } from './pluginRuntime'
 
@@ -63,14 +62,9 @@ export const simulationPluginList = (
     }))
 
 /**
- * strict 内容策略下，只有当前真正加载成功的插件内容可用。
- * compat 保留所有已装配插件包的内容，用于旧存档/单机受信任环境。
+ * 只有当前真正加载成功的插件内容可用；禁用或失败的插件内容在读档时清理。
  */
 export const loadedContentPluginIds = (
   order: readonly string[],
-  plugins: ReadonlyMap<string, RuntimePlugin>,
-  policy: PluginContentPolicy
-): string[] => {
-  if (policy === 'compat') return [...order]
-  return order.filter(id => plugins.get(id)?.diagnostic.status === 'loaded')
-}
+  plugins: ReadonlyMap<string, RuntimePlugin>
+): string[] => order.filter(id => plugins.get(id)?.diagnostic.status === 'loaded')

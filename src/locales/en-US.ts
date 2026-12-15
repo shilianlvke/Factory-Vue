@@ -5,40 +5,6 @@
  * 未覆盖的 key 会由 mergeLocale 回退到 zh-CN（见 src/locales/index.ts）。
  */
 const enUS = {
-  home: {
-    modeSingle: 'Single-player',
-    modeSingleDesc: 'The whole universe runs in your browser. No network required.',
-    modeSingleExisting: 'A local save was found. Continue your empire.',
-    modeSingleNew: 'A new galaxy will be created on first launch.',
-    modeSingleLocked: 'Leave the online session before starting single-player.',
-    modeContinue: 'Continue single-player',
-    modeOnline: 'Multiplayer',
-    modeOnlineDesc: 'Connect to a server and share a universe with other commanders.',
-    subtitle: 'Conquer the stars',
-    brandTagline: 'Start from one planet and build an interstellar industrial network.',
-    terminal: 'Command terminal',
-    accessMode: 'Access mode',
-    briefTitle: 'Mission brief',
-    briefLocalTitle: 'Local first',
-    briefOnlineTitle: 'Shared universe',
-    briefPrivacyTitle: 'Privacy & control',
-    scrollHint: 'Scroll down for the system brief',
-    backToTop: 'Back to top',
-    localArchive: 'Local save',
-    archiveDetected: 'Previous progress detected',
-    archiveNew: 'A new galaxy will be created',
-    networkNode: 'Network node',
-    nodeIdle: 'Not connected',
-    protocol: 'Protocol',
-    protocolAgreed: 'Accepted',
-    protocolPending: 'Pending',
-    startGame: 'Start game',
-    privacyAgreement: 'Privacy policy',
-    privacyAgreementDesc: 'Read and accept the privacy policy before starting.',
-    agreeToPrivacy: 'I have read and agree',
-    viewFullPolicy: 'View full policy',
-    agreeAndStart: 'Agree and start'
-  },
   common: {
     confirm: 'Confirm',
     cancel: 'Cancel',
@@ -137,40 +103,6 @@ const enUS = {
     settings: 'Settings',
     gm: 'GM'
   },
-  sidebar: {
-    lightMode: 'Light mode',
-    darkMode: 'Dark mode',
-    collapse: 'Collapse menu',
-    expand: 'Expand menu'
-  },
-  resources: {
-    metal: 'Metal',
-    crystal: 'Crystal',
-    deuterium: 'Deuterium',
-    darkMatter: 'Dark matter',
-    energy: 'Power',
-    production: 'Production',
-    consumption: 'Consumption',
-    capacity: 'Capacity',
-    current: 'Current stock',
-    max: 'Max capacity',
-    perHour: 'hour',
-    perMinute: 'minute',
-    hour: 'hour',
-    noEnergy: 'Not enough power',
-    temperatureBonus: 'Temperature bonus'
-  },
-  energy: {
-    lowWarning: 'Not enough power. Resource production has stopped.',
-    deficitDetail: 'Power deficit: {deficit}. Build more power plants.',
-    buildSolarPlant: 'Build power plant'
-  },
-  oreDeposit: {
-    lowWarning: 'Ore deposit is running low.',
-    depletedWarning: 'Ore deposit is depleted.',
-    depletedResources: 'Depleted: {resources}',
-    lowResources: 'Running low: {resources}'
-  },
   planet: {
     moon: 'Moon',
     position: 'Position',
@@ -195,41 +127,6 @@ const enUS = {
   },
   player: {
     points: 'Total points'
-  },
-  overview: {
-    resourceOverview: 'Resource overview',
-    fleetInfo: 'Fleet',
-    currentShips: 'Ships on this planet',
-    totalProduction: 'Total production',
-    totalConsumption: 'Total consumption',
-    noConsumption: 'No power consumption',
-    tabOverview: 'Overview',
-    tabProduction: 'Production',
-    tabConsumption: 'Consumption'
-  },
-  buildingsView: {
-    title: 'Buildings',
-    spaceUsage: 'Space used',
-    upgradeCost: 'Upgrade cost',
-    build: 'Build',
-    upgrade: 'Upgrade',
-    maxLevelReached: 'Max level reached',
-    requirementsNotMet: 'Requirements not met',
-    upgradeFailed: 'Upgrade failed',
-    upgradeFailedMessage: 'Check resources, space, or other build tasks.',
-    demolish: 'Demolish',
-    demolishRefund: 'Demolish refund',
-    demolishFailed: 'Demolish failed',
-    demolishFailedMessage: 'Cannot demolish this building. Check the build queue or building level.',
-    confirmDemolish: 'Confirm demolish'
-  },
-  researchView: {
-    title: 'Research',
-    researchCost: 'Research cost',
-    research: 'Research',
-    maxLevelReached: 'Max level reached',
-    researchFailed: 'Research failed',
-    researchFailedMessage: 'Check resources, requirements, or other research tasks.'
   },
   guide: {
     sidebarEntry: 'Factory guide',
@@ -461,13 +358,6 @@ const enUS = {
     notificationsDisabled: 'Enable one of the switches above to configure notifications',
     suppressInFocus: 'Do not send browser notifications while the page is focused'
   },
-  pagination: {
-    previous: 'Previous',
-    next: 'Next',
-    first: 'First',
-    last: 'Last',
-    page: 'Page {page}'
-  },
   notFound: {
     title: 'Page not found',
     description: 'Sorry, the page you requested does not exist.',
@@ -519,15 +409,9 @@ const enUS = {
     points: 'Points',
     planets: 'Planets'
   },
-  ranking: {
-    title: 'Ranking'
-  },
   achievements: {
     title: 'Achievements'
   },
-  campaign: {
-    name: 'Campaign'
   }
-}
 
 export default enUS

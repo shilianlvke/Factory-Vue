@@ -12,7 +12,7 @@ import { cycleOfGalaxy, regionOfGalaxy } from '@/config/galaxyConfig'
 import { getPlanetProfile } from '@/logic/galaxyGen'
 import { BIOME_LABEL, HOMEWORLD_ORBIT_COUNT, ORBIT_ROMAN } from '@/logic/homeworld'
 import { visualForHomeworldBiome } from '@/core/arrivalHomeworld'
-import * as gameLogic from '@/logic/gameLogic'
+import * as playerBootstrap from '@/logic/playerBootstrap'
 import * as planetLogic from '@/logic/planetLogic'
 import type { Account, ServerState } from './state'
 
@@ -121,7 +121,7 @@ export const createPlayerForAccount = (
 ): Player => {
   // 游戏内展示名与入口档案保持一致；账号 id 仍是权威标识。
   const displayName = account.profile?.displayName?.trim() || account.name
-  const player: Player = gameLogic.initializePlayer(account.id, displayName)
+  const player: Player = playerBootstrap.initializePlayer(account.id, displayName)
   // 账号资料是权威来源；新档（含删除存档后重建）也要带上头像/简介
   player.profile = { ...(account.profile ?? { bio: '', avatarUrl: '' }) }
   player.lastSeenAt = Date.now()

@@ -10,13 +10,13 @@ import { createEngineContext } from '@/core/types'
 import { applyCommand } from '@/core/commands'
 import { buildPatch, buildSnapshot, createPatchState, seedPatchState } from '@/core/protocol'
 import { applyFactoryDelta } from '@/core/factoryDelta'
-import * as gameLogic from '@/logic/gameLogic'
+import * as playerBootstrap from '@/logic/playerBootstrap'
 import * as planetLogic from '@/logic/planetLogic'
 
 const t = (key: string) => key
 const ctx = createEngineContext({ t, emit: () => undefined })
 
-const player = gameLogic.initializePlayer('player1', 'Tester')
+const player = playerBootstrap.initializePlayer('player1', 'Tester')
 const home = planetLogic.createInitialPlanet(player.id, 'Home')
 home.id = 'home_player1'
 home.position = { galaxy: 1, system: 1, position: 1 }

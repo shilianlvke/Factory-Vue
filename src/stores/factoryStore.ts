@@ -17,7 +17,7 @@ import type {
 } from '@/types/factory'
 import type { CampaignContext } from '@/logic/factory/campaign'
 import { ORE_PRESETS } from '@/config/gameConfig'
-import type { OrePreset } from '@/config/gameConfig'
+import type { OrePreset } from '@/types/factory'
 import { marketFeeRate } from '@/config/gameConfig'
 import { marketPrice } from '@/logic/factory/market'
 import { productionWindowOf } from '@/logic/factory/diagnostics'

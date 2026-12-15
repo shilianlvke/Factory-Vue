@@ -1,6 +1,6 @@
 import type { TechDef, TechId } from '@/types/factory'
 import { getActiveContent } from '@/content/active'
-import { liveArray, liveRecord } from '@/content/compat'
+import { liveArray, liveRecord } from '@/content/liveViews'
 
 /**
  * 科技定义由当前内容包提供。

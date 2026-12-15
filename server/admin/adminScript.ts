@@ -1,5 +1,5 @@
-﻿/** 后台管理页面脚本；由 adminUi.ts 组合。新模块见 adminScriptPlus.ts，在同一个 IIFE 内拼接。 */
-import { ADMIN_SCRIPT_PLUS } from './adminScriptPlus'
+/** 后台管理页面脚本；由 adminUi.ts 组合。新模块见 adminScriptExtensions.ts，在同一个 IIFE 内拼接。 */
+import { ADMIN_SCRIPT_EXTENSIONS } from './adminScriptExtensions'
 import { ADMIN_PROGRESSION_SCRIPT } from './adminProgressionUi'
 
 export const ADMIN_SCRIPT = String.raw`
@@ -913,7 +913,7 @@ export const ADMIN_SCRIPT = String.raw`
     }
   }, 20000);
 
-  ${ADMIN_SCRIPT_PLUS}
+  ${ADMIN_SCRIPT_EXTENSIONS}
   ${ADMIN_PROGRESSION_SCRIPT}
 
   initExtensions();

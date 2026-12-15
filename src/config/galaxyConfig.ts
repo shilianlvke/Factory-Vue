@@ -1,15 +1,11 @@
 /**
  * 星系 / 周目配置（多周目宇宙）
  *
- * 地址格式保持 `galaxy:system:position` 不变：
+ * 地址格式为 `galaxy:system:position`：
  *   galaxy = (cycle - 1) * REGIONS_PER_CYCLE + region     1..192
  *   cycle  = ceil(galaxy / REGIONS_PER_CYCLE)             1..12
  *
- * 这样旧存档的 galaxy 1..9 天然落在第 1 周目的 1..9 区，零迁移。
- *
- * 注意：本文件只定义"目标宇宙"的规模，**不改变现有生成逻辑**。
- * 真正的 16×64 生成要到 P0（生成器）才启用，届时 `generateRandomPosition`
- * 改为读这里的常量。
+ * 生成器与星图都以本文件的规模常量为唯一来源。
  */
 
 export const GALAXY_CONFIG = {

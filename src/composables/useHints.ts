@@ -42,14 +42,6 @@ const hints: Hint[] = [
     messageKey: 'hints.galaxy.message',
     icon: 'globe',
     delay: 500
-  },
-  {
-    id: 'settings_intro',
-    route: '/settings',
-    titleKey: 'hints.settings.title',
-    messageKey: 'hints.settings.message',
-    icon: 'settings',
-    delay: 500
   }
 ]
 

@@ -6,7 +6,7 @@
  * 缺失时统一回退 placeholder。
  */
 import { getActiveContent } from '@/content/active'
-import { liveArray } from '@/content/compat'
+import { liveArray } from '@/content/liveViews'
 
 /** 混合图片格式的尝试顺序；同一 id 有多个格式时排在前面的优先 */
 export const ICON_EXTENSIONS = ['png', 'svg', 'webp', 'jpg', 'jpeg', 'avif', 'gif'] as const
@@ -30,5 +30,5 @@ export function iconCandidates(id: string): string[] {
   return getActiveContent().iconCandidates(id)
 }
 
-/** 兼容旧代码：需要按当前内容包枚举图标文件时使用 */
+/** 当前内容包声明的图标文件清单 */
 export const ICON_FILES = liveArray(() => getActiveContent().assets.files)

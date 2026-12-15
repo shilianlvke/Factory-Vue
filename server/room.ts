@@ -16,7 +16,7 @@ import type { VisibilityMode, WorldSnapshot } from '@/core/protocol'
 import type { AccountRequestMessage, AccountResultMessage } from '@/core/protocol'
 import type { GameCommand } from '@/core/commands'
 import { createGlobalMarketState, syncGlobalMarketMirror } from '@/logic/factory/globalMarket'
-import * as gameLogic from '@/logic/gameLogic'
+import * as playerBootstrap from '@/logic/playerBootstrap'
 import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
 import { AccountService } from './accounts'
 import type { AccountAuditEvent } from './accounts'
@@ -108,7 +108,7 @@ export class Room {
 
     const players = Object.values(state.players)
     this.world = createWorld({
-      player: players[0] ?? gameLogic.initializePlayer('system', 'System'),
+      player: players[0] ?? playerBootstrap.initializePlayer('system', 'System'),
       players,
       planets: state.planets,
       debrisFields: state.debrisFields,

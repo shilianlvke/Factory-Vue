@@ -3,7 +3,10 @@
  * 运行：pnpm run smoke:factory-achievements
  */
 import assert from 'node:assert/strict'
-import { ACHIEVEMENTS, ACHIEVEMENT_MAP } from '@/config/factory/achievements'
+import { PROGRESSION_CONTENT } from '@/config/progression/content'
+
+const ACHIEVEMENTS = PROGRESSION_CONTENT.achievements
+const ACHIEVEMENT_MAP = Object.fromEntries(ACHIEVEMENTS.map(achievement => [achievement.id, achievement]))
 import { createFactoryState } from '@/logic/factory/engine'
 import {
   createAchievementStats,

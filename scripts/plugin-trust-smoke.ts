@@ -104,8 +104,7 @@ strictUnsigned.dispose()
 const parsed = parseServerPluginPolicy({
   FACTORY_PLUGIN_ALLOWLIST: 'example-arc-furnace@1.0.0#2e1d546f9b1b45a8#no-content~dev-key-1,example',
   FACTORY_PLUGIN_TRUST_KEYS: JSON.stringify({ [keyId]: publicKeyText }),
-  FACTORY_DISABLED_PLUGINS: 'legacy-pack',
-  FACTORY_PLUGIN_CONTENT_POLICY: 'compat'
+  FACTORY_DISABLED_PLUGINS: 'legacy-pack'
 })
 assert.equal(parsed.trust.mode, 'required', '有 allowlist 时默认 required')
 assert.equal(parsed.allowlistIds.length, 2)
@@ -118,7 +117,6 @@ assert.deepEqual(parsed.allowlist[0], {
 })
 assert.equal(parsed.trust.keys[keyId], publicKeyText)
 assert.deepEqual(parsed.disabledPlugins, ['legacy-pack'])
-assert.equal(parsed.contentPolicy, 'compat')
 
 console.log('[plugin-trust-smoke] 通过：Ed25519 签名、哈希 allowlist、吊销、篡改与未签名策略')
 

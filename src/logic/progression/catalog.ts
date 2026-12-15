@@ -1,6 +1,6 @@
 import { sha256Hex } from '@/core/sha256'
 import type {
-  AchievementDefV2,
+  AchievementDef,
   AchievementRule,
   CampaignChapterDef,
   CampaignQuestDef,
@@ -40,7 +40,7 @@ export const catalogRevision = (catalog: ProgressionCatalog | Omit<ProgressionCa
 export const questDefinitionHash = (quest: CampaignQuestDef): string =>
   sha256Hex(stableStringify({ ...quest, updatedAt: undefined, version: undefined, builtinHash: undefined }))
 
-export const achievementDefinitionHash = (achievement: AchievementDefV2): string =>
+export const achievementDefinitionHash = (achievement: AchievementDef): string =>
   sha256Hex(
     stableStringify({ ...achievement, updatedAt: undefined, version: undefined, builtinHash: undefined })
   )
@@ -75,7 +75,7 @@ export const normalizeCatalog = (
     version: Number.isFinite(achievement.version) ? achievement.version : 1,
     createdAt: achievement.createdAt || DEFAULT_CREATED_AT,
     updatedAt: achievement.updatedAt || DEFAULT_CREATED_AT
-  })) as AchievementDefV2[]
+  })) as AchievementDef[]
   const next = {
     schemaVersion: 1 as const,
     revision: '',

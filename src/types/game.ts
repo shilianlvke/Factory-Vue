@@ -606,7 +606,7 @@ export interface Player {
   planets: Planet[]
   /** 工厂账户（唯一权威，随玩家存档/服务端快照同步） */
   factory: FactoryAccount
-  /** 星门驻守任务（旧舰队已退役，仅保留星门相位读取） */
+  /** 星门驻守任务（只读星门相位，不参与舰队推进） */
   fleetMissions: FleetMission[]
   points: number // 总积分（仅联机玩家列表展示）
   isGMEnabled?: boolean // GM模式开关（默认false，通过秘籍激活）

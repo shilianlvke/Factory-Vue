@@ -2,8 +2,8 @@
   <div class="sw-page-body">
     <SettingsCard
       v-if="!net.enabled"
-      :title="t('home.modeOnline')"
-      :hint="t('home.modeOnlineDesc')"
+      :title="t('online.title')"
+      :hint="t('online.hint')"
     >
       <div class="sw-form-grid">
         <div class="sw-field-group span-2">
@@ -85,7 +85,7 @@
       </div>
     </SettingsCard>
 
-    <SettingsCard v-else :title="t('home.modeOnline')" :hint="t('home.modeOnlineDesc')">
+    <SettingsCard v-else :title="t('online.title')" :hint="t('online.hint')">
       <template #action>
         <span class="sw-badge" :class="statusVariant">{{ statusText }}</span>
       </template>

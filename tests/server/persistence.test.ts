@@ -7,7 +7,7 @@ import { startServer } from '../../server/app'
 import { applyStateMigrations, rollbackStateMigrations } from '../../server/migrations'
 import { backupPlayerShard, loadWorld, prunePlayerBackups, saveWorld } from '../../server/persist'
 import { createState, migrateState, STATE_VERSION, type DeviceBinding, type ServerState } from '../../server/state'
-import { initializePlayer } from '@/logic/gameLogic'
+import { initializePlayer } from '@/logic/playerBootstrap'
 
 const dirs: string[] = []
 const tempDir = (): string => {

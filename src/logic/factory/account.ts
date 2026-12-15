@@ -72,7 +72,7 @@ export const createFactoryAccount = (preset: FactoryAccount['preset'] = 'standar
   }
 }
 
-/** 补全旧对象缺失字段（对新存档是幂等的） */
+/** 读档归一：补齐缺失字段（幂等，业务层只接收当前结构） */
 export const normalizeFactoryAccount = (account: FactoryAccount): FactoryAccount => {
   account.factory = normalizeFactoryState(account.factory)
   if (!account.market || !Array.isArray(account.market.orders)) {

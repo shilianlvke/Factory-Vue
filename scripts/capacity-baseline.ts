@@ -32,7 +32,7 @@ import { PLUGIN_API_VERSION, type LoadedPluginPackage } from '@/plugins/schema'
 import { createFactoryState, tickFactory } from '@/logic/factory/engine'
 import type { FactoryContext } from '@/logic/factory/engine'
 import type { PlanetFactory } from '@/types/factory'
-import { initializePlayer } from '@/logic/gameLogic'
+import { initializePlayer } from '@/logic/playerBootstrap'
 import { PROTOCOL_VERSION } from '@/core/protocol'
 import type { GameContext } from '@/core/context'
 

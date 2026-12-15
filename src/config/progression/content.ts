@@ -8,7 +8,7 @@
 import manifestJson from '@/content/progression/manifest.json'
 import chaptersJson from '@/content/progression/chapters.json'
 import achievementsJson from '@/content/progression/achievements.json'
-import type { AchievementDef } from '@/config/factory/achievements'
+import type { BuiltinAchievementDef } from '@/logic/progression/contracts'
 import type { CampaignChapter, CampaignQuest } from '@/types/factory'
 
 export interface ProgressionContentManifest {
@@ -65,7 +65,7 @@ const chapters: CampaignChapter[] = chapterEntries
     quests: quests.filter(quest => quest.chapter === chapter.number)
   }))
 
-const achievements: AchievementDef[] = achievementsJson as AchievementDef[]
+const achievements: BuiltinAchievementDef[] = achievementsJson as BuiltinAchievementDef[]
 
 export const PROGRESSION_CONTENT = {
   manifest,

@@ -1,16 +1,12 @@
 /**
- * 插件内容策略与旧存档迁移。
+ * 插件内容清理：禁用或加载失败的插件，其内容不能继续留在存档里。
  *
- * 代码策略和内容策略必须分开：
- * - compat：保留旧阶段二行为，只禁用插件代码，内容继续保留；
- * - strict：禁用/失败/未授权插件的内容一起从存档中移除，避免“插件已禁用但建筑还在跑”的幽灵内容。
+ * 只在读档时执行一次，避免“插件已禁用但建筑还在跑”的幽灵内容；清理是幂等的，
+ * 不改变仍被当前内容索引解析的条目。
  */
 import type { PlanetFactory } from '@/types/factory'
 
-export type PluginContentPolicy = 'strict' | 'compat'
-
 export interface PluginContentMigrationReport {
-  mode: PluginContentPolicy
   removedBuildings: number
   removedItems: number
   removedRecipes: number
@@ -51,31 +47,26 @@ function removeStringList(list: string[] | undefined, allowed: Set<string>): num
 }
 
 /**
- * 就地迁移工厂存档。返回移除统计，供 UI/日志展示；幂等，可重复调用。
+ * 就地清理工厂存档。返回移除统计，供 UI/日志展示；幂等，可重复调用。
  */
 export function migratePluginContent(
   factory: PlanetFactory,
-  allowedPluginIds: Iterable<string>,
-  mode: PluginContentPolicy = 'strict'
+  allowedPluginIds: Iterable<string>
 ): PluginContentMigrationReport {
   const report: PluginContentMigrationReport = {
-    mode,
     removedBuildings: 0,
     removedItems: 0,
     removedRecipes: 0,
     removedTechs: 0,
     removedPluginStates: 0
   }
-  if (mode === 'compat') return report
   const allowed = new Set([...allowedPluginIds].filter(Boolean))
 
-  const beforeBuildings = factory.buildings.length
   factory.buildings = factory.buildings.filter(building => {
     if (isPluginIdAllowed(building.type, allowed)) return true
     report.removedBuildings += 1
     return false
   })
-  void beforeBuildings
 
   // 核心建筑槽位可能仍引用被禁用插件的配方；只清槽位，不删除核心建筑。
   for (const building of factory.buildings) {

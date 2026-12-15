@@ -4,7 +4,7 @@
 import type { Planet, Player, DebrisField } from '@/types/game'
 import type { Locale } from '@/locales'
 import type { World } from './types'
-import * as gameLogic from '@/logic/gameLogic'
+import * as playerBootstrap from '@/logic/playerBootstrap'
 import { cycleOfGalaxy } from '@/config/galaxyConfig'
 import { DEFAULT_LAYOUT_SEED } from '@/config/galaxyConfig'
 
@@ -56,7 +56,7 @@ export const findPlayerById = (world: World, playerId?: string): Player | undefi
 
 /** 坐标 key */
 export const positionKey = (position: { galaxy: number; system: number; position: number }): string =>
-  gameLogic.generatePositionKey(position.galaxy, position.system, position.position)
+  playerBootstrap.positionKeyOf(position.galaxy, position.system, position.position)
 
 /** 判断星球是否位于指定坐标 */
 const isAtPosition = (planet: Planet, position: { galaxy: number; system: number; position: number }): boolean =>

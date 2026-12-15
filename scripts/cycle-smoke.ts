@@ -10,14 +10,14 @@ import assert from 'node:assert/strict'
 import { CYCLE_COUNT, MAX_GALAXY, cycleOfGalaxy, galaxyOf, regionOfGalaxy, isValidGalaxy } from '@/config/galaxyConfig'
 import { allPlayers, collectAllPlanets, createWorld, findMissionTarget, positionKey } from '@/core/world'
 import { buildSnapshot } from '@/core/protocol'
-import * as gameLogic from '@/logic/gameLogic'
+import * as playerBootstrap from '@/logic/playerBootstrap'
 import * as planetLogic from '@/logic/planetLogic'
 import { generatePlanetName, generateCommanderName } from '@/logic/nameGenerator'
 import { saveStorage } from '@/services/saveStorage'
 import type { Planet, Player } from '@/types/game'
 
 const makePlayer = (id: string, cycle: number, planetId: string): Player => {
-  const player = gameLogic.initializePlayer(id, id)
+  const player = playerBootstrap.initializePlayer(id, id)
   player.cycle = cycle
   player.planets = [planetLogic.createInitialPlanet(id, `${id}-home`)]
   player.planets[0]!.id = planetId

@@ -1,7 +1,7 @@
 import { cloneJson } from './catalogPersistence'
 import type { CatalogStore, BackupSummary, CatalogSummary } from './catalogStore'
 import type { AdminDomainService } from '../admin/adminDomain'
-import type { AchievementDefV2, CampaignQuestDef, ProgressionCatalog, RetiredEntry } from '@/logic/progression/contracts'
+import type { AchievementDef, CampaignQuestDef, ProgressionCatalog, RetiredEntry } from '@/logic/progression/contracts'
 import { validateCatalog, type ValidationIssue } from './catalogValidation'
 import { achievementDefinitionHash, questDefinitionHash } from '@/logic/progression/catalog'
 
@@ -42,7 +42,7 @@ const questFields: (keyof CampaignQuestDef)[] = [
   'tags'
 ]
 
-const achievementFields: (keyof AchievementDefV2)[] = ['name', 'desc', 'reward', 'rule', 'enabled', 'order', 'hidden']
+const achievementFields: (keyof AchievementDef)[] = ['name', 'desc', 'reward', 'rule', 'enabled', 'order', 'hidden']
 
 const diffFields = <T extends Record<string, unknown>>(before: T, after: T, fields: (keyof T)[]): string[] =>
   fields.filter(field => JSON.stringify(before[field]) !== JSON.stringify(after[field])).map(String)
@@ -100,7 +100,7 @@ export class ProgressionAdminService {
   }
 
   listAchievements(status: 'published' | 'draft', query: { search?: string; source?: string; enabled?: string }): {
-    achievements: AchievementDefV2[]
+    achievements: AchievementDef[]
     retired: Record<string, RetiredEntry>
     total: number
   } {
@@ -114,7 +114,7 @@ export class ProgressionAdminService {
     return { achievements, retired: catalog.retired.achievements, total: catalog.achievements.length }
   }
 
-  getAchievement(id: string, status: 'published' | 'draft'): AchievementDefV2 {
+  getAchievement(id: string, status: 'published' | 'draft'): AchievementDef {
     const achievement = this.getCatalog(status).achievements.find(item => item.id === id)
     if (!achievement) throw new AdminProgressionError(404, 'achievement_not_found')
     return achievement
@@ -265,13 +265,13 @@ export class ProgressionAdminService {
     return this.save(draft, actor, `复制任务 ${id} → ${newId}`, expectedVersion)
   }
 
-  async createAchievement(input: Partial<AchievementDefV2>, actor: string, expectedVersion?: number): Promise<CatalogSummary> {
+  async createAchievement(input: Partial<AchievementDef>, actor: string, expectedVersion?: number): Promise<CatalogSummary> {
     const draft = this.getCatalog('draft')
     const id = typeof input.id === 'string' ? input.id.trim() : ''
     if (!id.startsWith('admin-')) throw new AdminProgressionError(400, 'admin_id_required')
     if (draft.achievements.some(item => item.id === id) || draft.retired.achievements[id]) throw new AdminProgressionError(409, 'achievement_id_conflict')
     const now = this.now().toISOString()
-    const achievement: AchievementDefV2 = {
+    const achievement: AchievementDef = {
       id,
       name: input.name ?? id,
       desc: input.desc ?? '',
@@ -289,7 +289,7 @@ export class ProgressionAdminService {
     return this.save(draft, actor, `新增成就 ${id}`, expectedVersion)
   }
 
-  async updateAchievement(id: string, patch: Partial<AchievementDefV2>, actor: string, expectedVersion?: number, itemVersion?: number): Promise<CatalogSummary> {
+  async updateAchievement(id: string, patch: Partial<AchievementDef>, actor: string, expectedVersion?: number, itemVersion?: number): Promise<CatalogSummary> {
     const draft = this.getCatalog('draft')
     const achievement = draft.achievements.find(item => item.id === id)
     if (!achievement) throw new AdminProgressionError(404, 'achievement_not_found')

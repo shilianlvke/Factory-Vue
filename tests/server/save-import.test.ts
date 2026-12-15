@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { resolveSaveImport } from '../../server/admin/saveImport'
 import { createState } from '../../server/state'
-import { initializePlayer } from '@/logic/gameLogic'
+import { initializePlayer } from '@/logic/playerBootstrap'
 import { createInitialPlanet } from '@/logic/planetLogic'
 
 const filePlayer = (id: string, name: string) => {

@@ -63,8 +63,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/': '启动台',
   '/overview': '总览',
   '/base': '基地',
-  '/galaxy': '星图',
-  '/settings': '设置'
+  '/galaxy': '星图'
 }
 
 export function routeTitle(path: string): string {

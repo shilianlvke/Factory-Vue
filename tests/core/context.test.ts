@@ -5,7 +5,7 @@ import { createGameContext, contentOf, pluginsOf } from '@/core/context'
 import { setActivePlugins } from '@/plugins/active'
 import { PluginSupervisor } from '@/plugins/supervisor'
 import { createWorld } from '@/core/world'
-import { initializePlayer } from '@/logic/gameLogic'
+import { initializePlayer } from '@/logic/playerBootstrap'
 
 const pack = (id: string): ContentPackBundle => ({
   manifest: { id, name: id, version: '1.0.0', schemaVersion: 1, gameVersion: '2.0.0', content: [] },

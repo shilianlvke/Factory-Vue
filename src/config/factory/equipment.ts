@@ -1,6 +1,6 @@
 import type { EquipmentId, SuitTier } from '@/types/factory'
 import { getActiveContent } from '@/content/active'
-import { liveArray, liveRecord } from '@/content/compat'
+import { liveArray, liveRecord } from '@/content/liveViews'
 
 /** 工程服网格尺寸（§11.1） */
 export const SUIT_GRID = liveRecord(() => getActiveContent().suitGrid) as Record<

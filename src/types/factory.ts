@@ -2,7 +2,6 @@
  * 工厂系统的数据结构定义。
  * 对应规划书 .codex/项目文档/设计/星火规划书.md 的 §3 材料、§4 建筑、§5 配方、§7 研究。
  */
-import type { OrePreset } from '@/config/gameConfig'
 import type { ActiveBattle, WaveDrops } from '@/logic/factory/waves'
 import type { MarketState } from '@/logic/factory/market'
 import type { CycleState } from '@/logic/factory/cycle'
@@ -12,6 +11,9 @@ import type { Outpost } from '@/logic/factory/outposts'
 
 /** 材料分级，T0 为原料，T10 为锈群掉落 */
 export type MaterialTier = 'T0' | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'T8' | 'T9' | 'T10'
+
+/** 矿石方案：影响母星与哨站储量、残骸倍率与稀有矿偏移 */
+export type OrePreset = 'poor' | 'standard' | 'rich'
 
 export type MaterialId =
   // T0 原料
@@ -465,8 +467,8 @@ export interface FactoryWaveState {
 /**
  * 工厂账户：工厂母星 + 舰船、前哨、市场、周目、成就、派系等账户级状态。
  *
- * 从 `factoryStore` 提升到 `Player`，使工厂与旧版无头核心共享同一份权威状态，
- * 由 `tickFactoryAccount` 在 `tickPlayerPhase` 内推进。
+ * 挂在 `Player` 上，由 `tickFactoryAccount` 在 `tickPlayerPhase` 内推进，
+ * 随玩家存档与服务端快照同步。
  */
 export interface FactoryAccount {
   factory: PlanetFactory

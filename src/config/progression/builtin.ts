@@ -1,10 +1,14 @@
-import { ACHIEVEMENTS, type AchievementDef } from '@/config/factory/achievements'
-import { CAMPAIGN_QUESTS } from '@/config/factory/campaign'
 import { PROGRESSION_CONTENT } from '@/config/progression/content'
 import type { CampaignQuest, CampaignReward } from '@/types/factory'
-import type { AchievementRule } from '@/logic/progression/contracts'
+import type {
+  AchievementDef,
+  AchievementRule,
+  BuiltinAchievementDef,
+  CampaignChapterDef,
+  CampaignQuestDef,
+  ProgressionCatalog
+} from '@/logic/progression/contracts'
 import { achievementDefinitionHash, normalizeCatalog, questDefinitionHash } from '@/logic/progression/catalog'
-import type { AchievementDefV2, CampaignChapterDef, CampaignQuestDef, ProgressionCatalog } from '@/logic/progression/contracts'
 
 const CREATED_AT = PROGRESSION_CONTENT.manifest.createdAt
 
@@ -46,7 +50,7 @@ export const builtinQuestDef = (quest: CampaignQuest): CampaignQuestDef => {
   return def
 }
 
-const builtinAchievementDef = (definition: AchievementDef, index: number): AchievementDefV2 => {
+const builtinAchievementDef = (definition: BuiltinAchievementDef, index: number): AchievementDef => {
   const rule: AchievementRule = definition.rule ?? { kind: 'flag', key: `achievement.${definition.id}`, value: true }
   return {
     id: definition.id,
@@ -72,12 +76,12 @@ export const buildBuiltinCatalog = (): ProgressionCatalog => {
     order: chapter.order,
     enabled: chapter.enabled !== false
   }))
-  const quests = CAMPAIGN_QUESTS.map(builtinQuestDef).map(quest => {
+  const quests = PROGRESSION_CONTENT.quests.map(builtinQuestDef).map(quest => {
     const withHash = { ...quest }
     withHash.builtinHash = questDefinitionHash(withHash)
     return withHash
   })
-  const achievements = ACHIEVEMENTS.map(builtinAchievementDef).map(achievement => {
+  const achievements = PROGRESSION_CONTENT.achievements.map(builtinAchievementDef).map(achievement => {
     const next = { ...achievement }
     next.builtinHash = achievementDefinitionHash(next)
     return next

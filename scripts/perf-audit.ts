@@ -10,7 +10,7 @@ import { createFactoryAccount, tickFactoryAccount, liveMaterialRatesOfAccount } 
 import { tickFactory, normalizeFactoryState, fluidCap, batchBuildings, buildBuildingsAt } from '@/logic/factory/engine'
 import { recipeDiagnostics, ProductionWindow } from '@/logic/factory/diagnostics'
 import { diffFactory } from '@/core/factoryDelta'
-import * as gameLogic from '@/logic/gameLogic'
+import * as playerBootstrap from '@/logic/playerBootstrap'
 import * as planetLogic from '@/logic/planetLogic'
 import type { BuildingId, BuildingInstance, PlanetFactory, Slot } from '@/types/factory'
 import { RECIPES } from '@/config/factory/recipes'
@@ -166,7 +166,7 @@ const run = async () => {
     })
 
     // 服务端：每 tick diff + 全量深拷贝基线
-    const player = gameLogic.initializePlayer('p1', 'Tester')
+    const player = playerBootstrap.initializePlayer('p1', 'Tester')
     player.factory = account
     const home = planetLogic.createInitialPlanet(player.id, 'Home')
     player.planets = [home]

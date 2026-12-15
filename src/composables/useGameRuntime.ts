@@ -1,4 +1,4 @@
-﻿/* 游戏运行时：登录页只读取存档做展示，真正进入游戏后才创建世界、启动引擎与循环。 */
+/* 游戏运行时：登录页只读取存档做展示，真正进入游戏后才创建世界、启动引擎与循环。 */
 
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -24,7 +24,7 @@ import { gameSessionActive, gameSessionMode } from '@/core/gameSession'
 import { describeNetError } from '@/net/messages'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
 import { activeAchievementMap } from '@/logic/progression/runtime'
-import * as gameLogic from '@/logic/gameLogic'
+import * as playerBootstrap from '@/logic/playerBootstrap'
 import * as planetLogic from '@/logic/planetLogic'
 import type { PlanetVisualId } from '@/config/planetVisualIds'
 
@@ -279,14 +279,14 @@ export function useGameRuntime(): void {
   /** 单机：首次进入时创建初始存档（登录页不执行） */
   const initGame = (): void => {
     if (netStore.enabled) return
-    const shouldInit = gameLogic.shouldInitializeGame(gameStore.player.planets)
+    const shouldInit = playerBootstrap.needsPlayerInit(gameStore.player.planets)
     if (!shouldInit) {
       consumeArrivalLaunch()
       normalizeFactoryAccount(gameStore.player.factory)
       return
     }
     const agreed = gameStore.player.privacyAgreed
-    gameStore.player = gameLogic.initializePlayer(gameStore.player.id, t('common.playerName'))
+    gameStore.player = playerBootstrap.initializePlayer(gameStore.player.id, t('common.playerName'))
     // initializePlayer 会重建 Player 对象，保留登录页刚记录的隐私协议同意状态，
     // 否则路由守卫会把刚点下“同意并开始”的玩家又送回登录页。
     if (agreed) gameStore.player.privacyAgreed = true

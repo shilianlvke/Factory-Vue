@@ -29,7 +29,7 @@ import { solarBodyAt } from '@/config/solarSystem'
 import { generateRegionName, generateStellarName } from '@/logic/nameGenerator'
 import { buildGateInfos } from '@/logic/gateLogic'
 import { signalOf } from '@/logic/signalLogic'
-import * as gameLogic from '@/logic/gameLogic'
+import * as playerBootstrap from '@/logic/playerBootstrap'
 import type { Planet } from '@/types/game'
 import type { StarSystem } from '@/types/galaxy'
 import { dispatchCommand } from '@/core/runtime'
@@ -259,9 +259,9 @@ export function useGalaxyView() {
   const regionName = (region: { region: number }): string => generateRegionName(region.region)
 
   const getSystemPlanets = (galaxy: number, system: number): GalaxyMapSlot[] => {
-    const positions = gameLogic.generateSystemPositions(galaxy, system)
+    const positions = playerBootstrap.systemSlotPositions(galaxy, system)
     const slots = positions.map(pos => {
-      const key = gameLogic.generatePositionKey(galaxy, system, pos.position)
+      const key = playerBootstrap.positionKeyOf(galaxy, system, pos.position)
       const planet =
         gameStore.player.planets.find(
           item =>

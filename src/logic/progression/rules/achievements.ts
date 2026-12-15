@@ -4,7 +4,7 @@
  * 只支持注册过的 stat/counter/flag/collection/predicate/builtin 六类；
  * 不执行任意表达式，后台新增规则也只能在这套白名单内选择。
  */
-import type { AchievementDefV2, AchievementRule, AchievementStats } from '../contracts'
+import type { AchievementDef, AchievementRule, AchievementStats } from '../contracts'
 
 export interface CatalogAchievementContext {
   stats: AchievementStats
@@ -42,7 +42,7 @@ export const isAchievementRuleMet = (rule: AchievementRule, ctx: CatalogAchievem
 
 /** 返回当前达成且尚未解锁的成就 id */
 export const evaluateCatalogAchievements = (
-  definitions: readonly AchievementDefV2[],
+  definitions: readonly AchievementDef[],
   ctx: CatalogAchievementContext,
   unlocked: readonly string[] = []
 ): string[] => {

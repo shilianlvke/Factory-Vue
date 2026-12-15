@@ -111,7 +111,7 @@ export interface PluginTrustResult {
   trust: PluginUiTrustState
 }
 
-/** 旧版 64 位哈希已从信任链移除；插件只接受当前 SHA-256 哈希。 */
+/** 信任链只接受 SHA-256 哈希。 */
 
 /**
  * 校验 manifest 签名与 allowlist。

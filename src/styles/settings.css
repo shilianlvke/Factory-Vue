@@ -2050,38 +2050,6 @@ html:has(.sw) [data-slot='dialog-content'] {
   opacity: 0;
 }
 
-/* ===== 独立设置页（/settings 兜底） ===== */
-.sw-page {
-  max-width: 860px;
-  margin: 0 auto;
-  padding: 24px 20px 48px;
-  color: var(--text-1);
-  font-family: var(--font-ui);
-  font-size: var(--fs-13);
-  line-height: 1.45;
-}
-
-.sw-page-head {
-  margin-bottom: 16px;
-}
-
-.sw-page-head h1 {
-  font-size: var(--fs-20);
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-
-.sw-page-head p {
-  margin-top: 4px;
-  color: var(--text-3);
-  font-size: var(--fs-12);
-  line-height: 1.5;
-}
-
-.sw-page-list .sw-card {
-  margin-bottom: 10px;
-}
-
 /* ===== 响应式 ===== */
 @media (max-width: 640px) {
   .sw {

@@ -249,7 +249,7 @@
 
 以下字段由构建器生成，**不要手写在原始 JSON 里**：
 
-`enabled`、`source`、`version`、`createdAt`、`updatedAt`、`builtinHash`。注意 `achievements.json` 的条目类型是内置 `AchievementDef`，不是后台覆盖层的 `AchievementDefV2`：
+`enabled`、`source`、`version`、`createdAt`、`updatedAt`、`builtinHash`。注意 `achievements.json` 的条目类型是内置 `BuiltinAchievementDef`；运行时与后台 Catalog 统一使用 `AchievementDef`：
 
 - 内置 JSON 目前没有“停用”字段；要停用内置成就，删除该条目。
 - 后台草稿/发布层支持 `enabled`，那是 `data/progression/*.json` 里的另一套 Catalog 数据，不是本文件。

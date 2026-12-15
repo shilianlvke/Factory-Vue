@@ -3,7 +3,11 @@
  * 运行：pnpm run smoke:factory-campaign
  */
 import assert from 'node:assert/strict'
-import { CAMPAIGN_CHAPTERS, CAMPAIGN_QUESTS, QUEST_MAP } from '@/config/factory/campaign'
+import { PROGRESSION_CONTENT } from '@/config/progression/content'
+
+const CAMPAIGN_QUESTS = PROGRESSION_CONTENT.quests
+const CAMPAIGN_CHAPTERS = PROGRESSION_CONTENT.chapters
+const QUEST_MAP = Object.fromEntries(CAMPAIGN_QUESTS.map(quest => [quest.id, quest]))
 import { createFactoryAccount } from '@/logic/factory/account'
 import { claimQuestRewardAccount, launchRocketAccount } from '@/logic/factory/actions'
 import { createFactoryState, grantBuilding, isRecipeUnlocked } from '@/logic/factory/engine'

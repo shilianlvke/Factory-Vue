@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { applyCommand, CHAT_COOLDOWN_MS, MAX_CHAT_LENGTH } from '@/core/commands'
 import { createEngineContext } from '@/core/types'
 import { createWorld } from '@/core/world'
-import * as gameLogic from '@/logic/gameLogic'
+import * as playerBootstrap from '@/logic/playerBootstrap'
 import type { BuildingId } from '@/types/factory'
 
 const setup = () => {
-  const player = gameLogic.initializePlayer('p1', 'Tester')
+  const player = playerBootstrap.initializePlayer('p1', 'Tester')
   const world = createWorld({ player, players: [player], planets: {}, debrisFields: {}, locale: 'zh-CN' })
   let clock = 1_000
   const ctx = createEngineContext({

@@ -37,7 +37,7 @@
   import { Progress } from '@/components/ui/progress'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { activeAchievements, catalogRevisionTick } from '@/logic/progression/runtime'
-  import type { AchievementDefV2 } from '@/logic/progression/contracts'
+  import type { AchievementDef } from '@/logic/progression/contracts'
   import { MATERIALS } from '@/config/gameConfig'
   import type { MaterialId } from '@/types/factory'
 
@@ -45,13 +45,13 @@
   const props = withDefaults(defineProps<{ bare?: boolean }>(), { bare: false })
   const open = ref(props.bare)
 
-  const achievements = computed<AchievementDefV2[]>(() => {
+  const achievements = computed<AchievementDef[]>(() => {
     void catalogRevisionTick.value
     return activeAchievements()
   })
   const unlocked = computed(() => new Set(store.achievements))
 
-  function rewardText(reward: AchievementDefV2['reward']): string {
+  function rewardText(reward: AchievementDef['reward']): string {
     const parts: string[] = []
     for (const [id, amount] of Object.entries(reward.materials ?? {})) parts.push(`${MATERIALS[id as MaterialId]?.name ?? id} ×${amount}`)
     for (const [id, amount] of Object.entries(reward.ships ?? {})) parts.push(`${id} ×${amount}`)

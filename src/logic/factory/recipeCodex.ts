@@ -15,7 +15,7 @@ import { EQUIPMENT_ICON, EQUIPMENT_META, SUIT_ICON, SUIT_NAME } from '@/config/g
 import { PAYLOAD_ICON, PAYLOAD_NAME } from '@/config/gameConfig'
 import { TECH_MAP } from '@/config/gameConfig'
 import { getActiveContent } from '@/content/active'
-import { liveArray, liveRecord } from '@/content/compat'
+import { liveArray, liveRecord } from '@/content/liveViews'
 
 /**
  * 配方图鉴的派生数据层。

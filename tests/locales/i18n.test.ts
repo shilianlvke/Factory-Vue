@@ -6,11 +6,11 @@ import { configFromEnv } from '../../server/config'
 describe('locale registry', () => {
   it('en-US 覆盖核心文案并对缺失 key 回退中文', async () => {
     const en = await loadLocale('en-US')
-    expect(en.home.startGame).toBe('Start game')
+    expect(en.settings.exportData).toBe('Export data')
     expect(en.common.cancel).toBe('Cancel')
     expect(en.errors.insufficientResources).toBe('Insufficient resources')
     // 未翻译的区块保留中文
-    expect(en.baseHints.resourcesEnough).toBe(zhCN.baseHints.resourcesEnough)
+    expect(en.hints.overview.title).toBe(zhCN.hints.overview.title)
   })
 
   it('语言代码校验与浏览器探测', () => {
@@ -21,9 +21,9 @@ describe('locale registry', () => {
   })
 
   it('mergeLocale 深合并且不覆盖未提供的 key', () => {
-    const merged = mergeLocale(zhCN, { home: { startGame: 'Play' }, common: undefined })
-    expect(merged.home.startGame).toBe('Play')
-    expect(merged.home.modeSingle).toBe(zhCN.home.modeSingle)
+    const merged = mergeLocale(zhCN, { online: { title: 'Online' }, common: undefined })
+    expect(merged.online.title).toBe('Online')
+    expect(merged.online.hint).toBe(zhCN.online.hint)
     expect(merged.common.cancel).toBe(zhCN.common.cancel)
   })
 

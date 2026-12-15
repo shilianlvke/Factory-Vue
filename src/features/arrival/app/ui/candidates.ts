@@ -282,6 +282,9 @@ export function createCandidates(ctx: any, opts: any = {}) {
   }
 
   let nameValue = ''
+  let templateNameValue = ''
+  let shareCodeValue = ''
+  let templateMessage = ''
 
   const selectCandidate = (candidateId: string) => {
     if (busy || candidateId === selectedCandidateId) return
@@ -375,6 +378,21 @@ export function createCandidates(ctx: any, opts: any = {}) {
       <label class="birth-field"><span>权重覆盖（JSON，可选）</span>
         <textarea data-key="weights" rows="5" placeholder='{"biomeWeights":{"lush":3},"resourceWeights":{"ironOre":2}}'>${esc(advanced.weights)}</textarea>
       </label>
+      <div class="birth-template-admin">
+        <div class="birth-template-row">
+          <label class="birth-field"><span>保存为自制模板</span>
+            <input data-template-name maxlength="32" placeholder="模板名称" value="${esc(templateNameValue)}" />
+          </label>
+          <button class="btn btn-ghost" type="button" data-template-save>${icon('save', 14)} 保存并生成分享码</button>
+        </div>
+        <div class="birth-template-row">
+          <label class="birth-field"><span>导入分享码</span>
+            <input data-share-code maxlength="64" placeholder="SHR-XXXXXXXXXXXX" value="${esc(shareCodeValue)}" />
+          </label>
+          <button class="btn btn-ghost" type="button" data-share-import>${icon('download', 14)} 导入</button>
+        </div>
+        ${templateMessage ? `<p class="birth-note">${icon('info', 13)} ${esc(templateMessage)}</p>` : ''}
+      </div>
       <div class="birth-panel-foot">
         <span>参数只改变生成权重，不会复制固定行星表；资源不设上限。</span>
         <button class="btn btn-amber" type="button" data-apply>${icon('check', 14)} 应用并重新生成</button>
@@ -397,6 +415,64 @@ export function createCandidates(ctx: any, opts: any = {}) {
       advancedOpen = false
       renderPanel()
       void load(false)
+    })
+
+    const templateNameInput = panel.querySelector('[data-template-name]')
+    templateNameInput?.addEventListener('input', () => {
+      templateNameValue = String(templateNameInput.value || '').slice(0, 32)
+    })
+    const shareCodeInput = panel.querySelector('[data-share-code]')
+    shareCodeInput?.addEventListener('input', () => {
+      shareCodeValue = String(shareCodeInput.value || '').slice(0, 64)
+    })
+    panel.querySelector('[data-template-save]')?.addEventListener('click', async () => {
+      if (busy || !templateNameValue.trim()) {
+        toast({ title: '请填写模板名称', kicker: 'TEMPLATE NAME', desc: '名称最多 32 个字符。', tone: 'red', icon: 'alert' })
+        return
+      }
+      const config = overrides()
+      if (advanced.weights.trim() && !config) return
+      setBusy(true, '正在保存模板…')
+      try {
+        const summary = templates.find(item => item.id === templateId)
+        const saved = await ctx.bridge?.saveTemplate?.(universe, {
+          name: templateNameValue.trim(),
+          baseTemplateId: summary?.baseTemplateId || templateId,
+          ...(config ? { config } : {})
+        })
+        if (!saved?.ok || !saved.template) {
+          templateMessage = `保存失败：${saved?.error || 'network'}`
+          renderPanel()
+          return
+        }
+        const share = await ctx.bridge?.shareTemplate?.(universe, saved.template.id)
+        templateMessage = share?.ok && share.code
+          ? `已保存「${saved.template.name}」，分享码 ${share.code}`
+          : `已保存「${saved.template.name}」，分享码生成失败，请稍后重试。`
+        const list = await ctx.bridge?.requestTemplates?.(universe)
+        if (list?.ok && Array.isArray(list.templates)) templates = list.templates
+        renderTemplates()
+        renderPanel()
+      } finally {
+        if (!destroyed) setBusy(false)
+      }
+    })
+    panel.querySelector('[data-share-import]')?.addEventListener('click', async () => {
+      const code = shareCodeValue.trim()
+      if (busy || !code) return
+      setBusy(true, '正在导入分享码…')
+      try {
+        const result = await ctx.bridge?.importTemplate?.(universe, code)
+        templateMessage = result?.ok && result.template
+          ? `已导入「${result.template.name}」，可在模板列表中选用。`
+          : `导入失败：${result?.error || 'INVALID_CODE'}`
+        const list = await ctx.bridge?.requestTemplates?.(universe)
+        if (list?.ok && Array.isArray(list.templates)) templates = list.templates
+        renderTemplates()
+        renderPanel()
+      } finally {
+        if (!destroyed) setBusy(false)
+      }
     })
   }
 

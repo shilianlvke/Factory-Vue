@@ -34,8 +34,11 @@ import type {
   HomeworldCandidatesResultMessage,
   HomeworldClaimResultMessage,
   HomeworldSelection,
+  TemplateCustomSaveResultMessage,
   TemplateListResultMessage,
-  TemplatePreviewResultMessage
+  TemplatePreviewResultMessage,
+  TemplateShareCreateResultMessage,
+  TemplateShareImportResultMessage
 } from '@/core/protocol'
 import { positionOfHomeworld, visualForHomeworldBiome } from '@/core/arrivalHomeworld'
 import { homeworldLabelOf } from '@/logic/homeworld'
@@ -170,6 +173,16 @@ export interface ArrivalBridge {
     templateId: string,
     config?: Partial<import('@/logic/worldgen').GenerationConfig>
   ): Promise<TemplatePreviewResultMessage | { ok: false; error: string }>
+  saveTemplate(
+    universe: ArrivalUniverse,
+    input: { name: string; baseTemplateId: string; config?: Partial<import('@/logic/worldgen').GenerationConfig> }
+  ): Promise<TemplateCustomSaveResultMessage | { ok: false; error: string }>
+  shareTemplate(universe: ArrivalUniverse, templateId: string): Promise<TemplateShareCreateResultMessage | { ok: false; error: string }>
+  importTemplate(
+    universe: ArrivalUniverse,
+    code: string,
+    name?: string
+  ): Promise<TemplateShareImportResultMessage | { ok: false; error: string }>
   accountAuthenticated(account: ArrivalAccount): Promise<void>
   loggedOut(): void
   accountUpdated(account: ArrivalAccount): void
@@ -841,6 +854,39 @@ export function createArrivalBridge(): ArrivalBridge {
         config as import('@/logic/worldgen').GenerationConfig | undefined
       )
       return result ?? { ok: false, error: 'network' }
+    },
+
+    async saveTemplate(universe, input) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return { ok: false, error: String((error as Error)?.message || 'network') }
+      }
+      return (await useNetStore().saveTemplate(input)) ?? { ok: false, error: 'network' }
+    },
+
+    async shareTemplate(universe, templateId) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return { ok: false, error: String((error as Error)?.message || 'network') }
+      }
+      return (await useNetStore().shareTemplate(templateId)) ?? { ok: false, error: 'network' }
+    },
+
+    async importTemplate(universe, code, name) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return { ok: false, error: String((error as Error)?.message || 'network') }
+      }
+      return (await useNetStore().importTemplate(code, name)) ?? { ok: false, error: 'network' }
     },
 
     async connectUniverse(universe, account) {

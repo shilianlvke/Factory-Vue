@@ -192,6 +192,8 @@ export interface CustomTemplate {
   version: number
   visibility: 'private' | 'share_code'
   shareCode?: string
+  shareExpiresAt?: number
+  shareRevokedAt?: number
   createdAt: number
 }
 

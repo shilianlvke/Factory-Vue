@@ -103,6 +103,43 @@ export const cloneCustomTemplate = (
     version: 1,
     visibility: 'private',
     shareCode: undefined,
+    shareExpiresAt: undefined,
+    shareRevokedAt: undefined,
     createdAt
+  }
+}
+
+export const DEFAULT_SHARE_TTL_MS = 30 * 24 * 60 * 60 * 1000
+
+/** 签发分享码；只改分享状态，不改配置快照或版本。 */
+export const issueShareCode = (template: CustomTemplate, now = Date.now()): CustomTemplate => ({
+  ...template,
+  visibility: 'share_code',
+  shareCode: createShareCode(`${template.id}:${now}`),
+  shareExpiresAt: now + DEFAULT_SHARE_TTL_MS,
+  shareRevokedAt: undefined
+})
+
+/** 撤销分享码；已导入的克隆不受影响。 */
+export const revokeShareCode = (template: CustomTemplate, now = Date.now()): CustomTemplate => ({
+  ...template,
+  visibility: 'private',
+  shareCode: undefined,
+  shareExpiresAt: undefined,
+  shareRevokedAt: now
+})
+
+export const assertShareCodeUsable = (
+  template: CustomTemplate,
+  input: string,
+  now = Date.now()
+): void => {
+  const compact = normalizeShareCode(input)
+  if (!template.shareCode || normalizeShareCode(template.shareCode) !== compact) {
+    throw new TemplateError('SHARE_CODE_INVALID', '分享码不属于该模板')
+  }
+  if (template.shareRevokedAt) throw new TemplateError('SHARE_CODE_REVOKED', '分享码已撤销')
+  if (template.shareExpiresAt !== undefined && now > template.shareExpiresAt) {
+    throw new TemplateError('SHARE_CODE_EXPIRED', '分享码已过期')
   }
 }

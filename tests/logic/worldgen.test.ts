@@ -10,11 +10,14 @@ import {
   generateSystem,
   getTemplate,
   isValidShareCode,
+  issueShareCode,
   listHomeworldTemplates,
   normalizeConfig,
   previewSystem,
+  revokeShareCode,
   summarizeSystem,
   validateTemplate,
+  assertShareCodeUsable,
   type GenerationConfig,
   type SystemKeyParts
 } from '@/logic/worldgen'
@@ -136,6 +139,12 @@ describe('worldgen templates', () => {
     const code = createShareCode('test-seed')
     expect(isValidShareCode(code)).toBe(true)
     expect(isValidShareCode('SHR-AAAA-AAAA-AAAA')).toBe(false)
+    const shared = issueShareCode(custom, 1_000)
+    expect(shared.shareCode?.startsWith('SHR-')).toBe(true)
+    expect(shared.shareExpiresAt).toBe(1_000 + 30 * 24 * 60 * 60 * 1000)
+    expect(() => assertShareCodeUsable(shared, shared.shareCode!, 2_000)).not.toThrow()
+    expect(() => assertShareCodeUsable(revokeShareCode(shared, 2_000), shared.shareCode!, 3_000)).toThrowError(TemplateError)
+    expect(() => assertShareCodeUsable(shared, shared.shareCode!, 30 * 24 * 60 * 60 * 1000 + 1_001)).toThrowError(TemplateError)
     const clone = cloneCustomTemplate(custom, 'account-2')
     expect(clone.ownerAccountId).toBe('account-2')
     expect(clone.id).not.toBe(custom.id)

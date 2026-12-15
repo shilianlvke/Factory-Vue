@@ -1,0 +1,100 @@
+/**
+ * 玩家自制模板与分享码。
+ *
+ * 自制模板只保存不可变参数快照，不执行脚本；分享码只引用版本。
+ */
+import { sha256Hex } from '@/core/sha256'
+import { configHash, normalizeConfig, validateTemplate } from './validate'
+import { TemplateError, type CustomTemplate, type GenerationConfig, type SystemTemplate } from './types'
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+
+const randomSeed = (): string => `${Date.now()}-${Math.random()}-${Math.random()}`
+
+const encodeBase32 = (value: bigint, length: number): string => {
+  let cursor = value
+  let output = ''
+  for (let index = 0; index < length; index += 1) {
+    output = CROCKFORD[Number(cursor & 31n)]! + output
+    cursor >>= 5n
+  }
+  return output
+}
+
+const checksum = (data: string): string => {
+  let sum = 0
+  for (const char of data) sum = (sum * 33 + CROCKFORD.indexOf(char)) % 32
+  return CROCKFORD[sum]!
+}
+
+/** SHR-ABCD-EFGH-JKLM；输入忽略前缀/连字符/大小写。 */
+export const createShareCode = (seed: string = randomSeed()): string => {
+  const data = encodeBase32(BigInt(`0x${sha256Hex(`factory:share:${seed}`).slice(0, 16)}`), 11)
+  const full = `${data}${checksum(data)}`
+  return `SHR-${full.slice(0, 4)}-${full.slice(4, 8)}-${full.slice(8, 12)}`
+}
+
+export const normalizeShareCode = (input: string): string => {
+  const compact = input.trim().toUpperCase().replace(/^SHR-?/, '').replace(/-/g, '')
+  if (compact.length !== 12 || ![...compact].every(char => CROCKFORD.includes(char))) {
+    throw new TemplateError('SHARE_CODE_INVALID', '分享码格式非法')
+  }
+  return compact
+}
+
+export const isValidShareCode = (input: string): boolean => {
+  try {
+    const compact = normalizeShareCode(input)
+    return checksum(compact.slice(0, 11)) === compact.slice(11)
+  } catch {
+    return false
+  }
+}
+
+const customId = (ownerAccountId: string, name: string, hash: string): string =>
+  `custom_${sha256Hex(`${ownerAccountId}:${name}:${hash}`).slice(0, 12)}`
+
+export interface CreateCustomTemplateInput {
+  ownerAccountId: string
+  name: string
+  baseTemplate: SystemTemplate
+  overrides?: Partial<GenerationConfig>
+  createdAt?: number
+}
+
+export const createCustomTemplate = (input: CreateCustomTemplateInput): CustomTemplate => {
+  const name = input.name.trim()
+  if (!name || name.length > 32) throw new TemplateError('CUSTOM_TEMPLATE_INVALID', '模板名必须是 1–32 字符')
+  validateTemplate(input.baseTemplate)
+  const config = normalizeConfig(input.baseTemplate, input.overrides)
+  const hash = configHash(config)
+  return {
+    id: customId(input.ownerAccountId, name, hash),
+    ownerAccountId: input.ownerAccountId,
+    name,
+    baseTemplateId: input.baseTemplate.id,
+    homeworldAllowed: input.baseTemplate.homeworldAllowed,
+    config,
+    configHash: hash,
+    version: 1,
+    visibility: 'private',
+    createdAt: input.createdAt ?? Date.now()
+  }
+}
+
+/** 导入分享码：克隆为当前账号的新模板，不沿用原作者 ID 或后续修改。 */
+export const cloneCustomTemplate = (
+  source: CustomTemplate,
+  ownerAccountId: string,
+  name = source.name,
+  createdAt = Date.now()
+): CustomTemplate => ({
+  ...source,
+  id: customId(ownerAccountId, name, source.configHash),
+  ownerAccountId,
+  name,
+  createdAt,
+  version: 1,
+  visibility: 'private',
+  shareCode: undefined
+})

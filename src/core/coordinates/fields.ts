@@ -1,0 +1,160 @@
+/**
+ * 128 位注册坐标字段。
+ *
+ * 位序（从高到低）：发行区 16、星系 48、恒星系 56、行星 4、卫星 4。
+ * 48/56 位编号一律使用 bigint；不要转成 number。
+ */
+
+export const REGION_BITS = 16
+export const GALAXY_BITS = 48
+export const SYSTEM_BITS = 56
+export const PLANET_BITS = 4
+export const SATELLITE_BITS = 4
+
+export const REGION_MAX = (1n << BigInt(REGION_BITS)) - 1n
+export const GALAXY_MAX = (1n << BigInt(GALAXY_BITS)) - 1n
+export const SYSTEM_MAX = (1n << BigInt(SYSTEM_BITS)) - 1n
+
+export const GALAXY_RESERVED = GALAXY_MAX
+export const SYSTEM_RESERVED = SYSTEM_MAX
+
+export type CoordinateErrorCode =
+  | 'ADDRESS_FIELD_COUNT'
+  | 'ADDRESS_OVERFLOW'
+  | 'ADDRESS_RESERVED'
+  | 'ADDRESS_INVALID_HEX'
+  | 'PARENT_NOT_REGISTERED'
+  | 'PLANET_NOT_FOUND'
+  | 'SATELLITE_NOT_FOUND'
+  | 'REGION_MISMATCH'
+  | 'BODY_NOT_FOUND'
+  | 'UNIVERSE_CONTEXT_REQUIRED'
+  | 'CROSS_UNIVERSE_UNAVAILABLE'
+  | 'SITE_UNAVAILABLE'
+
+export class CoordinateError extends Error {
+  readonly code: CoordinateErrorCode
+
+  constructor(code: CoordinateErrorCode, message: string) {
+    super(message)
+    this.name = 'CoordinateError'
+    this.code = code
+  }
+}
+
+/** 系统级坐标：只定位到恒星系，不含行星/卫星。 */
+export interface SystemCoordinate {
+  universeId: string
+  region: number
+  galaxy: bigint
+  system: bigint
+}
+
+/** 站点坐标：行星本体或卫星；行星 0 只保留给系统中心，不作为站点。 */
+export interface SiteCoordinate extends SystemCoordinate {
+  planet: number
+  satellite: number
+}
+
+export interface CoordinateOptions {
+  /** 允许行星 0 / 卫星 0 的系统中心表示；默认 false。 */
+  allowCenter?: boolean
+}
+
+export const assertUniverseId = (universeId: string): void => {
+  if (!universeId || universeId.trim() !== universeId || universeId.includes(':')) {
+    throw new CoordinateError('UNIVERSE_CONTEXT_REQUIRED', 'universeId 必须是非空且不含冒号的稳定标识')
+  }
+}
+
+export const assertRegion = (region: number): void => {
+  if (!Number.isInteger(region) || region < 0 || region > Number(REGION_MAX)) {
+    throw new CoordinateError('ADDRESS_OVERFLOW', '发行区必须在 16 位范围内')
+  }
+  if (region === 0 || region === Number(REGION_MAX)) {
+    throw new CoordinateError('ADDRESS_RESERVED', '发行区 0000/ffff 为保留值')
+  }
+}
+
+export const assertGalaxy = (galaxy: bigint): void => {
+  if (typeof galaxy !== 'bigint' || galaxy <= 0n || galaxy >= GALAXY_RESERVED) {
+    throw new CoordinateError('ADDRESS_RESERVED', '星系必须是 1..2^48-2')
+  }
+}
+
+export const assertSystem = (system: bigint): void => {
+  if (typeof system !== 'bigint' || system <= 0n || system >= SYSTEM_RESERVED) {
+    throw new CoordinateError('ADDRESS_RESERVED', '恒星系必须是 1..2^56-2')
+  }
+}
+
+export const assertSystemCoordinate = (coordinate: SystemCoordinate): void => {
+  assertUniverseId(coordinate.universeId)
+  assertRegion(coordinate.region)
+  assertGalaxy(coordinate.galaxy)
+  assertSystem(coordinate.system)
+}
+
+/**
+ * 站点校验默认要求行星 1–15、卫星 0–2。
+ * allowCenter=true 时允许 行星=0、卫星=0，仅用于内部系统中心打包。
+ */
+export const assertSiteCoordinate = (coordinate: SiteCoordinate, options: CoordinateOptions = {}): void => {
+  assertSystemCoordinate(coordinate)
+  const { planet, satellite } = coordinate
+  if (!Number.isInteger(planet) || planet < 0 || planet > 15) {
+    throw new CoordinateError('ADDRESS_OVERFLOW', '行星必须在 4 位范围内')
+  }
+  if (!Number.isInteger(satellite) || satellite < 0 || satellite > 15) {
+    throw new CoordinateError('ADDRESS_OVERFLOW', '卫星必须在 4 位范围内')
+  }
+  if (!options.allowCenter && planet === 0) {
+    throw new CoordinateError('ADDRESS_RESERVED', '行星 0 是系统中心，不能作为站点')
+  }
+  if (planet === 0 && satellite !== 0) {
+    throw new CoordinateError('ADDRESS_RESERVED', '系统中心不能带卫星')
+  }
+  if (planet > 0 && satellite > 2) {
+    throw new CoordinateError('ADDRESS_RESERVED', '卫星 3–15 为保留值')
+  }
+}
+
+export const packCoordinate = (coordinate: SiteCoordinate, options: CoordinateOptions = {}): bigint => {
+  assertSiteCoordinate(coordinate, options)
+  return (
+    (BigInt(coordinate.region) << 112n) |
+    (coordinate.galaxy << 64n) |
+    (coordinate.system << 8n) |
+    (BigInt(coordinate.planet) << 4n) |
+    BigInt(coordinate.satellite)
+  )
+}
+
+export const unpackCoordinate = (
+  universeId: string,
+  packed: bigint,
+  options: CoordinateOptions = {}
+): SiteCoordinate => {
+  if (typeof packed !== 'bigint' || packed < 0n || packed >= (1n << 128n)) {
+    throw new CoordinateError('ADDRESS_OVERFLOW', '坐标必须在 128 位范围内')
+  }
+  const coordinate: SiteCoordinate = {
+    universeId,
+    region: Number((packed >> 112n) & 0xffffn),
+    galaxy: (packed >> 64n) & GALAXY_MAX,
+    system: (packed >> 8n) & SYSTEM_MAX,
+    planet: Number((packed >> 4n) & 0xfn),
+    satellite: Number(packed & 0xfn)
+  }
+  assertSiteCoordinate(coordinate, options)
+  return coordinate
+}
+
+export const sameSystem = (a: SystemCoordinate, b: SystemCoordinate): boolean =>
+  a.universeId === b.universeId &&
+  a.region === b.region &&
+  a.galaxy === b.galaxy &&
+  a.system === b.system
+
+export const sameSite = (a: SiteCoordinate, b: SiteCoordinate): boolean =>
+  sameSystem(a, b) && a.planet === b.planet && a.satellite === b.satellite

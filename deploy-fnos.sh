@@ -8,20 +8,31 @@
 #  查看日志：   ./deploy-fnos.sh --logs
 #  停止：       ./deploy-fnos.sh --stop
 #
-#  后台部署代理：
+#  正式服 / 测试服（两套容器）：
+#     ./deploy-fnos.sh              正式服：容器 noskyman，端口 25122/25123
+#     ./deploy-fnos.sh --test       测试服：容器 noskyman-test，端口 25124/25125
+#
+#     --test 会切到测试服代码目录（默认与本目录同级的 Factory-Vue-test，
+#     目录不存在时按本仓库 origin 自动克隆），可配合 --tree 切到测试分支。
+#     镜像、data/、构建标记、部署代理队列都在各自目录内，两套互不影响。
+#     测试目录名以 -test 结尾时，在该目录里直接执行脚本也按测试服处理。
+#
+#  后台部署代理（每个实例各跑一个）：
 #     ./deploy-fnos.sh --agent          常驻，执行后台“部署管理”排队的任务
+#     ./deploy-fnos.sh --test --agent   测试服自己的代理
 #     ./deploy-fnos.sh --agent-once     把当前队列执行完后退出（适合 cron / 定时任务）
 #
 #  可选参数：
 #    --tree "Factory"                 部署前切换到指定分支 / 标签
+#    --test-dir /path/to/clone        指定测试服代码目录（默认 ../Factory-Vue-test）
 #    --clear                          清空 data/ 存档（需确认；配合 --yes 跳过确认）
 #    --yes                            跳过 --clear 的交互确认
-#    --port 8080                      改游戏宿主机端口（默认 25122）
-#    --admin-port 25124               改后台宿主机端口（默认 25123）
+#    --port 8080                      改游戏宿主机端口（正式 25122 / 测试 25124）
+#    --admin-port 25124               改后台宿主机端口（正式 25123 / 测试 25125）
 #    --admin-password "***"           设置后台密码（至少 8 位；首次部署不填会自动生成）
 #    --registry https://registry.npmmirror.com   国内 npm 加速
 #    --base-image docker.m.daocloud.io/library/node:22-alpine   基础镜像换源
-#    --china                      一键切国内源（npm + 基础镜像）
+#    --china                          一键切国内源（npm + 基础镜像）
 # ============================================================
 set -euo pipefail
 
@@ -30,11 +41,22 @@ export DOCKER_BUILDKIT=1
 
 ACTION="deploy"
 FORCE_BUILD=0
-TAG="noskyman:latest"
+TAG=""
 REG="https://registry.npmjs.org"
 BASE_IMAGE="node:22-alpine"
-PORT="25122"
-ADMIN_PORT="25123"
+PORT=""
+ADMIN_PORT=""
+PROFILE="prod"
+SELF_IS_TEST=0
+PROD_ROOT=""
+TEST_DIR="${FACTORY_TEST_DIR:-}"
+INSTANCE_DIR=""
+INSTANCE_LABEL=""
+CONTAINER=""
+COMPOSE_PROJECT=""
+DEFAULT_PORT=""
+DEFAULT_ADMIN_PORT=""
+DEFAULT_TAG=""
 ADMIN_PASSWORD="${FACTORY_ADMIN_PASSWORD:-}"
 TREE=""
 CLEAR_DATA=0
@@ -64,6 +86,14 @@ usage() {
 部署代理：   ./deploy-fnos.sh --agent
 单次代理：   ./deploy-fnos.sh --agent-once
 
+正式服 / 测试服：
+  （不带参数）                     正式服：容器 noskyman，端口 25122/25123
+  --test                           测试服：容器 noskyman-test，端口 25124/25125
+                                   切到测试服代码目录（默认 ../Factory-Vue-test，
+                                   不存在则按 origin 自动克隆），数据与代理各自独立
+  --test-dir /path/to/clone        指定测试服代码目录
+  --tree "test"                    配合 --test 检出测试分支
+
 Git 维护：
   --git-fetch                      只拉取远端引用，不改工作区
   --git-pull                       拉取并快进当前分支（git pull --ff-only）
@@ -74,13 +104,15 @@ Git 维护：
   --tree "Factory"                 部署前切换到指定分支 / 标签
   --clear                          清空 data/ 存档（需确认；配合 --yes 跳过确认）
   --yes                            跳过 --clear 的交互确认
-  --port 8080                      改游戏宿主机端口（默认 25122）
-  --admin-port 25124               改后台宿主机端口（默认 25123）
+  --port 8080                      改游戏宿主机端口（正式 25122 / 测试 25124）
+  --admin-port 25124               改后台宿主机端口（正式 25123 / 测试 25125）
   --admin-password "***"           设置后台密码（至少 8 位；首次部署不填会自动生成）
   --registry https://registry.npmmirror.com   国内 npm 加速
   --base-image docker.m.daocloud.io/library/node:22-alpine   基础镜像换源
   --china                          一键切国内源（npm + 基础镜像）
   --agent-interval 2               代理空闲轮询间隔（秒，默认 2）
+
+测试服也可以在自己的代码目录里直接执行 ./deploy-fnos.sh（目录名以 -test 结尾时自动识别）。
 EOF
   exit 0
 }
@@ -95,6 +127,13 @@ while [[ $# -gt 0 ]]; do
     --status)     ACTION="status"; shift ;;
     --agent)      ACTION="agent"; shift ;;
     --agent-once) ACTION="agent_once"; shift ;;
+    --test)       PROFILE="test"; shift ;;
+    --test-dir)
+      require_value "$1" "${2:-}"
+      TEST_DIR="$2"
+      PROFILE="test"
+      shift 2
+      ;;
     --git-fetch)  ACTION="git_fetch"; shift ;;
     --git-pull)   ACTION="git_pull"; shift ;;
     --git-reset)  ACTION="git_reset"; shift ;;
@@ -161,10 +200,80 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-cd "$(dirname "$0")"
+PROD_ROOT="$(cd "$(dirname "$0")" && pwd)"
+
+# 目录名以 -test 结尾时自动按测试服处理：在测试目录里直接执行脚本，
+# 也只会操作测试容器，不会顶替正式服。
+if [[ "$PROFILE" != "test" && "$(basename "$PROD_ROOT")" == *-test ]]; then
+  PROFILE="test"
+  SELF_IS_TEST=1
+fi
+
+# 测试服代码目录不存在时，按正式目录的 origin 自动克隆，避免手工先建目录。
+resolve_test_dir() {
+  local origin parent
+  if [[ -z "$TEST_DIR" ]]; then
+    TEST_DIR="$PROD_ROOT/../Factory-Vue-test"
+  fi
+  case "$TEST_DIR" in
+    /*) ;;
+    *) TEST_DIR="$PROD_ROOT/$TEST_DIR" ;;
+  esac
+  if [[ -d "$TEST_DIR" ]]; then
+    TEST_DIR="$(cd "$TEST_DIR" && pwd)"
+    return
+  fi
+  parent="$(dirname "$TEST_DIR")"
+  origin="$(git -C "$PROD_ROOT" remote get-url origin 2>/dev/null || true)"
+  if [[ -z "$origin" ]]; then
+    echo "错误：测试服代码目录不存在：$TEST_DIR" >&2
+    echo "      且无法从正式目录读取 git origin，请手动克隆或用 --test-dir 指定：" >&2
+    echo "        git clone <仓库地址> \"$TEST_DIR\"" >&2
+    exit 1
+  fi
+  echo "==> 未找到测试服代码目录，自动克隆"
+  echo "    $origin → $TEST_DIR"
+  mkdir -p "$parent" 2>/dev/null || true
+  if ! git clone "$origin" "$TEST_DIR"; then
+    echo "错误：克隆失败，请手动克隆后重试，或用 --test-dir 指定已有目录" >&2
+    exit 1
+  fi
+  TEST_DIR="$(cd "$TEST_DIR" && pwd)"
+}
+
+if [[ "$PROFILE" == "test" ]]; then
+  if [[ "$SELF_IS_TEST" == "1" ]]; then
+    INSTANCE_DIR="$PROD_ROOT"
+  else
+    resolve_test_dir
+    INSTANCE_DIR="$TEST_DIR"
+  fi
+  INSTANCE_LABEL="测试服"
+  CONTAINER="noskyman-test"
+  # 固定 compose 项目名，避免与正式服目录同名时共用网络
+  COMPOSE_PROJECT="noskyman-test"
+  DEFAULT_PORT="25124"
+  DEFAULT_ADMIN_PORT="25125"
+  # 镜像标签与正式服分开，同一台 Docker 上互不覆盖
+  DEFAULT_TAG="noskyman:test"
+else
+  INSTANCE_DIR="$PROD_ROOT"
+  INSTANCE_LABEL="正式服"
+  CONTAINER="noskyman"
+  COMPOSE_PROJECT=""
+  DEFAULT_PORT="25122"
+  DEFAULT_ADMIN_PORT="25123"
+  DEFAULT_TAG="noskyman:latest"
+fi
+
+PORT="${PORT:-$DEFAULT_PORT}"
+ADMIN_PORT="${ADMIN_PORT:-$DEFAULT_ADMIN_PORT}"
+TAG="${TAG:-$DEFAULT_TAG}"
+
+cd "$INSTANCE_DIR"
 
 if [[ ! -f Dockerfile || ! -f package.json ]]; then
-  echo "错误：请在项目根目录执行（需要 Dockerfile 和 package.json）"
+  echo "错误：$INSTANCE_LABEL 目录不是项目根（需要 Dockerfile 和 package.json）：$INSTANCE_DIR"
   exit 1
 fi
 
@@ -209,6 +318,12 @@ fi
 
 export FACTORIO_PORT="$PORT"
 export FACTORY_ADMIN_PORT="$ADMIN_PORT"
+# compose 里的镜像、容器名随实例变化，正式服保持 noskyman / noskyman:latest
+export FACTORY_IMAGE="$TAG"
+export FACTORY_CONTAINER="$CONTAINER"
+if [[ -n "$COMPOSE_PROJECT" ]]; then
+  export COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT"
+fi
 mkdir -p data
 
 # 代理每轮从基准值重新套用请求参数，避免上一个任务的端口/分支污染下一个
@@ -252,7 +367,7 @@ ensure_admin_password() {
     exit 1
   fi
   echo ""
-  echo "==> 已生成后台初始密码：$ADMIN_PASSWORD"
+  echo "==> [$INSTANCE_LABEL] 已生成后台初始密码：$ADMIN_PASSWORD"
   echo "    后台仅监听宿主机回环：http://127.0.0.1:${ADMIN_PORT}/（远程请用 SSH 隧道）"
   echo "    请登录后台后立即修改密码，并妥善保存。"
 }
@@ -407,7 +522,7 @@ wait_for_health() {
   local cid status
   cid="$($COMPOSE ps -q noskyman 2>/dev/null | head -n 1)"
   if [[ -z "$cid" ]]; then
-    echo "警告：未找到 noskyman 容器，请执行 ./deploy-fnos.sh --status" >&2
+    echo "警告：未找到 $CONTAINER 容器，请执行 ./deploy-fnos.sh --status" >&2
     return 1
   fi
   for _ in $(seq 1 30); do
@@ -467,7 +582,7 @@ do_deploy() {
   fi
 
   if [[ $NEED_BUILD -eq 1 ]]; then
-    echo "==> 构建镜像 $TAG"
+    echo "==> [$INSTANCE_LABEL] 构建镜像 $TAG"
     echo "    npm 源：$REG"
     echo "    基础镜像：$BASE_IMAGE"
     $DOCKER build \
@@ -476,7 +591,7 @@ do_deploy() {
       -t "$TAG" .
     echo "$BUILD_KEY" > "$STAMP_FILE"
   fi
-  echo "==> 启动容器"
+  echo "==> [$INSTANCE_LABEL] 启动容器 $CONTAINER"
   # shellcheck disable=SC2086  # 需要拆成 --pull never 两个参数
   $COMPOSE up -d $PULL_FLAGS
   wait_for_health
@@ -510,6 +625,11 @@ do_logs() {
 }
 
 do_status() {
+  echo "==> 实例"
+  echo "类型：$INSTANCE_LABEL"
+  echo "目录：$INSTANCE_DIR"
+  echo "容器：$CONTAINER${COMPOSE_PROJECT:+（compose 项目 $COMPOSE_PROJECT）}"
+  echo ""
   echo "==> 容器状态"
   $COMPOSE ps || true
   echo ""
@@ -667,6 +787,9 @@ write_agent_state() {
     printf 'last_seen=%s\n' "$(now_ms)"
     printf 'started_at=%s\n' "$AGENT_STARTED_AT"
     printf 'repo=%s\n' "$PWD"
+    printf 'profile=%s\n' "$PROFILE"
+    printf 'instance=%s\n' "$INSTANCE_LABEL"
+    printf 'container=%s\n' "$CONTAINER"
     printf 'branch=%s\n' "$CURRENT_BRANCH"
     printf 'commit=%s\n' "$CURRENT_COMMIT"
     printf 'branches=%s\n' "$BRANCHES"
@@ -689,6 +812,7 @@ write_agent_state() {
 
 write_last_options() {
   {
+    printf 'profile=%s\n' "$PROFILE"
     printf 'tree=%s\n' "$TREE"
     printf 'port=%s\n' "$PORT"
     printf 'admin_port=%s\n' "$ADMIN_PORT"
@@ -888,9 +1012,10 @@ run_job() {
   write_job_state "$id" running "" ""
   write_agent_state busy
 
-  agent_log "任务 $id 开始：$JOB_ACTION（tree=${JOB_TREE:-保持}，port=${JOB_PORT:-默认}，admin_port=${JOB_ADMIN_PORT:-默认}）"
+  agent_log "任务 $id 开始：$JOB_ACTION（$INSTANCE_LABEL，tree=${JOB_TREE:-保持}，port=${JOB_PORT:-默认}，admin_port=${JOB_ADMIN_PORT:-默认}）"
   {
-    printf '==> [agent] 任务 %s 开始：%s\n' "$id" "$JOB_ACTION"
+    printf '==> [agent] 任务 %s 开始：%s（%s）\n' "$id" "$JOB_ACTION" "$INSTANCE_LABEL"
+    printf '==> [agent] 实例=%s 容器=%s 目录=%s\n' "$INSTANCE_LABEL" "$CONTAINER" "$INSTANCE_DIR"
     printf '==> [agent] tree=%s port=%s admin_port=%s china=%s force=%s clear=%s\n' \
       "${JOB_TREE:-保持}" "${JOB_PORT:-默认}" "${JOB_ADMIN_PORT:-默认}" "$JOB_CHINA" "$JOB_FORCE" "$JOB_CLEAR"
     [[ -n "$JOB_NOTE" ]] && printf '==> [agent] 备注：%s\n' "$JOB_NOTE"
@@ -1008,8 +1133,9 @@ run_agent() {
 
   trap 'echo ""; echo "==> 部署代理退出"; write_agent_state offline 2>/dev/null || true; exit 0' INT TERM
 
-  echo "==> 部署代理已启动"
+  echo "==> 部署代理已启动（$INSTANCE_LABEL）"
   echo "    仓库：$PWD"
+  echo "    容器：$CONTAINER"
   echo "    队列：$REQUESTS_DIR"
   echo "    版本：$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)@$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
   echo "    后台「部署管理」页会显示代理在线状态与任务日志"
@@ -1075,7 +1201,7 @@ case "$ACTION" in
     IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
     [[ -z "${IP:-}" ]] && IP="<本机IP>"
     echo ""
-    echo "访问地址： http://$IP:$PORT"
-    echo "首次打开若显示旧界面：http://$IP:$PORT/reset-sw"
+    echo "==> [$INSTANCE_LABEL] 访问地址： http://$IP:$PORT"
+    echo "    首次打开若显示旧界面：http://$IP:$PORT/reset-sw"
     ;;
 esac

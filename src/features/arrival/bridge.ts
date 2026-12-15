@@ -164,6 +164,7 @@ export interface ArrivalBridge {
       templateVersion?: number
       config?: Partial<import('@/logic/worldgen').GenerationConfig>
       refresh?: boolean
+      candidateId?: string
     }
   ): Promise<HomeworldCandidatesResultMessage | { ok: false; error: string }>
   /** 确认落位：成功后服务器写入注册表与账号 spawn */
@@ -174,12 +175,13 @@ export interface ArrivalBridge {
   /** 邀请码预览：只到恒星系层级，行星仅列未占可落户对象 */
   resolveInvite(
     universe: ArrivalUniverse,
-    code: string
+    code: string,
+    options?: { refresh?: boolean; candidateId?: string; config?: Partial<import('@/logic/worldgen').GenerationConfig> }
   ): Promise<InviteResolveResultMessage | { ok: false; error: string }>
   /** 邀请码落位：成功后服务器扣减邀请次数并写入 spawn */
   claimInvite(
     universe: ArrivalUniverse,
-    input: { code: string; planetIndex: number; claimId: string; name?: string }
+    input: { code: string; candidateId: string; planetIndex: number; claimId: string; name?: string }
   ): Promise<InviteClaimResultMessage | { ok: false; error: string }>
   requestTemplates(universe: ArrivalUniverse): Promise<TemplateListResultMessage | { ok: false; error: string }>
   previewTemplate(
@@ -851,7 +853,7 @@ export function createArrivalBridge(): ArrivalBridge {
       return result ?? { ok: false, error: 'network' }
     },
 
-    async resolveInvite(universe, code) {
+    async resolveInvite(universe, code, options = {}) {
       const account = activeAccount
       if (!account) return { ok: false, error: 'account_required' }
       try {
@@ -859,7 +861,7 @@ export function createArrivalBridge(): ArrivalBridge {
       } catch (error) {
         return { ok: false, error: String((error as Error)?.message || 'network') }
       }
-      const result = await useNetStore().resolveInvite(code)
+      const result = await useNetStore().resolveInvite(code, options)
       return result ?? { ok: false, error: 'network' }
     },
 

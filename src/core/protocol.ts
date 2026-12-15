@@ -108,6 +108,9 @@ export interface CandidateSystemView {
   system: string
   templateId: string
   templateVersion: number
+  kind: 'virtual' | 'registered'
+  configHash: string
+  distanceLy?: number
   starClass: string
   starCount: number
   planetCount: number
@@ -122,6 +125,7 @@ export interface CandidateBatchView {
   configHash: string
   expiresAt: number
   refreshAvailableAt: number
+  source: 'standard' | 'invite'
   candidates: CandidateSystemView[]
 }
 
@@ -157,6 +161,8 @@ export interface HomeworldCandidatesRequestMessage {
   templateVersion?: number
   config?: GenerationConfig
   refresh?: boolean
+  /** 只重生成该虚拟候选；其他候选不变。 */
+  candidateId?: string
 }
 
 export interface HomeworldClaimRequestMessage {
@@ -549,6 +555,10 @@ export interface InviteResolveRequestMessage {
   t: 'invite.resolve'
   requestId: number
   code: string
+  refresh?: boolean
+  /** 仅重生成该虚拟补位候选。 */
+  candidateId?: string
+  config?: GenerationConfig
 }
 
 export interface InviteClaimRequestMessage {
@@ -558,6 +568,7 @@ export interface InviteClaimRequestMessage {
   claimId?: string
   universeId: string
   code: string
+  candidateId: string
   planetIndex: number
   name?: string
 }
@@ -723,6 +734,8 @@ export interface SiteSelfResultMessage {
   position: import('@/types/game').Position | null
   /** 新坐标模型的权威地址；旧存档玩家可能为空。 */
   coordinate?: SerializedSiteCoordinate
+  error?: 'SITE_UNAVAILABLE' | 'RATE_LIMITED'
+  retryAfterMs?: number
 }
 
 export interface HomeworldCandidatesResultMessage {
@@ -765,7 +778,6 @@ export interface InviteAnchorView {
   starClass: string
   starCount: number
   planetCount: number
-  planets: CandidatePlanetView[]
 }
 
 export interface InviteCreateResultMessage {
@@ -799,6 +811,8 @@ export interface InviteResolveResultMessage {
   scope?: 'invite' | 'system'
   reason?: 'INVITE_UNIVERSE_MISMATCH' | 'INVITE_REGION_MISMATCH'
   invite?: InviteSummaryView
+  /** 同区同宇宙：3–5 个附近候选；跨区/跨宇宙没有该字段。 */
+  batch?: CandidateBatchView
   anchor?: InviteAnchorView
   error?: string
   retryAfterMs?: number
@@ -878,6 +892,8 @@ export interface VisitGrantResultMessage {
   ok: boolean
   token?: string
   expiresAt?: number
+  error?: 'SITE_UNAVAILABLE' | 'RATE_LIMITED'
+  retryAfterMs?: number
 }
 
 export interface VisitResolveResultMessage {
@@ -886,6 +902,8 @@ export interface VisitResolveResultMessage {
   position: import('@/types/game').Position | null
   /** 票据授权范围内的权威地址；旧存档或旧票据可能为空。 */
   coordinate?: SerializedSiteCoordinate
+  error?: 'SITE_UNAVAILABLE' | 'RATE_LIMITED'
+  retryAfterMs?: number
 }
 
 export interface VisitRevokeResultMessage {

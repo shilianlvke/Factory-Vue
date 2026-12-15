@@ -91,8 +91,6 @@ const main = async (): Promise<void> => {
   const root = mkdtempSync(join(tmpdir(), 'factory-observability-'))
   const dataDir = join(root, 'data')
   mkdirSync(dataDir, { recursive: true })
-  // 让 world.json 成为目录，制造可复现的落盘失败
-  mkdirSync(join(dataDir, 'world.json'), { recursive: true })
   let server: RunningServer | null = null
   let socket: WebSocket | null = null
   try {
@@ -156,7 +154,10 @@ const main = async (): Promise<void> => {
     assert.ok((before.get('factory_tick_count') ?? 0) >= 1, 'tick 指标未增长')
     const beforeFailures = before.get('factory_save_failures_total') ?? 0
 
-    // 强制落盘失败：world.json 是目录
+    // 服务正常启动后再制造落盘失败：world.json 被替换为目录
+    const worldFile = join(dataDir, 'world.json')
+    rmSync(worldFile, { force: true })
+    mkdirSync(worldFile, { recursive: true })
     const saved = server.room.persistNow()
     assert.equal(saved, false, '持久化失败未被检出')
     await wait(20)

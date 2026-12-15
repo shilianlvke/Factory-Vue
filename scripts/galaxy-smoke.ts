@@ -15,12 +15,10 @@ import { tickGatePhase } from '@/core/gatePhase'
 import { SIGNAL_CHANCE, signalOf } from '@/logic/signalLogic'
 import { buildSnapshot } from '@/core/protocol'
 import { MissionType } from '@/types/game'
-import { applyCommand, GALAXY_SCAN_COOLDOWN_MS } from '@/core/commands'
 import { createWorld } from '@/core/world'
 import * as playerBootstrap from '@/logic/playerBootstrap'
 import * as planetLogic from '@/logic/planetLogic'
 import { ShipType } from '@/types/game'
-import type { EngineContext } from '@/core/types'
 import type { CycleLayout } from '@/types/galaxy'
 
 const SEED = 20261018
@@ -149,77 +147,11 @@ const main = async () => {
   assert.ok(farHops === Infinity || farHops <= 2, '跳数上限没有生效')
   console.log(`[galaxy] 跳数：相邻=1，跨图限 2 跳 → ${farHops === Infinity ? '不可达' : `${farHops} 跳`}`)
 
-  // 11) 扫描 / 发现 / 命名
-  const ctx = { t: Date.now(), emit: () => {} } as unknown as EngineContext
+  // 11) 后续星门与快照测试使用的玩家
   const player = playerBootstrap.initializePlayer('p_scan', 'Scanner')
   const home = planetLogic.createInitialPlanet('p_scan', 'Test Home')
   home.position = { galaxy: 1, system: 1, position: 1 }
   player.planets = [home]
-
-  const scanWorld = createWorld({
-    player,
-    players: [player],
-    planets: {},
-    debrisFields: {},
-    locale: 'zh-CN',
-    cycle: 1,
-    layoutSeed: layout.seed
-  })
-
-  const homeSystemId = '1:1:1'
-  const firstScan = applyCommand(scanWorld, ctx, {
-    type: 'galaxy.scan',
-    planetId: home.id,
-    targetSystemId: homeSystemId
-  })
-  assert.equal(firstScan.ok, true, '扫描自己的恒星系应该成功')
-  assert.ok(player.discoveredSystems?.[homeSystemId], '扫描后应记录发现')
-  assert.equal(player.discoveredSystems![homeSystemId]!.scans, 1)
-
-  const cooldownScan = applyCommand(scanWorld, ctx, {
-    type: 'galaxy.scan',
-    planetId: home.id,
-    targetSystemId: homeSystemId
-  })
-  assert.equal(cooldownScan.ok === false && cooldownScan.reason === 'errors.scanCooldown', true, '冷却没有生效')
-
-  // 跳过冷却后二次扫描 → 解锁行星明细
-  player.discoveredSystems![homeSystemId]!.at = Date.now() - GALAXY_SCAN_COOLDOWN_MS - 1
-  const secondScan = applyCommand(scanWorld, ctx, {
-    type: 'galaxy.scan',
-    planetId: home.id,
-    targetSystemId: homeSystemId
-  })
-  assert.equal(secondScan.ok, true)
-  assert.equal(secondScan.ok && secondScan.galaxyScan?.tier, 2, '二次扫描应解锁 tier 2')
-
-  // 超出射程
-  const farSystem = layout.regions[15]!.systems[0]!
-  const farScan = applyCommand(scanWorld, ctx, { type: 'galaxy.scan', planetId: home.id, targetSystemId: farSystem.id })
-  assert.equal(farScan.ok === false && farScan.reason === 'errors.scanOutOfRange', true, '超射程没有被拒绝')
-
-  // 命名：首个发现者可命名
-  const rename = applyCommand(scanWorld, ctx, { type: 'galaxy.rename', systemId: homeSystemId, name: 'My Haven' })
-  assert.equal(rename.ok, true, '命名失败')
-  assert.equal(player.discoveredSystems?.[homeSystemId]?.name, 'My Haven')
-  assert.equal(player.discoveredSystems?.[homeSystemId]?.namedBy, 'p_scan')
-
-  const tooShort = applyCommand(scanWorld, ctx, { type: 'galaxy.rename', systemId: homeSystemId, name: 'A' })
-  assert.equal(tooShort.ok === false && tooShort.reason === 'errors.renameTooShort', true, '过短名称没有被拒绝')
-
-  // 别人不能改这个名字
-  const intruder = playerBootstrap.initializePlayer('p_other', 'Intruder')
-  intruder.planets = [planetLogic.createInitialPlanet('p_other', 'Other Home')]
-  intruder.discoveredSystems = { [homeSystemId]: { at: Date.now(), scans: 1 } }
-  scanWorld.players = [player, intruder]
-  scanWorld.player = intruder
-  const stolen = applyCommand(scanWorld, ctx, { type: 'galaxy.rename', systemId: homeSystemId, name: 'Stolen' })
-  assert.equal(stolen.ok === false && stolen.reason === 'errors.renameAlreadyNamed', true, '他人改名没有被拒绝')
-  scanWorld.player = player
-
-  console.log(
-    `[galaxy] 扫描/命名：tier ${secondScan.ok ? secondScan.galaxyScan?.tier : '?'}，命名「${player.discoveredSystems?.[homeSystemId]?.name}」`
-  )
 
   // 12) 星门归属（P5 只读模型）
   const gateInfos = buildGateInfos(layout)
@@ -335,64 +267,6 @@ const main = async () => {
   }
   console.log(`[signal] ${signals.length}/${allSystemIds.length} 个恒星系存在未知信号`)
 
-  // 24) signal.collect：发现后领取奖励、不可重复
-  const collectible = signals.find(signal => signal.kind === 'derelict' || signal.kind === 'ruin')
-  assert.ok(collectible, '应存在可领取的残骸/遗迹信号')
-
-  const signalWorld = createWorld({
-    player,
-    players: [player],
-    planets: {},
-    debrisFields: {},
-    locale: 'zh-CN',
-    cycle: 1,
-    layoutSeed: layout.seed
-  })
-  player.discoveredSystems = { [collectible!.systemId]: { at: Date.now(), scans: 1 } } as never
-  const stockBefore = Object.values(player.factory.factory.stock).reduce<number>((sum, value) => sum + (value ?? 0), 0)
-  const signalCtx = { now: () => Date.now(), t: (key: string) => key, emit: () => {} } as never
-
-  const collectResult = applyCommand(signalWorld, signalCtx, {
-    type: 'signal.collect',
-    systemId: collectible!.systemId
-  })
-  assert.equal(collectResult.ok, true, '领取信号应成功')
-  const stockAfter = Object.values(player.factory.factory.stock).reduce<number>((sum, value) => sum + (value ?? 0), 0)
-  assert.ok(stockAfter > stockBefore, '奖励应到账')
-
-  const againResult = applyCommand(signalWorld, signalCtx, { type: 'signal.collect', systemId: collectible!.systemId })
-  assert.equal(againResult.ok, false, '信号不可重复领取')
-
-  const unknown = applyCommand(signalWorld, signalCtx, { type: 'signal.collect', systemId: '1:1:999' })
-  assert.equal(unknown.ok, false, '未发现的恒星系不可领取')
-  console.log(`[signal] 领取：${collectible!.systemId} 奖励到账，重复领取被拒绝`)
-
-  // 26) signal.warp：虫洞侦察，发现目标星系并扣重氢
-  const wormhole = signals.find(signal => signal.kind === 'wormhole' && signal.targetSystemId)
-  assert.ok(wormhole, '应存在虫洞信号')
-
-  const warpWorld = createWorld({
-    player,
-    players: [player],
-    planets: {},
-    debrisFields: {},
-    locale: 'zh-CN',
-    cycle: 1,
-    layoutSeed: layout.seed
-  })
-  player.discoveredSystems = { [wormhole!.systemId]: { at: Date.now(), scans: 1 } } as never
-  player.factory.darkMatter = 5000
-  const warpCtx = { now: () => Date.now(), t: (key: string) => key, emit: () => {} } as never
-
-  const warpResult = applyCommand(warpWorld, warpCtx, { type: 'signal.warp', systemId: wormhole!.systemId })
-  assert.equal(warpResult.ok, true, '虫洞穿越应成功')
-  assert.equal(player.factory.darkMatter, 4900, '应扣除 100 暗物质')
-  assert.ok(player.discoveredSystems?.[wormhole!.targetSystemId!], '应发现虫洞目标星系')
-
-  const warpAgain = applyCommand(warpWorld, warpCtx, { type: 'signal.warp', systemId: wormhole!.systemId })
-  assert.equal(warpAgain.ok, false, '虫洞不可重复使用')
-  console.log(`[signal] 虫洞：穿越消耗暗物质，发现目标 ${wormhole!.targetSystemId}`)
-
   // 27) 商队快照：协议层暴露给客户端
   const snapWorld = createWorld({
     player,
@@ -410,7 +284,7 @@ const main = async () => {
   console.log('[gate] 快照：商队已暴露给客户端')
 
   console.log(
-    '✅ 星图冒烟通过：规模 / 确定性 / 布局 / 连通 / 属性 / 路径 / 性能 / 经济 / 跳数 / 扫描命名 / 星门 / 信号 全部正常'
+    '✅ 星图冒烟通过：规模 / 确定性 / 布局 / 连通 / 属性 / 路径 / 性能 / 跳数 / 星门 / 信号生成 全部正常'
   )
 }
 

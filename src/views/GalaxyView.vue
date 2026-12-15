@@ -109,7 +109,7 @@
       <div class="galaxy-roster-head">
         <div>
           <div class="galaxy-kicker">{{ t('galaxyResources.orbitIndex') }}</div>
-          <div class="galaxy-roster-title">{{ selectedSystemName || '恒星系' }}</div>
+          <div class="galaxy-roster-title">{{ selectedSystemName || t('galaxyMap.system') }}</div>
         </div>
         <span class="galaxy-roster-count">{{ occupiedSlots }}/{{ systemSlots.length }}</span>
       </div>
@@ -143,7 +143,7 @@
       <span class="galaxy-legend-item"><i class="galaxy-legend-dot galaxy-legend-dot--own" />{{ t('galaxyMap.legendOwn') }}</span>
       <span class="galaxy-legend-item"><i class="galaxy-legend-dot galaxy-legend-dot--scanned" />{{ t('galaxyMap.legendScanned') }}</span>
       <span class="galaxy-legend-divider" aria-hidden="true" />
-      <span class="galaxy-legend-item galaxy-legend-muted">星图只显示已注册恒星系；未扫描系统不显示行星档案。</span>
+      <span class="galaxy-legend-item galaxy-legend-muted">{{ t('galaxyMap.registeredOnly') }}</span>
     </div>
 
     <Transition name="galaxy-panel">
@@ -171,30 +171,30 @@
                   <span class="galaxy-dossier-orbit">ORBIT {{ String(selectedSlot.position).padStart(2, '0') }}</span>
                 </div>
                 <div class="galaxy-dossier-copy">
-                  <div class="galaxy-dossier-kicker">{{ selectedSlot.planet?.biome || '未知' }}</div>
+                  <div class="galaxy-dossier-kicker">{{ selectedSlot.planet?.biome || t('galaxyMap.unknown') }}</div>
                   <div class="galaxy-dossier-title">{{ selectedSlot.name }}</div>
                   <p class="galaxy-dossier-desc">
-                    {{ selectedSlot.planet ? '已扫描行星档案；坐标与资源只对本人或授权来访者可见。' : '该轨道尚未扫描，无法读取行星档案。' }}
+                    {{ selectedSlot.planet ? t('galaxyMap.scannedPlanetDesc') : t('galaxyMap.unscannedPlanetDesc') }}
                   </p>
                 </div>
               </div>
 
               <div v-if="selectedSlot.planet" class="galaxy-resource-panel">
                 <div class="galaxy-resource-head">
-                  <span>行星摘要</span>
+                  <span>{{ t('galaxyMap.planetSummary') }}</span>
                   <span class="galaxy-resource-head-note">SCANNED</span>
                 </div>
                 <div class="galaxy-profile-row">
-                  <span>宜居度 {{ Math.round(selectedSlot.planet.habitability * 100) }}%</span>
-                  <span>资源 {{ Math.round(selectedSlot.planet.richness * 100) }}%</span>
-                  <span>卫星 {{ selectedSlot.planet.satelliteCount }}</span>
+                  <span>{{ t('galaxyMap.habitability') }} {{ Math.round(selectedSlot.planet.habitability * 100) }}%</span>
+                  <span>{{ t('galaxyMap.resources') }} {{ Math.round(selectedSlot.planet.richness * 100) }}%</span>
+                  <span>{{ t('galaxyMap.satellites') }} {{ selectedSlot.planet.satelliteCount }}</span>
                 </div>
                 <div class="galaxy-chiprow">
                   <span class="galaxy-chip">{{ selectedSlot.planet.size }}</span>
                   <span class="galaxy-chip">{{ selectedSlot.planet.hazard }}</span>
                   <span class="galaxy-chip">{{ selectedSlot.planet.resourceBias }}</span>
                   <span class="galaxy-chip" :class="{ 'is-ok': selectedSlot.planet.homeworldEligible }">
-                    {{ selectedSlot.planet.homeworldEligible ? '可落户' : '不可落户' }}
+                    {{ selectedSlot.planet.homeworldEligible ? t('galaxyMap.settleable') : t('galaxyMap.notSettleable') }}
                   </span>
                 </div>
               </div>
@@ -215,38 +215,38 @@
 
               <div v-if="selectedSlot.own" class="galaxy-invites">
                 <Button variant="outline" class="galaxy-action w-full" :disabled="inviteBusy" @click="toggleInvites">
-                  <Share2 class="mr-2 h-4 w-4" />邀请好友
+                  <Share2 class="mr-2 h-4 w-4" />{{ t('galaxyMap.inviteFriends') }}
                 </Button>
                 <div v-if="inviteOpen" class="galaxy-invite-panel">
                   <div class="galaxy-invite-form">
                     <label>
-                      <span>有效期</span>
+                      <span>{{ t('galaxyMap.inviteTtl') }}</span>
                       <select v-model.number="inviteTtl">
-                        <option :value="7">7 天</option>
-                        <option :value="30">30 天</option>
+                        <option :value="7">{{ t('galaxyMap.days', { count: 7 }) }}</option>
+                        <option :value="30">{{ t('galaxyMap.days', { count: 30 }) }}</option>
                       </select>
                     </label>
                     <label>
-                      <span>可用次数</span>
+                      <span>{{ t('galaxyMap.inviteUses') }}</span>
                       <select v-model.number="inviteUses">
-                        <option :value="1">1 次</option>
-                        <option :value="3">3 次</option>
-                        <option :value="5">5 次</option>
+                        <option :value="1">{{ t('galaxyMap.uses', { count: 1 }) }}</option>
+                        <option :value="3">{{ t('galaxyMap.uses', { count: 3 }) }}</option>
+                        <option :value="5">{{ t('galaxyMap.uses', { count: 5 }) }}</option>
                       </select>
                     </label>
                     <label class="galaxy-invite-note">
-                      <span>留言（可选）</span>
-                      <input v-model="inviteNote" maxlength="80" placeholder="给新玩家的短句" />
+                      <span>{{ t('galaxyMap.inviteNote') }}</span>
+                      <input v-model="inviteNote" maxlength="80" :placeholder="t('galaxyMap.inviteNotePlaceholder')" />
                     </label>
-                    <Button class="galaxy-action w-full" :disabled="inviteBusy" @click="createInvite">生成邀请码</Button>
+                    <Button class="galaxy-action w-full" :disabled="inviteBusy" @click="createInvite">{{ t('galaxyMap.createInvite') }}</Button>
                   </div>
-                  <p class="galaxy-invite-hint">邀请码只暴露到恒星系层级，不授予基地权限。</p>
+                  <p class="galaxy-invite-hint">{{ t('galaxyMap.inviteHint') }}</p>
                   <div v-if="inviteList.length" class="galaxy-invite-list">
                     <div v-for="item in inviteList" :key="item.code" class="galaxy-invite-item">
                       <div>
                         <div class="galaxy-invite-code">{{ item.code }}</div>
                         <div class="galaxy-invite-meta">
-                          {{ inviteStatusLabel(item.status) }} · {{ item.usedCount }}/{{ item.maxUses }} 次 · 至 {{ new Date(item.expiresAt).toLocaleDateString() }}
+                          {{ inviteMeta(item) }}
                         </div>
                       </div>
                       <div class="galaxy-invite-ops">
@@ -267,8 +267,8 @@
                 <div class="galaxy-dossier-unknown galaxy-dossier-unknown--compact" aria-hidden="true">◈</div>
                 <div class="galaxy-dossier-copy">
                   <div class="galaxy-dossier-kicker">GALAXY</div>
-                  <div class="galaxy-dossier-title">星系 {{ shortCoordinate(selectedGalaxy.galaxy, 6) }}</div>
-                  <p class="galaxy-dossier-desc">只显示该星系内已注册的恒星系骨架；未扫描恒星系不包含行星档案。</p>
+                  <div class="galaxy-dossier-title">{{ t('galaxyMap.galaxyTitle', { id: shortCoordinate(selectedGalaxy.galaxy, 6) }) }}</div>
+                  <p class="galaxy-dossier-desc">{{ t('galaxyMap.registeredGalaxyDesc') }}</p>
                 </div>
               </div>
               <div class="galaxy-chiprow">
@@ -288,8 +288,8 @@
                 <div class="galaxy-dossier-unknown galaxy-dossier-unknown--compact" aria-hidden="true">◇</div>
                 <div class="galaxy-dossier-copy">
                   <div class="galaxy-dossier-kicker">{{ t('galaxyMap.region') }}</div>
-                  <div class="galaxy-dossier-title">发行区 {{ currentRegionHex }}</div>
-                  <p class="galaxy-dossier-desc">发行区由账号注册时永久绑定；这里只显示已注册星系，不提供地址查询。</p>
+                  <div class="galaxy-dossier-title">{{ t('galaxyMap.regionTitle', { code: currentRegionHex }) }}</div>
+                  <p class="galaxy-dossier-desc">{{ t('galaxyMap.regionPermanentDesc') }}</p>
                 </div>
               </div>
               <div class="galaxy-chiprow">
@@ -308,10 +308,10 @@
 
     <div v-if="loading" class="starmap-loading" role="status">
       <span class="birth-spinner" />
-      正在读取星图…
+      {{ t('galaxyMap.loading') }}
     </div>
     <div v-else-if="error" class="starmap-error" role="alert">
-      <span>{{ error === 'NO_HOME_COORDINATE' ? '当前账号还没有可定位的母星坐标。' : '星图读取失败，请稍后重试。' }}</span>
+      <span>{{ error === 'NO_HOME_COORDINATE' ? t('galaxyMap.noHomeCoordinate') : t('galaxyMap.loadFailed') }}</span>
       <Button size="sm" variant="outline" @click="locateSelf">{{ t('common.retry') }}</Button>
     </div>
   </div>
@@ -378,10 +378,23 @@ const inviteList = ref<InviteSummaryView[]>([])
 const inviteTtl = ref<7 | 30>(7)
 const inviteUses = ref<1 | 3 | 5>(1)
 const inviteNote = ref('')
-const inviteStatusLabel = (status: InviteSummaryView['status']): string =>
-  ({ active: '可用', expired: '已过期', revoked: '已撤销', exhausted: '已用完' })[status] || status
+const inviteStatusLabel = (status: InviteSummaryView['status']): string => {
+  const key = {
+    active: 'inviteStatusActive',
+    expired: 'inviteStatusExpired',
+    revoked: 'inviteStatusRevoked',
+    exhausted: 'inviteStatusExhausted'
+  }[status]
+  return key ? t(`galaxyMap.${key}`) : status
+}
+const inviteMeta = (item: InviteSummaryView): string => t('galaxyMap.inviteMeta', {
+  status: inviteStatusLabel(item.status),
+  used: item.usedCount,
+  max: item.maxUses,
+  date: new Date(item.expiresAt).toLocaleDateString()
+})
 
-const currentUniverseLabel = computed(() => `发行区 ${currentRegionHex.value}`)
+const currentUniverseLabel = computed(() => t('galaxyMap.currentRegionLabel', { code: currentRegionHex.value }))
 const coordinateLabel = computed(() => {
   const galaxy = currentGalaxy.value ? shortCoordinate(currentGalaxy.value, 6) : '—'
   const system = currentSystem.value ? shortCoordinate(currentSystem.value, 6) : '—'
@@ -442,20 +455,20 @@ async function createInvite(): Promise<void> {
   })
   inviteBusy.value = false
   if (!result?.ok || !result.invite) {
-    toast.error('邀请码生成失败，请稍后重试')
+    toast.error(t('galaxyMap.inviteCreateFailed'))
     return
   }
   inviteList.value = [result.invite, ...inviteList.value]
   inviteNote.value = ''
-  toast.success('邀请码已生成')
+  toast.success(t('galaxyMap.inviteCreated'))
 }
 
 async function copyInvite(code: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(code)
-    toast.success('邀请码已复制')
+    toast.success(t('galaxyMap.inviteCopied'))
   } catch {
-    toast.error('复制失败')
+    toast.error(t('galaxyMap.copyFailed'))
   }
 }
 
@@ -465,13 +478,13 @@ async function revokeInvite(code: string): Promise<void> {
   const result = await netStore.revokeInvite(code)
   inviteBusy.value = false
   if (!result?.ok) {
-    toast.error('撤销失败')
+    toast.error(t('galaxyMap.inviteRevokeFailed'))
     return
   }
   inviteList.value = inviteList.value.map(item =>
     item.code === code ? { ...item, status: 'revoked' as const } : item
   )
-  toast.success('邀请码已撤销')
+  toast.success(t('galaxyMap.inviteRevoked'))
 }
 
 async function useVisit(): Promise<void> {

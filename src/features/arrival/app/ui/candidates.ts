@@ -139,7 +139,6 @@ export function createCandidates(ctx: any, opts: any = {}) {
   let inviteCode = ''
   let inviteLoading = false
   let inviteResult: InviteResolveResultMessage | null = null
-  let invitePlanetIndex: number | null = null
   const advanced = {
     planetMin: '',
     planetMax: '',
@@ -214,7 +213,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
         return `
           <button class="birth-card ${candidate.candidateId === selectedCandidateId ? 'is-on' : ''}" type="button" data-candidate="${esc(candidate.candidateId)}">
             <div class="birth-card-top">
-              <span class="birth-index">候选 ${String(index + 1).padStart(2, '0')}</span>
+              <span class="birth-index">${candidate.kind === 'registered' ? '已注册' : batch?.source === 'invite' ? '虚拟补位' : '候选'} ${String(index + 1).padStart(2, '0')}</span>
               <span class="birth-star">${esc(candidate.starClass)} · ${candidate.starCount} 星</span>
             </div>
             <div class="birth-card-main">
@@ -222,7 +221,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
               <span>${eligible.length} 颗可落户</span>
             </div>
             <div class="birth-card-foot">
-              <span>${esc(templateName(candidate.templateId))}</span>
+              <span>${esc(templateName(candidate.templateId))}${candidate.distanceLy !== undefined ? ` · ${candidate.distanceLy.toFixed(1)} ly` : ''}</span>
               <span>最高宜居 ${percent(best)}</span>
             </div>
           </button>
@@ -308,17 +307,26 @@ export function createCandidates(ctx: any, opts: any = {}) {
     nameValue = ''
     renderList()
     renderDetail()
+    if (advancedOpen) renderPanel()
   }
 
-  const load = async (refresh: boolean) => {
+  const load = async (refresh: boolean, regenerateCandidateId?: string) => {
     if (busy || destroyed) return
-    setBusy(true, refresh ? '正在刷新候选…' : '正在生成候选…')
+    setBusy(true, refresh ? '正在刷新候选…' : regenerateCandidateId ? '正在重生成当前候选…' : '正在生成候选…')
     try {
-      const result = await ctx.bridge?.requestCandidates?.(universe, {
-        templateId,
-        ...(refresh ? { refresh: true } : {}),
-        ...(overrides() ? { config: overrides() } : {})
-      })
+      const config = overrides() ?? undefined
+      const result = batch?.source === 'invite'
+        ? await ctx.bridge?.resolveInvite?.(universe, inviteCode, {
+            ...(refresh ? { refresh: true } : {}),
+            ...(regenerateCandidateId ? { candidateId: regenerateCandidateId } : {}),
+            ...(config ? { config } : {})
+          })
+        : await ctx.bridge?.requestCandidates?.(universe, {
+            templateId,
+            ...(refresh ? { refresh: true } : {}),
+            ...(regenerateCandidateId ? { candidateId: regenerateCandidateId } : {}),
+            ...(config ? { config } : {})
+          })
       if (destroyed) return
       if (!result?.ok || !result.batch) {
         const code = String(result?.error || 'network')
@@ -470,6 +478,21 @@ export function createCandidates(ctx: any, opts: any = {}) {
   const renderPanel = () => {
     panel.hidden = !advancedOpen
     if (!advancedOpen) return
+    const readOnly = selectedCandidate()?.kind === 'registered'
+    if (readOnly) {
+      panel.innerHTML = `
+        <div class="birth-panel-head">
+          <div><div class="eyebrow">REGISTERED SYSTEM</div><h3>继承原恒星系记录</h3></div>
+          <button class="text-btn" type="button" data-close>${icon('close', 14)} 收起</button>
+        </div>
+        <p class="birth-note">${icon('info', 13)} 已注册候选只读：继承原模板、天体与未占行星，不重新生成。请切换到虚拟候选后调整高级参数。</p>
+      `
+      panel.querySelector('[data-close]')?.addEventListener('click', () => {
+        advancedOpen = false
+        renderPanel()
+      })
+      return
+    }
     panel.innerHTML = `
       <div class="birth-panel-head">
         <div><div class="eyebrow">ADVANCED GENERATION</div><h3>高级生成参数</h3></div>
@@ -504,8 +527,8 @@ export function createCandidates(ctx: any, opts: any = {}) {
       </div>
       <div class="birth-my-templates" data-my-templates></div>
       <div class="birth-panel-foot">
-        <span>参数只改变生成权重，不会复制固定行星表；资源不设上限。</span>
-        <button class="btn btn-amber" type="button" data-apply>${icon('check', 14)} 应用并重新生成</button>
+        <span>${batch?.source === 'invite' ? '只重生成当前虚拟补位，其他候选不变；资源不设上限。' : '只重生成当前虚拟候选，其他候选不变；资源不设上限。'}</span>
+        <button class="btn btn-amber" type="button" data-apply>${icon('check', 14)} 应用到当前候选</button>
       </div>
     `
     panel.querySelector('[data-close]').addEventListener('click', () => {
@@ -524,7 +547,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
       if (advanced.weights.trim() && !config) return
       advancedOpen = false
       renderPanel()
-      void load(false)
+      void load(false, selectedCandidateId)
     })
 
     const templateNameInput = panel.querySelector('[data-template-name]')
@@ -645,34 +668,8 @@ export function createCandidates(ctx: any, opts: any = {}) {
           ? `<p class="birth-note">邀请码无效、已过期或已用完。</p>`
           : systemScope
             ? `<p class="birth-note">${esc(reason)}${anchor ? ` ${esc(anchor.regionCode)} · 星系 ${esc(anchor.galaxy)} · 恒星系 ${esc(anchor.system)}` : ''}</p>`
-            : anchor
-              ? `
-                <div class="birth-invite-anchor">
-                  <span class="birth-badge">${esc(anchor.starClass)} · ${anchor.starCount} 星</span>
-                  <b>星系 ${esc(anchor.galaxy)} · 恒星系 ${esc(anchor.system)}</b>
-                  <em>${anchor.planetCount} 颗行星，${anchor.planets.length} 颗未占可落户</em>
-                </div>
-                <div class="birth-planets">
-                  ${anchor.planets
-                    .map(
-                      (planet: CandidatePlanetView) => `
-                      <button class="birth-planet ${invitePlanetIndex === planet.index ? 'is-on' : ''}" type="button" data-invite-planet="${planet.index}">
-                        <span class="birth-planet-orbit">${String(planet.index + 1).padStart(2, '0')}</span>
-                        <span class="birth-planet-main">
-                          <b>${esc(LABELS[planet.biome] || planet.biome)} · ${esc(SIZES[planet.size] || planet.size)}</b>
-                          <em>${esc(HAZARDS[planet.hazard] || planet.hazard)} · 资源 ${planet.richness.toFixed(2)} · 卫星 ${planet.satelliteCount}</em>
-                        </span>
-                        <span class="birth-planet-hab">${percent(planet.habitability)}</span>
-                      </button>
-                    `
-                    )
-                    .join('')}
-                </div>
-                <div class="birth-panel-foot">
-                  <span>同系入住继承原模板与天体记录，不重新生成。</span>
-                  <button class="btn btn-amber" type="button" data-invite-claim ${invitePlanetIndex === null || busy ? 'disabled' : ''}>${icon('check', 14)} 确认落户</button>
-                </div>
-              `
+            : result?.batch
+              ? `<div class="birth-invite-anchor"><b>已生成 ${result.batch.candidates.length} 个附近候选</b><em>已注册候选继承原记录；虚拟补位可单独调整参数。关闭本面板后在主列表中选择。</em></div>`
               : ''
       }
     `
@@ -692,52 +689,19 @@ export function createCandidates(ctx: any, opts: any = {}) {
       try {
         const resolved = await ctx.bridge?.resolveInvite?.(universe, code)
         inviteResult = (resolved ?? { ok: false, error: 'network' }) as InviteResolveResultMessage
-        const planets = inviteResult?.ok && inviteResult.scope === 'invite' ? inviteResult.anchor?.planets ?? [] : []
-        invitePlanetIndex = planets[0]?.index ?? null
+        if (inviteResult.ok && inviteResult.scope === 'invite' && inviteResult.batch) {
+          batch = inviteResult.batch
+          selectedCandidateId = batch.candidates[0]?.candidateId || ''
+          selectedPlanet = batch.candidates[0]?.planets.find(planet => planet.homeworldEligible) || null
+          sub.textContent = `邀请批次 ${batch.batchId.slice(-6).toUpperCase()} · ${batch.candidates.length} 个附近候选 · 15 分钟内有效`
+          renderList()
+          renderDetail()
+          if (advancedOpen) renderPanel()
+          tickCountdown()
+        }
       } finally {
         inviteLoading = false
         if (!destroyed) renderInvite()
-      }
-    })
-    invitePanel.querySelectorAll('[data-invite-planet]').forEach((button: any) => {
-      button.addEventListener('click', () => {
-        if (busy) return
-        invitePlanetIndex = Number(button.dataset.invitePlanet)
-        renderInvite()
-      })
-    })
-    invitePanel.querySelector('[data-invite-claim]')?.addEventListener('click', async () => {
-      if (busy || invitePlanetIndex === null) return
-      setBusy(true, '正在写入邀请坐标…')
-      const claimId = `ui_invite_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
-      try {
-        const claimed = await ctx.bridge?.claimInvite?.(universe, {
-          code: inviteCode.trim(),
-          planetIndex: invitePlanetIndex,
-          claimId,
-          ...(nameValue.trim() ? { name: nameValue.trim() } : {})
-        })
-        if (!claimed?.ok || !claimed.spawn) {
-          const error = String(claimed?.error || 'network')
-          toast({
-            title: '未能通过邀请码落户',
-            kicker: 'INVITE CLAIM FAILED',
-            desc:
-              error === 'PLANET_OCCUPIED'
-                ? '该行星已被其他玩家占用，请换一颗。'
-                : error === 'INVITE_INVALID'
-                  ? '邀请码已失效或次数已用完。'
-                  : error === 'SPAWN_ALREADY_CLAIMED'
-                    ? '该账号在当前宇宙已有母星。'
-                    : '落位没有完成，请稍后重试。',
-            tone: 'red',
-            icon: 'alert'
-          })
-          return
-        }
-        await finishHomeworld(claimed.spawn)
-      } finally {
-        if (!destroyed) setBusy(false)
       }
     })
   }
@@ -748,12 +712,20 @@ export function createCandidates(ctx: any, opts: any = {}) {
     setBusy(true, '正在写入坐标注册表…')
     const claimId = `ui_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
     try {
-      const result = await ctx.bridge?.claimHomeworld?.(universe, {
-        candidateId: candidate.candidateId,
-        planetIndex: selectedPlanet.index,
-        claimId,
-        ...(nameValue.trim() ? { name: nameValue.trim() } : {})
-      })
+      const result = batch?.source === 'invite'
+        ? await ctx.bridge?.claimInvite?.(universe, {
+            code: inviteCode.trim(),
+            candidateId: candidate.candidateId,
+            planetIndex: selectedPlanet.index,
+            claimId,
+            ...(nameValue.trim() ? { name: nameValue.trim() } : {})
+          })
+        : await ctx.bridge?.claimHomeworld?.(universe, {
+            candidateId: candidate.candidateId,
+            planetIndex: selectedPlanet.index,
+            claimId,
+            ...(nameValue.trim() ? { name: nameValue.trim() } : {})
+          })
       if (!result?.ok || !result.spawn) {
         const code = String(result?.error || 'network')
         const text =
@@ -761,8 +733,12 @@ export function createCandidates(ctx: any, opts: any = {}) {
             ? '该账号在当前宇宙已有母星。'
             : code === 'COORDINATE_TAKEN'
               ? '候选坐标已被占用，请刷新候选。'
-              : code === 'PLANET_NOT_SETTLEABLE'
+              : code === 'PLANET_NOT_SETTLEABLE' || code === 'NO_SETTLEABLE_PLANET'
                 ? '该行星不可作为母星。'
+                : code === 'PLANET_OCCUPIED'
+                  ? '该行星已被其他玩家占用，请换一颗。'
+                  : code === 'INVITE_INVALID'
+                    ? '邀请码已失效或次数已用完。'
                 : code === 'RATE_LIMITED'
                   ? '落位请求过于频繁，请稍后再试。'
                   : '落位没有完成，请稍后重试。'

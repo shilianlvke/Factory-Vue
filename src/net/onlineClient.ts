@@ -452,6 +452,7 @@ export class OnlineClient {
     templateVersion?: number
     config?: GenerationConfig
     refresh?: boolean
+    candidateId?: string
   }): Promise<HomeworldCandidatesResultMessage | null> {
     this.candidates?.finish(null)
     const requestId = ++this.seq
@@ -506,13 +507,17 @@ export class OnlineClient {
     return this.requestInvite<InviteRevokeResultMessage>('invite.revoke', { code })
   }
 
-  resolveInvite(code: string): Promise<InviteResolveResultMessage | null> {
-    return this.requestInvite<InviteResolveResultMessage>('invite.resolve', { code })
+  resolveInvite(
+    code: string,
+    options: { refresh?: boolean; candidateId?: string; config?: Partial<GenerationConfig> } = {}
+  ): Promise<InviteResolveResultMessage | null> {
+    return this.requestInvite<InviteResolveResultMessage>('invite.resolve', { code, ...options })
   }
 
   claimInvite(input: {
     universeId: string
     code: string
+    candidateId: string
     planetIndex: number
     claimId?: string
     name?: string

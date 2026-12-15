@@ -197,6 +197,12 @@ export class CoordinateRegistry {
     return this.systems.get(coordinateSystemKey({ universeId, region, galaxy, system }))
   }
 
+  /** 候选生成只过滤已注册或已退役编号；不写注册表。 */
+  isSystemUsed(universeId: string, region: number, galaxy: bigint, system: bigint): boolean {
+    const coordinate = { universeId, region, galaxy, system }
+    return this.systems.has(coordinateSystemKey(coordinate)) || this.isTombstoned(coordinate)
+  }
+
   /** 物化行星；只有行星本体可以带 owner/base。 */
   materializePlanet(input: {
     universeId: string

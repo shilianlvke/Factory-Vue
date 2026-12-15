@@ -73,4 +73,54 @@ describe('候选批次服务', () => {
     const later = service.request({ ...base, now: base.now + 16 * 60 * 1000 })
     expect(later.batch?.batchId).not.toBe(first.batch?.batchId)
   })
+
+  it('只重生成指定虚拟候选，其余候选保持不变', () => {
+    const service = new CandidateService()
+    const first = service.request(base)
+    const target = first.batch!.systems[0]!
+    const regenerated = service.regenerate(
+      base.accountId,
+      target.candidateId,
+      { ...first.batch!.config, richness: 99, moonDensity: 1 },
+      base.now + 1000
+    )
+    expect(regenerated.ok).toBe(true)
+    expect(regenerated.batch?.source).toBe('standard')
+    expect(regenerated.batch?.nonce).toBe(first.batch!.nonce + 1)
+    expect(regenerated.batch?.batchId).not.toBe(first.batch?.batchId)
+    const nextTarget = regenerated.batch?.systems[0]
+    expect(nextTarget?.candidateId).not.toBe(target.candidateId)
+    expect(nextTarget?.record.generationHash).not.toBe(target.record.generationHash)
+    expect(nextTarget?.config.richness).toBe(99)
+    for (const previous of first.batch!.systems.slice(1)) {
+      expect(regenerated.batch?.systems.find(candidate => candidate.candidateId === previous.candidateId)).toEqual(previous)
+    }
+  })
+
+  it('邀请批次不会被标准请求复用，已注册候选拒绝重生成', () => {
+    const service = new CandidateService()
+    const standard = service.request(base)
+    const anchor = standard.batch!.systems[0]!.record
+    const invited = service.requestNearby({
+      ...base,
+      inviteId: 'invite-service',
+      anchor,
+      registered: [anchor],
+      isPlanetOccupied: () => false,
+      isUsed: () => false,
+      refresh: false
+    })
+    expect(invited.ok).toBe(true)
+    expect(invited.batch?.source).toBe('invite')
+    const readonly = service.regenerate(
+      base.accountId,
+      invited.batch!.systems[0]!.candidateId,
+      invited.batch!.config,
+      base.now + 1000
+    )
+    expect(readonly).toEqual({ ok: false, error: 'CANDIDATE_REGISTERED_READONLY' })
+    const current = service.request({ ...base, now: base.now + 1000 })
+    expect(current.batch?.source).toBe('standard')
+    expect(current.batch?.batchId).not.toBe(invited.batch?.batchId)
+  })
 })

@@ -662,6 +662,7 @@ export const useNetStore = defineStore('net', {
       templateVersion?: number
       config?: import('@/logic/worldgen').GenerationConfig
       refresh?: boolean
+      candidateId?: string
     }) {
       if (!client || !this.isOnline) return null
       return client.requestCandidates(input)
@@ -698,14 +699,18 @@ export const useNetStore = defineStore('net', {
       return client.revokeInvite(code)
     },
 
-    async resolveInvite(code: string) {
+    async resolveInvite(
+      code: string,
+      options: { refresh?: boolean; candidateId?: string; config?: Partial<import('@/logic/worldgen').GenerationConfig> } = {}
+    ) {
       if (!client || !this.isOnline) return null
-      return client.resolveInvite(code)
+      return client.resolveInvite(code, options)
     },
 
     async claimInvite(input: {
       universeId: string
       code: string
+      candidateId: string
       planetIndex: number
       claimId?: string
       name?: string

@@ -1079,7 +1079,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           templateId: message.templateId,
           templateVersion: message.templateVersion,
           config: message.config,
-          refresh: message.refresh
+          refresh: message.refresh,
+          candidateId: message.candidateId
         })
         connection.send({
           t: 'homeworld.candidates',
@@ -1097,19 +1098,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           })
           return
         }
-        if (
-          typeof message.candidateId !== 'string' ||
-          !message.candidateId ||
-          !Number.isSafeInteger(message.planetIndex)
-        ) {
-          connection.send({
-            t: 'homeworld.claim',
-            requestId: message.requestId,
-            ok: false,
-            error: 'CANDIDATE_INVALID'
-          })
-          return
-        }
         const access = room.checkAccess('homeworld.claim', playerId, request.socket.remoteAddress)
         if (!access.ok) {
           connection.send({
@@ -1121,6 +1109,22 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           })
           return
         }
+        if (
+          typeof message.candidateId !== 'string' ||
+          !message.candidateId ||
+          !Number.isSafeInteger(message.planetIndex)
+        ) {
+          const failure = room.recordAccessResult(
+            'homeworld.claim', playerId, request.socket.remoteAddress, 'failure', 'CANDIDATE_INVALID',
+            typeof message.candidateId === 'string' ? message.candidateId : ''
+          )
+          connection.send({
+            t: 'homeworld.claim', requestId: message.requestId, ok: false,
+            error: failure.ok ? 'CANDIDATE_INVALID' : 'RATE_LIMITED',
+            ...(failure.ok ? {} : { retryAfterMs: failure.retryAfterMs })
+          })
+          return
+        }
         const result = room.claimHomeworld(playerId, universeId, {
           candidateId: message.candidateId,
           planetIndex: message.planetIndex,
@@ -1128,6 +1132,20 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           claimId: typeof message.claimId === 'string' && message.claimId.trim() ? message.claimId.trim() : undefined,
           name: message.name
         })
+        const claimFailure = !result.ok && ['CANDIDATE_INVALID', 'PLANET_NOT_FOUND', 'SATELLITE_NOT_SETTLEABLE'].includes(result.error)
+        const accessResult = room.recordAccessResult(
+          'homeworld.claim', playerId, request.socket.remoteAddress,
+          result.ok ? 'success' : claimFailure ? 'failure' : 'neutral',
+          result.ok ? 'OK' : result.error,
+          message.candidateId
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'homeworld.claim', requestId: message.requestId, ok: false,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
         connection.send({
           t: 'homeworld.claim',
           requestId: message.requestId,
@@ -1160,6 +1178,17 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           maxUses: message.maxUses === 3 || message.maxUses === 5 ? message.maxUses : 1,
           note: typeof message.note === 'string' ? message.note : undefined
         })
+        const accessResult = room.recordAccessResult(
+          'invite.create', playerId, request.socket.remoteAddress,
+          result.ok ? 'success' : 'failure', result.ok ? 'OK' : result.error
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'invite.create', requestId: message.requestId, ok: false,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
         connection.send({
           t: 'invite.create',
           requestId: message.requestId,
@@ -1196,10 +1225,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         })
       } else if (message.t === 'invite.resolve') {
         if (!Number.isSafeInteger(message.requestId)) return
-        if (typeof message.code !== 'string' || !message.code) {
-          connection.send({ t: 'invite.resolve', requestId: message.requestId, ok: false, error: 'INVITE_INVALID' })
-          return
-        }
+        const code = typeof message.code === 'string' ? message.code : ''
         const access = room.checkAccess('invite.resolve', playerId, request.socket.remoteAddress)
         if (!access.ok) {
           connection.send({
@@ -1211,7 +1237,27 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           })
           return
         }
-        const result = room.resolveInvite(playerId, message.code)
+        const result = room.resolveInvite(playerId, code, {
+          refresh: message.refresh,
+          candidateId: message.candidateId,
+          config: message.config
+        })
+        const securityFailure = !result.ok && [
+          'INVITE_INVALID', 'CANDIDATE_INVALID', 'CANDIDATE_NOT_FOUND', 'CANDIDATE_EXPIRED'
+        ].includes(result.error)
+        const accessResult = room.recordAccessResult(
+          'invite.resolve', playerId, request.socket.remoteAddress,
+          result.ok ? 'success' : securityFailure ? 'failure' : 'neutral',
+          result.ok ? 'OK' : result.error,
+          code
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'invite.resolve', requestId: message.requestId, ok: false,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
         connection.send({
           t: 'invite.resolve',
           requestId: message.requestId,
@@ -1219,15 +1265,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         })
       } else if (message.t === 'invite.claim') {
         if (!Number.isSafeInteger(message.requestId)) return
-        if (typeof message.code !== 'string' || !message.code || !Number.isSafeInteger(message.planetIndex)) {
-          connection.send({
-            t: 'invite.claim',
-            requestId: message.requestId,
-            ok: false,
-            error: 'INVITE_INVALID'
-          })
-          return
-        }
         if (typeof message.universeId !== 'string' || message.universeId !== universeId) {
           connection.send({
             t: 'invite.claim',
@@ -1248,13 +1285,49 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           })
           return
         }
+        if (
+          typeof message.code !== 'string' ||
+          !message.code ||
+          typeof message.candidateId !== 'string' ||
+          !message.candidateId ||
+          !Number.isSafeInteger(message.planetIndex)
+        ) {
+          const code = typeof message.code === 'string' ? message.code : ''
+          const failure = room.recordAccessResult(
+            'invite.claim', playerId, request.socket.remoteAddress, 'failure', 'INVITE_INVALID', code
+          )
+          connection.send({
+            t: 'invite.claim', requestId: message.requestId, ok: false,
+            error: failure.ok ? 'INVITE_INVALID' : 'RATE_LIMITED',
+            ...(failure.ok ? {} : { retryAfterMs: failure.retryAfterMs })
+          })
+          return
+        }
         const result = room.claimInvite(playerId, universeId, {
           code: message.code,
+          candidateId: message.candidateId,
           planetIndex: message.planetIndex,
           requestId: message.requestId,
           claimId: typeof message.claimId === 'string' && message.claimId.trim() ? message.claimId.trim() : undefined,
           name: typeof message.name === 'string' ? message.name : undefined
         })
+        const securityFailure = !result.ok && [
+          'INVITE_INVALID', 'CANDIDATE_INVALID', 'CANDIDATE_NOT_FOUND', 'CANDIDATE_EXPIRED',
+          'PLANET_NOT_FOUND', 'SATELLITE_NOT_SETTLEABLE'
+        ].includes(result.error)
+        const accessResult = room.recordAccessResult(
+          'invite.claim', playerId, request.socket.remoteAddress,
+          result.ok ? 'success' : securityFailure ? 'failure' : 'neutral',
+          result.ok ? 'OK' : result.error,
+          message.code
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'invite.claim', requestId: message.requestId, ok: false,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
         connection.send({
           t: 'invite.claim',
           requestId: message.requestId,
@@ -1310,34 +1383,89 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         connection.send({ ...(result ?? { ok: false, error: 'PLAYER_REQUIRED' }), t: 'starmap.system', requestId: message.requestId })
       } else if (message.t === 'site.self') {
         if (!Number.isSafeInteger(message.requestId)) return
+        const access = room.checkAccess('site.self', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'site.self', requestId: message.requestId, position: null,
+            error: 'RATE_LIMITED', retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
         const site = room.selfSiteDetails(playerId)
+        const accessResult = room.recordAccessResult(
+          'site.self', playerId, request.socket.remoteAddress,
+          site ? 'success' : 'failure', site ? 'OK' : 'SITE_UNAVAILABLE'
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'site.self', requestId: message.requestId, position: null,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
         connection.send({
           t: 'site.self',
           requestId: message.requestId,
           position: site?.position ?? null,
+          ...(site ? {} : { error: 'SITE_UNAVAILABLE' as const }),
           ...(site?.coordinate ? { coordinate: site.coordinate } : {})
         })
       } else if (message.t === 'visit.grant') {
         if (!Number.isSafeInteger(message.requestId)) return
+        const access = room.checkAccess('visit.grant', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'visit.grant', requestId: message.requestId, ok: false,
+            error: 'RATE_LIMITED', retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
         const grant = room.grantVisit(playerId)
+        const accessResult = room.recordAccessResult(
+          'visit.grant', playerId, request.socket.remoteAddress,
+          grant ? 'success' : 'failure', grant ? 'OK' : 'SITE_UNAVAILABLE'
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'visit.grant', requestId: message.requestId, ok: false,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
         connection.send({
           t: 'visit.grant',
           requestId: message.requestId,
           ok: Boolean(grant),
-          ...(grant ? { token: grant.token, expiresAt: grant.expiresAt } : {})
+          ...(grant ? { token: grant.token, expiresAt: grant.expiresAt } : { error: 'SITE_UNAVAILABLE' as const })
         })
       } else if (message.t === 'visit.resolve') {
         if (!Number.isSafeInteger(message.requestId)) return
-        const token = typeof message.token === 'string' ? message.token.trim() : ''
-        if (!token || token.length > 128) {
-          connection.send({ t: 'visit.resolve', requestId: message.requestId, position: null })
+        const access = room.checkAccess('visit.resolve', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'visit.resolve', requestId: message.requestId, position: null,
+            error: 'RATE_LIMITED', retryAfterMs: access.retryAfterMs
+          })
           return
         }
-        const site = room.resolveVisit(playerId, token)
+        const token = typeof message.token === 'string' ? message.token.trim() : ''
+        const site = token && token.length <= 128 ? room.resolveVisit(playerId, token) : null
+        const accessResult = room.recordAccessResult(
+          'visit.resolve', playerId, request.socket.remoteAddress,
+          site ? 'success' : 'failure', site ? 'OK' : 'SITE_UNAVAILABLE', token
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'visit.resolve', requestId: message.requestId, position: null,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
         connection.send({
           t: 'visit.resolve',
           requestId: message.requestId,
           position: site?.position ?? null,
+          ...(site ? {} : { error: 'SITE_UNAVAILABLE' as const }),
           ...(site?.coordinate ? { coordinate: site.coordinate } : {})
         })
       } else if (message.t === 'visit.revoke') {

@@ -295,6 +295,9 @@ export type ClientMessage =
   | FocusMessage
   | AccountRequestMessage
   | { t: 'site.self'; requestId: number }
+  | { t: 'visit.grant'; requestId: number }
+  | { t: 'visit.resolve'; requestId: number; token: string }
+  | { t: 'visit.revoke'; requestId: number; token: string }
 
 /* -------------------------------------------------------------------------- */
 /*                                    服务端                                   */
@@ -427,6 +430,26 @@ export interface SiteSelfResultMessage {
   position: import('@/types/game').Position | null
 }
 
+export interface VisitGrantResultMessage {
+  t: 'visit.grant'
+  requestId: number
+  ok: boolean
+  token?: string
+  expiresAt?: number
+}
+
+export interface VisitResolveResultMessage {
+  t: 'visit.resolve'
+  requestId: number
+  position: import('@/types/game').Position | null
+}
+
+export interface VisitRevokeResultMessage {
+  t: 'visit.revoke'
+  requestId: number
+  ok: boolean
+}
+
 export type ServerMessage =
   | WelcomeMessage
   | SnapshotMessage
@@ -437,6 +460,9 @@ export type ServerMessage =
   | ScanMessage
   | AccountResultMessage
   | SiteSelfResultMessage
+  | VisitGrantResultMessage
+  | VisitResolveResultMessage
+  | VisitRevokeResultMessage
   | ProgressionCatalogMessage
   | ErrorMessage
 

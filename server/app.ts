@@ -945,6 +945,35 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           requestId: message.requestId,
           position: room.selfSite(playerId)
         })
+      } else if (message.t === 'visit.grant') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const grant = room.grantVisit(playerId)
+        connection.send({
+          t: 'visit.grant',
+          requestId: message.requestId,
+          ok: Boolean(grant),
+          ...(grant ? { token: grant.token, expiresAt: grant.expiresAt } : {})
+        })
+      } else if (message.t === 'visit.resolve') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const token = typeof message.token === 'string' ? message.token.trim() : ''
+        if (!token || token.length > 128) {
+          connection.send({ t: 'visit.resolve', requestId: message.requestId, position: null })
+          return
+        }
+        connection.send({
+          t: 'visit.resolve',
+          requestId: message.requestId,
+          position: room.resolveVisit(playerId, token)
+        })
+      } else if (message.t === 'visit.revoke') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const token = typeof message.token === 'string' ? message.token.trim() : ''
+        connection.send({
+          t: 'visit.revoke',
+          requestId: message.requestId,
+          ok: Boolean(token) && room.revokeVisit(playerId, token)
+        })
       } else if (message.t === 'ping') {
         connection.send({ t: 'pong', time: message.time })
       } else if (message.t === 'pause') {

@@ -73,6 +73,17 @@
         >
           <Navigation class="h-4 w-4" />
         </button>
+        <button
+          v-if="netStore.isOnline"
+          type="button"
+          class="galaxy-icon-btn"
+          :class="{ 'is-active': visitOpen }"
+          :title="t('galaxyMap.visitTitle')"
+          :aria-label="t('galaxyMap.visitTitle')"
+          @click="visitOpen = !visitOpen"
+        >
+          <Ticket class="h-4 w-4" />
+        </button>
         <button type="button" class="galaxy-icon-btn" :title="t('galaxyMap.zoomIn')" :aria-label="t('galaxyMap.zoomIn')" @click="mapRef?.zoomIn()">
           <Plus class="h-4 w-4" />
         </button>
@@ -85,6 +96,33 @@
         </button>
       </div>
     </header>
+
+    <section v-if="visitOpen" class="visit-panel" :aria-label="t('galaxyMap.visitTitle')">
+      <div class="visit-panel-head">
+        <span class="visit-panel-title">{{ t('galaxyMap.visitTitle') }}</span>
+        <button type="button" class="visit-panel-close" :aria-label="t('galaxyMap.close')" @click="visitOpen = false">
+          <X class="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <p class="visit-panel-hint">{{ t('galaxyMap.visitHint') }}</p>
+      <div v-if="visitToken" class="visit-token-row">
+        <code class="visit-token">{{ visitToken }}</code>
+        <Button size="sm" variant="outline" @click="copyVisitToken">
+          <Copy class="mr-1.5 h-3.5 w-3.5" />{{ t('galaxyMap.copy') }}
+        </Button>
+        <Button size="sm" variant="outline" @click="revokeVisitToken">
+          <X class="mr-1.5 h-3.5 w-3.5" />{{ t('galaxyMap.visitRevoke') }}
+        </Button>
+      </div>
+      <Button size="sm" variant="outline" :disabled="visitBusy" @click="issueVisit">
+        <Share2 class="mr-1.5 h-3.5 w-3.5" />{{ t('galaxyMap.visitIssue') }}
+      </Button>
+      <div class="visit-divider" />
+      <div class="visit-input-row">
+        <input v-model="visitInput" class="visit-input" :placeholder="t('galaxyMap.visitPlaceholder')" @keyup.enter="useVisit" />
+        <Button size="sm" :disabled="visitBusy" @click="useVisit">{{ t('galaxyMap.visitLocate') }}</Button>
+      </div>
+    </section>
 
     <aside
       v-if="mapView === 'system'"
@@ -418,15 +456,31 @@ import { Input } from '@/components/ui/input'
 import FactoryIcon from '@/components/factory/FactoryIcon.vue'
 import Galaxy25DMap from '@/components/galaxy/Galaxy25DMap.vue'
 import PlanetOrb from '@/components/galaxy/PlanetOrb.vue'
-import { computed, nextTick } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { regionOfGalaxy } from '@/config/galaxyConfig'
 import { toast } from 'vue-sonner'
 import { formatStellarBearing } from '@/logic/stellarBearing'
 import { generateGalaxyName } from '@/logic/nameGenerator'
-import { ArrowLeft, Home, Maximize2, Minus, Moon, Navigation, Pencil, Plus, Radar, X } from 'lucide-vue-next'
+import { ArrowLeft, Copy, Home, Maximize2, Minus, Moon, Navigation, Pencil, Plus, Radar, Share2, Ticket, X } from 'lucide-vue-next'
 import { useGalaxyView } from '../composables/useGalaxyView'
 
 const { netStore, t, mapRef, mapView, currentGalaxy, currentSystem, selectedSlotPosition, selectedSystemId, selectedRegion, focusKind, renameDraft, renameOpen, scanInFlight, contextOpen, currentCycle, currentRegionName, systemSlots, selectedSlot, slotOwnerLabel, systemScan, selectedSystem, selectedSystemName, selectedSystemScan, selectedGate, selectedSignal, signalClaimed, lairCleared, isTradeSold, signalKindLabel, selectedRegionInfo, selectedRegionScanned, resourceLegend, resourceColor, resourceLabel, selectedPlanetVisual, selectedPlanetTraits, selectedSystemVisual, selectedRegionVisual, selectedPlanetProfile, occupiedSlots, rosterEntries, panelTitle, panelSubtitle, viewTabs, regionName, isOwnPlanet, closeFocus, exitGalaxy, setView, onSelectSlot, onSelectSystem, onSelectRegion, enterSelectedSystem, enterSelectedRegion, goToSlotPlanet, goToSlotMoon, scanSelectedSystem, renameSelectedSystem, handleSignal, handleTrade, handleLair } = useGalaxyView()
+
+const visitOpen = ref(false)
+const visitToken = ref('')
+const visitInput = ref('')
+const visitBusy = ref(false)
+
+async function focusPosition(position: { galaxy: number; system: number; position: number }): Promise<void> {
+  const { galaxy, system, position: slot } = position
+  currentGalaxy.value = galaxy
+  currentSystem.value = system
+  selectedSystemId.value = `${currentCycle.value}:${regionOfGalaxy(galaxy)}:${system}`
+  mapView.value = 'system'
+  await nextTick()
+  selectedSlotPosition.value = slot
+  focusKind.value = 'planet'
+}
 
 async function locateSelf(): Promise<void> {
   const result = await netStore.locateSelf()
@@ -434,14 +488,54 @@ async function locateSelf(): Promise<void> {
     toast.error(t('galaxyMap.selfSiteUnavailable'))
     return
   }
-  const { galaxy, system, position } = result.position
-  currentGalaxy.value = galaxy
-  currentSystem.value = system
-  selectedSystemId.value = `${currentCycle.value}:${regionOfGalaxy(galaxy)}:${system}`
-  mapView.value = 'system'
-  await nextTick()
-  selectedSlotPosition.value = position
-  focusKind.value = 'planet'
+  await focusPosition(result.position)
+}
+
+async function issueVisit(): Promise<void> {
+  visitBusy.value = true
+  const result = await netStore.grantVisit()
+  visitBusy.value = false
+  if (!result?.ok || !result.token) {
+    toast.error(t('galaxyMap.visitIssueFailed'))
+    return
+  }
+  visitToken.value = result.token
+  toast.success(t('galaxyMap.visitIssued'))
+}
+
+async function copyVisitToken(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(visitToken.value)
+    toast.success(t('galaxyMap.visitCopied'))
+  } catch {
+    toast.error(t('galaxyMap.copyFailed'))
+  }
+}
+
+async function revokeVisitToken(): Promise<void> {
+  if (!visitToken.value) return
+  visitBusy.value = true
+  const result = await netStore.revokeVisit(visitToken.value)
+  visitBusy.value = false
+  if (!result?.ok) {
+    toast.error(t('galaxyMap.visitRevokeFailed'))
+    return
+  }
+  visitToken.value = ''
+  toast.success(t('galaxyMap.visitRevoked'))
+}
+
+async function useVisit(): Promise<void> {
+  const token = visitInput.value.trim()
+  if (!token) return
+  visitBusy.value = true
+  const result = await netStore.resolveVisit(token)
+  visitBusy.value = false
+  if (!result?.position) {
+    toast.error(t('galaxyMap.visitInvalid'))
+    return
+  }
+  await focusPosition(result.position)
 }
 
 const selectedBearing = computed(() => selectedSystem.value ? formatStellarBearing(selectedSystem.value).full : null)

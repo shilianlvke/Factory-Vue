@@ -128,6 +128,7 @@ export const createPlayerForAccount = (
   const home = createHomePlanet(state, world, account)
   home.id = `planet_${account.id}_1`
   player.planets = [home]
+  player.homeworldPlanetId = home.id
   player.points = 0
   state.players[player.id] = player
   onCreated?.(player)

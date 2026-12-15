@@ -11,7 +11,10 @@ import type {
   AccountResultMessage,
   ClientMessage,
   ServerMessage,
-  SiteSelfResultMessage
+  SiteSelfResultMessage,
+  VisitGrantResultMessage,
+  VisitResolveResultMessage,
+  VisitRevokeResultMessage
 } from '@/core/protocol'
 import type { CommandResult, GameCommand } from '@/core/commands'
 import type { Locale } from '@/locales'
@@ -65,6 +68,12 @@ export class OnlineClient {
   private selfSite?: {
     requestId: number
     finish: (result: SiteSelfResultMessage | null) => void
+  }
+  private visit?: {
+    requestId: number
+    finish: (
+      result: VisitGrantResultMessage | VisitResolveResultMessage | VisitRevokeResultMessage | null
+    ) => void
   }
   private accountSeq = 0
   private readonly accountWaiters = new Map<
@@ -174,6 +183,11 @@ export class OnlineClient {
         case 'site.self':
           if (this.selfSite?.requestId === message.requestId) this.selfSite.finish(message)
           break
+        case 'visit.grant':
+        case 'visit.resolve':
+        case 'visit.revoke':
+          if (this.visit?.requestId === message.requestId) this.visit.finish(message)
+          break
         case 'error':
           this.options.onError(message.message)
           break
@@ -201,6 +215,7 @@ export class OnlineClient {
       this.stopPing()
       this.ws = null
       this.selfSite?.finish(null)
+      this.visit?.finish(null)
       this.rejectAccountWaiters('connection_closed')
       if (this.manuallyClosed) {
         this.options.onStatus('idle')
@@ -241,6 +256,7 @@ export class OnlineClient {
     this.clearReconnect()
     this.stopPing()
     this.selfSite?.finish(null)
+      this.visit?.finish(null)
     this.rejectAccountWaiters('client_closed')
     if (this.ws) {
       try {
@@ -290,6 +306,41 @@ export class OnlineClient {
       this.selfSite = { requestId, finish }
       if (!this.send({ t: 'site.self', requestId })) finish(null)
     })
+  }
+
+  private requestVisit<T extends VisitGrantResultMessage | VisitResolveResultMessage | VisitRevokeResultMessage>(
+    send: (requestId: number) => boolean
+  ): Promise<T | null> {
+    this.visit?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: T | null): void => {
+        clearTimeout(timer)
+        if (this.visit?.requestId === requestId) this.visit = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.visit = { requestId, finish: result => finish(result as T | null) }
+      if (!send(requestId)) finish(null)
+    })
+  }
+
+  grantVisit(): Promise<VisitGrantResultMessage | null> {
+    return this.requestVisit<VisitGrantResultMessage>(requestId =>
+      this.send({ t: 'visit.grant', requestId })
+    )
+  }
+
+  resolveVisit(token: string): Promise<VisitResolveResultMessage | null> {
+    return this.requestVisit<VisitResolveResultMessage>(requestId =>
+      this.send({ t: 'visit.resolve', requestId, token })
+    )
+  }
+
+  revokeVisit(token: string): Promise<VisitRevokeResultMessage | null> {
+    return this.requestVisit<VisitRevokeResultMessage>(requestId =>
+      this.send({ t: 'visit.revoke', requestId, token })
+    )
   }
 
   private rejectAccountWaiters(reason: string): void {

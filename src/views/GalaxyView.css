@@ -1075,3 +1075,97 @@
       animation: none;
     }
   }
+
+  .visit-panel {
+    position: absolute;
+    top: 76px;
+    right: 16px;
+    z-index: 30;
+    display: grid;
+    gap: 10px;
+    width: min(340px, calc(100vw - 32px));
+    padding: 14px;
+    border: 1px solid var(--galaxy-panel-border);
+    border-radius: 14px;
+    background: var(--galaxy-panel-bg);
+    box-shadow: 0 18px 48px rgb(0 0 0 / 32%);
+    backdrop-filter: blur(16px);
+  }
+
+  .visit-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .visit-panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  .visit-panel-close {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 8px;
+    color: var(--text-3);
+  }
+
+  .visit-panel-close:hover {
+    color: var(--text-1);
+    background: color-mix(in srgb, var(--text-1) 8%, transparent);
+  }
+
+  .visit-panel-hint {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--text-3);
+  }
+
+  .visit-token-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .visit-token {
+    flex: 1;
+    overflow: hidden;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--text-1) 6%, transparent);
+    font-family: var(--font-mono, monospace);
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .visit-divider {
+    height: 1px;
+    background: color-mix(in srgb, var(--line) 70%, transparent);
+  }
+
+  .visit-input-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  .visit-input {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--surface-solid) 70%, transparent);
+    font-size: 12px;
+    color: var(--text-1);
+  }
+
+  .visit-input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }

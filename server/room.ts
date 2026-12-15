@@ -14,6 +14,7 @@ import type { VisibilityMode, WorldSnapshot } from '@/core/protocol'
 import type { AccountRequestMessage, AccountResultMessage } from '@/core/protocol'
 import type { GameCommand } from '@/core/commands'
 import { createGlobalMarketState, syncGlobalMarketMirror } from '@/logic/factory/globalMarket'
+import { VisitService, type VisitGrant } from './visits/service'
 import * as playerBootstrap from '@/logic/playerBootstrap'
 import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
 import { AccountService } from './accounts'
@@ -65,6 +66,7 @@ export class Room {
   private readonly configStore: ServerConfigStore
   private readonly translators: TranslatorRegistry
   private readonly services: RoomServices
+  private readonly visits = new VisitService()
 
   /** 启动期离线补算的秒数与基准时间；由 settleServerRestart 消费。 */
   private restartAt = Date.now()
@@ -140,6 +142,7 @@ export class Room {
       syncPlayers: () => syncWorldPlayers(this.state, this.world),
       createPlayer: account =>
         createPlayerForAccount(this.state, this.world, account, player => this.dirtyPlayers.add(player.id)),
+      revokeVisits: playerId => this.revokeVisits(playerId),
       kick: (playerId, reason) => this.kick(playerId, reason)
     })
 
@@ -296,6 +299,26 @@ export class Room {
     const planet =
       viewer.planets.find(candidate => candidate.id === viewer.homeworldPlanetId) ?? viewer.planets[0] ?? null
     return planet?.position ?? null
+  }
+
+  /** 为自己当前母星签发一张短时来访票据；没有母星时返回 null。 */
+  grantVisit(playerId: string): VisitGrant | null {
+    const position = this.selfSite(playerId)
+    return position ? this.visits.grant(playerId, position) : null
+  }
+
+  /** 解析来访票据；首次解析绑定到当前账号，之后只有同一账号可用。 */
+  resolveVisit(playerId: string, token: string): Planet['position'] | null {
+    return this.visits.resolve(token, playerId)
+  }
+
+  revokeVisit(playerId: string, token: string): boolean {
+    return this.visits.revoke(token, playerId)
+  }
+
+  /** 账号或玩家数据被删除时清空其签发的来访票据。 */
+  revokeVisits(playerId: string): void {
+    this.visits.revokeAll(playerId)
   }
 
   snapshotFor(playerId: string): WorldSnapshot | null {

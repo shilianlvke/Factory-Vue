@@ -296,8 +296,7 @@ export class Room {
   selfSite(playerId: string): Planet['position'] | null {
     const viewer = this.profileOf(playerId)
     if (!viewer) return null
-    const planet =
-      viewer.planets.find(candidate => candidate.id === viewer.homeworldPlanetId) ?? viewer.planets[0] ?? null
+    const planet = viewer.planets.find(candidate => candidate.id === viewer.homeworldPlanetId) ?? null
     return planet?.position ?? null
   }
 

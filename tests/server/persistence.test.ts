@@ -59,6 +59,18 @@ describe('server persistence', () => {
     reclaimed.release()
   })
 
+  it('旧存档缺少母星 ID 时按首个行星补齐', () => {
+    const state = stateWithPlayer()
+    state.players.p1.planets = [
+      { id: 'planet_p1_1', name: 'P1', position: { galaxy: 1, system: 1, position: 1 } }
+    ]
+    const planetId = state.players.p1.planets[0]?.id
+    expect(planetId).toBeTruthy()
+    delete state.players.p1.homeworldPlanetId
+    const parsed = parseState(serializeState(state))
+    expect(parsed?.players.p1.homeworldPlanetId).toBe(planetId)
+  })
+
   it('存档写入后无事务标记，读档可恢复玩家', () => {
     const dir = tempDir()
     const file = join(dir, 'world.json')

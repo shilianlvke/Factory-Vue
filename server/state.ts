@@ -320,6 +320,10 @@ export const parseState = (
       parsed.coordinateRegistry = CoordinateRegistry.fromJSON(rawRegistry as RegistrySnapshot, coordinateKeys)
     }
     for (const player of Object.values(parsed.players)) {
+      // 存储边界：旧存档没有母星 ID 时，以首个行星补齐一次；业务层不再回退 planets[0]。
+      if (!player.homeworldPlanetId && player.planets?.[0]) {
+        player.homeworldPlanetId = player.planets[0].id
+      }
       if (!player.factory) player.factory = createFactoryAccount()
       else {
         sanitizeFactoryAccount(player.factory, resolveContent(context?.content))

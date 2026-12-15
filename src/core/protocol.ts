@@ -652,7 +652,12 @@ export interface WelcomeMessage {
   token: string
   tick: number
   serverTime: number
-  snapshot: WorldSnapshot
+  /** 到达会话（unspawned）没有玩家快照；落位成功后重连才会带快照 */
+  snapshot?: WorldSnapshot
+  /** 账号已登录但本宇宙还没落位：只允许选模板、看候选、报价落位 */
+  pending?: boolean
+  /** 本服务端的宇宙标识：候选、落位、星图都以它为准 */
+  universeId?: string
   /** 账号信息（v7 起） */
   account?: AccountSummary
   /** 服务端公告 */

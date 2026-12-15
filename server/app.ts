@@ -27,7 +27,7 @@ import { loadWorld, saveWorld } from './persist'
 import { acquireServerLock } from './lock'
 import { buildModManifest, normalizeModDownload } from './modDistribution'
 import { createState } from './state'
-import { CoordinateRegistry, prepareWorldReset, tryLoadCoordinateKeyRing } from './registry'
+import { CoordinateRegistry, ephemeralCoordinateKeyRing, ensureCoordinateKeyRing, prepareWorldReset } from './registry'
 import type { ServerState } from './state'
 import { ServerConfigStore } from './config'
 import type { OnlineConfig } from './config'
@@ -92,6 +92,23 @@ export interface RunningServer {
   broadcastProgression: () => void
 }
 
+/** 到达会话允许的消息：模板、候选、落位、邀请码、账号与心跳 */
+const ARRIVAL_SESSION_MESSAGES = new Set<ClientMessage['t']>([
+  'ping',
+  'account',
+  'template.list',
+  'template.preview',
+  'template.custom.save',
+  'template.custom.delete',
+  'template.share.create',
+  'template.share.revoke',
+  'template.share.import',
+  'homeworld.candidates',
+  'homeworld.claim',
+  'invite.resolve',
+  'invite.claim'
+])
+
 const readJsonBody = async (req: http.IncomingMessage, limit: number): Promise<unknown> => {
   const chunks: Buffer[] = []
   let size = 0
@@ -112,10 +129,9 @@ const readJsonBody = async (req: http.IncomingMessage, limit: number): Promise<u
 export const startServer = async (options: StartOptions): Promise<RunningServer> => {
   const stateFile = options.dataDir ? join(options.dataDir, 'world.json') : null
   const context = options.context ?? defaultGameContext()
-  const coordinateKeys = tryLoadCoordinateKeyRing(
-    process.env,
-    options.dataDir ? join(options.dataDir, 'keys', 'coordinates.json') : undefined
-  )
+  const coordinateKeys = options.dataDir
+    ? ensureCoordinateKeyRing(process.env, join(options.dataDir, 'keys', 'coordinates.json'))
+    : ephemeralCoordinateKeyRing(process.env)
 
   const config =
     options.config ??
@@ -133,7 +149,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
   const initialConfig: OnlineConfig = { ...config.get() }
 
   const universeId = options.universeId ?? process.env.UNIVERSE_ID ?? 'default'
-  let state: ServerState | null = stateFile ? loadWorld(stateFile, context, coordinateKeys ?? undefined) : null
+  let state: ServerState | null = stateFile ? loadWorld(stateFile, context, coordinateKeys) : null
   // 宇宙隔离：一个 data 目录只属于一个宇宙，避免把 A 宇宙的星图与落户记录挂到 B 宇宙。
   if (state && state.universeId && state.universeId !== universeId) {
     throw new Error(
@@ -156,7 +172,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       gameSpeed: initialConfig.gameSpeed,
       locale: initialConfig.locale,
       context,
-      coordinateKeys: coordinateKeys ?? undefined
+      coordinateKeys
     })
     console.log('[server] 创建新世界：NPC 已按工厂版 §14.2 下线，星图地点由信号系统生成')
   } else {
@@ -169,9 +185,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     }
     state.content = activeContent
     state.gameSpeed = initialConfig.gameSpeed
-    if (coordinateKeys && !state.coordinateRegistry) {
-      state.coordinateRegistry = new CoordinateRegistry(coordinateKeys)
-    }
+    if (!state.coordinateRegistry) state.coordinateRegistry = new CoordinateRegistry(coordinateKeys)
   }
   state.universeId = universeId
 
@@ -779,6 +793,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       console.log(`[ws] connected url=${request.url ?? ''} remote=${request.socket.remoteAddress ?? ''}`)
     }
     let playerId: string | null = null
+    /** 到达会话：账号存在但本宇宙未落户，游戏域消息一律拒绝 */
+    let pendingArrival = false
 
     const connection: ClientConnection = {
       send: (message: ServerMessage) => {
@@ -886,6 +902,26 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             sendError(`auth:${result.error}`)
             return
           }
+          if ('pending' in result) {
+            // 到达会话：账号已确认，但本宇宙还没有落位，只允许选模板/看候选/落位。
+            playerId = result.account.id
+            pendingArrival = true
+            connection.send({
+              t: 'welcome',
+              protocolVersion: PROTOCOL_VERSION,
+              playerId: result.account.id,
+              token: result.token,
+              tick: room.tickCount,
+              serverTime: Date.now(),
+              pending: true,
+              universeId,
+              account: result.accountSummary,
+              motd: config.get().motd,
+              content: serverContent
+            })
+            console.log(`[server] ${result.account.name}(${result.account.id}) 进入到达会话，等待落位`)
+            return
+          }
           playerId = result.player.id
           connection.send({
             t: 'welcome',
@@ -895,6 +931,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             tick: room.tickCount,
             serverTime: Date.now(),
             snapshot: result.snapshot,
+            universeId,
             account: result.accountSummary,
             motd: config.get().motd,
             content: serverContent,
@@ -921,6 +958,11 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       }
 
       // 已登录：命令 / 心跳 / 菜单暂停 / 账号管理
+      if (pendingArrival && !ARRIVAL_SESSION_MESSAGES.has(message.t)) {
+        // 还没落户：没有玩家、没有基地，游戏域指令一律不执行
+        connection.send({ t: 'error', message: 'arrival pending: 请先完成母星落位' })
+        return
+      }
       if (message.t === 'cmd') {
         room.enqueueCommandFor(playerId, message.seq, message.command)
       } else if (message.t === 'template.list') {

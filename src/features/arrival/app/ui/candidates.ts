@@ -318,6 +318,14 @@ export function createCandidates(ctx: any, opts: any = {}) {
     account_required: '本次会话没有账号信息，请重新登录。'
   }
 
+  /** 凭据失效（刷新、服务端换实例）时不能停在候选页死循环：送去重新验证通行密钥。 */
+  const requireCredential = (result: any) => {
+    if (String(result?.error || '') !== 'password_required' || destroyed) return
+    setTimeout(() => {
+      if (!destroyed) ctx.go('auth', { mode: 'login', identifier: ctx.account?.callsign })
+    }, 900)
+  }
+
   /** 开局失败统一出口：优先用链路给出的原因，并保留错误码便于排查。 */
   const showFailure = (title: string, kicker: string, result: any) => {
     const code = String(result?.error || 'network')
@@ -353,6 +361,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
       if (destroyed) return
       if (!result?.ok || !result.batch) {
         showFailure('未能生成候选', 'CANDIDATE FAILED', result)
+        requireCredential(result)
         return
       }
       const nextBatch = result.batch as CandidateBatchView

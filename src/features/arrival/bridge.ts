@@ -312,6 +312,11 @@ async function resolveAvatar(account: ArrivalAccount): Promise<string> {
   }
 }
 
+/** 宇宙标识以服务端握手为准：内置宇宙列表里的 id 只是界面占位。 */
+function universeIdOf(universe: ArrivalUniverse): string {
+  return useNetStore().universeId || universe.id
+}
+
 function clearNetSession(): void {
   const netStore = useNetStore()
   if (netStore.enabled || netStore.status !== 'idle') {
@@ -862,7 +867,7 @@ export function createArrivalBridge(): ArrivalBridge {
         return failureOf(error)
       }
       const result = await useNetStore().requestCandidates({
-        universeId: universe.id,
+        universeId: universeIdOf(universe),
         templateId: options.templateId || 'temperate',
         ...(options.templateVersion !== undefined ? { templateVersion: options.templateVersion } : {}),
         ...(options.config ? { config: options.config as import('@/logic/worldgen').GenerationConfig } : {}),
@@ -879,7 +884,7 @@ export function createArrivalBridge(): ArrivalBridge {
       } catch (error) {
         return failureOf(error)
       }
-      const result = await useNetStore().claimHomeworld({ universeId: universe.id, ...input })
+      const result = await useNetStore().claimHomeworld({ universeId: universeIdOf(universe), ...input })
       return result ?? noReplyOf('落户请求')
     },
 
@@ -903,7 +908,7 @@ export function createArrivalBridge(): ArrivalBridge {
       } catch (error) {
         return failureOf(error)
       }
-      const result = await useNetStore().claimInvite({ universeId: universe.id, ...input })
+      const result = await useNetStore().claimInvite({ universeId: universeIdOf(universe), ...input })
       return result ?? noReplyOf('邀请落户请求')
     },
 
@@ -998,17 +1003,17 @@ export function createArrivalBridge(): ArrivalBridge {
         throw unavailable
       }
       if (netStore.status === 'online') {
-        if (netStore.account?.name === account.callsign || netStore.account?.email === account.email) return
-        clearNetSession()
+        // 到达会话只是“账号已登录、还没落户”；落位后必须重新握手才能拿到玩家与快照
+        const sameAccount = netStore.account?.name === account.callsign || netStore.account?.email === account.email
+        const needsSpawn = netStore.arrivalPending && Boolean(account.homeworld)
+        if (sameAccount && !needsSpawn) return
+        // 落位成功要重新握手拿快照，但仍是同一次登录：保留令牌，别走退出登录的清理
+        if (needsSpawn) netStore.restartForArrival()
+        else clearNetSession()
         await nextTick()
       }
-      if (!activePassword && !netStore.token) {
-        const missing = new Error('本次会话没有可用的通行密钥。请退出后重新登录，再接入宇宙。') as Error & {
-          code?: string
-        }
-        missing.code = 'password_required'
-        throw missing
-      }
+      // 会话凭据（密码或已保存的令牌）由服务端裁定：这里不预判，避免刷新后
+      // 令牌还没水合就误报“没有通行密钥”。
       netStore.serverUrl = universe.address === '—' ? defaultServerUrl() : universe.address
       // 服务端已通过呼号和邮箱查找账号，同一密钥只提交一次。
       await attemptConnect(account)
@@ -1025,6 +1030,7 @@ export function createArrivalBridge(): ArrivalBridge {
 
       if (voyage.mode === 'multi') {
         if (netStore.status !== 'online') throw new Error('联机链路尚未建立，请重新选择宇宙。')
+        if (netStore.arrivalPending) throw new Error('该账号还没有在本宇宙落户，请先完成母星落位。')
         // 联机模式同样属于“已确认进入游戏”；否则路由守卫会把 /overview 退回入口页，
         // 跃迁动画结束后只剩星空背景。
         gameStore.player.privacyAgreed = true

@@ -63,6 +63,14 @@ export type JoinFailure =
 export type JoinResult =
   | {
       ok: true
+      /** 账号已登录但本宇宙还没有落位：只开到达会话，不创建玩家 */
+      pending: true
+      account: Account
+      token: string
+      accountSummary: AccountSummary
+    }
+  | {
+      ok: true
       account: Account
       player: Player
       snapshot: WorldSnapshot
@@ -178,9 +186,19 @@ export class JoinService {
           throw error
         }
       } else {
-        // 旧账号迁移：首次入驻前，客户端提交的坐标是权威来源；一旦已有玩家，只认存档。
+        // 账号还没有本宇宙的落位：进入 unspawned 到达会话，只允许选模板/看候选/落位。
+        // 客户端显式提交的坐标只用于旧账号迁移后的首次入驻。
         const spawnHomeworld = homeworld ?? resolvedAccount.profile?.homeworld
-        if (!spawnHomeworld) return { ok: false, error: 'homeworld_required' }
+        if (!spawnHomeworld) {
+          if (auth.isNew) this.host.persistNow()
+          return {
+            ok: true,
+            pending: true,
+            account: resolvedAccount,
+            token: auth.token,
+            accountSummary: auth.summary
+          }
+        }
         const accountForSpawn = {
           ...resolvedAccount,
           profile: { bio: '', avatarUrl: '', ...resolvedAccount.profile, homeworld: spawnHomeworld }

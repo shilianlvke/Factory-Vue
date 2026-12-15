@@ -33,7 +33,8 @@ import type {
   ServerInfo,
   ServerPatch,
   SnapshotMessage,
-  WelcomeMessage
+  WelcomeMessage,
+  WorldSnapshot
 } from '@/core/protocol'
 import type { FleetMission, Player } from '@/types/game'
 import { applyModSync, collectLocalModState, fetchModManifest, planModSync, type ModSyncPlan } from '@/content/modSync'
@@ -219,6 +220,10 @@ export const useNetStore = defineStore('net', {
       serverInfoError: '',
       status: 'idle' as NetStatus,
       playerId: '',
+      /** 到达会话：账号已登录但本宇宙未落户，没有玩家快照 */
+      arrivalPending: false,
+      /** 服务端宇宙标识（握手下发），候选/落位/星图都以它为准 */
+      universeId: '',
       error: '',
       players: [] as PlayerPublicProfile[],
       /** 最近一次收到补丁的时间 */
@@ -385,6 +390,7 @@ export const useNetStore = defineStore('net', {
       this.error = ''
       this.accountError = ''
       this.status = 'connecting'
+      this.arrivalPending = false
       this.persist()
 
       const gameStore = useGameStore()
@@ -519,6 +525,7 @@ export const useNetStore = defineStore('net', {
       this.status = 'idle'
       this.enabled = false
       this.playerId = ''
+      this.arrivalPending = false
       this.players = []
       this.error = ''
       this.kicked = false
@@ -541,6 +548,25 @@ export const useNetStore = defineStore('net', {
         console.info(restored ? '[net] 已恢复单机存档，正在刷新' : '[net] 未找到单机存档备份，直接刷新')
         location.reload()
       }
+    },
+
+    /**
+     * 母星落位后重新握手：丢弃到达会话的旧连接，但保留本机凭据（令牌/密码）。
+     *
+     * 和 `disconnect()` 的区别只在于不退出登录——落位成功仍属同一次登录，
+     * 清掉凭据会让紧随其后的重连变成“需要密码才能登录”。
+     */
+    restartForArrival(): void {
+      client?.disconnect()
+      client = null
+      setOnlineTransport(null)
+      this.status = 'idle'
+      this.enabled = false
+      this.arrivalPending = false
+      this.players = []
+      this.error = ''
+      this.kicked = false
+      this.persist()
     },
 
     persist(): void {
@@ -832,6 +858,7 @@ export const useNetStore = defineStore('net', {
       this.enabled = false
       this.status = 'idle'
       this.playerId = ''
+      this.arrivalPending = false
       this.players = []
       this.account = null
       this.accountId = ''
@@ -850,6 +877,28 @@ export const useNetStore = defineStore('net', {
       const gameStore = useGameStore()
       const universeStore = useUniverseStore()
 
+      if (message.pending) {
+        // 到达会话：只拿到账号与令牌，没有玩家与星球，不进入游戏世界
+        this.playerId = message.playerId
+        this.token = message.token
+        this.account = message.account ?? null
+        this.accountId = message.account?.id ?? message.playerId
+        this.accountName = message.account?.name ?? ''
+        this.name = this.accountName
+        // 落位后要立刻重新握手；保留内存里的登录密钥，令牌失效时才不会卡在“需要密码”
+        this.arrivalPending = true
+        this.universeId = message.universeId || ''
+        this.players = []
+        this.accountError = ''
+        this.persist()
+        return
+      }
+      this.arrivalPending = false
+      this.universeId = message.universeId || ''
+      const snapshot: WorldSnapshot | undefined = message.snapshot
+      // 既不是到达会话又没有快照：协议异常，保持断开状态而不是进入半个世界
+      if (!snapshot) return
+
       // 保留本机偏好字段（隐私协议、引导、主题等）
       const carryOver: Partial<Player> = {}
       for (const field of LOCAL_PLAYER_FIELDS) {
@@ -866,12 +915,12 @@ export const useNetStore = defineStore('net', {
         debrisFields: universeStore.debrisFields
       }
 
-      const { currentPlanetId } = applySnapshot(target, message.snapshot)
+      const { currentPlanetId } = applySnapshot(target, snapshot)
       Object.assign(gameStore.player, carryOver)
       const account = markFactoryRaw(gameStore)
       resetOnlinePowerHistory(account)
       if (account.factory.powerStats)
-        recordOnlinePower(account, message.snapshot.serverTime / 1000, account.factory.powerStats)
+        recordOnlinePower(account, snapshot.serverTime / 1000, account.factory.powerStats)
       bumpFactoryRevision()
 
       gameStore.currentPlanetId = currentPlanetId
@@ -884,10 +933,10 @@ export const useNetStore = defineStore('net', {
       else resetActiveProgressionCatalog()
       this.accountError = ''
       // 记录令牌归属的账号名：服务端返回的玩家名就是账号名
-      this.accountName = message.account?.name ?? message.snapshot.self.name
+      this.accountName = message.account?.name ?? snapshot.self.name
       this.name = this.accountName
       this.password = ''
-      this.players = message.snapshot.players
+      this.players = snapshot.players
       this.lastPatchAt = Date.now()
       this.persist()
 

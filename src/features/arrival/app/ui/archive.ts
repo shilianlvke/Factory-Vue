@@ -174,8 +174,11 @@ export function createArchive(ctx: any) {
     if (!save) {
       ctx.audio.open()
       const saveId = createLocalSaveId()
-      const universe = UNIVERSES.find((item: any) => item.id === 'origin') || UNIVERSES[0]
-      if (!universe) throw new Error('没有可用于开局的宇宙。')
+      const base = UNIVERSES.find((item: any) => item.id === 'origin') || UNIVERSES[0]
+      if (!base) throw new Error('没有可用于开局的宇宙。')
+      // 单机只用账号服务器出候选，地址跟随当前部署（开发机即本机 25122），
+      // 不指向内置公网宇宙，否则本地开局会打到线上服。
+      const universe = { ...base, address: '—' }
       ctx.go('candidates', {
         mode: 'solo',
         universe,

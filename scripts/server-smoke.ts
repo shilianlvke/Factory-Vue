@@ -143,6 +143,7 @@ const connectAndJoin = async (
     ServerMessage,
     { t: 'welcome' }
   >
+  if (!welcome.snapshot) throw new Error(`${name} 的 welcome 没有玩家快照（到达会话不应出现在冒烟用例里）`)
   return { client, playerId: welcome.playerId, token: welcome.token, snapshot: welcome.snapshot }
 }
 

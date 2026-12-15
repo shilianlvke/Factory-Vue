@@ -4,8 +4,9 @@
  * 星系与恒星系使用不同密钥，只存在服务端；环境变量优先于密钥文件。
  * 密钥轮换只影响新分配，历史记录通过 keyId 继续解析。
  */
-import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { createHash, randomBytes } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 
 export interface CoordinateKey {
   id: string
@@ -84,14 +85,35 @@ export const loadCoordinateKeyRing = (
   throw new Error('缺少坐标密钥：设置 COORD_KEY_<ID> 或 data/keys/coordinates.json')
 }
 
-/** 过渡期启动入口：没有密钥时返回 null，由调用方决定是否启用注册表。 */
-export const tryLoadCoordinateKeyRing = (
+/**
+ * 启动入口：环境变量或密钥文件优先；都没有时为首个部署生成一套并落盘。
+ *
+ * 坐标密钥决定坐标签名与解签，生成后必须随数据目录一起备份：
+ * 丢失后已注册的星系与恒星系无法再解析出原坐标。
+ */
+export const ensureCoordinateKeyRing = (
   env: NodeJS.ProcessEnv = process.env,
   filePath = 'data/keys/coordinates.json'
-): CoordinateKeyRing | null => {
+): CoordinateKeyRing => {
   try {
     return loadCoordinateKeyRing(env, filePath)
   } catch {
-    return null
+    // 首次部署：下面生成一套
+  }
+  const activeKeyId = 'k1'
+  const secret = randomBytes(32).toString('hex')
+  mkdirSync(dirname(filePath), { recursive: true })
+  writeFileSync(filePath, `${JSON.stringify({ activeKeyId, keys: { [activeKeyId]: secret } }, null, 2)}\n`, {
+    mode: 0o600
+  })
+  console.warn(`[registry] 已生成坐标密钥 ${filePath}；请随数据目录一起备份，丢失后历史坐标无法解析`)
+  return createCoordinateKeyRing({ [activeKeyId]: secret }, activeKeyId)
+}
+/** 内存模式（测试、临时实例）：只在本进程生成，不落盘。 */
+export const ephemeralCoordinateKeyRing = (env: NodeJS.ProcessEnv = process.env): CoordinateKeyRing => {
+  try {
+    return loadCoordinateKeyRing(env)
+  } catch {
+    return createCoordinateKeyRing({ k1: randomBytes(32).toString('hex') })
   }
 }

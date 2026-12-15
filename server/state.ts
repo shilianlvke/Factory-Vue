@@ -2,7 +2,7 @@
  * 服务端世界状态：定义、创建、序列化
  */
 import { randomBytes } from 'node:crypto'
-import type { DebrisField, Planet, Player } from '@/types/game'
+import type { DebrisField, Planet, Player, PlayerSpawn } from '@/types/game'
 import type { Locale } from '@/locales'
 import type {
   AccountProfile,
@@ -12,6 +12,7 @@ import type {
   HomeworldSelection
 } from '@/core/protocol'
 import { ARRIVAL_FACTION_IDS, ARRIVAL_PLANET_TYPES, HOMEWORLD_LIMITS } from '@/core/protocol'
+import { deserializeSiteCoordinate } from '@/core/coordinates'
 import { contentMetaOf } from '@/content/active'
 import { sanitizeFactoryAccount } from '@/content/saveSanitize'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
@@ -186,6 +187,48 @@ export const normalizeHomeworld = (raw: unknown): HomeworldSelection | undefined
   }
 }
 
+/** 只接受当前坐标模型；旧 `siteAddress` 不映射、不补写。 */
+export const normalizeSpawn = (raw: unknown): PlayerSpawn | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined
+  const source = raw as Partial<PlayerSpawn>
+  if (
+    typeof source.universeId !== 'string' ||
+    !source.universeId ||
+    typeof source.templateId !== 'string' ||
+    !Number.isInteger(source.templateVersion) ||
+    typeof source.claimId !== 'string' ||
+    !source.claimId ||
+    typeof source.claimedAt !== 'number' ||
+    !Number.isFinite(source.claimedAt)
+  ) {
+    return undefined
+  }
+  try {
+    const coordinate = deserializeSiteCoordinate(source.coordinate as PlayerSpawn['coordinate'])
+    if (coordinate.universeId !== source.universeId || coordinate.satellite !== 0) return undefined
+    return {
+      universeId: source.universeId,
+      coordinate: source.coordinate as PlayerSpawn['coordinate'],
+      templateId: source.templateId,
+      templateVersion: source.templateVersion as number,
+      claimId: source.claimId,
+      claimedAt: source.claimedAt
+    }
+  } catch {
+    return undefined
+  }
+}
+
+const normalizeSpawns = (raw: unknown): Record<string, PlayerSpawn> => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const spawns: Record<string, PlayerSpawn> = {}
+  for (const [universeId, value] of Object.entries(raw)) {
+    const spawn = normalizeSpawn(value)
+    if (spawn && spawn.universeId === universeId) spawns[universeId] = spawn
+  }
+  return spawns
+}
+
 /**
  * 把旧账号补成 v3 结构（幂等）。
  *
@@ -212,6 +255,7 @@ export const normalizeAccount = (account: Account): Account => {
     }
   }
   const rawProfile = (account.profile ?? {}) as Partial<AccountProfile>
+  const spawns = normalizeSpawns(rawProfile.spawns)
   account.profile = {
     bio: typeof rawProfile.bio === 'string' ? rawProfile.bio : '',
     avatarUrl: typeof rawProfile.avatarUrl === 'string' ? rawProfile.avatarUrl : '',
@@ -219,7 +263,8 @@ export const normalizeAccount = (account: Account): Account => {
     ...(ARRIVAL_FACTION_IDS.includes(rawProfile.faction as ArrivalFactionId)
       ? { faction: rawProfile.faction as ArrivalFactionId }
       : {}),
-    ...(normalizeHomeworld(rawProfile.homeworld) ? { homeworld: normalizeHomeworld(rawProfile.homeworld) } : {})
+    ...(normalizeHomeworld(rawProfile.homeworld) ? { homeworld: normalizeHomeworld(rawProfile.homeworld) } : {}),
+    ...(Object.keys(spawns).length > 0 ? { spawns } : {})
   }
   if (typeof account.email === 'string') {
     const email = account.email.trim().toLowerCase()

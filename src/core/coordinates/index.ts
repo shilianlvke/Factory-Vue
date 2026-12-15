@@ -7,6 +7,7 @@ export * from './fields'
 export * from './address'
 export * from './key'
 export * from './distance'
+export * from './serialize'
 
 import { formatAligned, formatFixed, parseCoordinateAddress } from './address'
 import { siteKey } from './key'

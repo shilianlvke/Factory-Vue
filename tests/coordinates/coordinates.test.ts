@@ -6,6 +6,8 @@ import {
   formatFixed,
   packCoordinate,
   parseCoordinateAddress,
+  serializeSiteCoordinate,
+  deserializeSiteCoordinate,
   siteKey,
   unpackCoordinate,
   type SiteCoordinate
@@ -35,6 +37,20 @@ describe('coordinates', () => {
     expect(parseCoordinateAddress('origin', '240e:19e2:d34f56:3:0')).toEqual(site)
     expect(parseCoordinateAddress('origin', '240e:0000:0000:19e2:0000:0000:d34f:5630')).toEqual(site)
     expect(siteKey(site)).toBe('240e:0000:0000:19e2:0000:0000:d34f:5630')
+  })
+
+  it('JSON 边界形式不丢 bigint 精度', () => {
+    const serialized = serializeSiteCoordinate(site)
+    expect(serialized).toEqual({
+      universeId: 'origin',
+      region: '240e',
+      galaxy: '0000000019e2',
+      system: '00000000d34f56',
+      planet: 3,
+      satellite: 0
+    })
+    expect(deserializeSiteCoordinate(serialized)).toEqual(site)
+    expect(() => deserializeSiteCoordinate({ ...serialized, system: '1' })).toThrowError()
   })
 
   it('拒绝保留值、越界、非法字段数', () => {

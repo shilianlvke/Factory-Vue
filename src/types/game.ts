@@ -1,4 +1,5 @@
 import type { FactoryAccount } from './factory'
+import type { SerializedSiteCoordinate } from '@/core/coordinates'
 
 // 位置类型
 export interface Position {
@@ -497,12 +498,28 @@ export interface WaitingQueueItem {
 }
 
 // 星球（工厂版只保留身份/坐标；资源与生产在 Player.factory）
+/** 玩家在某个宇宙的首次落户记录；账号侧的权威副本存于 `AccountProfile.spawns`。 */
+export interface PlayerSpawn {
+  universeId: string
+  coordinate: SerializedSiteCoordinate
+  templateId: string
+  templateVersion: number
+  claimId: string
+  claimedAt: number
+}
+
 export interface Planet {
   id: string
   /** 服务器分配的联机母星地点地址。 */
   siteAddress?: string
   /** 母星所属恒星系的天体模板。 */
   systemTemplate?: 'solar'
+  /** 128 位坐标的 JSON 边界形式；新模型唯一地点标识。 */
+  coordinate?: SerializedSiteCoordinate
+  /** 该行星上玩家基地的唯一 ID；一个行星最多一个基地。 */
+  baseId?: string
+  templateId?: string
+  templateVersion?: number
   name: string
   ownerId?: string
   /** 创建时随机分配的视觉/地貌类型；旧存档没有该字段时由视觉层按玩家稳定推导。 */
@@ -603,6 +620,10 @@ export interface PlayerTradeOffer {
 export interface Player {
   id: string
   name: string
+  /** 当前账号在这个宇宙的出生记录；切换宇宙不覆盖其他宇宙。 */
+  spawn?: PlayerSpawn
+  /** 母星的权威指针；不依赖 planets 数组顺序。 */
+  homeworldPlanetId?: string
   planets: Planet[]
   /** 工厂账户（唯一权威，随玩家存档/服务端快照同步） */
   factory: FactoryAccount

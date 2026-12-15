@@ -8,7 +8,7 @@
  *
  * 注意：本文件是纯函数/纯类型，客户端与服务端共用，不依赖 Node 或 DOM。
  */
-import type { DebrisField, FleetMission, Planet, Player } from '@/types/game'
+import type { DebrisField, FleetMission, Planet, Player, PlayerSpawn } from '@/types/game'
 import type { Locale } from '@/locales'
 import type { EngineEvent, World } from './types'
 import type { GameCommand } from './commands'
@@ -105,6 +105,8 @@ export interface AccountProfile {
   faction?: ArrivalFactionId
   /** 新指挥官母星；旧账号为空 */
   homeworld?: HomeworldSelection
+  /** 按宇宙保存的首次落户记录；每个宇宙最多一条 */
+  spawns?: Record<string, PlayerSpawn>
 }
 
 /** 账号绑定的设备摘要 */

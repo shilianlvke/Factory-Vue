@@ -67,6 +67,7 @@ export class Room {
   private readonly translators: TranslatorRegistry
   private readonly services: RoomServices
   private readonly visits = new VisitService()
+  private readonly audit?: (event: AccountAuditEvent) => void
 
   /** 启动期离线补算的秒数与基准时间；由 settleServerRestart 消费。 */
   private restartAt = Date.now()
@@ -84,6 +85,7 @@ export class Room {
       dataDir: options.dataDir ?? '',
       accountTokenTtlMs: options.accountTokenTtlMs ?? 0
     }
+    this.audit = options.audit
     // 存档状态跟随唯一配置源；热更新只通过 ServerConfigStore 触发
     state.gameSpeed = this.configStore.get().gameSpeed
     state.locale = this.configStore.get().locale
@@ -303,16 +305,35 @@ export class Room {
   /** 为自己当前母星签发一张短时来访票据；没有母星时返回 null。 */
   grantVisit(playerId: string): VisitGrant | null {
     const position = this.selfSite(playerId)
-    return position ? this.visits.grant(playerId, position) : null
+    const grant = position ? this.visits.grant(playerId, position) : null
+    this.audit?.({
+      type: grant ? 'visit.grant' : 'visit.grant_failed',
+      accountId: playerId,
+      accountName: this.profileOf(playerId)?.name,
+      detail: grant ? `ttl=${Math.round((grant.expiresAt - Date.now()) / 1000)}s` : 'no_site'
+    })
+    return grant
   }
 
   /** 解析来访票据；首次解析绑定到当前账号，之后只有同一账号可用。 */
   resolveVisit(playerId: string, token: string): Planet['position'] | null {
-    return this.visits.resolve(token, playerId)
+    const position = this.visits.resolve(token, playerId)
+    this.audit?.({
+      type: position ? 'visit.resolve' : 'visit.resolve_failed',
+      accountId: playerId,
+      accountName: this.profileOf(playerId)?.name
+    })
+    return position
   }
 
   revokeVisit(playerId: string, token: string): boolean {
-    return this.visits.revoke(token, playerId)
+    const ok = this.visits.revoke(token, playerId)
+    this.audit?.({
+      type: ok ? 'visit.revoke' : 'visit.revoke_failed',
+      accountId: playerId,
+      accountName: this.profileOf(playerId)?.name
+    })
+    return ok
   }
 
   /** 账号或玩家数据被删除时清空其签发的来访票据。 */

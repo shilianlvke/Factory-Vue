@@ -493,6 +493,7 @@ export const toPublicPlanet = (planet: Planet): Planet => ({
   id: publicPlanetId(planet),
   name: planet.name,
   occupied: Boolean(planet.ownerId),
+  ...(planet.visualId ? { visualId: planet.visualId } : {}),
   ...(planet.systemTemplate ? { systemTemplate: planet.systemTemplate } : {}),
   position: planet.position
 })
@@ -505,10 +506,15 @@ export const collectVisiblePlanets = (world: World, viewer: Player): Record<stri
   const result: Record<string, Planet> = {}
   const discovered = viewer.discoveredSystems ?? {}
   const isDiscovered = (planet: Planet): boolean => Boolean(discovered[systemIdAt(world, planet.position)])
+  // 他人行星只作为「同系邻居」出现；其他已发现恒星系只保留骨架，不下发个体行星。
+  const ownSystems = new Set(
+    viewer.planets.map(planet => `${planet.position.galaxy}:${planet.position.system}`)
+  )
 
   for (const player of allPlayers(world)) {
     if (player.id === viewer.id) continue
     for (const planet of player.planets) {
+      if (!ownSystems.has(`${planet.position.galaxy}:${planet.position.system}`)) continue
       if (!isDiscovered(planet)) continue
       result[planetMapKey(planet)] = planet
     }

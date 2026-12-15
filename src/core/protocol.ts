@@ -109,16 +109,6 @@ export interface AccountProfile {
   spawns?: Record<string, PlayerSpawn>
 }
 
-/** 账号绑定的设备摘要 */
-export interface AccountDeviceSummary {
-  id: string
-  label: string
-  boundAt: number
-  lastSeenAt: number
-  /** 是否是当前连接使用的设备 */
-  current: boolean
-}
-
 /** 注册时绑定的发行区摘要（只读，不含 IP 哈希） */
 export interface AccountRegionSummary {
   /** 16 位发行区，例如 `240e` */
@@ -152,7 +142,6 @@ export interface AccountSummary {
   profile: AccountProfile
   /** 发行区绑定；旧账号或未绑定账号为空 */
   region?: AccountRegionSummary
-  devices: AccountDeviceSummary[]
 }
 
 /** 公开服务器信息（登录页通过 HTTP 获取，不鉴权） */
@@ -161,8 +150,6 @@ export interface ServerInfo {
   motd: string
   registrationMode: 'open' | 'closed'
   maxAccounts: number
-  maxDevicesPerAccount: number
-  allowDeviceSelfUnbind: boolean
   /** 新账号注册是否强制验证邮箱（v10 起） */
   emailVerification?: {
     required: boolean
@@ -213,15 +200,6 @@ export interface HelloMessage {
   /** 重连令牌：服务端在 welcome 中下发 */
   token?: string
   locale?: Locale
-  /**
-   * 本机随机设备 ID（不含硬件指纹），用于「每台设备只绑定一个账号」。
-   * v7 起必填；缺失时服务端拒绝连接。
-   */
-  deviceId?: string
-  /** 设备展示名（如 Windows · Chrome），仅用于账号管理列表 */
-  deviceLabel?: string
-  /** 服务端首次绑定设备时下发的设备密钥，后续连接用于证明设备身份 */
-  deviceSecret?: string
   /** 当前客户端活动内容包的稳定哈希 */
   contentHash?: string
   /** 内容哈希算法；v8 起为 sha256 */
@@ -282,7 +260,7 @@ export interface AccountRequestMessage {
   t: 'account'
   /** 请求序号；服务端原样回传，便于并发请求匹配 */
   requestId?: string
-  action: 'get' | 'profile' | 'password' | 'unbind' | 'delete' | 'logout_all' | 'email_code' | 'email'
+  action: 'get' | 'profile' | 'password' | 'delete' | 'logout' | 'email_code' | 'email'
   /** profile：新昵称 */
   nickname?: string
   /** email_code / email：目标邮箱（换绑为新地址，补验为当前地址）；profile 不再接受该字段 */
@@ -303,10 +281,8 @@ export interface AccountRequestMessage {
   current?: string
   /** password：新密码 */
   next?: string
-  /** password / unbind / delete / logout_all：当前密码 */
+  /** password / delete / logout：当前密码 */
   password?: string
-  /** unbind：要解绑的设备 ID；省略表示当前设备 */
-  deviceId?: string
 }
 
 export type ClientMessage =
@@ -371,13 +347,6 @@ export interface WelcomeMessage {
   snapshot: WorldSnapshot
   /** 账号信息（v7 起） */
   account?: AccountSummary
-  /** 设备绑定结果（v7 起）：客户端必须持久化 secret */
-  device?: {
-    id: string
-    secret: string
-    /** 因设备上限被自动解绑的旧设备 */
-    replaced?: { id: string; label: string }
-  }
   /** 服务端公告 */
   motd?: string
   /** 服务端当前内容包清单；客户端应在进入世界前核对 */
@@ -408,8 +377,6 @@ export interface AccountResultMessage {
   account?: AccountSummary
   /** email_code：验证码投递结果（用于倒计时与掩码提示） */
   emailDelivery?: { maskedEmail: string; cooldownSec: number; expiresInSec: number }
-  /** 当前设备新的 secret（解绑/恢复后可能轮换） */
-  device?: { id: string; secret: string }
 }
 
 /** 从主菜单恢复时的全量快照（不重新认证、不换令牌） */

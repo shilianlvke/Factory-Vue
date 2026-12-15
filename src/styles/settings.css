@@ -2313,58 +2313,6 @@ html:has(.sw) [data-slot='dialog-content'] {
   font-size: 12px;
 }
 
-.sw-account-device {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 11px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.sw-account-device:last-child {
-  border-bottom: 0;
-}
-
-.sw-account-device-main {
-  min-width: 0;
-  flex: 1;
-}
-
-.sw-account-device-title {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 12px;
-}
-
-.sw-account-device-main code {
-  display: block;
-  margin-top: 3px;
-  color: var(--text-3);
-}
-
-.sw-account-device-meta {
-  margin-top: 4px;
-  color: var(--text-3);
-  font-size: 10px;
-}
-
-.sw-account-device-actions {
-  flex: none;
-}
-
-.sw-account-device-form {
-  flex: none;
-  width: min(320px, 100%);
-  display: grid;
-  gap: 7px;
-}
-
-.sw-account-device-form .sw-note {
-  margin: 0;
-}
-
 .sw-account-form {
   display: grid;
   gap: 7px;
@@ -2405,16 +2353,6 @@ html:has(.sw) [data-slot='dialog-content'] {
 .sw-profile-account-link svg {
   width: 13px;
   height: 13px;
-}
-
-@media (max-width: 768px) {
-  .sw-account-device {
-    flex-wrap: wrap;
-  }
-
-  .sw-account-device-form {
-    width: 100%;
-  }
 }
 
 .sw-online-info {

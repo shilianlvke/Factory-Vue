@@ -6,7 +6,7 @@
  * - 态势感知：指标带、告警规则、事件流（SSE）、依赖健康
  * - 联机配置：分组表单、变更预演、版本历史与回滚
  * - 在线存档：列表 / 下载 / 备份 / 重置 / 删除 / 恢复 / 体检 / 批量干跑
- * - 账号列表 / 解绑设备 / 禁用 / 重置密码 / 注销
+ * - 账号列表 / 禁用 / 重置密码 / 注销
  * - 内容包与插件目录、启用状态、运行时诊断
  * - 审计检索与导出
  */
@@ -788,8 +788,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         .map(account => ({
           id: account.id,
           name: account.name,
-          status: account.status,
-          devices: account.devices.length
+          status: account.status
         }))
       const saves = rows
         .filter(row => hits(row.name) || hits(row.id) || hits(row.accountName))
@@ -1491,7 +1490,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           accountId,
           accountName: account.name,
           detail: withNote(
-            `merged=${mergeId}/${merged.merged.name}；devices=${merged.devicesMoved}；save=${saveMode}${saveMigrated ? '(migrated)' : ''}`,
+            `merged=${mergeId}/${merged.merged.name}；save=${saveMode}${saveMigrated ? '(migrated)' : ''}`,
             noteOf(body)
           )
         })
@@ -1500,38 +1499,11 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           saved,
           account: merged.account,
           merged: merged.merged,
-          devicesMoved: merged.devicesMoved,
           saveMode,
           saveMigrated,
           backup: keepBackup,
           mergedBackup
         })
-        return
-      }
-
-      if (action === 'unbind' && method === 'POST') {
-        let body: { deviceId?: unknown }
-        try {
-          body = (await readBody(req)) as { deviceId?: unknown }
-        } catch (error) {
-          json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
-          return
-        }
-        const deviceId = typeof body.deviceId === 'string' ? body.deviceId : ''
-        const result = context.domain.unbindDevice(accountId, deviceId)
-        if (!result.ok) {
-          json(res, accountErrorStatus(result.error), { ok: false, error: result.error })
-          return
-        }
-        if (context.domain.deviceOf(accountId) === deviceId) context.domain.kick(accountId, 'device_unbound')
-        context.domain.persistNow()
-        auditWithEvent({
-          type: 'admin.device_unbind',
-          accountId,
-          accountName: account.name,
-          deviceId
-        })
-        json(res, 200, { ok: true, account: result.account })
         return
       }
 

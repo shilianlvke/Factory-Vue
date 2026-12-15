@@ -28,7 +28,6 @@ import {
 import { remoteLogin } from '@/services/accountRecovery'
 import { flushSaveStorage, saveStorage } from '@/services/saveStorage'
 import { APP_ID } from '@/config/brand'
-import { getDeviceIdentity } from '@/net/deviceIdentity'
 import type { ArrivalFactionId, ArrivalPlanetType, HomeworldSelection } from '@/core/protocol'
 import { positionOfHomeworld, visualForHomeworldBiome } from '@/core/arrivalHomeworld'
 import { homeworldLabelOf } from '@/logic/homeworld'
@@ -398,7 +397,7 @@ async function emailApi(path: string, payload: Record<string, unknown>): Promise
     const response = await fetch(`${emailHttpBase()}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...payload, deviceId: getDeviceIdentity().id }),
+      body: JSON.stringify(payload),
       signal: controller.signal
     })
     const data = (await response.json().catch(() => null)) as Record<string, unknown> | null
@@ -515,7 +514,6 @@ export function createArrivalBridge(): ArrivalBridge {
         password: input.password,
         emailTicket: input.emailTicket || '',
         locale,
-        deviceLabel: getDeviceIdentity().label,
         profile: {
           displayName: input.displayName || input.callsign,
           faction: input.faction || 'frontier',

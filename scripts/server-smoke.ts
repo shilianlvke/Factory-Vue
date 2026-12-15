@@ -121,7 +121,7 @@ const connectAndJoin = async (
   protocolVersion: number = PROTOCOL_VERSION,
   locale?: 'zh-CN',
   password?: string,
-  deviceId: string = `smoke-device-${name.toLowerCase()}`,
+  _deviceId: string = `smoke-device-${name.toLowerCase()}`,
   profile?: Extract<ClientMessage, { t: 'hello' }>['profile']
 ): Promise<{ client: TestClient; playerId: string; token: string; snapshot: WorldSnapshot }> => {
   const client = new TestClient(`ws://127.0.0.1:${port}/ws`)
@@ -131,8 +131,6 @@ const connectAndJoin = async (
     t: 'hello',
     protocolVersion,
     name,
-    deviceId,
-    deviceLabel: `Smoke ${name}`,
     profile,
     // 有令牌时默认不带密码；显式传入密码时总是带上（用于「令牌与昵称不匹配」场景）
     password: password ?? (token ? undefined : DEFAULT_PASSWORD),
@@ -271,8 +269,6 @@ const main = async () => {
       t: 'hello',
       protocolVersion: PROTOCOL_VERSION,
       name: 'Bob',
-      deviceId: 'smoke-device-bob',
-      deviceLabel: 'Smoke Bob',
       password: DEFAULT_PASSWORD,
       profile: aliceProfile,
       contentHash: content.hash,
@@ -328,8 +324,6 @@ const main = async () => {
       t: 'hello',
       protocolVersion: PROTOCOL_VERSION,
       name: 'Carol',
-      deviceId: 'smoke-device-carol',
-      deviceLabel: 'Smoke Carol',
       password: 'bad-password',
       contentHash: content.hash,
       contentPacks: content.packs
@@ -348,8 +342,6 @@ const main = async () => {
       t: 'hello',
       protocolVersion: PROTOCOL_VERSION,
       name: 'Carol',
-      deviceId: 'smoke-device-carol',
-      deviceLabel: 'Smoke Carol',
       contentHash: content.hash,
       contentPacks: content.packs
     })

@@ -44,7 +44,7 @@ export const prepareWorldReset = (options: {
     options.dataDir,
     'backups',
     safeSegment(options.universeId),
-    `schema-v6-reset-${stampOf(options.now ?? Date.now())}`
+    `schema-v7-reset-${stampOf(options.now ?? Date.now())}`
   )
   mkdirSync(backupDir, { recursive: true })
 

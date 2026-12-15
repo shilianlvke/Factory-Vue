@@ -9,8 +9,6 @@ const setup = () => {
     policy: () => ({
       registrationMode: 'open',
       maxAccounts: 0,
-      maxDevicesPerAccount: 2,
-      allowDeviceSelfUnbind: true,
       requireEmailVerification: false
     }),
     failureDelayMs: 0
@@ -18,113 +16,118 @@ const setup = () => {
   return { state, service }
 }
 
-const credentials = (name: string, deviceId: string) => ({
+const credentials = (name: string) => ({
   name,
   password: 'password123',
-  deviceId,
-  deviceLabel: 'Test PC',
   address: '10.0.0.1'
 })
 
 describe('AccountService', () => {
-  it('注册成功且服务端只保存令牌哈希', async () => {
+  it('注册成功且服务端只保存会话哈希', async () => {
     const { state, service } = setup()
-    const result = await service.authenticate(credentials('Alice', 'device-0001'))
+    const result = await service.authenticate(credentials('Alice'))
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.isNew).toBe(true)
     expect(result.token).toMatch(/^[0-9a-f]{48}$/)
     expect(JSON.stringify(state)).not.toContain(result.token)
     const account = state.accounts[result.account.id]
-    expect(account?.tokens?.['device-0001']?.hash).toBe(hashToken(result.token))
-    expect(account?.tokens?.['device-0001']?.token).toBeUndefined()
+    expect(account?.session?.hash).toBe(hashToken(result.token))
   })
 
-  it('同一昵称在新设备用密码登录并绑定', async () => {
-    const { service } = setup()
-    await service.authenticate(credentials('Bob', 'device-0002'))
-    const login = await service.authenticate({ ...credentials('Bob', 'device-0003'), address: '10.0.0.2' })
+  it('同一昵称重新登录会换发令牌，旧令牌返回 session_replaced', async () => {
+    const { state, service } = setup()
+    const first = await service.authenticate(credentials('Bob'))
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+
+    const login = await service.authenticate({ ...credentials('Bob'), address: '10.0.0.2' })
     expect(login.ok).toBe(true)
     if (!login.ok) return
     expect(login.isNew).toBe(false)
-    expect(login.summary.devices).toHaveLength(2)
+    expect(login.token).not.toBe(first.token)
+    expect(state.accounts[login.account.id]?.session?.hash).toBe(hashToken(login.token))
+
+    const stale = await service.authenticate({ token: first.token, address: '10.0.0.2' })
+    expect(stale).toEqual({ ok: false, error: 'session_replaced' })
   })
 
-  it('同一台设备可以注册多个账号，每个账号各自持有设备绑定', async () => {
+  it('不同账号各自持有独立会话', async () => {
     const { state, service } = setup()
-    const alice = await service.authenticate(credentials('Alice', 'device-shared'))
-    const bob = await service.authenticate(credentials('Bob', 'device-shared'))
+    const alice = await service.authenticate(credentials('Alice'))
+    const bob = await service.authenticate(credentials('Bob'))
     expect(alice.ok).toBe(true)
     expect(bob.ok).toBe(true)
     if (!alice.ok || !bob.ok) return
 
     expect(alice.account.id).not.toBe(bob.account.id)
-    expect(state.accounts[alice.account.id]?.deviceBindings?.['device-shared']).toBeDefined()
-    expect(state.accounts[bob.account.id]?.deviceBindings?.['device-shared']).toBeDefined()
-    expect(state.accounts[alice.account.id]?.tokens?.['device-shared']).toBeDefined()
-    expect(state.accounts[bob.account.id]?.tokens?.['device-shared']).toBeDefined()
-    expect(state.devices).toEqual({})
+    expect(state.accounts[alice.account.id]?.session?.hash).toBe(hashToken(alice.token))
+    expect(state.accounts[bob.account.id]?.session?.hash).toBe(hashToken(bob.token))
   })
 
-  it('同一台设备切换账号时互不影响令牌', async () => {
-    const { state, service } = setup()
-    const alice = await service.authenticate(credentials('Alice', 'device-switch'))
-    const bob = await service.authenticate(credentials('Bob', 'device-switch'))
-    if (!alice.ok || !bob.ok) return
-
-    const back = await service.authenticate({
-      ...credentials('Alice', 'device-switch'),
-      token: alice.token,
-      password: ''
-    })
-    expect(back.ok).toBe(true)
-    if (!back.ok) return
-    expect(back.account.id).toBe(alice.account.id)
-    expect(state.accounts[bob.account.id]?.tokens?.['device-switch']).toBeDefined()
+  it('携带有效令牌可直接恢复会话', async () => {
+    const { service } = setup()
+    const first = await service.authenticate(credentials('Carol'))
+    if (!first.ok) return
+    const resumed = await service.authenticate({ token: first.token, address: '10.0.0.9' })
+    expect(resumed.ok).toBe(true)
+    if (!resumed.ok) return
+    expect(resumed.account.id).toBe(first.account.id)
+    expect(resumed.token).toBe(first.token)
   })
 
-  it('设备上限按账号独立计算，不牵连同设备的其它账号', async () => {
-    const { state, service } = setup()
-    const alice = await service.authenticate(credentials('Alice', 'device-a1'))
-    const aliceSecond = await service.authenticate(credentials('Alice', 'device-a2'))
-    const bob = await service.authenticate(credentials('Bob', 'device-a1'))
-    const bobSecond = await service.authenticate(credentials('Bob', 'device-b2'))
-    if (!alice.ok || !aliceSecond.ok || !bob.ok || !bobSecond.ok) return
-
-    const aliceThird = await service.authenticate(credentials('Alice', 'device-a3'))
-    expect(aliceThird.ok).toBe(true)
-    if (!aliceThird.ok) return
-    expect(aliceThird.device.replaced?.id).toBe('device-a1')
-
-    const aliceBindings = state.accounts[alice.account.id]?.deviceBindings ?? {}
-    expect(aliceBindings['device-a1']).toBeUndefined()
-    expect(aliceBindings['device-a2']).toBeDefined()
-    expect(aliceBindings['device-a3']).toBeDefined()
-    // 同一台 device-a1 上 Bob 的绑定不受 Alice 设备上限影响
-    expect(state.accounts[bob.account.id]?.deviceBindings?.['device-a1']).toBeDefined()
+  it('退出登录后令牌失效', async () => {
+    const { service } = setup()
+    const first = await service.authenticate(credentials('Logout'))
+    if (!first.ok) return
+    expect(service.revokeSession(first.account.id, 'password123').ok).toBe(true)
+    const resumed = await service.authenticate({ token: first.token, address: '10.0.0.9' })
+    expect(resumed.ok).toBe(false)
   })
 
-  it('合并同设备上的两个账号时只保留保留账号的绑定', async () => {
+  it('合并账号只保留账号资料与落位记录', async () => {
     const { state, service } = setup()
-    const keep = await service.authenticate(credentials('Keep', 'device-merge'))
-    const merged = await service.authenticate(credentials('Merged', 'device-merge'))
+    const keep = await service.authenticate(credentials('Keep'))
+    const merged = await service.authenticate(credentials('Merged'))
     if (!keep.ok || !merged.ok) return
+
+    state.accounts[keep.account.id]!.profile.spawns = {
+      'universe-a': {
+        universeId: 'universe-a',
+        coordinate: '240e:0000:0000:19e2:0000:0000:d34f:5630',
+        planetId: 'p-1',
+        planetName: 'Keeper',
+        templateId: 'temperate',
+        templateVersion: 1,
+        claimedAt: 1
+      }
+    }
+    state.accounts[merged.account.id]!.profile.spawns = {
+      'universe-b': {
+        universeId: 'universe-b',
+        coordinate: '240e:0000:0000:19e2:0000:0000:d34f:5640',
+        planetId: 'p-2',
+        planetName: 'Merged',
+        templateId: 'garden',
+        templateVersion: 1,
+        claimedAt: 2
+      }
+    }
 
     const result = service.mergeAccounts(keep.account.id, merged.account.id)
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    const keepAccount = state.accounts[keep.account.id]
-    expect(keepAccount?.deviceBindings?.['device-merge']).toBeDefined()
-    expect(Object.keys(state.accounts[keep.account.id]?.deviceBindings ?? {})).toHaveLength(1)
     expect(state.accounts[merged.account.id]).toBeUndefined()
+    expect(state.accounts[keep.account.id]?.profile.spawns?.['universe-a']?.planetId).toBe('p-1')
+    expect(state.accounts[keep.account.id]?.session?.hash).toBe(hashToken(keep.token))
   })
 
   it('密码错误统一返回 invalid_credentials', async () => {
     const { service } = setup()
-    const registered = await service.authenticate(credentials('Carol', 'device-0004'))
+    const registered = await service.authenticate(credentials('Dave'))
     expect(registered.ok).toBe(true)
     const wrong = await service.authenticate({
-      ...credentials('Carol', 'device-0005'),
+      ...credentials('Dave'),
       password: 'wrong-password',
       address: '10.0.0.3'
     })
@@ -133,29 +136,29 @@ describe('AccountService', () => {
 
   it('新账号短密码被拒绝', async () => {
     const { service } = setup()
-    const result = await service.authenticate({ ...credentials('Dave', 'device-0006'), password: 'short' })
+    const result = await service.authenticate({ ...credentials('Eve'), password: 'short' })
     expect(result).toEqual({ ok: false, error: 'password_required' })
   })
 
   it('连续失败达到上限后锁定账号', async () => {
     const { service } = setup()
-    await service.authenticate(credentials('Eve', 'device-0007'))
+    await service.authenticate(credentials('Frank'))
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const wrong = await service.authenticate({
-        ...credentials('Eve', `device-10${attempt}`),
+        ...credentials('Frank'),
         password: 'wrong-password',
         address: '10.0.0.4'
       })
       expect(wrong).toEqual({ ok: false, error: 'invalid_credentials' })
     }
-    const locked = await service.authenticate({ ...credentials('Eve', 'device-0008'), address: '10.0.0.4' })
+    const locked = await service.authenticate({ ...credentials('Frank'), address: '10.0.0.4' })
     expect(locked).toEqual({ ok: false, error: 'account_locked' })
   })
 
   it('注销账号后同一邮箱可以立即重新注册', async () => {
     const { state, service } = setup()
     const first = await service.authenticate({
-      ...credentials('ReuseMail', 'device-reuse'),
+      ...credentials('ReuseMail'),
       email: 'ReuseMail@example.com'
     })
     expect(first.ok).toBe(true)
@@ -168,7 +171,7 @@ describe('AccountService', () => {
     expect(service.findByEmail('reusemail@example.com')).toBeUndefined()
 
     const second = await service.authenticate({
-      ...credentials('ReuseMail', 'device-reuse'),
+      ...credentials('ReuseMail'),
       email: 'reusemail@example.com'
     })
     expect(second.ok).toBe(true)
@@ -176,6 +179,20 @@ describe('AccountService', () => {
     expect(second.isNew).toBe(true)
     expect(second.account.id).not.toBe(first.account.id)
     expect(second.account.email).toBe('reusemail@example.com')
+  })
+
+  it('邮箱唯一，不能绑定到第二个账号', async () => {
+    const { service } = setup()
+    const first = await service.authenticate({ ...credentials('MailA'), email: 'same@example.com' })
+    expect(first.ok).toBe(true)
+    const second = await service.authenticate({
+      ...credentials('MailB'),
+      email: 'same@example.com',
+      address: '10.0.0.8'
+    })
+    expect(second.ok).toBe(false)
+    if (second.ok) return
+    expect(second.error).toBe('email_taken')
   })
 
   it('昵称清洗控制字符/零宽字符并截断', () => {

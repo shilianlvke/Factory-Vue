@@ -295,7 +295,6 @@ export const ADMIN_SCRIPT = String.raw`
     html += infoRows([
       ['注册', data.config.registrationMode === 'open' ? '开放' : '关闭'],
       ['账号上限', data.config.maxAccounts ? String(data.config.maxAccounts) : '不限'],
-      ['每账号设备上限', String(data.config.maxDevicesPerAccount)],
       ['游戏倍速', String(data.config.gameSpeed)],
       ['可见性', data.config.visibility],
       ['公告', data.config.motd || '未设置']
@@ -500,12 +499,10 @@ export const ADMIN_SCRIPT = String.raw`
       if (status === 'active' && account.status === 'disabled') return false;
       if (!query) return true;
       if ((account.name + ' ' + account.id + ' ' + (account.email || '') + ' ' + (account.region ? account.region.code + ' ' + account.region.name : '')).toLowerCase().indexOf(query) >= 0) return true;
-      return account.devices.some(function (device) {
-        return (device.label + ' ' + device.id).toLowerCase().indexOf(query) >= 0;
-      });
+      return false;
     });
     var html = '<div class="card"><div class="card-head"><h3>账号</h3><div class="right">' +
-      '<input type="search" id="account-search" value="' + esc(state.groupQuery || '') + '" placeholder="昵称 / ID / 邮箱 / 设备" style="width:180px" />' +
+      '<input type="search" id="account-search" value="' + esc(state.groupQuery || '') + '" placeholder="昵称 / ID / 邮箱" style="width:180px" />' +
       '<select id="account-status" style="width:112px">' +
         '<option value=""' + (status === '' ? ' selected' : '') + '>全部状态</option>' +
         '<option value="online"' + (status === 'online' ? ' selected' : '') + '>在线</option>' +
@@ -513,16 +510,10 @@ export const ADMIN_SCRIPT = String.raw`
         '<option value="disabled"' + (status === 'disabled' ? ' selected' : '') + '>已禁用</option></select>' +
       '<span class="badge">' + list.length + ' / ' + accounts.length + '</span>' +
       '<button class="btn sm" id="accounts-refresh">刷新</button></div></div>';
-    html += '<div class="table-wrap"><table><thead><tr><th>账号</th><th>邮箱</th><th>状态</th><th>设备</th><th>存档</th><th>创建 / 最近</th><th></th></tr></thead><tbody>';
-    if (!list.length) html += '<tr><td colspan="7"><div class="empty">没有匹配的账号</div></td></tr>';
+    html += '<div class="table-wrap"><table><thead><tr><th>账号</th><th>邮箱</th><th>状态</th><th>存档</th><th>创建 / 最近</th><th></th></tr></thead><tbody>';
+    if (!list.length) html += '<tr><td colspan="6"><div class="empty">没有匹配的账号</div></td></tr>';
     list.forEach(function (account) {
       var statusBadge = account.status === 'disabled' ? '<span class="badge err">已禁用</span>' : '<span class="badge ok">正常</span>';
-      var devices = '';
-      account.devices.forEach(function (device) {
-        devices += '<div class="item item--tight"><div class="grow"><div class="title title--sm">' + esc(device.label) + '</div><div class="sub mono">' + esc(device.id) + '<br>' + fmtDate(device.boundAt) + '</div></div>' +
-          '<button class="btn sm ghost" data-unbind="' + esc(device.id) + '">解绑</button></div>';
-      });
-      if (!devices) devices = '<span class="dim">未绑定</span>';
       var accountFlags = '';
       if (account.duplicateName) accountFlags += ' <span class="badge warn">同名 ' + esc(account.duplicateCount || 2) + '</span>';
       var regionBadge = account.region
@@ -533,7 +524,6 @@ export const ADMIN_SCRIPT = String.raw`
       html += '<td><div class="mono">' + (account.email ? esc(maskEmail(account.email)) : '<span class="dim">未绑定</span>') + '</div>' +
         (account.email ? (account.emailVerified ? '<span class="badge ok">已验证</span>' : '<span class="badge warn">待验证</span>') : '') + '</td>';
       html += '<td>' + statusBadge + '</td>';
-      html += '<td class="col-devices">' + devices + '</td>';
       html += '<td class="mono">' + (account.player ? (account.player.online ? '<span class="badge ok">在线</span> ' : '') + fmtSize(account.player.saveSize) : '<span class="dim">无</span>') + '</td>';
       html += '<td class="nowrap mono dim">' + fmtDate(account.createdAt) + '<br>' + fmtDate(account.lastSeenAt) + '</td>';
       html += '<td><div class="actions">';
@@ -560,7 +550,6 @@ export const ADMIN_SCRIPT = String.raw`
   }
 
   function onAccountAction(event) {
-    var unbind = event.target.closest('[data-unbind]');
     var row = event.target.closest('[data-account]');
     if (!row) return;
     var accountId = row.getAttribute('data-account');
@@ -568,24 +557,12 @@ export const ADMIN_SCRIPT = String.raw`
     for (var i = 0; i < state.accounts.length; i++) if (state.accounts[i].id === accountId) account = state.accounts[i];
     if (!account) return;
 
-    if (unbind) {
-      var deviceId = unbind.getAttribute('data-unbind');
-      confirmDialog('解绑设备', '解绑后该设备不再属于「' + account.name + '」，可以绑定其它账号。若该设备正在游戏，会被断开。', '解绑', async function () {
-        try {
-          await api('/api/accounts/' + encodeURIComponent(accountId) + '/unbind', { method: 'POST', body: { deviceId: deviceId } });
-          toast('设备已解绑', 'ok');
-          loadView('accounts');
-        } catch (cause) { toast('解绑失败：' + cause.message, 'err'); }
-      }, true);
-      return;
-    }
-
     var action = event.target.closest('[data-account-action]');
     if (!action) return;
     var kind = action.getAttribute('data-account-action');
     if (kind === 'status') {
       var next = account.status === 'disabled' ? 'active' : 'disabled';
-      confirmDialog(next === 'disabled' ? '禁用账号' : '启用账号', next === 'disabled' ? '禁用后该账号的设备令牌立即失效，玩家会被断开；设备绑定保留。' : '启用后玩家可以用原设备与密码重新登录。', next === 'disabled' ? '禁用' : '启用', async function () {
+      confirmDialog(next === 'disabled' ? '禁用账号' : '启用账号', next === 'disabled' ? '禁用后该账号的当前会话立即失效，玩家会被断开。' : '启用后玩家可以用邮箱与密码重新登录。', next === 'disabled' ? '禁用' : '启用', async function () {
         try {
           await api('/api/accounts/' + encodeURIComponent(accountId) + '/status', { method: 'POST', body: { status: next } });
           toast('账号状态已更新', 'ok');
@@ -597,7 +574,7 @@ export const ADMIN_SCRIPT = String.raw`
     if (kind === 'password') {
       openModal('重置密码 · ' + account.name,
         '<div class="field"><label for="new-account-password">新密码（至少 4 位）</label><input id="new-account-password" type="text" autocomplete="new-password" /></div>' +
-        '<div class="warn-box">重置后该账号所有设备的登录令牌立即失效，玩家需要重新登录。</div>',
+        '<div class="warn-box">重置后该账号当前会话立即失效，玩家需要重新登录。</div>',
         '<button class="btn" data-close>取消</button><button class="btn primary" id="do-reset-password">重置</button>');
       $('do-reset-password').addEventListener('click', async function () {
         try {
@@ -614,7 +591,7 @@ export const ADMIN_SCRIPT = String.raw`
       return;
     }
     if (kind === 'delete') {
-      confirmDialog('注销账号', '将永久删除账号「' + account.name + '」、设备绑定与在线存档；删除前自动备份。此操作不可撤销。', '永久注销', async function () {
+      confirmDialog('注销账号', '将永久删除账号「' + account.name + '」与在线存档；删除前自动备份。此操作不可撤销。', '永久注销', async function () {
         try {
           await api('/api/accounts/' + encodeURIComponent(accountId), { method: 'DELETE' });
           toast('账号已注销', 'ok');
@@ -648,7 +625,7 @@ export const ADMIN_SCRIPT = String.raw`
         '<option value="keep">保留当前账号「' + esc(keepAccount.name) + '」的存档</option>' +
         '<option value="merge">用被合并账号的存档覆盖当前账号</option>' +
       '</select></div>' +
-      '<div class="warn-box">设备绑定与登录令牌会转移到保留账号；被合并账号会被永久删除。保留账号的昵称与密码不变，合并后玩家需要用保留账号的昵称和密码登录。双方存档都会先自动备份。</div>';
+      '<div class="warn-box">被合并账号会被永久删除；保留账号的昵称与密码不变，合并后玩家需要用保留账号的昵称和密码登录。双方存档都会先自动备份。</div>';
     openModal('合并账号 · 保留 ' + keepAccount.name, body,
       '<button class="btn" data-close>取消</button><button class="btn danger" id="do-merge">合并并删除</button>');
 
@@ -664,7 +641,7 @@ export const ADMIN_SCRIPT = String.raw`
           body: { mergeId: mergeId, saveMode: saveMode }
         });
         closeModal();
-        toast('账号已合并，转移设备 ' + result.devicesMoved + ' 台' + (result.saved ? '' : '（落盘失败，请检查日志）'), result.saved ? 'ok' : 'err');
+        toast('账号已合并' + (result.saved ? '' : '（落盘失败，请检查日志）'), result.saved ? 'ok' : 'err');
         loadView('accounts');
       } catch (cause) {
         toast('合并失败：' + cause.message, 'err');

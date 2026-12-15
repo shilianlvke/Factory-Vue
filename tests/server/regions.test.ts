@@ -245,8 +245,6 @@ describe('账号发行区摘要', () => {
       policy: () => ({
         registrationMode: 'open',
         maxAccounts: 0,
-        maxDevicesPerAccount: 2,
-        allowDeviceSelfUnbind: true,
         requireEmailVerification: false
       }),
       failureDelayMs: 0,
@@ -255,7 +253,6 @@ describe('账号发行区摘要', () => {
     const result = await service.authenticate({
       name: 'RegionTester',
       password: 'password123',
-      deviceId: 'device-region',
       address: '127.0.0.1',
       registrationIp: { ipv4: ipv4('8.8.8.8') }
     })
@@ -275,8 +272,6 @@ describe('账号发行区摘要', () => {
       policy: () => ({
         registrationMode: 'open',
         maxAccounts: 0,
-        maxDevicesPerAccount: 2,
-        allowDeviceSelfUnbind: true,
         requireEmailVerification: false
       }),
       failureDelayMs: 0,
@@ -285,14 +280,12 @@ describe('账号发行区摘要', () => {
     const first = await service.authenticate({
       name: 'StableRegion',
       password: 'password123',
-      deviceId: 'device-region-1',
       registrationIp: { ipv4: ipv4('8.8.8.8') }
     })
     expect(first.ok).toBe(true)
     const login = await service.authenticate({
       name: 'StableRegion',
       password: 'password123',
-      deviceId: 'device-region-2',
       registrationIp: { ipv4: ipv4('9.9.9.9') }
     })
     expect(login.ok).toBe(true)
@@ -308,8 +301,6 @@ describe('账号发行区摘要', () => {
       policy: () => ({
         registrationMode: 'open',
         maxAccounts: 0,
-        maxDevicesPerAccount: 2,
-        allowDeviceSelfUnbind: true,
         requireEmailVerification: false
       }),
       failureDelayMs: 0,
@@ -319,7 +310,6 @@ describe('账号发行区摘要', () => {
     await service.authenticate({
       name: 'AuditRegion',
       password: 'password123',
-      deviceId: 'device-region-audit',
       registrationIp: { ipv4: ipv4('8.8.8.8') }
     })
     const regionEvent = events.find(event => event.type === 'account.region_bound')

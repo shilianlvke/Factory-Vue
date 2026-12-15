@@ -52,7 +52,7 @@ const main = async (): Promise<void> => {
         durationMs: 12,
         token: 'plain-token',
         password: 'secret',
-        deviceSecret: 'secret-2',
+        sessionToken: 'secret-2',
         avatarUrl: 'data:image/png;base64,AAAA'
       })
     } finally {
@@ -62,7 +62,7 @@ const main = async (): Promise<void> => {
     assert.equal(parsed.event, 'test.redaction')
     assert.equal(parsed.playerId, 'p_1')
     assert.equal(parsed.durationMs, 12)
-    for (const key of ['token', 'password', 'deviceSecret', 'avatarUrl']) {
+    for (const key of ['token', 'password', 'sessionToken', 'avatarUrl']) {
       assert.equal(parsed[key], '[redacted]', `${key} 未被脱敏`)
     }
   }
@@ -120,8 +120,6 @@ const main = async (): Promise<void> => {
         protocolVersion: PROTOCOL_VERSION,
         name: 'Metrics',
         password: 'metrics-pass-1234',
-        deviceId: 'metrics-device-1',
-        deviceLabel: 'Metrics',
         profile: { bio: '', avatarUrl: '', homeworld: { galaxy: 1, system: 1, orbit: 1, planetType: 'lush' } },
         contentHash: content.hash,
         hashAlgorithm: content.hashAlgorithm,

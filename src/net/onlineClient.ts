@@ -33,10 +33,6 @@ export interface OnlineClientOptions {
   emailTicket?: string
   locale: Locale
   token?: string
-  /** 本机设备身份（v7 设备绑定账号） */
-  deviceId: string
-  deviceLabel?: string
-  deviceSecret?: string
   onWelcome: (message: Extract<ServerMessage, { t: 'welcome' }>) => void
   onProgressionCatalog?: (message: Extract<ServerMessage, { t: 'progression.catalog' }>) => void
   onPatch: (message: Extract<ServerMessage, { t: 'patch' }>) => void
@@ -116,9 +112,6 @@ export class OnlineClient {
         emailTicket: this.options.emailTicket,
         locale: this.options.locale,
         token: this.token,
-        deviceId: this.options.deviceId,
-        deviceLabel: this.options.deviceLabel,
-        deviceSecret: this.options.deviceSecret,
         contentHash: meta.hash,
         hashAlgorithm: meta.hashAlgorithm,
         contentPacks: meta.packs,
@@ -141,7 +134,6 @@ export class OnlineClient {
       switch (message.t) {
         case 'welcome':
           this.token = message.token
-          if (message.device?.secret) this.options.deviceSecret = message.device.secret
           this.options.onStatus('online')
           this.options.onWelcome(message)
           // 如果重连发生在主菜单，握手完成后立刻恢复暂停状态
@@ -217,8 +209,6 @@ export class OnlineClient {
       // 以下关闭原因代表账号状态已变化，不能自动重连
       const stopReasons = new Set([
         'replaced',
-        'device_replaced',
-        'device_unbound',
         'account_closed',
         'account_disabled',
         'password_reset',

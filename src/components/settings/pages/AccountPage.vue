@@ -11,13 +11,12 @@
           {{ online ? '联机账号' : '本机身份' }}
         </span>
         <h3>{{ online ? (account?.name || netStore.accountName || '连接中…') : '未绑定联机账号' }}</h3>
-        <p>{{ online ? '一个设备只能绑定一个账号；账号可绑定多台设备，设备上限由服务器配置。' : t('online.account.offlineHint') }}</p>
+        <p>{{ online ? '账号以邮箱与密码登录；同一账号同时只保留一个在线会话。' : t('online.account.offlineHint') }}</p>
         <div class="sw-account-badges">
           <span v-if="online" class="sw-badge ok">已绑定</span>
           <span v-if="account?.role === 'admin'" class="sw-badge warn">admin</span>
           <span v-if="account?.status === 'disabled'" class="sw-badge err">已禁用</span>
           <span v-if="account?.passwordWeak" class="sw-badge err">{{ t('online.account.weakPasswordBadge') }}</span>
-          <span v-if="online" class="sw-badge">{{ account?.devices.length ?? 0 }} 台设备</span>
         </div>
       </div>
       <button v-if="online" type="button" class="sw-profile-copy" :disabled="netStore.accountBusy" @click="refresh">
@@ -31,11 +30,8 @@
         <div class="sw-account-block">
           <div class="sw-info-row"><span>本机 ID</span><b class="sw-account-code">{{ profile.saved.userId }}</b></div>
           <div class="sw-info-row"><span>最近关联账号</span><b>{{ profile.saved.accountName || '无' }}</b></div>
-          <div class="sw-info-row"><span>设备策略</span><b>每台设备只能绑定一个账号</b></div>
         </div>
-        <p class="sw-note">
-          连接服务器时，本机设备 ID 会与账号绑定；如果这台设备已经绑定其他账号，需要先在对应账号中解绑，或联系服务器管理员处理。
-        </p>
+        <p class="sw-note">连接服务器需要邮箱账号；单机模式同样使用服务器账号登录。</p>
         <div class="sw-account-actions">
           <SettingsButton size="sm" variant="primary" @click="openOnline">打开联机设置</SettingsButton>
         </div>
@@ -68,66 +64,10 @@
           <div class="sw-info-row"><span>{{ t('online.account.createdAt') }}</span><b>{{ formatDate(account.createdAt) }}</b></div>
           <div class="sw-info-row"><span>{{ t('online.account.lastSeen') }}</span><b>{{ formatDate(account.lastSeenAt) }}</b></div>
           <div class="sw-info-row"><span>{{ t('online.account.boundServer') }}</span><b class="sw-account-code">{{ netStore.serverUrl }}</b></div>
-          <div class="sw-info-row"><span>本机 ID</span><b class="sw-account-code">{{ netStore.deviceId || profile.saved.userId }}</b></div>
         </template>
       </SettingsCard>
 
-      <SettingsCard
-        :title="t('online.account.devices')"
-        :hint="t('online.account.devicesHint', { max: netStore.serverInfo?.maxDevicesPerAccount ?? 1 })"
-      >
-        <div v-if="!account" class="sw-account-loading"><Loader2 class="sw-spin" /> {{ t('online.account.loading') }}</div>
-        <template v-else>
-          <div v-if="!account.devices.length" class="sw-account-empty">{{ t('online.account.noDevices') }}</div>
-          <div v-for="device in account.devices" :key="device.id" class="sw-account-device">
-            <div class="sw-account-device-main">
-              <div class="sw-account-device-title">
-                <b>{{ device.label }}</b>
-                <span v-if="device.current" class="sw-badge ok">{{ t('online.account.currentDevice') }}</span>
-                <span v-else class="sw-badge">已绑定</span>
-              </div>
-              <code class="sw-account-code">{{ device.id }}</code>
-              <div class="sw-account-device-meta">
-                {{ t('online.account.boundAt') }} {{ formatDate(device.boundAt) }} · {{ t('online.account.lastSeenAt') }} {{ formatDate(device.lastSeenAt) }}
-              </div>
-            </div>
-
-            <div v-if="unbindDeviceId !== device.id" class="sw-account-device-actions">
-              <SettingsButton
-                v-if="canSelfUnbind"
-                size="sm"
-                variant="ghost"
-                :disabled="netStore.accountBusy"
-                @click="beginUnbind(device.id)"
-              >
-                {{ device.current ? t('online.account.unbindCurrent') : t('online.account.unbind') }}
-              </SettingsButton>
-              <span v-else class="sw-note">{{ t('online.account.selfUnbindUnavailable') }}</span>
-            </div>
-
-            <form v-else class="sw-account-device-form" @submit.prevent="submitUnbind(device)">
-              <p class="sw-note danger">{{ t('online.account.unbindHint') }}</p>
-              <input
-                v-model="unbindPassword"
-                class="sw-field"
-                type="password"
-                autocomplete="current-password"
-                :placeholder="t('online.account.passwordPlaceholder')"
-              />
-              <p v-if="unbindError" class="sw-error" role="alert">{{ unbindError }}</p>
-              <div class="sw-account-actions">
-                <SettingsButton size="sm" variant="ghost" :disabled="unbindBusy" @click="cancelUnbind">取消</SettingsButton>
-                <SettingsButton size="sm" variant="danger" :disabled="unbindBusy || !unbindPassword" @click="submitUnbind(device)">
-                  <Loader2 v-if="unbindBusy" class="sw-spin" />
-                  {{ t('online.account.confirmUnbind') }}
-                </SettingsButton>
-              </div>
-            </form>
-          </div>
-        </template>
-      </SettingsCard>
-
-      <SettingsCard :title="t('online.account.security')" hint="修改密码后，其它已绑定设备的登录令牌会立即失效。">
+      <SettingsCard :title="t('online.account.security')" hint="修改密码后，当前会话保持有效，其它旧令牌立即失效。">
         <p v-if="account?.passwordWeak" class="sw-note danger">{{ t('online.account.weakPasswordHint') }}</p>
         <form class="sw-account-form" @submit.prevent="submitPassword">
           <label class="sw-field-label" for="account-current-password">
@@ -151,24 +91,24 @@
           </div>
         </form>
 
-        <form class="sw-account-form" @submit.prevent="submitLogoutAll">
-          <p class="sw-note">{{ t('online.account.logoutAllHint') }}</p>
-          <template v-if="!logoutAllOpen">
+        <form class="sw-account-form" @submit.prevent="submitLogout">
+          <p class="sw-note">{{ t('online.account.logoutHint') }}</p>
+          <template v-if="!logoutOpen">
             <div class="sw-account-actions">
-              <SettingsButton size="sm" variant="ghost" @click="logoutAllOpen = true">
-                {{ t('online.account.logoutAll') }}
+              <SettingsButton size="sm" variant="ghost" @click="logoutOpen = true">
+                {{ t('online.account.logout') }}
               </SettingsButton>
             </div>
           </template>
           <template v-else>
-            <label class="sw-field-label" for="account-logout-all-password">{{ t('online.account.password') }}</label>
-            <input id="account-logout-all-password" v-model="logoutAllPassword" class="sw-field" type="password" autocomplete="current-password" />
-            <p v-if="logoutAllError" class="sw-error" role="alert">{{ logoutAllError }}</p>
+            <label class="sw-field-label" for="account-logout-password">{{ t('online.account.password') }}</label>
+            <input id="account-logout-password" v-model="logoutPassword" class="sw-field" type="password" autocomplete="current-password" />
+            <p v-if="logoutError" class="sw-error" role="alert">{{ logoutError }}</p>
             <div class="sw-account-actions">
-              <SettingsButton size="sm" variant="ghost" :disabled="logoutAllBusy" @click="cancelLogoutAll">取消</SettingsButton>
-              <SettingsButton size="sm" variant="danger" :disabled="logoutAllBusy || !logoutAllPassword" @click="submitLogoutAll">
-                <Loader2 v-if="logoutAllBusy" class="sw-spin" />
-                {{ t('online.account.logoutAll') }}
+              <SettingsButton size="sm" variant="ghost" :disabled="logoutBusy" @click="cancelLogout">取消</SettingsButton>
+              <SettingsButton size="sm" variant="danger" :disabled="logoutBusy || !logoutPassword" @click="submitLogout">
+                <Loader2 v-if="logoutBusy" class="sw-spin" />
+                {{ t('online.account.logout') }}
               </SettingsButton>
             </div>
           </template>
@@ -177,7 +117,7 @@
 
       <SettingsCard :title="t('online.account.dangerZone')" :hint="t('online.account.deleteHint')">
         <form class="sw-account-form" @submit.prevent="submitDelete">
-          <p class="sw-note danger">注销会永久删除账号与在线存档，并释放本设备绑定，无法撤销；如需保留存档，请先联系服务器管理员备份。</p>
+          <p class="sw-note danger">注销会永久删除账号与在线存档，无法撤销；如需保留存档，请先联系服务器管理员备份。</p>
           <template v-if="!deleteOpen">
             <div class="sw-account-actions">
               <SettingsButton size="sm" variant="danger" @click="deleteOpen = true">{{ t('online.account.deleteAccount') }}</SettingsButton>
@@ -224,7 +164,6 @@
   import { useUiStore } from '@/stores/uiStore'
   import { useI18n } from '@/composables/useI18n'
   import { describeAccountError } from '@/net/messages'
-  import type { AccountDeviceSummary } from '@/core/protocol'
   import SettingsButton from '../ui/SettingsButton.vue'
   import SettingsCard from '../ui/SettingsCard.vue'
   import EmailBindingDialog from '../EmailBindingDialog.vue'
@@ -236,25 +175,17 @@
 
   const online = computed(() => Boolean(netStore.account))
   const account = computed(() => netStore.account)
-  const canSelfUnbind = computed(
-    () => Boolean(account.value?.hasPassword) && netStore.serverInfo?.allowDeviceSelfUnbind !== false
-  )
   const avatarUrl = computed(() => netStore.account?.profile.avatarUrl || profile.saved.avatarUrl)
   const initial = computed(() => Array.from((account.value?.name || profile.displayName || 'A').trim())[0]?.toUpperCase() || 'A')
-
-  const unbindDeviceId = ref('')
-  const unbindPassword = ref('')
-  const unbindError = ref('')
-  const unbindBusy = ref(false)
 
   const passwordForm = reactive({ current: '', next: '', confirm: '' })
   const passwordError = ref('')
   const passwordBusy = ref(false)
 
-  const logoutAllOpen = ref(false)
-  const logoutAllPassword = ref('')
-  const logoutAllError = ref('')
-  const logoutAllBusy = ref(false)
+  const logoutOpen = ref(false)
+  const logoutPassword = ref('')
+  const logoutError = ref('')
+  const logoutBusy = ref(false)
 
   const deleteOpen = ref(false)
   const deletePassword = ref('')
@@ -289,51 +220,16 @@
     enabled => {
       if (enabled && !netStore.account) refresh()
       if (!enabled) {
-        unbindDeviceId.value = ''
-        unbindPassword.value = ''
         deleteOpen.value = false
-        logoutAllOpen.value = false
-        logoutAllPassword.value = ''
-        logoutAllError.value = ''
+        logoutOpen.value = false
+        logoutPassword.value = ''
+        logoutError.value = ''
       }
     }
   )
 
   function openOnline(): void {
     ui.openSettings('online')
-  }
-
-  function beginUnbind(deviceId: string): void {
-    unbindDeviceId.value = deviceId
-    unbindPassword.value = ''
-    unbindError.value = ''
-  }
-
-  function cancelUnbind(): void {
-    unbindDeviceId.value = ''
-    unbindPassword.value = ''
-    unbindError.value = ''
-  }
-
-  async function submitUnbind(device: AccountDeviceSummary): Promise<void> {
-    if (unbindBusy.value) return
-    unbindError.value = ''
-    if (!unbindPassword.value) {
-      unbindError.value = t('online.account.error.password_required')
-      return
-    }
-    unbindBusy.value = true
-    try {
-      const ok = await netStore.unbindAccountDevice(device.id, unbindPassword.value)
-      if (!ok) {
-        unbindError.value = describeAccountError(netStore.accountError, t)
-        return
-      }
-      toast.success('设备已解绑')
-      cancelUnbind()
-    } finally {
-      unbindBusy.value = false
-    }
   }
 
   async function submitPassword(): Promise<void> {
@@ -374,31 +270,30 @@
     }
   }
 
-  function cancelLogoutAll(): void {
-    logoutAllOpen.value = false
-    logoutAllPassword.value = ''
-    logoutAllError.value = ''
+  function cancelLogout(): void {
+    logoutOpen.value = false
+    logoutPassword.value = ''
+    logoutError.value = ''
   }
 
-  async function submitLogoutAll(): Promise<void> {
-    if (logoutAllBusy.value) return
-    logoutAllError.value = ''
-    if (account.value?.hasPassword && !logoutAllPassword.value) {
-      logoutAllError.value = t('online.account.logoutAllNeedPassword')
+  async function submitLogout(): Promise<void> {
+    if (logoutBusy.value) return
+    logoutError.value = ''
+    if (account.value?.hasPassword && !logoutPassword.value) {
+      logoutError.value = t('online.account.logoutNeedPassword')
       return
     }
-    logoutAllBusy.value = true
+    logoutBusy.value = true
     try {
-      const ok = await netStore.logoutOtherDevices(logoutAllPassword.value)
+      const ok = await netStore.logoutAccount(logoutPassword.value)
       if (!ok) {
-        logoutAllError.value = describeAccountError(netStore.accountError, t)
+        logoutError.value = describeAccountError(netStore.accountError, t)
         return
       }
-      toast.success(t('online.account.logoutAllDone'))
-      cancelLogoutAll()
-      refresh()
+      toast.success(t('online.account.logoutDone'))
+      cancelLogout()
     } finally {
-      logoutAllBusy.value = false
+      logoutBusy.value = false
     }
   }
 

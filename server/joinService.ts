@@ -29,11 +29,7 @@ export interface JoinInput {
   password?: string
   token?: string
   locale?: Locale
-  /** 设备绑定信息（v7 起必填） */
-  deviceId?: string
-  deviceLabel?: string
-  deviceSecret?: string
-  /** 连接地址，用于设备审计与登录限流 */
+  /** 连接地址，用于登录限流与审计 */
   address?: string
   /** 注册时解析出的可信客户端地址；仅新账号写入发行区 */
   registrationIp?: RegistrationIpInput
@@ -54,9 +50,7 @@ export type JoinFailure =
   | 'invalid_credentials'
   | 'too_many_attempts'
   | 'password_required'
-  | 'device_required'
-  | 'device_bound'
-  | 'device_verification_failed'
+  | 'session_replaced'
   | 'registration_closed'
   | 'server_full'
   | 'homeworld_invalid'
@@ -75,7 +69,6 @@ export type JoinResult =
       isNew: boolean
       token: string
       accountSummary: AccountSummary
-      device: { id: string; secret: string; replaced?: { id: string; label: string } }
     }
   | { ok: false; error: JoinFailure }
 
@@ -164,9 +157,6 @@ export class JoinService {
       password: input.password,
       token: input.token,
       locale,
-      deviceId: input.deviceId,
-      deviceLabel: input.deviceLabel,
-      deviceSecret: input.deviceSecret,
       address: input.address,
       registrationIp: input.registrationIp
     })
@@ -202,15 +192,11 @@ export class JoinService {
     // 旧存档登录时按当前战役版本迁移，新增章节不会被旧进度跳过
     this.host.syncPlayers()
 
-    // 同一玩家重连：先摘掉旧会话再关闭，避免 close 同步触发 leave 把 lastSeenAt 刷新成现在
+    // 同一账号重连：先摘掉旧会话再关闭，避免 close 同步触发 leave 把 lastSeenAt 刷新成现在
     const existing = sessions.get(player.id)
     if (existing) {
       sessions.delete(player.id)
-      existing.connection.close(auth.device.replaced?.id === existing.deviceId ? 'device_replaced' : 'replaced')
-    }
-    // 设备超过上限被替换时，只断开该账号在旧设备上的会话；同设备上的其它账号不受影响
-    if (auth.device.replaced) {
-      sessions.closeByDevice(auth.device.replaced.id, 'device_replaced', resolvedAccount.id)
+      existing.connection.close('replaced')
     }
 
     // 冻结期间没有跑 tick，重连时按 180 秒上限一次性补算（最多一次加入耗时）
@@ -220,7 +206,6 @@ export class JoinService {
       playerId: player.id,
       locale: resolvedAccount.locale,
       connection,
-      deviceId: auth.device.id,
       patchState: createPatchState(),
       events: [],
       commandBudget: this.host.commandRateLimit(),
@@ -244,8 +229,8 @@ export class JoinService {
     this.host.markDirty()
     // 让其他在线玩家尽快看到“某人上线”；若正在 tick，交给本轮末尾的 broadcast
     this.scheduleBroadcast()
-    // 新账号 / 新设备绑定立即落盘，避免刚注册就宕机导致账号丢失
-    if (auth.isNew || auth.device.replaced) this.host.persistNow()
+    // 新账号立即落盘，避免刚注册就宕机导致账号丢失
+    if (auth.isNew) this.host.persistNow()
 
     return {
       ok: true,
@@ -254,8 +239,7 @@ export class JoinService {
       snapshot,
       isNew: auth.isNew,
       token: auth.token,
-      accountSummary: auth.summary,
-      device: auth.device
+      accountSummary: auth.summary
     }
   }
 

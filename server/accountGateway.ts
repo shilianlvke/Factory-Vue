@@ -1,5 +1,5 @@
 /**
- * 登录后的账号管理请求：资料、密码、解绑、注销、全部下线。
+ * 登录后的账号管理请求：资料、密码、注销、退出登录。
  *
  * 与 Room 解耦，便于单独测试；世界数据删除通过 host.removePlayerData 完成。
  */
@@ -32,7 +32,7 @@ export class AccountGateway {
   /**
    * 处理登录后的账号管理请求。
    *
-   * @returns `disconnect` 为 true 时，调用方在发送结果后关闭连接（解绑当前设备 / 注销）。
+   * @returns `disconnect` 为 true 时，调用方在发送结果后关闭连接（退出登录 / 注销）。
    */
   handle(
     playerId: string,
@@ -46,8 +46,6 @@ export class AccountGateway {
         disconnect: false
       }
     }
-    const currentDeviceId = session.deviceId
-
     const respond = (
       result: Omit<AccountResultMessage, 't' | 'action' | 'requestId'>
     ): { result: AccountResultMessage; disconnect: boolean } => ({
@@ -58,16 +56,14 @@ export class AccountGateway {
     switch (request.action) {
       case 'email_code':
       case 'email':
-        // 换绑/补验依赖设备指纹（验证码票据绑定设备），无设备会话一律拒绝
-        if (!currentDeviceId) return respond({ ok: false, error: 'not_found' })
-        return this.handleEmailAction(account.id, request, currentDeviceId, respond)
+        return this.handleEmailAction(account.id, request, respond)
       default:
         break
     }
 
     switch (request.action) {
       case 'get':
-        return respond({ ok: true, account: this.host.accounts.summary(account, currentDeviceId) })
+        return respond({ ok: true, account: this.host.accounts.summary(account) })
 
       case 'profile': {
         const updated = this.host.accounts.updateProfile(
@@ -80,8 +76,7 @@ export class AccountGateway {
             displayName: request.displayName,
             faction: request.faction,
             homeworld: request.homeworld
-          },
-          currentDeviceId
+          }
         )
         if (!updated.ok) return respond({ ok: false, error: updated.error })
         // 昵称 / 头像会进入公开玩家档案，立即广播
@@ -95,31 +90,17 @@ export class AccountGateway {
         const updated = this.host.accounts.changePassword(
           account.id,
           request.current ?? '',
-          request.next ?? '',
-          currentDeviceId
+          request.next ?? ''
         )
         if (!updated.ok) return respond({ ok: false, error: updated.error })
         this.host.persistNow()
         return respond({ ok: true, account: updated.account, message: '密码已更新' })
       }
 
-      case 'logout_all': {
-        const updated = this.host.accounts.revokeOtherTokens(account.id, request.password ?? '', currentDeviceId)
+      case 'logout': {
+        const updated = this.host.accounts.revokeSession(account.id, request.password ?? '')
         if (!updated.ok) return respond({ ok: false, error: updated.error })
-        this.host.persistNow()
-        return respond({ ok: true, account: updated.account, message: '其他设备已全部下线' })
-      }
-
-      case 'unbind': {
-        const target = request.deviceId || currentDeviceId
-        if (!target) return respond({ ok: false, error: 'device_not_found' })
-        const updated = this.host.accounts.unbindDevice(account.id, target, request.password ?? '', {}, currentDeviceId)
-        if (!updated.ok) return respond({ ok: false, error: updated.error })
-        const disconnect = target === currentDeviceId
-        if (!disconnect && session.deviceId === target) {
-          this.host.sessions.delete(playerId)
-          session.connection.close('device_unbound')
-        }
+        this.host.sessions.delete(playerId)
         this.host.persistNow()
         return {
           result: {
@@ -127,10 +108,9 @@ export class AccountGateway {
             requestId: request.requestId,
             action: request.action,
             ok: true,
-            account: updated.account,
-            message: disconnect ? '已解绑当前设备，连接即将关闭' : '设备已解绑'
+            message: '已退出登录'
           },
-          disconnect
+          disconnect: true
         }
       }
 
@@ -162,7 +142,6 @@ export class AccountGateway {
   private async handleEmailAction(
     accountId: string,
     request: AccountRequestMessage,
-    currentDeviceId: string,
     respond: (
       result: Omit<AccountResultMessage, 't' | 'action' | 'requestId'>
     ) => { result: AccountResultMessage; disconnect: boolean }
@@ -195,7 +174,7 @@ export class AccountGateway {
       })
     }
 
-    const updated = await this.host.accounts.changeEmail(accountId, email, request.code ?? '', currentDeviceId)
+    const updated = await this.host.accounts.changeEmail(accountId, email, request.code ?? '')
     if (!updated.ok) return respond({ ok: false, error: updated.error })
     this.host.markDirty()
     this.host.persistNow()

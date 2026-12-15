@@ -1,16 +1,14 @@
 /**
  * 账号管理模块（服务端）
  *
- * 把「注册 / 登录 / 设备绑定 / 资料 / 密码 / 解绑 / 注销」从 Room 中拆出来，
- * 统一保证：
- * - 设备绑定归属账号：一台设备可以注册/登录多个账号，不再有全局独占绑定；
- * - 一个账号可绑定多台设备，超过上限时自动解绑该账号最早的一台（设备变更）；
- * - 每个设备有独立令牌，登录新设备不会让旧设备令牌立刻失效；
- * - 旧存档（无设备表 / 单令牌 / 无资料）首次登录时自动迁移。
+ * 身份只由邮箱、密码和当前会话构成：
+ * - 不保存设备 ID、设备密钥或设备列表；
+ * - 同一账号只保留一个活跃会话，新登录替换旧会话；
+ * - 旧世界的设备字段在读档边界删除一次。
  */
 import { createToken, hashPassword, hashToken, verifyPassword } from './auth'
-import type { Account, AccountToken, DeviceBinding, ServerState } from './state'
-import { defaultAccountProfile, ensureAccountDeviceBindings, normalizeAccount, normalizeHomeworld } from './state'
+import type { Account, ServerState } from './state'
+import { defaultAccountProfile, normalizeAccount, normalizeHomeworld } from './state'
 import type {
   AccountProfile,
   AccountSummary,
@@ -40,14 +38,10 @@ const MAX_ADDRESS_FAILURES = 20
 const ADDRESS_FAILURE_WINDOW_MS = 10 * 60_000
 /** 登录失败固定延迟，提高暴力破解成本 */
 const FAILURE_DELAY_MS = 300
-const MAX_DEVICE_LABEL = 48
 /** 令牌默认有效期：30 天；每次成功使用会滑动续期 */
 const DEFAULT_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000
 
 export type AccountAuthError =
-  | 'device_required'
-  | 'device_bound'
-  | 'device_verification_failed'
   | 'name_taken'
   | 'name_invalid'
   | 'email_taken'
@@ -68,6 +62,7 @@ export type AccountAuthError =
   | 'account_disabled'
   | 'account_locked'
   | 'token_expired'
+  | 'session_replaced'
 
 export type AccountActionError =
   | 'not_found'
@@ -92,8 +87,6 @@ export type AccountActionError =
   | 'avatar_too_large'
   | 'faction_invalid'
   | 'homeworld_invalid'
-  | 'device_not_found'
-  | 'self_unbind_disabled'
   | 'account_disabled'
   | 'same_account'
 
@@ -101,16 +94,13 @@ export interface AccountPolicy {
   registrationMode: 'open' | 'closed'
   /** 0 表示不限制 */
   maxAccounts: number
-  /** 每个账号最多绑定几台设备，>=1 */
-  maxDevicesPerAccount: number
-  allowDeviceSelfUnbind: boolean
   /** 新账号落库必须提供已验证邮箱（默认开启，由后台开关控制） */
   requireEmailVerification?: boolean
 }
 
 /** 账号服务只依赖这一层邮箱验证能力，避免与邮件实现互相 import */
 export interface AccountEmailVerifier {
-  consumeRegisterTicket(email: string, deviceId: string, ticket: string): 'ok' | 'invalid' | 'expired'
+  consumeRegisterTicket(email: string, ticket: string): 'ok' | 'invalid' | 'expired'
   consumeResetTicket(email: string, ticket: string): 'ok' | 'invalid' | 'expired'
   verifyAccountCode(
     accountId: string,
@@ -130,8 +120,6 @@ export interface AccountAuditEvent {
   type: string
   accountId?: string
   accountName?: string
-  deviceId?: string
-  deviceLabel?: string
   detail?: string
 }
 
@@ -144,9 +132,6 @@ export interface AccountAuthInput {
   password?: string
   token?: string
   locale?: Locale
-  deviceId?: string
-  deviceLabel?: string
-  deviceSecret?: string
   address?: string
   /** 注册时解析出的可信客户端地址；仅新账号写入发行区 */
   registrationIp?: RegistrationIpInput
@@ -158,11 +143,6 @@ export interface AccountAuthSuccess {
   isNew: boolean
   token: string
   summary: AccountSummary
-  device: {
-    id: string
-    secret: string
-    replaced?: { id: string; label: string }
-  }
 }
 
 export type AccountAuthResult = AccountAuthSuccess | { ok: false; error: AccountAuthError }
@@ -214,11 +194,6 @@ export const sanitizeName = (name?: string): string => {
   return cleaned.length > 0 ? Array.from(cleaned).slice(0, MAX_NAME_LENGTH).join('') : 'Commander'
 }
 
-export const sanitizeDeviceId = (value?: string): string => {
-  const cleaned = (value ?? '').trim()
-  return /^[a-zA-Z0-9:_-]{8,80}$/.test(cleaned) ? cleaned : ''
-}
-
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 /** 邮箱只做格式/长度校验并转小写；不尝试 RFC 全量校验。 */
@@ -232,12 +207,6 @@ export const normalizeEmail = (value?: string): string => {
 const maskEmailForAudit = (email: string): string => {
   const at = email.indexOf('@')
   return at > 0 ? `${email.slice(0, 1)}***${email.slice(at)}` : '***'
-}
-
-export const sanitizeDeviceLabel = (value?: string): string => {
-  const cleaned = (value ?? '').replace(CONTROL_CHARS, '').trim()
-  if (!cleaned) return '未知设备'
-  return Array.from(cleaned).slice(0, MAX_DEVICE_LABEL).join('')
 }
 
 export const normalizeAccountProfile = (raw: Partial<AccountProfile> | undefined): AccountProfile => {
@@ -259,7 +228,8 @@ export const normalizeAccountProfile = (raw: Partial<AccountProfile> | undefined
     avatarUrl,
     displayName,
     ...(faction ? { faction } : {}),
-    ...(homeworld ? { homeworld } : {})
+    ...(homeworld ? { homeworld } : {}),
+    ...(raw?.spawns ? { spawns: raw.spawns } : {})
   }
 }
 
@@ -291,8 +261,6 @@ export class AccountService {
     return {
       registrationMode: policy.registrationMode === 'closed' ? 'closed' : 'open',
       maxAccounts: Math.max(0, Math.floor(policy.maxAccounts) || 0),
-      maxDevicesPerAccount: Math.max(1, Math.floor(policy.maxDevicesPerAccount) || 1),
-      allowDeviceSelfUnbind: policy.allowDeviceSelfUnbind !== false,
       requireEmailVerification: policy.requireEmailVerification !== false
     }
   }
@@ -352,52 +320,21 @@ export class AccountService {
   findAccountByToken(token?: string): Account | undefined {
     if (!token) return undefined
     const hashed = hashToken(token)
+    const now = Date.now()
     for (const account of Object.values(this.state.accounts)) {
-      if (account.legacyTokenHash === hashed) return account
-      // 兼容迁移前的内存状态（正常加载后明文已清空）
-      if (account.token === token) return account
-      for (const entry of Object.values(account.tokens ?? {})) {
-        if (entry.hash === hashed || entry.token === token) return account
-      }
+      if (account.session?.hash === hashed && account.session.expiresAt > now) return account
     }
     return undefined
   }
 
-  private tokenMatches(entry: AccountToken, presented: string, presentedHash: string): boolean {
-    if (entry.hash) return entry.hash === presentedHash
-    if (entry.token) return entry.token === presented
-    return false
-  }
-
-  private findTokenEntry(
-    account: Account,
-    presented: string,
-    presentedHash: string
-  ): { deviceId: string; entry: AccountToken } | null {
-    for (const [deviceId, entry] of Object.entries(account.tokens ?? {})) {
-      if (this.tokenMatches(entry, presented, presentedHash)) return { deviceId, entry }
-    }
-    return null
-  }
-
-  private matchesLegacyToken(account: Account, presented: string, presentedHash: string): boolean {
-    if (account.legacyTokenHash && account.legacyTokenHash === presentedHash) return true
-    return Boolean(account.token && account.token === presented)
+  private isReplacedSession(account: Account, token: string): boolean {
+    return Boolean(token && account.previousSessionHash === hashToken(token))
   }
 
   /** 账号摘要（供登录欢迎、账号管理界面使用） */
-  summary(account: Account, currentDeviceId?: string): AccountSummary {
+  summary(account: Account): AccountSummary {
     const profile = account.profile ?? defaultAccountProfile()
     const region = account.regionBinding
-    const devices = Object.values(account.deviceBindings ?? {})
-      .sort((a, b) => a.boundAt - b.boundAt)
-      .map(binding => ({
-        id: binding.id,
-        label: binding.label,
-        boundAt: binding.boundAt,
-        lastSeenAt: binding.lastSeenAt,
-        current: binding.id === currentDeviceId
-      }))
     return {
       id: account.id,
       name: account.name,
@@ -414,7 +351,8 @@ export class AccountService {
         avatarUrl: profile.avatarUrl,
         displayName: profile.displayName ?? '',
         ...(profile.faction ? { faction: profile.faction } : {}),
-        ...(profile.homeworld ? { homeworld: profile.homeworld } : {})
+        ...(profile.homeworld ? { homeworld: profile.homeworld } : {}),
+        ...(profile.spawns ? { spawns: profile.spawns } : {})
       },
       ...(region
         ? {
@@ -427,8 +365,7 @@ export class AccountService {
               needsReview: Boolean(region.needsReview)
             }
           }
-        : {}),
-      devices
+        : {})
     }
   }
 
@@ -499,7 +436,7 @@ export class AccountService {
           accountId: account.id,
           accountName: account.name
         })
-        result = { ok: true, account: { ...this.summary(account, ''), devices: [] } }
+        result = { ok: true, account: this.summary(account) }
       }
     }
 
@@ -513,116 +450,88 @@ export class AccountService {
     return result
   }
 
+  private issueSession(account: Account): string {
+    const now = Date.now()
+    const token = createToken()
+    account.previousSessionHash = account.session?.hash
+    account.session = {
+      hash: hashToken(token),
+      issuedAt: now,
+      lastUsedAt: now,
+      expiresAt: now + this.tokenTtlMs()
+    }
+    return token
+  }
+
+  private refreshSession(account: Account): void {
+    if (!account.session) return
+    const now = Date.now()
+    account.session.lastUsedAt = now
+    account.session.expiresAt = now + this.tokenTtlMs()
+  }
+
+  private findAccountBySessionHash(hash: string): Account | undefined {
+    return Object.values(this.state.accounts).find(account => account.session?.hash === hash)
+  }
+
   private authenticateInternal(input: AccountAuthInput): AccountAuthResult {
     const now = Date.now()
     if (this.tooManyAddressFailures(this.addressKey(input.address), now)) {
       return { ok: false, error: 'too_many_attempts' }
     }
     const policy = this.policy()
-    const deviceId = sanitizeDeviceId(input.deviceId)
-    if (!deviceId) return { ok: false, error: 'device_required' }
-    const deviceLabel = sanitizeDeviceLabel(input.deviceLabel)
+    const presented = input.token ?? ''
 
-    let tokenAccount = this.findAccountByToken(input.token)
-    // 令牌与请求身份不一致：同一浏览器多窗口共享令牌时，按新登录处理
-    const tokenIdentity = (input.name ?? '').trim()
-    const tokenIdentityMatches =
-      !tokenIdentity ||
-      (tokenAccount &&
-        (sanitizeName(tokenIdentity) === tokenAccount.name ||
-          Boolean(tokenAccount.email) && normalizeEmail(tokenIdentity) === tokenAccount.email))
-    if (tokenAccount && !tokenIdentityMatches) {
-      tokenAccount = undefined
-    }
-
-    if (tokenAccount) {
-      const account = tokenAccount
-      const blocked = this.assertAccountUsable(account)
-      if (blocked) return { ok: false, error: blocked }
-      const presented = input.token ?? ''
+    if (presented) {
       const presentedHash = hashToken(presented)
-      const tokenEntry = this.findTokenEntry(account, presented, presentedHash)
-      // 令牌过期：删除该设备的令牌，客户端需要重新用密码登录
-      if (tokenEntry?.entry.expiresAt && tokenEntry.entry.expiresAt <= now) {
-        delete account.tokens![tokenEntry.deviceId]
-        this.audit({
-          type: 'account.token_expired',
-          accountId: account.id,
-          accountName: account.name,
-          deviceId,
-          deviceLabel
-        })
+      const tokenAccount = this.findAccountByToken(presented)
+      if (tokenAccount) {
+        const blocked = this.assertAccountUsable(tokenAccount)
+        if (blocked) return { ok: false, error: blocked }
+        this.refreshSession(tokenAccount)
+        tokenAccount.lastSeenAt = now
+        this.audit({ type: 'account.login', accountId: tokenAccount.id, accountName: tokenAccount.name })
+        return {
+          ok: true,
+          account: tokenAccount,
+          isNew: false,
+          token: presented,
+          summary: this.summary(tokenAccount)
+        }
+      }
+      const expired = this.findAccountBySessionHash(presentedHash)
+      if (expired) {
+        delete expired.session
+        this.audit({ type: 'account.token_expired', accountId: expired.id, accountName: expired.name })
         return { ok: false, error: 'token_expired' }
       }
-      const binding = account.deviceBindings?.[deviceId]
-      if (binding && input.deviceSecret && binding.secret && binding.secret !== input.deviceSecret) {
-        return { ok: false, error: 'device_verification_failed' }
-      }
-      // 新设备绑定：只有令牌不足以接管账号，必须提供密码或有效设备密钥
-      if (!binding) {
-        let proven = false
-        if (input.password && account.passwordHash) {
-          if (!verifyPassword(input.password, account.passwordHash, account.passwordSalt)) {
-            this.recordFailedPassword(account, now)
-            return { ok: false, error: 'invalid_credentials' }
-          }
-          proven = true
-        }
-        if (!proven && input.deviceSecret) {
-          proven = Object.values(account.deviceBindings ?? {}).some(
-            item => item.accountId === account.id && item.secret && item.secret === input.deviceSecret
-          )
-        }
-        if (!proven) return { ok: false, error: 'password_required' }
-      }
-      const bound = this.bindDevice(account, deviceId, deviceLabel, binding)
-      const token = this.migrateOrKeepToken(account, deviceId, presented, presentedHash)
-      account.lastSeenAt = now
-      account.lastDeviceId = deviceId
-      this.audit({
-        type: bound.replaced ? 'device.rebind' : 'account.login',
-        accountId: account.id,
-        accountName: account.name,
-        deviceId,
-        deviceLabel
-      })
-      return {
-        ok: true,
-        account,
-        isNew: false,
-        token,
-        summary: this.summary(account, deviceId),
-        device: { id: deviceId, secret: bound.binding.secret, replaced: bound.replaced }
-      }
+      const replaced = Object.values(this.state.accounts).find(account =>
+        this.isReplacedSession(account, presented)
+      )
+      if (replaced) return { ok: false, error: 'session_replaced' }
     }
 
     const name = sanitizeName(input.name)
-    const inputEmail = normalizeEmail(input.email) || (String(input.name ?? '').includes('@') ? normalizeEmail(input.name) : '')
+    const inputEmail =
+      normalizeEmail(input.email) || (String(input.name ?? '').includes('@') ? normalizeEmail(input.name) : '')
     if (input.email && !normalizeEmail(input.email)) {
       return { ok: false, error: 'email_invalid' }
     }
-    const existing = this.findByName(name) ?? (inputEmail ? this.findByEmail(inputEmail) : undefined)
+    const byName = this.findByName(name)
+    const emailOwner = inputEmail ? this.findByEmail(inputEmail) : undefined
+    if (byName && emailOwner && byName.id !== emailOwner.id) return { ok: false, error: 'email_taken' }
+    const existing = byName ?? (String(input.name ?? '').includes('@') ? emailOwner : undefined)
     if (existing) {
       const blocked = this.assertAccountUsable(existing)
       if (blocked) return { ok: false, error: blocked }
-      if (!existing.passwordHash) {
-        // 老账号没有密码：只能靠原设备令牌登录；对外与密码错误使用同一文案
-        return { ok: false, error: 'invalid_credentials' }
-      }
-      const binding = existing.deviceBindings?.[deviceId]
+      if (!existing.passwordHash) return { ok: false, error: 'invalid_credentials' }
       if (!input.password) return { ok: false, error: 'password_required' }
       if (existing.lockedUntil && existing.lockedUntil > now) {
         return { ok: false, error: 'account_locked' }
       }
       if (!verifyPassword(input.password, existing.passwordHash, existing.passwordSalt)) {
         this.recordFailedPassword(existing, now)
-        this.audit({
-          type: 'account.login_failed',
-          accountId: existing.id,
-          accountName: existing.name,
-          deviceId,
-          deviceLabel
-        })
+        this.audit({ type: 'account.login_failed', accountId: existing.id, accountName: existing.name })
         return { ok: false, error: 'invalid_credentials' }
       }
       existing.failedAttempts = 0
@@ -632,45 +541,22 @@ export class AccountService {
         if (emailOwner && emailOwner.id !== existing.id) return { ok: false, error: 'email_taken' }
         existing.email = inputEmail
       }
-      // 旧账号第一次从新入口登录时补全抵达档案；已有资料不覆盖。
       if (input.profile) this.mergeInitialProfile(existing, input.profile)
-      // 旧账号短密码允许登录，但标记为弱密码，由客户端提示改密
       if (input.password.length < MIN_PASSWORD_LENGTH) existing.passwordWeak = true
       else delete existing.passwordWeak
-      // 设备凭证丢失但密码正确：允许恢复，轮换 secret
-      if (binding && input.deviceSecret && binding.secret && binding.secret !== input.deviceSecret) {
-        this.audit({
-          type: 'device.secret_recovered',
-          accountId: existing.id,
-          accountName: existing.name,
-          deviceId,
-          deviceLabel
-        })
-        binding.secret = createToken(18)
-      }
-      const bound = this.bindDevice(existing, deviceId, deviceLabel, binding)
-      const token = this.rotateToken(existing, deviceId)
+      const token = this.issueSession(existing)
       existing.lastSeenAt = now
-      existing.lastDeviceId = deviceId
       existing.locale = input.locale ?? existing.locale
-      this.audit({
-        type: bound.replaced ? 'device.rebind' : 'account.login',
-        accountId: existing.id,
-        accountName: existing.name,
-        deviceId,
-        deviceLabel
-      })
+      this.audit({ type: 'account.login', accountId: existing.id, accountName: existing.name })
       return {
         ok: true,
         account: existing,
         isNew: false,
         token,
-        summary: this.summary(existing, deviceId),
-        device: { id: deviceId, secret: bound.binding.secret, replaced: bound.replaced }
+        summary: this.summary(existing)
       }
     }
 
-    // 新账号注册：同一台设备可以注册多个账号，不再做设备独占检查
     if (policy.registrationMode === 'closed') return { ok: false, error: 'registration_closed' }
     if (policy.maxAccounts > 0 && Object.keys(this.state.accounts).length >= policy.maxAccounts) {
       return { ok: false, error: 'server_full' }
@@ -688,14 +574,13 @@ export class AccountService {
     if (!name) return { ok: false, error: 'name_invalid' }
     if (this.findByName(name)) return { ok: false, error: 'name_taken' }
 
-    // 强制邮箱注册：密码/昵称/邮箱查重都通过后再消费票据，避免无效注册把票据烧掉
     let emailVerified = false
     if (policy.requireEmailVerification) {
       if (!input.email || !inputEmail) return { ok: false, error: 'email_required' }
       const verifier = this.options.emailVerifier
       if (!verifier) return { ok: false, error: 'email_verification_unavailable' }
       if (!input.emailTicket) return { ok: false, error: 'email_verification_required' }
-      const ticket = verifier.consumeRegisterTicket(inputEmail, deviceId, input.emailTicket)
+      const ticket = verifier.consumeRegisterTicket(inputEmail, input.emailTicket)
       if (ticket === 'expired') return { ok: false, error: 'email_ticket_expired' }
       if (ticket !== 'ok') return { ok: false, error: 'email_ticket_invalid' }
       emailVerified = true
@@ -705,28 +590,19 @@ export class AccountService {
       name,
       input.locale ?? 'zh-CN',
       input.password,
-      deviceId,
       inputEmail,
       input.profile,
       input.registrationIp
     )
     if (emailVerified) newAccount.emailVerifiedAt = Date.now()
-    const bound = this.bindDevice(newAccount, deviceId, deviceLabel)
-    const token = this.rotateToken(newAccount, deviceId)
-    this.audit({
-      type: 'account.register',
-      accountId: newAccount.id,
-      accountName: newAccount.name,
-      deviceId,
-      deviceLabel
-    })
+    const token = this.issueSession(newAccount)
+    this.audit({ type: 'account.register', accountId: newAccount.id, accountName: newAccount.name })
     return {
       ok: true,
       account: newAccount,
       isNew: true,
       token,
-      summary: this.summary(newAccount, deviceId),
-      device: { id: deviceId, secret: bound.binding.secret }
+      summary: this.summary(newAccount)
     }
   }
 
@@ -748,7 +624,6 @@ export class AccountService {
     name: string,
     locale: Locale,
     password: string,
-    deviceId: string,
     email?: string,
     profile?: Partial<AccountProfile>,
     registrationIp?: RegistrationIpInput
@@ -762,8 +637,6 @@ export class AccountService {
       id,
       name,
       ...(email ? { email } : {}),
-      tokens: {},
-      deviceBindings: {},
       locale,
       createdAt: Date.now(),
       lastSeenAt: Date.now(),
@@ -771,8 +644,7 @@ export class AccountService {
       passwordSalt: salt,
       profile: normalizeAccountProfile({ ...defaultAccountProfile(), ...profile }),
       status: 'active',
-      role: 'player',
-      lastDeviceId: deviceId
+      role: 'player'
     }
     const regionBinding = this.regionBinder.bind(registrationIp)
     account.regionBinding = regionBinding
@@ -781,7 +653,6 @@ export class AccountService {
       type: 'account.region_bound',
       accountId: id,
       accountName: name,
-      deviceId,
       detail: JSON.stringify({
         region_code: regionBinding.regionCode,
         registration_country: regionBinding.registrationCountry ?? '',
@@ -806,114 +677,12 @@ export class AccountService {
       avatarUrl: current.avatarUrl || incoming.avatarUrl,
       displayName: current.displayName || incoming.displayName,
       faction: current.faction || incoming.faction,
-      homeworld: current.homeworld || incoming.homeworld
+      homeworld: current.homeworld || incoming.homeworld,
+      ...(current.spawns || incoming.spawns ? { spawns: { ...incoming.spawns, ...current.spawns } } : {})
     }
   }
 
-  /**
-   * 账号的设备绑定；超过该账号的设备上限时自动解绑它最早绑定的设备。
-   * 绑定归属 `account.deviceBindings`，同一台设备可以同时属于多个账号。
-   */
-  private bindDevice(
-    account: Account,
-    deviceId: string,
-    label: string,
-    existing?: DeviceBinding
-  ): { binding: DeviceBinding; replaced?: { id: string; label: string } } {
-    account.deviceBindings ??= {}
-    const now = Date.now()
-    if (existing) {
-      existing.label = label
-      existing.lastSeenAt = now
-      return { binding: existing }
-    }
-
-    const owned = Object.values(account.deviceBindings).sort((a, b) => a.boundAt - b.boundAt)
-    const limit = this.policy().maxDevicesPerAccount
-    let replaced: { id: string; label: string } | undefined
-    if (owned.length >= limit) {
-      const oldest = owned[0]!
-      replaced = { id: oldest.id, label: oldest.label }
-      delete account.deviceBindings[oldest.id]
-      if (account.tokens) delete account.tokens[oldest.id]
-      this.audit({
-        type: 'device.auto_unbind',
-        accountId: account.id,
-        accountName: account.name,
-        deviceId: oldest.id,
-        deviceLabel: oldest.label,
-        detail: '超过设备上限，自动解绑最早设备'
-      })
-    }
-
-    const binding: DeviceBinding = {
-      id: deviceId,
-      accountId: account.id,
-      label,
-      secret: createToken(18),
-      boundAt: now,
-      lastSeenAt: now
-    }
-    account.deviceBindings[deviceId] = binding
-    this.audit({
-      type: 'device.bind',
-      accountId: account.id,
-      accountName: account.name,
-      deviceId,
-      deviceLabel: label
-    })
-    return { binding, replaced }
-  }
-
-  /**
-   * 令牌登录：保留原令牌并滑动续期；迁移旧单令牌；没有则签发新令牌。
-   *
-   * 返回给客户端的仍是明文令牌，服务端只保存 SHA-256。
-   */
-  private migrateOrKeepToken(account: Account, deviceId: string, presented: string, presentedHash: string): string {
-    account.tokens ??= {}
-    const now = Date.now()
-    const existing = account.tokens[deviceId]
-    if (existing && (!presented || this.tokenMatches(existing, presented, presentedHash))) {
-      existing.lastUsedAt = now
-      existing.expiresAt = now + this.tokenTtlMs()
-      if (!existing.hash) existing.hash = presentedHash
-      delete existing.token
-      return presented
-    }
-    if (presented && this.matchesLegacyToken(account, presented, presentedHash)) {
-      account.tokens[deviceId] = {
-        hash: presentedHash,
-        issuedAt: now,
-        lastUsedAt: now,
-        expiresAt: now + this.tokenTtlMs()
-      }
-      delete account.token
-      delete account.legacyTokenHash
-      return presented
-    }
-    return this.rotateToken(account, deviceId)
-  }
-
-  private rotateToken(account: Account, deviceId: string): string {
-    const token = createToken(24)
-    const now = Date.now()
-    account.tokens ??= {}
-    account.tokens[deviceId] = {
-      hash: hashToken(token),
-      issuedAt: now,
-      lastUsedAt: now,
-      expiresAt: now + this.tokenTtlMs()
-    }
-    // 旧单令牌已经迁移到设备维度，不再保留
-    delete account.token
-    delete account.legacyTokenHash
-    return token
-  }
-
-  /* ------------------------------- 账号资料 ------------------------------- */
-
-  updateProfile(accountId: string, patch: ProfilePatch, currentDeviceId?: string): AccountActionResult {
+  updateProfile(accountId: string, patch: ProfilePatch): AccountActionResult {
     const account = this.state.accounts[accountId]
     if (!account) return { ok: false, error: 'not_found' }
 
@@ -970,7 +739,8 @@ export class AccountService {
       avatarUrl: nextAvatar,
       displayName: nextDisplayName,
       ...(nextFaction ? { faction: nextFaction } : {}),
-      ...(nextHomeworld ? { homeworld: nextHomeworld } : {})
+      ...(nextHomeworld ? { homeworld: nextHomeworld } : {}),
+      ...(currentProfile.spawns ? { spawns: currentProfile.spawns } : {})
     }
     const player = this.state.players[account.id]
     if (player) {
@@ -982,7 +752,7 @@ export class AccountService {
       accountId: account.id,
       accountName: account.name
     })
-    return { ok: true, account: this.summary(account, currentDeviceId) }
+    return { ok: true, account: this.summary(account) }
   }
 
   /**
@@ -992,8 +762,7 @@ export class AccountService {
   async changeEmail(
     accountId: string,
     email: string,
-    code: string,
-    currentDeviceId?: string
+    code: string
   ): Promise<AccountActionResult> {
     const account = this.state.accounts[accountId]
     if (!account) return { ok: false, error: 'not_found' }
@@ -1024,12 +793,16 @@ export class AccountService {
     if (oldEmail && oldEmail !== nextEmail && oldVerified) {
       void this.options.mailNotifier?.sendEmailChanged(account, oldEmail)
     }
-    return { ok: true, account: this.summary(account, currentDeviceId), message: '邮箱已更新' }
+    return { ok: true, account: this.summary(account), message: '邮箱已更新' }
   }
 
   /**
    * 忘记密码：用邮箱验证码票据重置。
    * 只对已验证邮箱生效；未验证邮箱不允许找回，避免抢注他人邮箱接管账号。
+   */
+  /**
+   * 忘记密码：用邮箱验证码票据重置。
+   * 只对已验证邮箱生效；重置后当前会话失效，需用新密码重新登录。
    */
   async resetPasswordByEmail(input: {
     email: string
@@ -1045,7 +818,6 @@ export class AccountService {
     if (ticket !== 'ok') return { ok: false, error: 'ticket_invalid' }
 
     const account = this.findByEmail(email)
-    // 票据只可能由真实发过码的邮箱获得；这里统一按无效处理，避免枚举账号
     if (!account) return { ok: false, error: 'ticket_invalid' }
     if (account.status === 'disabled') return { ok: false, error: 'account_disabled' }
     if (!account.emailVerifiedAt) return { ok: false, error: 'email_not_verified' }
@@ -1060,10 +832,8 @@ export class AccountService {
     account.failedAttempts = 0
     delete account.lockedUntil
     delete account.passwordWeak
-    // 全部设备令牌失效：忘记密码通常意味着凭据可能已泄露
-    account.tokens = {}
-    delete account.token
-    delete account.legacyTokenHash
+    delete account.session
+    delete account.previousSessionHash
     this.audit({
       type: 'account.password_reset_email',
       accountId: account.id,
@@ -1073,7 +843,7 @@ export class AccountService {
     return { ok: true, accountId: account.id }
   }
 
-  changePassword(accountId: string, current: string, next: string, currentDeviceId?: string): AccountActionResult {
+  changePassword(accountId: string, current: string, next: string): AccountActionResult {
     const account = this.state.accounts[accountId]
     if (!account) return { ok: false, error: 'not_found' }
     const hasPassword = Boolean(account.passwordHash && account.passwordSalt)
@@ -1091,24 +861,17 @@ export class AccountService {
     account.failedAttempts = 0
     delete account.lockedUntil
     delete account.passwordWeak
-    // 其它设备的令牌全部失效；当前会话使用的设备保留
-    const keep = currentDeviceId ? account.tokens?.[currentDeviceId] : undefined
-    account.tokens = keep ? { [currentDeviceId!]: keep } : {}
-    delete account.token
+    delete account.previousSessionHash
     this.audit({
       type: 'account.password',
       accountId: account.id,
-      accountName: account.name,
-      deviceId: currentDeviceId
+      accountName: account.name
     })
-    return { ok: true, account: this.summary(account, currentDeviceId) }
+    return { ok: true, account: this.summary(account) }
   }
 
-  /**
-   * 让其他设备全部下线：保留当前设备的令牌，吊销其它设备令牌。
-   * 需要账号密码确认；旧账号没有密码时允许直接执行。
-   */
-  revokeOtherTokens(accountId: string, password: string, currentDeviceId?: string): AccountActionResult {
+  /** 让当前会话失效；单会话模型下一次登录会换发新令牌。 */
+  revokeSession(accountId: string, password: string): AccountActionResult {
     const account = this.state.accounts[accountId]
     if (!account) return { ok: false, error: 'not_found' }
     if (account.passwordHash) {
@@ -1117,50 +880,14 @@ export class AccountService {
         return { ok: false, error: 'wrong_password' }
       }
     }
-    const keep = currentDeviceId ? account.tokens?.[currentDeviceId] : undefined
-    account.tokens = keep && currentDeviceId ? { [currentDeviceId]: keep } : {}
-    delete account.token
-    delete account.legacyTokenHash
+    delete account.session
+    delete account.previousSessionHash
     this.audit({
-      type: 'account.logout_all',
+      type: 'account.logout',
       accountId: account.id,
-      accountName: account.name,
-      deviceId: currentDeviceId
+      accountName: account.name
     })
-    return { ok: true, account: this.summary(account, currentDeviceId) }
-  }
-
-  unbindDevice(
-    accountId: string,
-    deviceId: string,
-    password: string,
-    options: { requirePassword?: boolean } = {},
-    currentDeviceId?: string
-  ): AccountActionResult {
-    const account = this.state.accounts[accountId]
-    if (!account) return { ok: false, error: 'not_found' }
-    if (!this.policy().allowDeviceSelfUnbind && options.requirePassword !== false) {
-      return { ok: false, error: 'self_unbind_disabled' }
-    }
-    if (options.requirePassword !== false) {
-      if (!account.passwordHash) return { ok: false, error: 'password_required' }
-      if (!password) return { ok: false, error: 'password_required' }
-      if (!verifyPassword(password, account.passwordHash, account.passwordSalt)) {
-        return { ok: false, error: 'wrong_password' }
-      }
-    }
-    const binding = account.deviceBindings?.[deviceId]
-    if (!binding) return { ok: false, error: 'device_not_found' }
-    delete account.deviceBindings![deviceId]
-    if (account.tokens) delete account.tokens[deviceId]
-    this.audit({
-      type: 'device.unbind',
-      accountId: account.id,
-      accountName: account.name,
-      deviceId,
-      deviceLabel: binding.label
-    })
-    return { ok: true, account: this.summary(account, currentDeviceId) }
+    return { ok: true, account: this.summary(account) }
   }
 
   /** 注销账号：返回被一并删除的玩家 ID，由 Room 清理世界数据 */
@@ -1181,10 +908,6 @@ export class AccountService {
   }
 
   private removeAccountInternal(account: Account): void {
-    // v3 遗留全局表可能还指向该账号；v4 正常加载后为空，这里兜底清理。
-    for (const [deviceId, binding] of Object.entries(this.state.devices)) {
-      if (binding.accountId === account.id) delete this.state.devices[deviceId]
-    }
     delete this.state.accounts[account.id]
     this.audit({
       type: 'account.delete',
@@ -1206,10 +929,8 @@ export class AccountService {
     if (!account) return { ok: false, error: 'not_found' }
     account.status = status
     if (status === 'disabled') {
-      // 禁用后该账号所有设备令牌立即失效；设备绑定保留，便于恢复后识别设备。
-      // 绑定归属账号，不会阻止其它账号继续使用同一台设备。
-      account.tokens = {}
-      delete account.token
+      delete account.session
+      delete account.previousSessionHash
     }
     this.audit({
       type: status === 'disabled' ? 'account.disable' : 'account.enable',
@@ -1230,20 +951,14 @@ export class AccountService {
     account.failedAttempts = 0
     delete account.lockedUntil
     delete account.passwordWeak
-    account.tokens = {}
-    delete account.token
+    delete account.session
+    delete account.previousSessionHash
     this.audit({
       type: 'account.reset_password',
       accountId: account.id,
       accountName: account.name
     })
     return { ok: true, account: this.summary(account) }
-  }
-
-  adminUnbindDevice(accountId: string, deviceId: string): AccountActionResult {
-    const account = this.state.accounts[accountId]
-    if (!account) return { ok: false, error: 'not_found' }
-    return this.unbindDevice(accountId, deviceId, '', { requirePassword: false })
   }
 
   adminDeleteAccount(accountId: string): { ok: true; playerId: string } | { ok: false; error: AccountActionError } {
@@ -1254,56 +969,25 @@ export class AccountService {
   }
 
   /**
-   * 合并两个账号：把 `mergeId` 的设备绑定与登录令牌并入 `keepId`，然后删除被合并账号。
-   *
-   * 只处理账号与设备；玩家存档由 Room 在调用前决定保留、删除或迁移。
-   * 同一台设备可能已同时属于两个账号：保留账号已有的绑定优先，令牌冲突时保留当前令牌。
+   * 合并两个账号：保留 `keepId`，把 `mergeId` 的资料并入后删除被合并账号。
+   * 账号保留哪一个由后台决定；玩家存档由 Room 在调用前决定保留、删除或迁移。
    */
   mergeAccounts(
     keepId: string,
     mergeId: string
   ):
-    | { ok: true; account: AccountSummary; merged: { id: string; name: string }; devicesMoved: number }
+    | { ok: true; account: AccountSummary; merged: { id: string; name: string } }
     | { ok: false; error: AccountActionError } {
     if (keepId === mergeId) return { ok: false, error: 'same_account' }
     const keep = this.state.accounts[keepId]
     const merged = this.state.accounts[mergeId]
     if (!keep || !merged) return { ok: false, error: 'not_found' }
 
-    keep.tokens ??= {}
-    keep.deviceBindings ??= {}
-    let devicesMoved = 0
-    for (const [deviceId, binding] of Object.entries(merged.deviceBindings ?? {})) {
-      const token = merged.tokens?.[deviceId]
-      const existing = keep.deviceBindings[deviceId]
-      if (existing) {
-        // 同一设备上两个账号合并：保留账号绑定不被覆盖，只补时间与空密钥
-        existing.lastSeenAt = Math.max(existing.lastSeenAt, binding.lastSeenAt)
-        if (!existing.secret && binding.secret) existing.secret = binding.secret
-        if (token && !keep.tokens[deviceId]) {
-          keep.tokens[deviceId] = token
-          delete merged.tokens?.[deviceId]
-        }
-        devicesMoved += 1
-        continue
-      }
-      keep.deviceBindings[deviceId] = { ...binding, accountId: keep.id, lastSeenAt: Date.now() }
-      if (token) {
-        keep.tokens[deviceId] = token
-        delete merged.tokens?.[deviceId]
-      }
-      devicesMoved += 1
-    }
-    // 兜底：只有令牌没有绑定的旧账号，把令牌一并并入保留账号
-    for (const [deviceId, token] of Object.entries(merged.tokens ?? {})) {
-      if (!keep.tokens[deviceId]) keep.tokens[deviceId] = token
-      delete merged.tokens?.[deviceId]
-    }
-
-    // 保留账号资料为空时继承被合并账号的简介/头像，避免合并后资料丢失
     if (keep.profile && merged.profile) {
       if (!keep.profile.bio && merged.profile.bio) keep.profile.bio = merged.profile.bio
       if (!keep.profile.avatarUrl && merged.profile.avatarUrl) keep.profile.avatarUrl = merged.profile.avatarUrl
+      if (!keep.profile.displayName && merged.profile.displayName) keep.profile.displayName = merged.profile.displayName
+      if (!keep.profile.spawns && merged.profile.spawns) keep.profile.spawns = merged.profile.spawns
     }
     keep.lastSeenAt = Math.max(keep.lastSeenAt ?? 0, merged.lastSeenAt ?? 0)
 
@@ -1312,48 +996,17 @@ export class AccountService {
       type: 'account.merge',
       accountId: keep.id,
       accountName: keep.name,
-      detail: `merged=${merged.id}/${merged.name}；devices=${devicesMoved}`
+      detail: `merged=${merged.id}/${merged.name}`
     })
     return {
       ok: true,
       account: this.summary(keep),
-      merged: { id: merged.id, name: merged.name },
-      devicesMoved
+      merged: { id: merged.id, name: merged.name }
     }
   }
 
-  /** 供启动迁移 / 测试使用：确保旧账号结构完整 */
+  /** 供启动归一化 / 测试使用：确保账号结构完整。 */
   normalizeAll(): void {
-    for (const account of Object.values(this.state.accounts)) {
-      normalizeAccount(account)
-      ensureAccountDeviceBindings(account)
-    }
-  }
-
-  /**
-   * 配置变更后收紧设备上限：按绑定时间从早到晚解绑多余设备。
-   * 返回被解绑的设备，供 Room 断开对应在线会话。
-   */
-  enforceDeviceLimits(): Array<{ accountId: string; accountName: string; deviceId: string; label: string }> {
-    const limit = this.policy().maxDevicesPerAccount
-    const removed: Array<{ accountId: string; accountName: string; deviceId: string; label: string }> = []
-    for (const account of Object.values(this.state.accounts)) {
-      const owned = Object.values(account.deviceBindings ?? {}).sort((a, b) => a.boundAt - b.boundAt)
-      while (owned.length > limit) {
-        const oldest = owned.shift()!
-        delete account.deviceBindings![oldest.id]
-        if (account.tokens) delete account.tokens[oldest.id]
-        removed.push({ accountId: account.id, accountName: account.name, deviceId: oldest.id, label: oldest.label })
-        this.audit({
-          type: 'device.auto_unbind',
-          accountId: account.id,
-          accountName: account.name,
-          deviceId: oldest.id,
-          deviceLabel: oldest.label,
-          detail: '配置收紧设备上限，自动解绑最早设备'
-        })
-      }
-    }
-    return removed
+    for (const account of Object.values(this.state.accounts)) normalizeAccount(account)
   }
 }

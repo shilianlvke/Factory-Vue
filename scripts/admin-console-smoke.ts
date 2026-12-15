@@ -239,15 +239,12 @@ const main = async (): Promise<void> => {
     // 3) 配置：预演 → 保存 → 版本 → 回滚
     const preview = await call<PreviewPayload>('/api/config/preview', {
       method: 'POST',
-      body: { config: { gameSpeed: 4, maxDevicesPerAccount: 999 } }
+      body: { config: { gameSpeed: 4 } }
     })
     assert.equal(preview.status, 200)
     const speedRow = preview.json.rows.find(row => row.key === 'gameSpeed')
     assert.ok(speedRow, '预演缺少游戏倍速差异')
     assert.equal(speedRow.affectsOnline, true)
-    const deviceRow = preview.json.rows.find(row => row.key === 'maxDevicesPerAccount')
-    assert.ok(deviceRow, '预演缺少设备上限差异')
-    assert.equal(deviceRow.clamped, 32, '预演没有报告服务端收敛值')
 
     const put = await call<ConfigWritePayload>('/api/config', {
       method: 'PUT',

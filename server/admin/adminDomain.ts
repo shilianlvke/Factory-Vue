@@ -28,7 +28,6 @@ export type AdminMergeResult =
       ok: true
       account: AccountSummary
       merged: { id: string; name: string }
-      devicesMoved: number
       saveMigrated: boolean
     }
   | { ok: false; error: string }
@@ -99,10 +98,6 @@ export class AdminDomainService {
     return this.room.kick(playerId, reason)
   }
 
-  deviceOf(playerId: string): string | undefined {
-    return this.room.deviceOf(playerId)
-  }
-
   persistNow(): boolean {
     return this.room.persistNow()
   }
@@ -116,10 +111,6 @@ export class AdminDomainService {
     return result
   }
 
-  unbindDevice(accountId: string, deviceId: string): AccountActionResult {
-    return this.accounts.adminUnbindDevice(accountId, deviceId)
-  }
-
   setStatus(accountId: string, status: 'active' | 'disabled'): AccountActionResult {
     return this.accounts.setStatus(accountId, status)
   }
@@ -129,7 +120,7 @@ export class AdminDomainService {
   }
 
   /**
-   * 合并账号：按存档模式决定迁移或删除被合并玩家的存档，再把设备与令牌并入保留账号。
+   * 合并账号：按存档模式决定迁移或删除被合并玩家的存档，再把资料并入保留账号。
    * 备份由调用方在进入本方法前完成。
    */
   mergeAccounts(keepId: string, mergeId: string, saveMode: 'keep' | 'merge'): AdminMergeResult {
@@ -149,7 +140,6 @@ export class AdminDomainService {
       ok: true,
       account: merged.account,
       merged: merged.merged,
-      devicesMoved: merged.devicesMoved,
       saveMigrated
     }
   }

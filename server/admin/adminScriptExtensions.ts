@@ -551,7 +551,7 @@ export const ADMIN_SCRIPT_EXTENSIONS = String.raw`
         local.push({
           group: '账号',
           label: account.name,
-          hint: account.status === 'disabled' ? '已禁用' : (account.devices + ' 台设备'),
+          hint: account.status === 'disabled' ? '已禁用' : '玩家账号',
           run: function () {
             state.groupQuery = query;
             switchView('accounts');
@@ -1256,7 +1256,6 @@ export const ADMIN_SCRIPT_EXTENSIONS = String.raw`
         ' <span class="badge">' + esc(entry.actor) + '</span>' +
         (risk ? ' <span class="badge err">高危</span>' : '') + '</div><div class="sub">' + fmtDate(entry.at) +
         (entry.accountName ? ' · ' + esc(entry.accountName) : '') +
-        (entry.deviceLabel ? ' · ' + esc(entry.deviceLabel) : '') +
         (entry.detail ? ' · ' + esc(entry.detail) : '') + '</div></div></div>';
     });
     html += '</div></div></div>';

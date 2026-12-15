@@ -36,7 +36,6 @@ import type {
   WelcomeMessage
 } from '@/core/protocol'
 import type { FleetMission, Player } from '@/types/game'
-import { clearDeviceSecret, getDeviceIdentity, getDeviceSecret, setDeviceSecret } from '@/net/deviceIdentity'
 import { applyModSync, collectLocalModState, fetchModManifest, planModSync, type ModSyncPlan } from '@/content/modSync'
 
 /** 联机配置的独立存储键（与单机存档完全分开） */
@@ -210,16 +209,11 @@ export const useNetStore = defineStore('net', {
       emailTicket: '',
       /** 本次连接提交的抵达档案（注册时） */
       pendingProfile: null as Partial<AccountProfile> | null,
-      /** 本机设备身份（不采集硬件指纹） */
-      deviceId: '',
-      deviceLabel: '',
       /** 当前联机账号（服务端权威资料） */
       accountId: '',
       account: null as AccountSummary | null,
       accountBusy: false,
       accountError: '',
-      /** 因设备上限被自动解绑的旧设备（welcome 下发） */
-      deviceReplaced: null as { id: string; label: string } | null,
       /** 登录页公开服务器信息 */
       serverInfo: null as ServerInfo | null,
       serverInfoError: '',
@@ -290,15 +284,12 @@ export const useNetStore = defineStore('net', {
      */
     init(): void {
       const settings = readSettings()
-      const identity = getDeviceIdentity()
       this.enabled = false
       this.status = 'idle'
       this.serverUrl = settings.serverUrl
       this.name = settings.name
       this.token = settings.token
       this.accountName = settings.accountName
-      this.deviceId = identity.id
-      this.deviceLabel = identity.label
       this.account = null
       this.accountId = ''
       this.accountError = ''
@@ -326,7 +317,6 @@ export const useNetStore = defineStore('net', {
 
       this.error = ''
       this.accountError = ''
-      this.deviceReplaced = null
       void this.preflightMods(url)
     },
 
@@ -394,13 +384,8 @@ export const useNetStore = defineStore('net', {
       this.enabled = true
       this.error = ''
       this.accountError = ''
-      this.deviceReplaced = null
       this.status = 'connecting'
       this.persist()
-
-      const identity = getDeviceIdentity()
-      this.deviceId = identity.id
-      this.deviceLabel = identity.label
 
       const gameStore = useGameStore()
       const locale = gameStore.locale
@@ -420,9 +405,6 @@ export const useNetStore = defineStore('net', {
         emailTicket: this.emailTicket || undefined,
         locale,
         token: useToken,
-        deviceId: identity.id,
-        deviceLabel: identity.label,
-        deviceSecret: getDeviceSecret(url, typedName || this.accountName) || undefined,
         onStatus: (status, detail) => {
           this.status = status
           if (status === 'error' && detail) this.error = detail
@@ -543,10 +525,8 @@ export const useNetStore = defineStore('net', {
       this.account = null
       this.accountId = ''
       this.accountError = ''
-      this.deviceReplaced = null
       // 退出登录：清除本机令牌与内存密码，下次必须重新输入密码。
-      // 保留 accountName，以便登录页提示「该昵称已在本设备登录过」；
-      // 设备绑定（deviceId + deviceSecret）保留，重新登录同账号时自动校验。
+      // 保留 accountName，以便登录页提示「该账号已在本机登录过」。
       this.token = ''
       this.password = ''
       this.persist()
@@ -649,16 +629,10 @@ export const useNetStore = defineStore('net', {
       return Boolean(result?.ok)
     },
 
-    /** 让其他设备全部下线（保留当前设备令牌） */
-    async logoutOtherDevices(password: string): Promise<boolean> {
-      const result = await this.performAccountRequest({ action: 'logout_all', password })
-      return Boolean(result?.ok)
-    },
-
-    async unbindAccountDevice(deviceId: string, password: string): Promise<boolean> {
-      const isCurrent = !deviceId || deviceId === this.deviceId
-      const result = await this.performAccountRequest({ action: 'unbind', deviceId, password })
-      if (result?.ok && isCurrent) this.closeAccountSession()
+    /** 退出当前账号会话；服务端确认后关闭连接。 */
+    async logoutAccount(password: string): Promise<boolean> {
+      const result = await this.performAccountRequest({ action: 'logout', password })
+      if (result?.ok) this.closeAccountSession()
       return Boolean(result?.ok)
     },
 
@@ -714,7 +688,7 @@ export const useNetStore = defineStore('net', {
       }
     },
 
-    /** 解绑当前设备 / 注销账号后，主动清理本地联机状态 */
+    /** 退出登录 / 注销账号后，主动清理本地联机状态 */
     closeAccountSession(): void {
       client?.disconnect()
       client = null
@@ -725,13 +699,10 @@ export const useNetStore = defineStore('net', {
       this.players = []
       this.account = null
       this.accountId = ''
-      const accountName = this.accountName || this.name
       this.accountName = ''
       this.token = ''
       this.password = ''
       this.error = ''
-      this.deviceReplaced = null
-      clearDeviceSecret(this.serverUrl.trim(), accountName)
       this.persist()
       resetActiveProgressionCatalog()
       leaveGameSession()
@@ -775,8 +746,6 @@ export const useNetStore = defineStore('net', {
       this.accountId = message.account?.id ?? message.playerId
       if (message.progression) setActiveProgressionCatalog(message.progression.catalog)
       else resetActiveProgressionCatalog()
-      this.deviceReplaced = message.device?.replaced ?? null
-      if (message.device?.secret) setDeviceSecret(this.serverUrl.trim(), message.device.secret, message.account?.name ?? this.name)
       this.accountError = ''
       // 记录令牌归属的账号名：服务端返回的玩家名就是账号名
       this.accountName = message.account?.name ?? message.snapshot.self.name

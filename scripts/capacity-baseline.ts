@@ -324,8 +324,6 @@ const benchmarkSave = (
 interface Credential {
   name: string
   token: string
-  deviceId: string
-  deviceSecret: string
 }
 
 const seedAccounts = (state: ServerState, count: number): Credential[] => {
@@ -335,39 +333,24 @@ const seedAccounts = (state: ServerState, count: number): Credential[] => {
     const suffix = String(i).padStart(4, '0')
     const id = `p_load_${suffix}`
     const name = `Load${suffix}`
-    const deviceId = `load-device-${suffix}`
     const token = createToken(24)
-    const deviceSecret = createToken(18)
     state.accounts[id] = {
       id,
       name,
-      tokens: {
-        [deviceId]: {
-          hash: hashToken(token),
-          issuedAt: now,
-          lastUsedAt: now,
-          expiresAt: now + 30 * 24 * 3600 * 1000
-        }
-      },
-      deviceBindings: {
-        [deviceId]: {
-          id: deviceId,
-          accountId: id,
-          label: 'Capacity',
-          secret: deviceSecret,
-          boundAt: now,
-          lastSeenAt: now
-        }
+      session: {
+        hash: hashToken(token),
+        issuedAt: now,
+        lastUsedAt: now,
+        expiresAt: now + 30 * 24 * 3600 * 1000
       },
       locale: 'zh-CN',
       createdAt: now,
       lastSeenAt: now,
       profile: { bio: '', avatarUrl: '' },
       status: 'active',
-      role: 'player',
-      lastDeviceId: deviceId
+      role: 'player'
     }
-    credentials.push({ name, token, deviceId, deviceSecret })
+    credentials.push({ name, token })
   }
   return credentials
 }
@@ -437,9 +420,6 @@ const connectClient = (
           protocolVersion: PROTOCOL_VERSION,
           name: credential.name,
           token: credential.token,
-          deviceId: credential.deviceId,
-          deviceLabel: 'Capacity',
-          deviceSecret: credential.deviceSecret,
           locale: 'zh-CN',
           contentHash: meta.hash,
           contentPacks: meta.packs,

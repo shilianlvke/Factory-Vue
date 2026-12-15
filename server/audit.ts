@@ -1,7 +1,7 @@
 /**
  * 管理审计日志（JSONL）
  *
- * 记录账号注册、登录失败、设备绑定/解绑、资料修改、后台操作与存档操作。
+ * 记录账号注册、登录失败、会话变更、资料修改、后台操作与存档操作。
  * 只追加，不记录密码、令牌或头像内容。
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs'
@@ -15,8 +15,6 @@ export interface AuditEntry {
   type: string
   accountId?: string
   accountName?: string
-  deviceId?: string
-  deviceLabel?: string
   detail?: string
 }
 
@@ -47,8 +45,6 @@ export const appendAudit = (
         detail?: string
         accountId?: string
         accountName?: string
-        deviceId?: string
-        deviceLabel?: string
       }
 ): AuditEntry => {
   const entry: AuditEntry = {
@@ -58,8 +54,6 @@ export const appendAudit = (
     type: event.type,
     accountId: event.accountId,
     accountName: event.accountName,
-    deviceId: event.deviceId,
-    deviceLabel: event.deviceLabel,
     detail: event.detail
   }
   try {
@@ -199,15 +193,13 @@ const csvCell = (value: unknown): string => {
 
 /** 导出 CSV；带 BOM，Excel 直接打开不乱码 */
 export const auditToCsv = (entries: AuditEntry[]): string => {
-  const header = ['时间', '类型', '操作者', '账号ID', '账号名', '设备ID', '设备名', '详情', '高危']
+  const header = ['时间', '类型', '操作者', '账号ID', '账号名', '详情', '高危']
   const rows = entries.map(entry => [
     new Date(entry.at).toISOString(),
     entry.type,
     entry.actor,
     entry.accountId ?? '',
     entry.accountName ?? '',
-    entry.deviceId ?? '',
-    entry.deviceLabel ?? '',
     entry.detail ?? '',
     isHighRiskAudit(entry) ? '是' : ''
   ])

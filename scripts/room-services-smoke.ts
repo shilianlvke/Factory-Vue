@@ -33,11 +33,10 @@ const makeConnection = () => {
   }
 }
 
-const makeSession = (playerId: string, connection: Session['connection'], deviceId = 'dev-1'): Session => ({
+const makeSession = (playerId: string, connection: Session['connection']): Session => ({
   playerId,
   locale: 'zh-CN',
   connection,
-  deviceId,
   patchState: createPatchState(),
   events: [],
   commandBudget: 10,
@@ -61,10 +60,10 @@ const fixture = (): { state: ServerState; world: ReturnType<typeof createWorld> 
 }
 
 const main = async (): Promise<void> => {
-  // 1) SessionRegistry：事件溢出、设备级断开
+  // 1) SessionRegistry：事件溢出
   {
     const registry = new SessionRegistry(2)
-    const { connection, closed } = makeConnection()
+    const { connection } = makeConnection()
     registry.set(makeSession('p1', connection))
     registry.pushEvent('p1', { kind: 'toast', messageKey: 'a' } as never)
     registry.pushEvent('p1', { kind: 'toast', messageKey: 'b' } as never)
@@ -72,8 +71,8 @@ const main = async (): Promise<void> => {
     const session = registry.get('p1')!
     assert.equal(session.events.length, 2, '事件缓冲没有按上限裁剪')
     assert.equal((session.events[1] as { messageKey: string }).messageKey, 'c', '事件缓冲保留了错误的事件')
-    registry.closeByDevice('dev-1', 'device_replaced')
-    assert.equal(registry.size, 0, '设备级断开没有移除会话')
+    registry.close('p1', 'replaced')
+    assert.equal(registry.size, 0, '会话关闭没有移除会话')
     assert.deepEqual(closed, ['device_replaced'])
   }
   console.log('[room] SessionRegistry 事件与断开正常')

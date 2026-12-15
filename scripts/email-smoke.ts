@@ -190,7 +190,7 @@ const joinGame = async (
     emailTicket?: string
     password?: string
     token?: string
-    deviceId: string
+    deviceId?: string
   }
 ): Promise<{ client: TestClient; outcome: JoinOutcome }> => {
   const client = new TestClient(`ws://127.0.0.1:${port}/ws`)
@@ -204,8 +204,6 @@ const joinGame = async (
     password: input.password,
     token: input.token,
     locale: 'zh-CN',
-    deviceId: input.deviceId,
-    deviceLabel: `Smoke ${input.deviceId}`,
     profile: {
       bio: '',
       avatarUrl: '',
@@ -265,9 +263,9 @@ const verifyCode = async (
   email: string,
   purpose: 'register' | 'reset',
   code: string,
-  deviceId: string
+  _deviceId?: string
 ): Promise<{ status: number; body: any }> =>
-  post(base, '/api/account/email/verify', { email, purpose, code, deviceId })
+  post(base, '/api/account/email/verify', { email, purpose, code })
 
 const main = async (): Promise<void> => {
   const dataDir = mkdtempSync(joinPath(tmpdir(), 'factory-email-'))
@@ -360,7 +358,6 @@ const main = async (): Promise<void> => {
       name: 'Alice',
       email: 'alice@example.com',
       password: 'alice-pass-1234',
-      deviceId: 'smoke-device-alice'
     })
     assert.equal(noTicket.outcome.ok, false, '无票据注册不应成功')
     assert.equal(noTicket.outcome.message, 'auth:email_verification_required', '无票据错误码不正确')
@@ -376,7 +373,6 @@ const main = async (): Promise<void> => {
       email: 'alice@example.com',
       emailTicket: aliceTicket.body.ticket,
       password: 'alice-pass-1234',
-      deviceId: 'smoke-device-alice'
     })
     assert.equal(alice.outcome.ok, true, `带票据注册失败：${alice.outcome.message}`)
     assert.equal(alice.outcome.account?.emailVerified, true, '注册后邮箱应标记已验证')
@@ -389,8 +385,6 @@ const main = async (): Promise<void> => {
       email: 'dave@example.com',
       password: 'dave-pass-1234',
       emailTicket: daveTicket.body.ticket,
-      deviceId: 'smoke-device-dave',
-      deviceLabel: 'Smoke Dave',
       locale: 'zh-CN',
       profile: { displayName: 'Dave', faction: 'frontier', bio: 'smoke' }
     })
@@ -401,7 +395,6 @@ const main = async (): Promise<void> => {
     const daveLogin = await joinGame(server.port, {
       name: 'Dave',
       password: 'dave-pass-1234',
-      deviceId: 'smoke-device-dave'
     })
     assert.equal(daveLogin.outcome.ok, true, `HTTP 注册的账号无法登录：${daveLogin.outcome.message}`)
     daveLogin.client.close()
@@ -412,7 +405,6 @@ const main = async (): Promise<void> => {
       email: 'dave@example.com',
       password: 'dave-pass-5678',
       emailTicket: 'unused-ticket',
-      deviceId: 'smoke-device-dave-2'
     })
     assert.equal(daveAgain.status, 409, '重复邮箱应被注册入口拒绝')
     assert.equal(daveAgain.body.error, 'email_taken')
@@ -424,7 +416,6 @@ const main = async (): Promise<void> => {
       email: 'erin@example.com',
       password: 'erin-pass-1234',
       emailTicket: erinTicket.body.ticket,
-      deviceId: 'smoke-device-erin'
     })
     assert.equal(erin.status, 409, '重复呼号应被注册入口拒绝')
     assert.equal(erin.body.error, 'name_taken')
@@ -440,7 +431,6 @@ const main = async (): Promise<void> => {
       email: 'bob@example.com',
       emailTicket: bobTicket.body.ticket,
       password: 'bob-pass-1234',
-      deviceId: 'smoke-device-bob'
     })
     assert.equal(bobExpired.outcome.ok, false, '过期票据不应注册成功')
     assert.equal(bobExpired.outcome.message, 'auth:email_ticket_expired', '过期票据错误码不正确')
@@ -453,7 +443,6 @@ const main = async (): Promise<void> => {
       email: 'bob@example.com',
       emailTicket: bobTicket2.body.ticket,
       password: 'bob-pass-1234',
-      deviceId: 'smoke-device-bob'
     })
     assert.equal(bob.outcome.ok, true, `Bob 注册失败：${bob.outcome.message}`)
     const bobAccountId = bob.outcome.account?.id ?? ''
@@ -462,7 +451,6 @@ const main = async (): Promise<void> => {
     const bobByEmail = await joinGame(server.port, {
       name: 'bob@example.com',
       password: 'bob-pass-1234',
-      deviceId: 'smoke-device-bob-2'
     })
     assert.equal(bobByEmail.outcome.ok, true, `邮箱登录失败：${bobByEmail.outcome.message}`)
     assert.equal(bobByEmail.outcome.playerId, bob.outcome.playerId, '邮箱登录没有回到同一账号')
@@ -482,7 +470,6 @@ const main = async (): Promise<void> => {
     const oldToken = await joinGame(server.port, {
       name: 'Bob',
       token: bob.outcome.token,
-      deviceId: 'smoke-device-bob'
     })
     assert.equal(oldToken.outcome.ok, false, '重置后旧令牌不应继续有效')
     oldToken.client.close()
@@ -490,7 +477,6 @@ const main = async (): Promise<void> => {
     const oldPassword = await joinGame(server.port, {
       name: 'Bob',
       password: 'bob-pass-1234',
-      deviceId: 'smoke-device-bob-3'
     })
     assert.equal(oldPassword.outcome.ok, false, '旧密码不应再可登录')
     oldPassword.client.close()
@@ -498,7 +484,6 @@ const main = async (): Promise<void> => {
     const newPassword = await joinGame(server.port, {
       name: 'Bob',
       password: 'bob-pass-5678',
-      deviceId: 'smoke-device-bob-3'
     })
     assert.equal(newPassword.outcome.ok, true, `新密码登录失败：${newPassword.outcome.message}`)
     newPassword.client.close()
@@ -507,7 +492,6 @@ const main = async (): Promise<void> => {
     const bobSession = await joinGame(server.port, {
       name: 'Bob',
       password: 'bob-pass-5678',
-      deviceId: 'smoke-device-bob-4'
     })
     assert.equal(bobSession.outcome.ok, true, '换绑前登录失败')
 
@@ -535,7 +519,6 @@ const main = async (): Promise<void> => {
       email: 'charlie@example.com',
       emailTicket: charlieTicket.body.ticket,
       password: 'charlie-pass-1234',
-      deviceId: 'smoke-device-charlie'
     })
     assert.equal(charlie.outcome.ok, true, `Charlie 注册失败：${charlie.outcome.message}`)
     charlie.client.close()

@@ -81,7 +81,7 @@
           </SettingsButton>
         </div>
 
-        <p class="sw-field-hint span-2">{{ t('online.devicePolicy') }}</p>
+        <p class="sw-field-hint span-2">{{ t('online.accountPolicy') }}</p>
       </div>
     </SettingsCard>
 
@@ -102,17 +102,11 @@
         <span>{{ t('online.account.accountId') }}</span>
         <b class="sw-account-code">{{ net.accountId }}</b>
       </div>
-      <div v-if="net.account" class="sw-info-row">
-        <span>{{ t('online.account.devices') }}</span>
-        <b>{{ net.account.devices.length }} 台</b>
-      </div>
       <div class="sw-info-row">
         <span>{{ t('online.players') }}</span>
         <b>{{ net.playerCount }} / {{ net.totalPlayerCount }}</b>
       </div>
 
-      <div v-if="net.deviceReplaced" class="sw-note">
-        设备上限已满，旧设备「{{ net.deviceReplaced.label }}」已被自动解绑。
       </div>
 
       <div class="sw-account-actions">

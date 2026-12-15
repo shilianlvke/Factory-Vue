@@ -411,7 +411,6 @@ ${tokensCss}
   tbody tr:hover { background: var(--hover); }
 
   .col-mods { max-width: 240px; }
-  .col-devices { min-width: 220px; }
 
   .mono {
     font-family: var(--admin-mono);

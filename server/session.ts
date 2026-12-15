@@ -18,8 +18,6 @@ export interface Session {
   playerId: string
   locale: Locale
   connection: ClientConnection
-  /** 当前连接使用的设备 ID（账号管理 / 解绑判断） */
-  deviceId?: string
   patchState: PatchState
   events: EngineEvent[]
   /** 当前秒剩余可派发命令数（简单限流） */

@@ -1,5 +1,5 @@
 /**
- * 会话注册表：连接、事件缓冲、暂停/焦点状态与设备级断开。
+ * 会话注册表：连接、事件缓冲、暂停/焦点状态。
  *
  * 只负责「谁在线」与会话内缓冲，不构建快照/补丁（那是 BroadcastService）。
  */
@@ -72,21 +72,6 @@ export class SessionRegistry {
     this.sessions.delete(playerId)
     session.connection.close(reason)
     return true
-  }
-
-  /**
-   * 断开指定设备上的会话。
-   *
-   * v4 起同一台设备可以登录多个账号；设备上限替换/解绑只应影响当前账号，
-   * 因此可选 `accountId` 过滤，避免把同设备上的其它账号一起踢下线。
-   */
-  closeByDevice(deviceId: string, reason: string, accountId?: string): void {
-    for (const [playerId, session] of this.sessions) {
-      if (session.deviceId !== deviceId) continue
-      if (accountId && playerId !== accountId) continue
-      this.sessions.delete(playerId)
-      session.connection.close(reason)
-    }
   }
 
   /** 关闭所有会话（插件模拟哈希变化等全局事件） */

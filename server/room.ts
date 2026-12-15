@@ -93,8 +93,6 @@ export class Room {
         return {
           registrationMode: config.registrationMode,
           maxAccounts: config.maxAccounts,
-          maxDevicesPerAccount: config.maxDevicesPerAccount,
-          allowDeviceSelfUnbind: config.allowDeviceSelfUnbind,
           requireEmailVerification: config.requireEmailVerification
         }
       },
@@ -234,10 +232,6 @@ export class Room {
     this.state.gameSpeed = config.gameSpeed
     this.state.locale = config.locale
     this.dirty = true
-    // 收紧设备上限时立即解绑多余设备，并断开仍在线的旧设备
-    const removed = this.accounts.enforceDeviceLimits()
-    for (const item of removed) this.services.sessions.closeByDevice(item.deviceId, 'device_replaced', item.accountId)
-    if (removed.length > 0) this.services.saveAdmin.persistNow()
   }
 
   /* ----------------------------- 存档 / 后台 ----------------------------- */
@@ -248,10 +242,6 @@ export class Room {
 
   kick(playerId: string, reason = 'kicked'): boolean {
     return this.services.sessions.close(playerId, reason)
-  }
-
-  deviceOf(playerId: string): string | undefined {
-    return this.services.sessions.get(playerId)?.deviceId
   }
 
   persistNow(): boolean {

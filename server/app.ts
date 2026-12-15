@@ -8,6 +8,7 @@
  * - 世界 tick 与自动存档
  */
 import http from 'node:http'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { WebSocketServer } from 'ws'
 import type { WebSocket } from 'ws'
@@ -26,13 +27,13 @@ import { loadWorld, saveWorld } from './persist'
 import { acquireServerLock } from './lock'
 import { buildModManifest, normalizeModDownload } from './modDistribution'
 import { createState, normalizeHomeworld } from './state'
-import { CoordinateRegistry, tryLoadCoordinateKeyRing } from './registry'
+import { CoordinateRegistry, prepareWorldReset, tryLoadCoordinateKeyRing } from './registry'
 import { checkHomeworldAvailability } from './playerFactory'
 import type { ServerState } from './state'
 import { ServerConfigStore } from './config'
 import type { OnlineConfig } from './config'
 import type { AccountAuditEvent } from './accounts'
-import { normalizeEmail, sanitizeDeviceId, sanitizeName } from './accounts'
+import { normalizeEmail, sanitizeName } from './accounts'
 import { MailService } from './mail/mailService'
 import { RegionBinder } from './regions/binder'
 import { resolveClientAddresses } from './regions/clientIp'
@@ -45,6 +46,8 @@ export interface StartOptions {
   staticDir: string
   /** 存档目录；不传则只在内存中运行（测试用） */
   dataDir?: string
+  /** 当前世界所属宇宙；用于注册表与重建备份命名 */
+  universeId?: string
   visibility?: VisibilityMode
   gameSpeed?: number
   locale?: Locale
@@ -129,7 +132,18 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     })
   const initialConfig: OnlineConfig = { ...config.get() }
 
+  const universeId = options.universeId ?? process.env.UNIVERSE_ID ?? 'default'
   let state: ServerState | null = stateFile ? loadWorld(stateFile, context, coordinateKeys ?? undefined) : null
+  if (!state && stateFile && existsSync(stateFile)) {
+    const backup = prepareWorldReset({
+      dataDir: options.dataDir!,
+      universeId,
+      env: process.env
+    })
+    console.warn(
+      `[server] 旧世界与当前坐标体系不兼容，已重建；旧档备份在 ${backup?.backupDir ?? stateFile}`
+    )
+  }
   if (!state) {
     state = createState({
       gameSpeed: initialConfig.gameSpeed,
@@ -234,8 +248,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         motd: cfg.motd,
         registrationMode: cfg.registrationMode,
         maxAccounts: cfg.maxAccounts,
-        maxDevicesPerAccount: cfg.maxDevicesPerAccount,
-        allowDeviceSelfUnbind: cfg.allowDeviceSelfUnbind,
         emailVerification: {
           required: cfg.requireEmailVerification,
           available: mail.ready(),
@@ -274,8 +286,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         const body = (await readJsonBody(req, 8 * 1024)) as {
           identifier?: unknown
           password?: unknown
-          deviceId?: unknown
-          deviceLabel?: unknown
         } | null
         const identifier = typeof body?.identifier === 'string' ? body.identifier.trim() : ''
         const password = typeof body?.password === 'string' ? body.password : ''
@@ -283,46 +293,27 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           sendJson(res, 400, { ok: false, error: 'invalid_request' })
           return
         }
-        const deviceId = sanitizeDeviceId(typeof body?.deviceId === 'string' ? body.deviceId : '')
-        if (deviceId) {
-          // 登录页同时签发当前设备的令牌，后续只读查询无需再次提交密码。
-          const byEmail = identifier.includes('@') ? room.accounts.findByEmail(identifier) : undefined
-          const existing = byEmail ?? room.accounts.findByName(identifier)
-          if (!existing) {
-            sendJson(res, 401, { ok: false, error: 'invalid_credentials' })
-            return
-          }
-          const result = await room.accounts.authenticate({
-            name: existing.name,
-            email: existing.email,
-            password,
-            deviceId,
-            deviceLabel: typeof body?.deviceLabel === 'string' ? body.deviceLabel : undefined,
-            address: req.socket.remoteAddress
-          })
-          if (!result.ok || result.isNew) {
-            sendJson(res, !result.ok && result.error === 'too_many_attempts' ? 429 : 401, {
-              ok: false,
-              error: result.ok ? 'invalid_credentials' : result.error
-            })
-            return
-          }
-          sendJson(res, 200, { ok: true, account: result.summary, token: result.token, device: result.device })
+        // 登录页同时签发当前会话令牌，后续只读查询无需再次提交密码。
+        const byEmail = identifier.includes('@') ? room.accounts.findByEmail(identifier) : undefined
+        const existing = byEmail ?? room.accounts.findByName(identifier)
+        if (!existing) {
+          sendJson(res, 401, { ok: false, error: 'invalid_credentials' })
           return
         }
-        const result = await room.accounts.verifyCredentials({
-          identifier,
+        const result = await room.accounts.authenticate({
+          name: existing.name,
+          email: existing.email,
           password,
           address: req.socket.remoteAddress
         })
-        if (!result.ok) {
-          sendJson(res, result.error === 'too_many_attempts' ? 429 : 401, {
+        if (!result.ok || result.isNew) {
+          sendJson(res, !result.ok && result.error === 'too_many_attempts' ? 429 : 401, {
             ok: false,
-            error: result.error
+            error: result.ok ? 'invalid_credentials' : result.error
           })
           return
         }
-        sendJson(res, 200, { ok: true, account: result.account })
+        sendJson(res, 200, { ok: true, account: result.summary, token: result.token })
       } catch (error) {
         const status = (error as { status?: number } | null)?.status
         if (status === 413) {
@@ -355,8 +346,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           password?: unknown
           emailTicket?: unknown
           locale?: unknown
-          deviceId?: unknown
-          deviceLabel?: unknown
           profile?: unknown
         } | null
         const rawName = typeof body?.name === 'string' ? body.name.trim() : ''
@@ -364,8 +353,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         const email = normalizeEmail(typeof body?.email === 'string' ? body.email : '')
         const password = typeof body?.password === 'string' ? body.password : ''
         const emailTicket = typeof body?.emailTicket === 'string' ? body.emailTicket : ''
-        const deviceId = sanitizeDeviceId(typeof body?.deviceId === 'string' ? body.deviceId : '')
-        if (!rawName || !email || !password || !deviceId) {
+        if (!rawName || !email || !password) {
           sendJson(res, 400, { ok: false, error: 'invalid_request' })
           return
         }
@@ -384,8 +372,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           emailTicket,
           password,
           locale: isLocale(body?.locale) ? body.locale : config.get().locale,
-          deviceId,
-          deviceLabel: typeof body?.deviceLabel === 'string' ? body.deviceLabel : undefined,
           profile:
             body?.profile && typeof body.profile === 'object' ? (body.profile as Partial<AccountProfile>) : undefined,
           address: req.socket.remoteAddress,
@@ -414,8 +400,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         sendJson(res, 200, {
           ok: true,
           account: result.summary,
-          token: result.token,
-          device: result.device
+          token: result.token
         })
       } catch (error) {
         const status = (error as { status?: number } | null)?.status
@@ -522,8 +507,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         if (pathname === '/api/account/email/verify') {
           const purpose = body?.purpose === 'reset' ? 'reset' : body?.purpose === 'register' ? 'register' : ''
           const code = typeof body?.code === 'string' ? body.code.trim() : ''
-          const deviceId = sanitizeDeviceId(typeof body?.deviceId === 'string' ? body.deviceId : '')
-          if (!purpose || !/^\d{6}$/.test(code) || !deviceId) {
+          if (!purpose || !/^\d{6}$/.test(code)) {
             sendJson(res, 400, { ok: false, error: 'invalid_request' })
             return
           }
@@ -531,7 +515,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             sendJson(res, 503, { ok: false, error: 'mail_disabled' })
             return
           }
-          const issued = mail.verification.verifyCode({ email, purpose, code, deviceId })
+          const issued = mail.verification.verifyCode({ email, purpose, code })
           if (!issued.ok) {
             sendJson(res, 400, { ok: false, error: issued.error })
             return
@@ -720,7 +704,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         locale: cfg.locale,
         registrationMode: cfg.registrationMode,
         maxAccounts: cfg.maxAccounts,
-        maxDevicesPerAccount: cfg.maxDevicesPerAccount,
         motd: cfg.motd,
         players: room.playerCount,
         online: room.onlineCount
@@ -859,9 +842,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
               password: message.password,
               token: message.token,
               locale: message.locale,
-              deviceId: message.deviceId,
-              deviceLabel: message.deviceLabel,
-              deviceSecret: message.deviceSecret,
               address: request.socket.remoteAddress,
               registrationIp: resolveRegistrationIp(request)
             },
@@ -882,7 +862,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             serverTime: Date.now(),
             snapshot: result.snapshot,
             account: result.accountSummary,
-            device: result.device,
             motd: config.get().motd,
             content: serverContent,
             progression: {

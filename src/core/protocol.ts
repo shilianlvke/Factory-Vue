@@ -293,7 +293,7 @@ export type ClientMessage =
   | ResumeMessage
   | FocusMessage
   | AccountRequestMessage
-  | { t: 'site.lookup'; requestId: number; address: string }
+  | { t: 'site.self'; requestId: number }
 
 /* -------------------------------------------------------------------------- */
 /*                                    服务端                                   */
@@ -419,8 +419,9 @@ export interface ErrorMessage {
   message: string
 }
 
-export interface SiteLookupResultMessage {
-  t: 'site.lookup'
+/** 只返回当前账号自己的母星位置；不解析地址、不查询他人。 */
+export interface SiteSelfResultMessage {
+  t: 'site.self'
   requestId: number
   position: import('@/types/game').Position | null
 }
@@ -434,7 +435,7 @@ export type ServerMessage =
   | PongMessage
   | ScanMessage
   | AccountResultMessage
-  | SiteLookupResultMessage
+  | SiteSelfResultMessage
   | ProgressionCatalogMessage
   | ErrorMessage
 

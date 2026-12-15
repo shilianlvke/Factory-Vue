@@ -938,12 +938,12 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       // 已登录：命令 / 心跳 / 菜单暂停 / 账号管理
       if (message.t === 'cmd') {
         room.enqueueCommandFor(playerId, message.seq, message.command)
-      } else if (message.t === 'site.lookup') {
+      } else if (message.t === 'site.self') {
         if (!Number.isSafeInteger(message.requestId)) return
         connection.send({
-          t: 'site.lookup',
+          t: 'site.self',
           requestId: message.requestId,
-          position: room.locateSite(playerId, message.address)
+          position: room.selfSite(playerId)
         })
       } else if (message.t === 'ping') {
         connection.send({ t: 'pong', time: message.time })

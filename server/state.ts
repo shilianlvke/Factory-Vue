@@ -163,7 +163,7 @@ export const normalizeHomeworld = (raw: unknown): HomeworldSelection | undefined
   }
 }
 
-/** 只接受当前坐标模型；旧 `siteAddress` 不映射、不补写。 */
+/** 只接受当前坐标模型。 */
 export const normalizeSpawn = (raw: unknown): PlayerSpawn | undefined => {
   if (!raw || typeof raw !== 'object') return undefined
   const source = raw as Partial<PlayerSpawn>

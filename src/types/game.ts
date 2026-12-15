@@ -510,8 +510,6 @@ export interface PlayerSpawn {
 
 export interface Planet {
   id: string
-  /** 服务器分配的联机母星地点地址。 */
-  siteAddress?: string
   /** 母星所属恒星系的天体模板。 */
   systemTemplate?: 'solar'
   /** 128 位坐标的 JSON 边界形式；新模型唯一地点标识。 */

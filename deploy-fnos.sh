@@ -277,6 +277,26 @@ if [[ ! -f Dockerfile || ! -f package.json ]]; then
   exit 1
 fi
 
+# 测试服依赖新版 compose 把容器名/镜像交给变量注入。旧目录里的 compose 仍写死
+# container_name: noskyman，compose 会因正式服容器同名而报 Conflict，这里提前拦住。
+require_instance_compose() {
+  case "$ACTION" in deploy|update|start|restart) ;; *) return 0 ;; esac
+  [[ "$PROFILE" == "test" ]] || return 0
+  grep -q 'FACTORY_CONTAINER' docker-compose.yml 2>/dev/null && return 0
+
+  echo "错误：[$INSTANCE_LABEL] 代码目录的 docker-compose.yml 还是旧版（没有 FACTORY_CONTAINER 占位）。" >&2
+  echo "      目录：$INSTANCE_DIR" >&2
+  echo "      提交：$(git rev-parse --short HEAD 2>/dev/null || echo 非 git 目录)" >&2
+  echo "      旧版 compose 会把容器名写死成 noskyman，和正式服冲突（Conflict: name already in use）。" >&2
+  echo "      先把测试目录更新到包含该改动的提交再部署：" >&2
+  echo "        git -C \"$INSTANCE_DIR\" fetch origin --prune --tags" >&2
+  echo "        git -C \"$INSTANCE_DIR\" checkout -B <分支> origin/<分支>" >&2
+  echo "      也可以直接用 ./deploy-fnos.sh --test --tree <分支> 让它检出 origin 上的最新提交。" >&2
+  exit 1
+}
+
+
+
 # ---------- 权限 ----------
 if [[ $EUID -eq 0 ]]; then
   SUDO=""
@@ -563,6 +583,9 @@ do_deploy() {
     fi
   fi
 
+  # 代码目录已切到目标提交，再确认 compose 支持实例变量
+  require_instance_compose
+
   STAMP_FILE=".deploy-last-commit"
   CURRENT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
   BUILD_KEY="$CURRENT|$REG|$BASE_IMAGE|$TAG"
@@ -598,6 +621,7 @@ do_deploy() {
 }
 
 do_start() {
+  require_instance_compose
   ensure_admin_password
   export FACTORY_ADMIN_PASSWORD="$ADMIN_PASSWORD"
   # shellcheck disable=SC2086  # 需要拆成 --pull never 两个参数
@@ -610,6 +634,7 @@ do_stop() {
 }
 
 do_restart() {
+  require_instance_compose
   ensure_admin_password
   export FACTORY_ADMIN_PASSWORD="$ADMIN_PASSWORD"
   $COMPOSE restart
@@ -629,6 +654,11 @@ do_status() {
   echo "类型：$INSTANCE_LABEL"
   echo "目录：$INSTANCE_DIR"
   echo "容器：$CONTAINER${COMPOSE_PROJECT:+（compose 项目 $COMPOSE_PROJECT）}"
+  if grep -q 'FACTORY_CONTAINER' docker-compose.yml 2>/dev/null; then
+    echo "compose：支持实例变量（镜像/容器名跟随实例）"
+  else
+    echo "compose：旧版，容器名写死 noskyman（测试服会与正式服冲突，需更新该目录）"
+  fi
   echo ""
   echo "==> 容器状态"
   $COMPOSE ps || true

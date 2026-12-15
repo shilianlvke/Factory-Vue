@@ -1,7 +1,7 @@
 /** 模板目录投影：列表只给摘要，预览复用正式生成但不写注册表。 */
 import { previewSystem } from './preview'
 import { BUILTIN_TEMPLATES, listHomeworldTemplates } from './templates'
-import type { GenerationConfig, PlanetCount, SystemTemplate } from './types'
+import type { CustomTemplate, GenerationConfig, PlanetCount, SystemTemplate } from './types'
 
 export type TemplateScope = 'homeworld' | 'library'
 
@@ -15,6 +15,8 @@ export interface TemplateSummary {
   planetMin: number
   planetMax: number
   satelliteMax: number
+  custom: boolean
+  baseTemplateId?: string
 }
 
 const planetRange = (count: PlanetCount): [number, number] =>
@@ -31,9 +33,24 @@ export const summarizeTemplate = (template: SystemTemplate): TemplateSummary => 
     homeworldAllowed: template.homeworldAllowed,
     planetMin,
     planetMax,
-    satelliteMax: template.satelliteMax
+    satelliteMax: template.satelliteMax,
+    custom: false
   }
 }
+
+/** 自制模板摘要复用基础模板的族、范围与可母星标记。 */
+export const summarizeCustomTemplate = (
+  custom: CustomTemplate,
+  base: SystemTemplate
+): TemplateSummary => ({
+  ...summarizeTemplate(base),
+  id: custom.id,
+  version: custom.version,
+  name: custom.name,
+  homeworldAllowed: custom.homeworldAllowed,
+  custom: true,
+  baseTemplateId: custom.baseTemplateId
+})
 
 export const listTemplateSummaries = (scope: TemplateScope = 'homeworld'): TemplateSummary[] =>
   (scope === 'library' ? BUILTIN_TEMPLATES : listHomeworldTemplates()).map(summarizeTemplate)

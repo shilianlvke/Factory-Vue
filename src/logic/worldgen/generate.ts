@@ -269,6 +269,13 @@ const settlementFallback = (
     if (!isHomeworldEligible(safeBiome, safeSize, 'none', safeHabitability)) {
       throw new TemplateError('TEMPLATE_NOT_SETTLEABLE', '母星兜底组合仍不可落户')
     }
+    const safeSatellites = buildSatellites(
+      hashHex('planet-seed', key, original.index),
+      safeBiome,
+      template,
+      config,
+      original.index
+    )
     return planets.map(planet =>
       planet.index === original.index
         ? {
@@ -278,11 +285,20 @@ const settlementFallback = (
             hazard: 'none',
             habitability: safeHabitability,
             homeworldEligible: true,
-            orbitDistanceAu: orbit
+            orbitDistanceAu: orbit,
+            satelliteCount: safeSatellites.length,
+            satellites: safeSatellites
           }
         : planet
     )
   }
+  const satellites = buildSatellites(
+    hashHex('planet-seed', key, original.index),
+    biome,
+    template,
+    config,
+    original.index
+  )
   return planets.map(planet =>
     planet.index === original.index
       ? {
@@ -292,7 +308,9 @@ const settlementFallback = (
           hazard,
           habitability,
           homeworldEligible: true,
-          orbitDistanceAu: orbit
+          orbitDistanceAu: orbit,
+          satelliteCount: satellites.length,
+          satellites
         }
       : planet
   )

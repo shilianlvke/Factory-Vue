@@ -10,6 +10,7 @@ import type {
   InviteResolveResultMessage,
   TemplateSummaryView
 } from '@/core/protocol'
+import { createOrbitScene, type OrbitSceneHandle } from '@/components/starmap/systemOrbitScene'
 import { updateAccount } from '../state'
 import { icon, toast } from './components'
 
@@ -90,13 +91,30 @@ export function createCandidates(ctx: any, opts: any = {}) {
       </div>
     </header>
 
-    <div class="birth-body">
-      <div class="birth-list" data-list>
-        <div class="birth-empty">${icon('orbit', 22)}<span>正在生成候选</span></div>
-      </div>
-      <aside class="birth-detail" data-detail>
-        <div class="birth-empty">${icon('planet', 22)}<span>选择左侧候选查看行星</span></div>
+    <div class="birth-stage">
+      <div class="birth-scene" data-scene></div>
+      <div class="birth-veil" aria-hidden="true"></div>
+
+      <section class="birth-float birth-float--queue" data-float="queue">
+        <button class="birth-float-head" type="button" data-toggle="queue">
+          <span>候选队列</span><em data-queue-count>0 / 10</em>
+        </button>
+        <div class="birth-list" data-list>
+          <div class="birth-empty">${icon('orbit', 22)}<span>正在生成候选</span></div>
+        </div>
+      </section>
+
+      <aside class="birth-float birth-float--detail" data-float="detail">
+        <button class="birth-float-head" type="button" data-toggle="detail">
+          <span>星系档案</span><em data-detail-count>—</em>
+        </button>
+        <div class="birth-detail" data-detail>
+          <div class="birth-empty">${icon('planet', 22)}<span>等待候选</span></div>
+        </div>
       </aside>
+
+      <button class="birth-arrow birth-arrow--prev" type="button" data-prev aria-label="上一个候选">《</button>
+      <button class="birth-arrow birth-arrow--next" type="button" data-next aria-label="下一个候选">》</button>
     </div>
 
     <footer class="map-foot birth-foot">
@@ -104,7 +122,6 @@ export function createCandidates(ctx: any, opts: any = {}) {
       <div class="birth-actions">
         <button class="btn btn-ghost" type="button" data-advanced>${icon('settings', 14)} 高级参数</button>
         <button class="btn btn-ghost" type="button" data-invite-open>${icon('user', 14)} 邀请码</button>
-        <button class="btn btn-ghost" type="button" data-refresh>${icon('refresh', 14)} 刷新候选</button>
         <button class="btn btn-amber" type="button" data-claim disabled>${icon('check', 15)} 确认落户</button>
       </div>
     </footer>
@@ -117,7 +134,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
   const detailRoot = el.querySelector('[data-detail]')
   const templateRoot = el.querySelector('[data-templates]')
   const sub = el.querySelector('[data-sub]')
-  const refreshBtn: any = el.querySelector('[data-refresh]')
+  const sceneHost: any = el.querySelector('[data-scene]')
   const claimBtn: any = el.querySelector('[data-claim]')
   const advancedBtn: any = el.querySelector('[data-advanced]')
   const panel: any = el.querySelector('[data-panel]')
@@ -125,11 +142,22 @@ export function createCandidates(ctx: any, opts: any = {}) {
   const backBtn: any = el.querySelector('[data-back]')
   const inviteOpenBtn: any = el.querySelector('[data-invite-open]')
   const invitePanel: any = el.querySelector('[data-invite-panel]')
+  const prevBtn: any = el.querySelector('[data-prev]')
+  const nextBtn: any = el.querySelector('[data-next]')
+  const queueCount: any = el.querySelector('[data-queue-count]')
+  const detailCount: any = el.querySelector('[data-detail-count]')
+  const queueFloat: any = el.querySelector('[data-float="queue"]')
+  const detailFloat: any = el.querySelector('[data-float="detail"]')
+
+  /** 候选队列上限：向右到底时补一批新的，只保留最近 10 个 */
+  const QUEUE_LIMIT = 10
 
   let batch: CandidateBatchView | null = null
+  const queue: CandidateSystemView[] = []
+  let cursor = 0
+  let scene: OrbitSceneHandle | null = null
   let templates: TemplateSummaryView[] = []
   let templateId = 'temperate'
-  let selectedCandidateId = ''
   let selectedPlanet: CandidatePlanetView | null = null
   let busy = false
   let destroyed = false
@@ -150,13 +178,13 @@ export function createCandidates(ctx: any, opts: any = {}) {
     weights: ''
   }
 
-  const selectedCandidate = (): CandidateSystemView | undefined =>
-    batch?.candidates.find(candidate => candidate.candidateId === selectedCandidateId)
+  const selectedCandidate = (): CandidateSystemView | undefined => queue[cursor]
 
   const setBusy = (value: boolean, text = '') => {
     busy = value
     claimBtn.disabled = value || !selectedPlanet
-    refreshBtn.disabled = value || countdownLeft() > 0
+    prevBtn.disabled = value || cursor <= 0
+    nextBtn.disabled = value
     loading.hidden = !value
     if (text) loading.lastChild.textContent = text
     if (inviteOpen) renderInvite()
@@ -165,14 +193,33 @@ export function createCandidates(ctx: any, opts: any = {}) {
   const countdownLeft = (): number =>
     batch ? Math.max(0, batch.refreshAvailableAt - Date.now()) : 0
 
+  /** 队列到底时，向右按钮显示服务器刷新冷却；冷却中点击只提示，不发请求。 */
   const tickCountdown = () => {
     if (destroyed) return
-    const left = countdownLeft()
-    refreshBtn.disabled = busy || left > 0
-    refreshBtn.innerHTML = left > 0
-      ? `${icon('clock', 14)} ${Math.ceil(left / 1000)}s 后可刷新`
-      : `${icon('refresh', 14)} 刷新候选`
+    const atTail = cursor >= queue.length - 1
+    const left = atTail ? countdownLeft() : 0
+    nextBtn.innerHTML = left > 0 ? `》<em>${Math.ceil(left / 1000)}s</em>` : '》'
+    nextBtn.classList.toggle('is-cooling', left > 0)
+    nextBtn.disabled = busy
+    prevBtn.disabled = busy || cursor <= 0
     countdownTimer = setTimeout(tickCountdown, 250)
+  }
+
+  const syncScene = (rebuild: boolean) => {
+    const candidate = selectedCandidate()
+    if (rebuild) {
+      scene?.setSystem({
+        starClass: candidate?.starClass || 'yellow',
+        planets: (candidate?.planets || []).map(planet => ({
+          lane: planet.index,
+          biome: planet.biome,
+          name: `${LABELS[planet.biome] || planet.biome} ${String(planet.index).padStart(2, '0')}`,
+          satellites: planet.satelliteCount,
+          dimmed: !planet.homeworldEligible
+        }))
+      })
+    }
+    scene?.select(selectedPlanet?.index ?? null)
   }
 
   const templateName = (id: string): string =>
@@ -201,17 +248,23 @@ export function createCandidates(ctx: any, opts: any = {}) {
     })
   }
 
+  const renderQueueCount = () => {
+    queueCount.textContent = `${queue.length} / ${QUEUE_LIMIT}`
+    detailCount.textContent = queue.length > 0 ? `${cursor + 1} / ${queue.length}` : '—'
+  }
+
   const renderList = () => {
-    if (!batch || batch.candidates.length === 0) {
-      listRoot.innerHTML = `<div class="birth-empty">${icon('orbit', 22)}<span>当前没有可用候选，请刷新</span></div>`
+    renderQueueCount()
+    if (queue.length === 0) {
+      listRoot.innerHTML = `<div class="birth-empty">${icon('orbit', 22)}<span>当前没有可用候选</span></div>`
       return
     }
-    listRoot.innerHTML = batch.candidates
+    listRoot.innerHTML = queue
       .map((candidate, index) => {
         const eligible = candidate.planets.filter(planet => planet.homeworldEligible)
         const best = Math.max(0, ...candidate.planets.map(planet => planet.habitability))
         return `
-          <button class="birth-card ${candidate.candidateId === selectedCandidateId ? 'is-on' : ''}" type="button" data-candidate="${esc(candidate.candidateId)}">
+          <button class="birth-card ${index === cursor ? 'is-on' : ''}" type="button" data-candidate="${index}">
             <div class="birth-card-top">
               <span class="birth-index">${candidate.kind === 'registered' ? '已注册' : batch?.source === 'invite' ? '虚拟补位' : '候选'} ${String(index + 1).padStart(2, '0')}</span>
               <span class="birth-star">${esc(candidate.starClass)} · ${candidate.starCount} 星</span>
@@ -229,15 +282,15 @@ export function createCandidates(ctx: any, opts: any = {}) {
       })
       .join('')
     listRoot.querySelectorAll('[data-candidate]').forEach((button: any) => {
-      button.addEventListener('click', () => selectCandidate(button.dataset.candidate))
+      button.addEventListener('click', () => selectCandidate(Number(button.dataset.candidate)))
     })
   }
 
   const renderDetail = () => {
-    if (!batch) return
+    renderQueueCount()
     const candidate = selectedCandidate()
     if (!candidate) {
-      detailRoot.innerHTML = `<div class="birth-empty">${icon('planet', 22)}<span>选择左侧候选查看行星</span></div>`
+      detailRoot.innerHTML = `<div class="birth-empty">${icon('planet', 22)}<span>向右切换候选查看行星</span></div>`
       claimBtn.disabled = true
       return
     }
@@ -255,7 +308,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
             planet => `
             <button class="birth-planet ${selectedPlanet?.index === planet.index ? 'is-on' : ''} ${planet.homeworldEligible ? '' : 'is-locked'}"
               type="button" data-planet="${planet.index}" ${planet.homeworldEligible ? '' : 'disabled'}>
-              <span class="birth-planet-orbit">${String(planet.index + 1).padStart(2, '0')}</span>
+              <span class="birth-planet-orbit">${String(planet.index).padStart(2, '0')}</span>
               <span class="birth-planet-main">
                 <b>${esc(LABELS[planet.biome] || planet.biome)} · ${esc(SIZES[planet.size] || planet.size)}</b>
                 <em>${esc(HAZARDS[planet.hazard] || planet.hazard)} · 资源 ${planet.richness.toFixed(2)} · 卫星 ${planet.satelliteCount}</em>
@@ -279,6 +332,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
         selectedPlanet = planet
         claimBtn.disabled = busy
         renderDetail()
+        syncScene(false)
         const nameInput = detailRoot.querySelector('[data-name]')
         if (nameInput) nameInput.value = nameValue
       })
@@ -299,15 +353,34 @@ export function createCandidates(ctx: any, opts: any = {}) {
   let templateMessage = ''
   let pendingDeleteId = ''
 
-  const selectCandidate = (candidateId: string) => {
-    if (busy || candidateId === selectedCandidateId) return
-    selectedCandidateId = candidateId
+  const selectCandidate = (index: number) => {
+    if (busy || index === cursor || !queue[index]) return
+    cursor = index
     const candidate = selectedCandidate()
     selectedPlanet = candidate?.planets.find(planet => planet.homeworldEligible) || null
     nameValue = ''
     renderList()
     renderDetail()
+    syncScene(true)
     if (advancedOpen) renderPanel()
+  }
+
+  /** 左右箭头：队内移动；队尾再向右才向服务器请求下一批。 */
+  const stepCandidate = (delta: number) => {
+    if (busy) return
+    const target = cursor + delta
+    if (target >= 0 && target < queue.length) {
+      ctx.audio.click()
+      selectCandidate(target)
+      return
+    }
+    if (delta > 0) {
+      if (countdownLeft() > 0) {
+        toast({ title: '还在冷却', kicker: 'REFRESH COOLDOWN', desc: `${Math.ceil(countdownLeft() / 1000)} 秒后可继续向后切换。`, tone: 'red', icon: 'clock' })
+        return
+      }
+      void load(true)
+    }
   }
 
   /** 链路未给出可读原因时的兜底文案；有 message 时一律优先显示真实原因。 */
@@ -366,13 +439,34 @@ export function createCandidates(ctx: any, opts: any = {}) {
       }
       const nextBatch = result.batch as CandidateBatchView
       batch = nextBatch
-      sub.textContent = `批次 ${nextBatch.batchId.slice(-6).toUpperCase()} · ${templateName(nextBatch.templateId)} · ${nextBatch.candidates.length} 个候选 · 15 分钟内有效`
-      if (!nextBatch.candidates.some((candidate: CandidateSystemView) => candidate.candidateId === selectedCandidateId)) {
-        selectedCandidateId = nextBatch.candidates[0]?.candidateId || ''
-        selectedPlanet = nextBatch.candidates[0]?.planets.find((planet: CandidatePlanetView) => planet.homeworldEligible) || null
+      const incoming = nextBatch.candidates as CandidateSystemView[]
+      if (regenerateCandidateId) {
+        // 只替换当前候选：队列里其他位置的候选保持不动
+        const index = queue.findIndex(item => item.candidateId === regenerateCandidateId)
+        const regenerated = incoming[0]
+        if (regenerated && index >= 0) queue[index] = regenerated
+        else if (regenerated) queue.push(regenerated)
+        cursor = index >= 0 ? index : queue.length - 1
+      } else if (refresh && queue.length > 0) {
+        // 向右到底：新一批只补充队列尾部，保留玩家刚看过的候选，队列最多 10 个
+        const known = new Set(queue.map(item => item.candidateId))
+        const added = incoming.filter(item => !known.has(item.candidateId))
+        queue.push(...added)
+        while (queue.length > QUEUE_LIMIT) queue.shift()
+        const firstNewId = added[0]?.candidateId
+        const firstNew = firstNewId ? queue.findIndex(item => item.candidateId === firstNewId) : -1
+        cursor = firstNew >= 0 ? firstNew : queue.length - 1
+      } else {
+        queue.length = 0
+        queue.push(...incoming)
+        cursor = 0
       }
+      sub.textContent = `批次 ${nextBatch.batchId.slice(-6).toUpperCase()} · ${templateName(nextBatch.templateId)} · 队列 ${queue.length}/${QUEUE_LIMIT} · 15 分钟内有效`
+      selectedPlanet = selectedCandidate()?.planets.find((planet: CandidatePlanetView) => planet.homeworldEligible) || null
+      nameValue = ''
       renderList()
       renderDetail()
+      syncScene(true)
       tickCountdown()
     } finally {
       if (!destroyed) setBusy(false)
@@ -570,7 +664,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
       if (advanced.weights.trim() && !config) return
       advancedOpen = false
       renderPanel()
-      void load(false, selectedCandidateId)
+      void load(false, selectedCandidate()?.candidateId)
     })
 
     const templateNameInput = panel.querySelector('[data-template-name]')
@@ -714,11 +808,15 @@ export function createCandidates(ctx: any, opts: any = {}) {
         inviteResult = (resolved ?? { ok: false, error: 'network' }) as InviteResolveResultMessage
         if (inviteResult.ok && inviteResult.scope === 'invite' && inviteResult.batch) {
           batch = inviteResult.batch
-          selectedCandidateId = batch.candidates[0]?.candidateId || ''
-          selectedPlanet = batch.candidates[0]?.planets.find(planet => planet.homeworldEligible) || null
-          sub.textContent = `邀请批次 ${batch.batchId.slice(-6).toUpperCase()} · ${batch.candidates.length} 个附近候选 · 15 分钟内有效`
+          queue.length = 0
+          queue.push(...(batch.candidates as CandidateSystemView[]).slice(0, QUEUE_LIMIT))
+          cursor = 0
+          selectedPlanet = selectedCandidate()?.planets.find(planet => planet.homeworldEligible) || null
+          nameValue = ''
+          sub.textContent = `邀请批次 ${batch.batchId.slice(-6).toUpperCase()} · ${queue.length} 个附近候选 · 15 分钟内有效`
           renderList()
           renderDetail()
+          syncScene(true)
           if (advancedOpen) renderPanel()
           tickCountdown()
         }
@@ -784,8 +882,11 @@ export function createCandidates(ctx: any, opts: any = {}) {
   }
 
   backBtn.addEventListener('click', leave)
-  refreshBtn.addEventListener('click', () => void load(true))
+  prevBtn.addEventListener('click', () => stepCandidate(-1))
+  nextBtn.addEventListener('click', () => stepCandidate(1))
   claimBtn.addEventListener('click', () => void claim())
+  queueFloat.querySelector('[data-toggle="queue"]')?.addEventListener('click', () => queueFloat.classList.toggle('is-collapsed'))
+  detailFloat.querySelector('[data-toggle="detail"]')?.addEventListener('click', () => detailFloat.classList.toggle('is-collapsed'))
   advancedBtn.addEventListener('click', () => {
     advancedOpen = !advancedOpen
     if (advancedOpen) {
@@ -804,11 +905,25 @@ export function createCandidates(ctx: any, opts: any = {}) {
     renderInvite()
   })
 
+  scene = createOrbitScene(sceneHost, {
+    onPick: lane => {
+      const candidate = selectedCandidate()
+      if (!candidate || lane === null) return
+      const planet = candidate.planets.find(item => item.index === lane)
+      if (!planet || !planet.homeworldEligible || selectedPlanet?.index === planet.index) return
+      selectedPlanet = planet
+      claimBtn.disabled = busy
+      renderDetail()
+      syncScene(false)
+    }
+  })
+
   for (const key of ['planetMin', 'planetMax', 'satelliteMax', 'richness', 'habitabilityTarget', 'starCount', 'starClass'] as const) {
     advanced[key] = ''
   }
   renderPanel()
   renderInvite()
+  tickCountdown()
   ctx.world.setScene?.('sector')
   void (async () => {
     try {
@@ -828,6 +943,8 @@ export function createCandidates(ctx: any, opts: any = {}) {
     destroy() {
       destroyed = true
       if (countdownTimer) clearTimeout(countdownTimer)
+      scene?.dispose()
+      scene = null
     }
   }
 }

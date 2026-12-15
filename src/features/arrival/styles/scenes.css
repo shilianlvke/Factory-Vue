@@ -5159,38 +5159,253 @@ body[data-scene='preview'] .hud {
    ============================================================ */
 
 .birth-view {
+  padding: 0;
   pointer-events: none;
 }
 
-.birth-sub {
-  margin: 10px 0 0;
-  max-width: 58ch;
-  color: var(--ink-3, rgba(235, 229, 214, 0.62));
-  font-size: 12px;
-  line-height: 1.6;
+/* 顶部标题、3D 恒星系、底部操作条共用同一张场景，不再是三段独立条块 */
+.birth-view::before {
+  background:
+    linear-gradient(180deg, rgba(5, 9, 14, 0.84), transparent 26%, transparent 62%, rgba(5, 9, 14, 0.9)),
+    radial-gradient(circle at 50% 52%, transparent 48%, rgba(3, 6, 10, 0.5));
 }
 
-.birth-body {
-  position: relative;
-  z-index: 3;
-  display: grid;
-  grid-template-columns: minmax(230px, 0.82fr) minmax(320px, 1.35fr);
+.birth-view .map-head {
+  position: absolute;
+  z-index: 4;
+  top: clamp(58px, 7.2vh, 76px);
+  left: clamp(24px, 4vw, 58px);
+  right: clamp(24px, 4vw, 58px);
+  gap: 10px;
+  pointer-events: none;
+}
+
+.birth-view .map-head .map-back {
+  pointer-events: auto;
+}
+
+.birth-view .map-title h1 {
+  font-size: clamp(26px, 3.1vw, 42px);
+}
+
+.birth-view .map-title .eyebrow {
+  margin-bottom: 5px;
+}
+
+.birth-view .birth-sub {
+  margin-top: 4px;
+}
+
+.birth-view .map-foot {
+  position: absolute;
+  z-index: 4;
+  left: clamp(20px, 3vw, 48px);
+  right: clamp(20px, 3vw, 48px);
+  bottom: clamp(14px, 2.2vh, 26px);
   gap: 16px;
+}
+
+.birth-stage {
+  position: absolute;
+  inset: 0;
   min-height: 0;
-  flex: 1;
-  padding: 18px 0 12px;
+  margin: 0;
+  overflow: hidden;
   pointer-events: none;
+}
+
+.birth-scene {
+  position: absolute;
+  inset: 0;
+}
+
+.birth-scene canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.birth-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(92% 74% at 50% 46%, transparent 46%, rgba(3, 6, 11, 0.58) 100%);
+}
+
+.birth-float {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: min(268px, 30vw);
+  max-height: calc(100% - clamp(272px, 34vh, 300px));
+  pointer-events: auto;
+  border: 0;
+  background: transparent;
+}
+
+.birth-float--queue {
+  left: clamp(20px, 3vw, 48px);
+  top: clamp(198px, 23vh, 214px);
+}
+
+.birth-float--detail {
+  right: clamp(20px, 3vw, 48px);
+  top: clamp(56px, 7vh, 74px);
+  width: min(340px, 34vw);
+  max-height: calc(100% - clamp(140px, 16vh, 168px));
+}
+
+.birth-float-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 2px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  background: transparent;
+  color: var(--text-3);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.birth-float-head em {
+  font-style: normal;
+  color: var(--accent-ink);
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.birth-float.is-collapsed {
+  width: auto;
+  max-width: 220px;
+}
+
+.birth-float.is-collapsed .birth-float-head {
+  border-bottom: 0;
+}
+
+.birth-float.is-collapsed .birth-list,
+.birth-float.is-collapsed .birth-detail {
+  display: none;
+}
+
+.birth-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  width: 46px;
+  height: 78px;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink, #e8c07a);
+  font-family: var(--font-d);
+  font-size: 30px;
+  line-height: 1;
+  cursor: pointer;
+  text-shadow: 0 0 18px rgba(232, 192, 122, 0.45);
+  transform: translateY(-50%);
+  animation: birth-breathe 3.2s ease-in-out infinite;
+}
+
+.birth-arrow--prev {
+  left: calc(clamp(20px, 3vw, 48px) + min(268px, 30vw) + 6px);
+}
+
+.birth-arrow--next {
+  right: calc(clamp(20px, 3vw, 48px) + min(340px, 34vw) + 6px);
+}
+
+.birth-arrow:hover {
+  color: #fff2cf;
+}
+
+.birth-arrow:disabled {
+  cursor: not-allowed;
+  opacity: 0.32;
+  animation: none;
+}
+
+.birth-arrow em {
+  margin-left: 2px;
+  font-style: normal;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.birth-arrow.is-cooling {
+  animation-duration: 1.5s;
+}
+
+@keyframes birth-breathe {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: translateY(-50%) scale(0.96);
+  }
+
+  50% {
+    opacity: 1;
+    transform: translateY(-50%) scale(1.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .birth-arrow {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+
+@media (max-width: 900px) {
+  .birth-float {
+    width: min(224px, 44vw);
+  }
+
+  .birth-float--detail {
+    width: min(268px, 46vw);
+  }
+
+  .birth-arrow {
+    top: auto;
+    bottom: 14px;
+    transform: none;
+    animation-name: birth-breathe-flat;
+  }
+
+  .birth-arrow--prev {
+    left: calc(50% - 58px);
+  }
+
+  .birth-arrow--next {
+    right: calc(50% - 58px);
+  }
+
+  @keyframes birth-breathe-flat {
+    0%,
+    100% {
+      opacity: 0.5;
+      transform: scale(0.96);
+    }
+
+    50% {
+      opacity: 1;
+      transform: scale(1.06);
+    }
+  }
 }
 
 .birth-list,
 .birth-detail {
   min-height: 0;
   overflow: auto;
-  pointer-events: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--r-card, 8px);
-  background: color-mix(in srgb, var(--surface-solid) 78%, transparent);
-  backdrop-filter: blur(16px);
   padding: 10px;
 }
 
@@ -5205,25 +5420,24 @@ body[data-scene='preview'] .hud {
   flex-direction: column;
   gap: 8px;
   width: 100%;
-  padding: 12px;
+  padding: 10px 10px 10px 12px;
   text-align: left;
   color: var(--text-1);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-ctl, 5px);
+  background: transparent;
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
   cursor: pointer;
   transition: border-color var(--dur, 150ms), background var(--dur, 150ms);
 }
 
 .birth-card:hover {
-  border-color: var(--line-strong);
-  background: var(--hover);
+  border-left-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .birth-card.is-on {
-  background: var(--selection-bg);
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  box-shadow: inset 2px 0 0 var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-left-color: var(--accent);
 }
 
 .birth-card-top,
@@ -5305,28 +5519,28 @@ body[data-scene='preview'] .hud {
   gap: 10px;
   width: 100%;
   padding: 9px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-ctl, 5px);
-  background: var(--surface-2);
+  border: 0;
+  border-left: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  background: transparent;
   color: var(--text-1);
   text-align: left;
   cursor: pointer;
+  transition: border-color var(--dur, 150ms), background var(--dur, 150ms);
 }
 
 .birth-planet:hover {
-  border-color: var(--line-strong);
-  background: var(--hover);
+  border-left-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .birth-planet.is-on {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
-  background: var(--selection-bg);
-  box-shadow: inset 2px 0 0 var(--accent);
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .birth-planet.is-locked {
   color: var(--disabled-ink, var(--text-3));
-  background: var(--disabled-bg, var(--surface-3));
+  background: transparent;
   cursor: not-allowed;
 }
 
@@ -5378,10 +5592,11 @@ body[data-scene='preview'] .hud {
 .birth-grid input {
   width: 100%;
   min-height: 32px;
-  padding: 7px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-ctl, 5px);
-  background: var(--surface-2);
+  padding: 7px 2px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  border-radius: 0;
+  background: transparent;
   color: var(--text-1);
   font-family: var(--font-ui);
   font-size: 12px;
@@ -5703,11 +5918,6 @@ body[data-scene='preview'] .hud {
 }
 
 @media (max-width: 900px) {
-  .birth-body {
-    grid-template-columns: 1fr;
-    overflow: auto;
-  }
-
   .birth-templates {
     max-width: 100%;
   }

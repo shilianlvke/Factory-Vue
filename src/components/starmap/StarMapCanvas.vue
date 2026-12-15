@@ -23,35 +23,12 @@
     </template>
 
     <template v-else>
-      <div class="starmap-star" aria-hidden="true">
-        <span class="starmap-star-core" />
-        <span class="starmap-star-ring starmap-star-ring--one" />
-        <span class="starmap-star-ring starmap-star-ring--two" />
-        <span class="starmap-star-label">{{ starLabel }}</span>
-      </div>
-
-      <button
-        v-for="(slot, index) in slots"
-        :key="slot.position"
-        type="button"
-        class="starmap-orbit-node"
-        :class="{
-          'is-selected': selectedPosition === slot.position,
-          'is-owned': slot.own,
-          'is-neighbor': !!slot.neighbor,
-          'is-empty': !slot.planet && !slot.neighbor
-        }"
-        :style="planetStyle(index, slots.length)"
-        :aria-label="`${slot.name} ${slot.meta}`"
-        @click="$emit('select-planet', slot)"
-      >
-        <PlanetOrb v-if="slot.visual" :visual="slot.visual" size="sm" :selected="selectedPosition === slot.position" />
-        <span v-else class="starmap-empty-orb" aria-hidden="true" />
-        <span class="starmap-orbit-copy">
-          <strong>{{ slot.name }}</strong>
-          <small>{{ slot.meta }}</small>
-        </span>
-      </button>
+      <SystemOrbitScene
+        :star-class="starClass"
+        :planets="orbitPlanets"
+        :selected="selectedPosition ?? null"
+        @select="lane => selectLane(lane)"
+      />
     </template>
 
     <div v-if="nodes.length === 0 && level !== 'system'" class="starmap-empty">
@@ -63,9 +40,10 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import PlanetOrb from '@/components/galaxy/PlanetOrb.vue'
 import type { GalaxyMapView } from '@/components/galaxy/types'
 import type { StarMapNode, StarMapPlanetSlot } from '@/composables/useGalaxyView'
+import SystemOrbitScene from './SystemOrbitScene.vue'
+import type { OrbitScenePlanet } from './systemOrbitScene'
 
 const props = defineProps<{
   level: GalaxyMapView
@@ -76,15 +54,29 @@ const props = defineProps<{
   starClass?: string
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   (event: 'select-node', node: StarMapNode): void
   (event: 'select-planet', slot: StarMapPlanetSlot): void
 }>()
 
-const starLabel = computed(() => {
-  const star = props.starClass || 'yellow'
-  return `${star.toUpperCase()} STAR`
-})
+/** 恒星系层级交给共用 3D 场景：槽位只描述轨道与行星外观，动画由场景自己推进。 */
+const orbitPlanets = computed<OrbitScenePlanet[]>(() =>
+  props.slots
+    .filter(slot => Boolean(slot.visual))
+    .map(slot => ({
+      lane: slot.position,
+      biome: slot.planet?.biome || slot.visual?.biome || 'rocky',
+      name: `轨道 ${String(slot.position).padStart(2, '0')}`,
+      satellites: slot.planet?.satelliteCount ?? 0,
+      accent: slot.visual?.accent,
+      dimmed: !slot.planet && !slot.neighbor
+    }))
+)
+
+const selectLane = (lane: number | null) => {
+  const slot = lane === null ? null : props.slots.find(item => item.position === lane)
+  if (slot) emit('select-planet', slot)
+}
 
 const nodeStyle = (index: number, total: number) => {
   if (total === 1) return { left: '50%', top: '48%' }
@@ -93,16 +85,6 @@ const nodeStyle = (index: number, total: number) => {
   return {
     left: `${50 + Math.cos(angle) * ring * 50}%`,
     top: `${49 + Math.sin(angle) * ring * 44}%`
-  }
-}
-
-const planetStyle = (index: number, total: number) => {
-  if (total <= 1) return { left: '50%', top: '44%' }
-  const angle = (index / total) * Math.PI * 2 - Math.PI / 2
-  const ring = index % 2 === 0 ? 0.36 : 0.25
-  return {
-    left: `${50 + Math.cos(angle) * ring * 100}%`,
-    top: `${47 + Math.sin(angle) * ring * 92}%`
   }
 }
 </script>
@@ -209,107 +191,6 @@ const planetStyle = (index: number, total: number) => {
   white-space: nowrap;
 }
 
-.starmap-star {
-  position: absolute;
-  z-index: 1;
-  top: 47%;
-  left: 50%;
-  display: grid;
-  width: 120px;
-  height: 120px;
-  place-items: center;
-  transform: translate(-50%, -50%);
-}
-
-.starmap-star-core {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 32%, #fff3c9, #e8ad56 48%, #8c4f21 100%);
-  box-shadow: 0 0 34px 8px rgba(232, 173, 86, 0.42), 0 0 96px 22px rgba(232, 173, 86, 0.14);
-}
-
-.starmap-star-ring {
-  position: absolute;
-  border: 1px solid rgba(216, 169, 94, 0.18);
-  border-radius: 50%;
-}
-
-.starmap-star-ring--one {
-  width: 78px;
-  height: 78px;
-}
-
-.starmap-star-ring--two {
-  width: 118px;
-  height: 118px;
-}
-
-.starmap-star-label {
-  position: absolute;
-  top: calc(50% + 42px);
-  color: rgba(216, 169, 94, 0.72);
-  font-size: 8px;
-  letter-spacing: 0.18em;
-  white-space: nowrap;
-}
-
-.starmap-orbit-node {
-  position: absolute;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 8px 5px 5px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background: rgba(6, 11, 19, 0.72);
-  color: var(--bone, #e6edf6);
-  text-align: left;
-  transform: translate(-50%, -50%);
-  transition: border-color 160ms ease, background 160ms ease;
-}
-
-.starmap-orbit-node:hover,
-.starmap-orbit-node.is-selected {
-  border-color: rgba(216, 169, 94, 0.65);
-  background: rgba(25, 21, 14, 0.9);
-}
-
-.starmap-orbit-node.is-owned {
-  border-color: rgba(104, 211, 168, 0.36);
-}
-
-.starmap-orbit-node.is-neighbor {
-  border-color: rgba(196, 132, 252, 0.34);
-}
-
-.starmap-empty-orb {
-  width: 24px;
-  height: 24px;
-  border: 1px dashed rgba(143, 160, 181, 0.45);
-  border-radius: 50%;
-}
-
-.starmap-orbit-copy {
-  display: flex;
-  max-width: 108px;
-  flex-direction: column;
-}
-
-.starmap-orbit-copy strong {
-  overflow: hidden;
-  font-size: 10px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.starmap-orbit-copy small {
-  color: var(--text-3, #8fa0b5);
-  font-size: 8px;
-}
-
 .starmap-empty {
   position: absolute;
   top: 50%;
@@ -329,8 +210,7 @@ const planetStyle = (index: number, total: number) => {
 }
 
 @media (max-width: 720px) {
-  .starmap-node-copy small,
-  .starmap-orbit-copy small {
+  .starmap-node-copy small {
     display: none;
   }
 

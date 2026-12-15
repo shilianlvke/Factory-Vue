@@ -470,12 +470,27 @@ export type ServerMessage =
 /*                                  可见性处理                                 */
 /* -------------------------------------------------------------------------- */
 
+const hashPublicId = (value: string): string => {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(36)
+}
+
+/** 公共行星 id 只用于本次视图内引用，不编码账号、地址或坐标。 */
+export const publicPlanetId = (planet: Planet): string => {
+  const key = positionKey(planet.position)
+  return `pub_${hashPublicId(key)}${hashPublicId(`${key}#${planet.name}`)}`
+}
+
 /**
  * 星球公开视图：只保留身份与坐标。
  * 资源、建筑、舰队等旧数据已不在工厂版 Player 上。
  */
 export const toPublicPlanet = (planet: Planet): Planet => ({
-  id: planet.id,
+  id: publicPlanetId(planet),
   name: planet.name,
   occupied: Boolean(planet.ownerId),
   ...(planet.systemTemplate ? { systemTemplate: planet.systemTemplate } : {}),

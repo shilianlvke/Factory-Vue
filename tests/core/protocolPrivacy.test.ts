@@ -30,6 +30,16 @@ describe('联机快照隐私', () => {
     expect(publicPlanet.ownerId).toBeUndefined()
     expect(publicPlanet.occupied).toBe(true)
     expect(publicPlanet.name).toBe('Hidden')
+    expect(publicPlanet.id.startsWith('pub_')).toBe(true)
+    expect(publicPlanet.id).not.toContain('other')
+    expect(publicPlanet.id).not.toContain('p1')
+  })
+
+  it('公共行星 id 稳定且不含坐标', () => {
+    const first = toPublicPlanet(planet).id
+    const second = toPublicPlanet({ ...planet }).id
+    expect(first).toBe(second)
+    expect(first).not.toContain('1:2:3')
   })
 
   it('未发现恒星系不向他人的行星下发快照', () => {

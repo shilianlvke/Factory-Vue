@@ -295,6 +295,29 @@ require_instance_compose() {
   exit 1
 }
 
+# 再核一遍 compose 解析出来的容器名：环境没传进去（sudo 清空环境）、或目录里有
+# docker-compose.override.yml / .env 覆盖时，都会解析回 noskyman 并与正式服撞名。
+verify_instance_compose() {
+  case "$ACTION" in deploy|update|start|restart) ;; *) return 0 ;; esac
+  [[ "$PROFILE" == "test" ]] || return 0
+
+  local effective
+  effective="$(compose config 2>/dev/null | awk '/container_name:/{print $2; exit}' || true)"
+  [[ -z "$effective" || "$effective" == "$CONTAINER" ]] && return 0
+
+  {
+    echo "错误：compose 解析出的容器名是 $effective，期望 $CONTAINER，继续部署会和正式服撞名。"
+    echo "      目录：$INSTANCE_DIR"
+    echo "      常见原因："
+    echo "        1) 该目录有 docker-compose.override.yml / .env 覆盖了容器名，检查并删除；"
+    echo "        2) docker 需要 sudo 时环境变量会被清空，脚本已用 env 显式传递，"
+    echo "           仍失败请执行：sudo env FACTORY_CONTAINER=probe docker compose config | grep container_name"
+    echo "        3) 代码目录不是包含该改动的提交，先更新："
+    echo "           git -C \"$INSTANCE_DIR\" fetch origin --prune --tags && git -C \"$INSTANCE_DIR\" checkout -B <分支> origin/<分支>"
+  } >&2
+  exit 1
+}
+
 
 
 # ---------- 权限 ----------
@@ -324,17 +347,44 @@ else
 fi
 
 # ---------- Compose ----------
+COMPOSE_MODE=""
 if $DOCKER compose version >/dev/null 2>&1; then
   COMPOSE="$DOCKER compose"
+  COMPOSE_MODE="v2"
   # compose v2 支持 --pull never，避免联网拉取本地已构建的镜像
   PULL_FLAGS="--pull never"
 elif command -v docker-compose >/dev/null 2>&1; then
   COMPOSE="${SUDO:+$SUDO }docker-compose"
+  COMPOSE_MODE="v1"
   PULL_FLAGS=""
 else
   echo "错误：缺少 docker compose（飞牛 Docker 应用一般自带）"
   exit 1
 fi
+
+# compose 统一入口。sudo 默认清空环境变量，而容器名/镜像/端口/后台密码都靠
+# compose 文件里的 ${...} 注入，所以走 sudo 时用 env 显式再传一遍。
+compose() {
+  local -a pass=()
+  local key
+  if [[ -n "$SUDO" ]]; then
+    for key in FACTORIO_PORT FACTORY_ADMIN_PORT FACTORY_IMAGE FACTORY_CONTAINER \
+               COMPOSE_PROJECT_NAME PUID PGID FACTORY_ADMIN_PASSWORD; do
+      [[ -n "${!key-}" ]] && pass+=("$key=${!key}")
+    done
+    if [[ "$COMPOSE_MODE" == "v2" ]]; then
+      $SUDO env "${pass[@]}" docker compose "$@"
+    else
+      $SUDO env "${pass[@]}" docker-compose "$@"
+    fi
+    return
+  fi
+  if [[ "$COMPOSE_MODE" == "v2" ]]; then
+    docker compose "$@"
+  else
+    docker-compose "$@"
+  fi
+}
 
 export FACTORIO_PORT="$PORT"
 export FACTORY_ADMIN_PORT="$ADMIN_PORT"
@@ -414,7 +464,7 @@ clear_data_dir() {
 
   # data/deploy 是后台与代理的任务通道，清档时暂存到仓库根目录再放回；
   # 否则正在写的任务日志、状态与心跳会随 data/ 一起被删掉。
-  $COMPOSE down >/dev/null 2>&1 || true
+  compose down >/dev/null 2>&1 || true
 
   local deploy_backup="$PWD/.deploy-clear.$$"
   local had_deploy=0
@@ -540,7 +590,7 @@ do_git_reset() {
 
 wait_for_health() {
   local cid status
-  cid="$($COMPOSE ps -q noskyman 2>/dev/null | head -n 1)"
+  cid="$(compose ps -q noskyman 2>/dev/null | head -n 1)"
   if [[ -z "$cid" ]]; then
     echo "警告：未找到 $CONTAINER 容器，请执行 ./deploy-fnos.sh --status" >&2
     return 1
@@ -554,7 +604,7 @@ wait_for_health() {
         ;;
       unhealthy|exited|dead)
         echo "错误：容器状态为 $status，最近日志：" >&2
-        $COMPOSE logs --tail=80 noskyman >&2 || true
+        compose logs --tail=80 noskyman >&2 || true
         return 1
         ;;
     esac
@@ -585,6 +635,7 @@ do_deploy() {
 
   # 代码目录已切到目标提交，再确认 compose 支持实例变量
   require_instance_compose
+  verify_instance_compose
 
   STAMP_FILE=".deploy-last-commit"
   CURRENT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
@@ -616,36 +667,38 @@ do_deploy() {
   fi
   echo "==> [$INSTANCE_LABEL] 启动容器 $CONTAINER"
   # shellcheck disable=SC2086  # 需要拆成 --pull never 两个参数
-  $COMPOSE up -d $PULL_FLAGS
+  compose up -d $PULL_FLAGS
   wait_for_health
 }
 
 do_start() {
   require_instance_compose
+  verify_instance_compose
   ensure_admin_password
   export FACTORY_ADMIN_PASSWORD="$ADMIN_PASSWORD"
   # shellcheck disable=SC2086  # 需要拆成 --pull never 两个参数
-  $COMPOSE up -d $PULL_FLAGS
+  compose up -d $PULL_FLAGS
   wait_for_health
 }
 
 do_stop() {
-  $COMPOSE down
+  compose down
 }
 
 do_restart() {
   require_instance_compose
+  verify_instance_compose
   ensure_admin_password
   export FACTORY_ADMIN_PASSWORD="$ADMIN_PASSWORD"
-  $COMPOSE restart
+  compose restart
   wait_for_health
 }
 
 do_logs() {
   if [[ $FOLLOW -eq 1 ]]; then
-    $COMPOSE logs -f --tail=200
+    compose logs -f --tail=200
   else
-    $COMPOSE logs --tail=200
+    compose logs --tail=200
   fi
 }
 
@@ -661,7 +714,7 @@ do_status() {
   fi
   echo ""
   echo "==> 容器状态"
-  $COMPOSE ps || true
+  compose ps || true
   echo ""
   echo "==> 版本"
   if git rev-parse --git-dir >/dev/null 2>&1; then
@@ -1150,7 +1203,7 @@ run_agent() {
   trap release_agent_lock EXIT
   AGENT_STARTED_AT="$(now_ms)"
   DOCKER_VERSION="$($DOCKER version --format '{{.Server.Version}}' 2>/dev/null || echo unknown)"
-  COMPOSE_VERSION="$($COMPOSE version --short 2>/dev/null || echo unknown)"
+  COMPOSE_VERSION="$(compose version --short 2>/dev/null || echo unknown)"
   HOST_NAME="$(hostname 2>/dev/null || echo unknown)"
   if [[ -f "$LAST_RESULT_FILE" ]]; then
     LAST_RESULT="$(kv_raw "$LAST_RESULT_FILE" state)"

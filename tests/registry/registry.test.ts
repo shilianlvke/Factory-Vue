@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest'
+import { createCoordinateKeyRing } from '../../server/registry/keys'
+import { permuteCoordinate, unpermuteCoordinate } from '../../server/registry/feistel'
+import { CoordinateAllocator } from '../../server/registry/allocator'
+import { CoordinateRegistry } from '../../server/registry/registry'
+import { RegistryError } from '../../server/registry/types'
+import { getTemplate } from '@/logic/worldgen'
+
+const keyRing = createCoordinateKeyRing({ test: 'registry-secret' }, 'test', 1)
+
+const newRegistry = (): CoordinateRegistry => new CoordinateRegistry(keyRing)
+
+const registerSystem = (registry: CoordinateRegistry, region = 0x240e) => {
+  const galaxy = registry.registerGalaxy({ universeId: 'origin', region })
+  const system = registry.registerSystem({
+    universeId: 'origin',
+    region,
+    galaxy: galaxy.galaxy,
+    template: getTemplate('temperate')!
+  })
+  return { galaxy, system }
+}
+
+describe('coordinate registry', () => {
+  it('Feistel 在 48/56 位上可逆且不越界', () => {
+    for (const bits of [48, 56] as const) {
+      const max = 1n << BigInt(bits)
+      for (const value of [0n, 1n, 2n, max / 3n, max - 1n]) {
+        const encoded = permuteCoordinate(value, bits, keyRing.get().galaxyKey, 'galaxy')
+        expect(encoded).toBeGreaterThanOrEqual(0n)
+        expect(encoded).toBeLessThan(max)
+        expect(unpermuteCoordinate(encoded, bits, keyRing.get().galaxyKey, 'galaxy')).toBe(value)
+      }
+    }
+  })
+
+  it('分配器跳过已占用编号并推进计数器', () => {
+    const allocator = new CoordinateAllocator(keyRing)
+    const first = allocator.allocate({
+      scope: 'origin:240e:0000000019e2',
+      bits: 56,
+      domain: 'system',
+      isUsed: () => false
+    })
+    const second = allocator.allocate({
+      scope: 'origin:240e:0000000019e2',
+      bits: 56,
+      domain: 'system',
+      isUsed: value => value === first.value
+    })
+    expect(second.value).not.toBe(first.value)
+    expect(allocator.counter('origin:240e:0000000019e2')).toBe(3n)
+  })
+
+  it('父级优先、行星唯一、卫星不可归属', () => {
+    const registry = newRegistry()
+    expect(() =>
+      registry.registerSystem({
+        universeId: 'origin',
+        region: 0x240e,
+        galaxy: 1n,
+        template: getTemplate('temperate')!
+      })
+    ).toThrowError(RegistryError)
+
+    const { system } = registerSystem(registry)
+    const homeworld = system.record.planets.find(planet => planet.homeworldEligible)!
+    const base = registry.materializePlanet({
+      universeId: 'origin',
+      region: system.record.region,
+      galaxy: system.record.galaxy,
+      system: system.record.system,
+      planet: homeworld.index,
+      ownerId: 'account-a',
+      baseId: 'base-a'
+    })
+    expect(base.kind).toBe('planet')
+    expect(registry.isPlanetOccupied('origin', system.record.region, system.record.galaxy, system.record.system, homeworld.index)).toBe(true)
+
+    expect(() =>
+      registry.materializePlanet({
+        universeId: 'origin',
+        region: system.record.region,
+        galaxy: system.record.galaxy,
+        system: system.record.system,
+        planet: homeworld.index,
+        ownerId: 'account-b'
+      })
+    ).toThrowError(/已有其他玩家/)
+
+    const withMoon = system.record.planets.find(planet => planet.satelliteCount > 0)
+    if (withMoon) {
+      const moon = registry.materializeSatellite({
+        universeId: 'origin',
+        region: system.record.region,
+        galaxy: system.record.galaxy,
+        system: system.record.system,
+        planet: withMoon.index,
+        satellite: 1
+      })
+      expect(moon.kind).toBe('satellite')
+      expect(moon.ownerId).toBeUndefined()
+    }
+  })
+
+  it('落位幂等、退休不复用', () => {
+    const registry = newRegistry()
+    const { system } = registerSystem(registry)
+    const homeworld = system.record.planets.find(planet => planet.homeworldEligible)!
+    const input = {
+      universeId: 'origin',
+      requestId: 'claim-1',
+      accountId: 'account-a',
+      galaxy: system.record.galaxy,
+      system: system.record.system,
+      planet: homeworld.index,
+      baseId: 'base-a'
+    }
+    const first = registry.claimPlanet(input)
+    const second = registry.claimPlanet(input)
+    expect(second.body.createdAt).toBe(first.body.createdAt)
+
+    registry.retireBody(first.body.coordinate)
+    expect(() =>
+      registry.materializePlanet({
+        universeId: 'origin',
+        region: system.record.region,
+        galaxy: system.record.galaxy,
+        system: system.record.system,
+        planet: homeworld.index,
+        ownerId: 'account-c'
+      })
+    ).toThrowError(RegistryError)
+  })
+
+  it('快照往返保留坐标与计数器', () => {
+    const registry = newRegistry()
+    const { system } = registerSystem(registry)
+    const homeworld = system.record.planets.find(planet => planet.homeworldEligible)!
+    const body = registry.materializePlanet({
+      universeId: 'origin',
+      region: system.record.region,
+      galaxy: system.record.galaxy,
+      system: system.record.system,
+      planet: homeworld.index,
+      ownerId: 'account-a'
+    })
+    const snapshot = JSON.parse(JSON.stringify(registry)) as ReturnType<CoordinateRegistry['toJSON']>
+    const loaded = CoordinateRegistry.fromJSON(snapshot, keyRing)
+    expect(loaded.findBody(body.coordinate)?.ownerId).toBe('account-a')
+    expect(loaded.listSystems()).toHaveLength(1)
+    expect(loaded.listBodies()).toHaveLength(1)
+  })
+})

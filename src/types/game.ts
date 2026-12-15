@@ -520,6 +520,8 @@ export interface Planet {
   templateVersion?: number
   name: string
   ownerId?: string
+  /** 公共快照中的占用标记；不暴露具体归属。 */
+  occupied?: boolean
   /** 创建时随机分配的视觉/地貌类型；旧存档没有该字段时由视觉层按玩家稳定推导。 */
   visualId?: string
   position: { galaxy: number; system: number; position: number }

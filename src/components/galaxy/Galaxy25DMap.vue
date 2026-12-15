@@ -1165,7 +1165,9 @@
       const owner = isOwnPlanet(slot.planet)
         ? t('galaxyView.mine')
         : scanned
-          ? slot.planet?.ownerId || t('galaxyView.emptySlot')
+          ? slot.planet?.occupied
+            ? t('galaxyMap.other')
+            : t('galaxyView.emptySlot')
           : t('galaxyMap.unscanned')
       const lines = [`[${props.galaxy}:${props.system}:${slot.position}]`, owner]
       if (primary) lines.push(`${resourceName(primary.key)} ${primary.value} · ${visual?.biome ?? ''}`)

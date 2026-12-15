@@ -13,6 +13,7 @@ import type { Locale } from '@/locales'
 import type { EngineEvent, World } from './types'
 import type { GameCommand } from './commands'
 import { allPlayers, inCurrentCycle, positionKey } from './world'
+import { systemIdAt } from './galaxyContext'
 import { diffFactory, applyFactoryDelta, type FactoryDelta } from './factoryDelta'
 import type { FactoryScore } from '@/logic/progression/contracts'
 
@@ -450,7 +451,7 @@ export type ServerMessage =
 export const toPublicPlanet = (planet: Planet): Planet => ({
   id: planet.id,
   name: planet.name,
-  ownerId: planet.ownerId,
+  occupied: Boolean(planet.ownerId),
   ...(planet.systemTemplate ? { systemTemplate: planet.systemTemplate } : {}),
   position: planet.position
 })
@@ -461,16 +462,19 @@ export const planetMapKey = (planet: Planet): string => positionKey(planet.posit
 /** 当前视角下可见的「非自己」星球 */
 export const collectVisiblePlanets = (world: World, viewer: Player): Record<string, Planet> => {
   const result: Record<string, Planet> = {}
+  const discovered = viewer.discoveredSystems ?? {}
+  const isDiscovered = (planet: Planet): boolean => Boolean(discovered[systemIdAt(world, planet.position)])
 
   for (const player of allPlayers(world)) {
     if (player.id === viewer.id) continue
     for (const planet of player.planets) {
+      if (!isDiscovered(planet)) continue
       result[planetMapKey(planet)] = planet
     }
   }
 
   for (const planet of Object.values(world.planets)) {
-    if (!inCurrentCycle(world, planet)) continue
+    if (!inCurrentCycle(world, planet) || !isDiscovered(planet)) continue
     result[planetMapKey(planet)] = planet
   }
 

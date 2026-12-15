@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { VisitService } from '../../server/visits/service'
 
-const site = { galaxy: 3, system: 7, position: 2 }
+const position = { galaxy: 3, system: 7, position: 2 }
+const site = { position }
+const coordinate = {
+  universeId: 'u1',
+  region: '2e00',
+  galaxy: '000000000003',
+  system: '00000000000007',
+  planet: 2,
+  satellite: 0
+}
 
 describe('来访票据', () => {
   it('签发的票据可以解析出同一位置', () => {
@@ -9,6 +18,12 @@ describe('来访票据', () => {
     const grant = visits.grant('p1', site, 1000)
     expect(grant).not.toBeNull()
     expect(visits.resolve(grant!.token, 'p2', 1000)).toEqual(site)
+  })
+
+  it('携带权威地址的票据解析出坐标', () => {
+    const visits = new VisitService()
+    const grant = visits.grant('p1', { position, coordinate }, 1000)!
+    expect(visits.resolve(grant.token, 'p2', 1000)).toEqual({ position, coordinate })
   })
 
   it('过期后不再解析', () => {

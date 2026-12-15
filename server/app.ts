@@ -1206,10 +1206,12 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           connection.send({ t: 'visit.resolve', requestId: message.requestId, position: null })
           return
         }
+        const site = room.resolveVisit(playerId, token)
         connection.send({
           t: 'visit.resolve',
           requestId: message.requestId,
-          position: room.resolveVisit(playerId, token)
+          position: site?.position ?? null,
+          ...(site?.coordinate ? { coordinate: site.coordinate } : {})
         })
       } else if (message.t === 'visit.revoke') {
         if (!Number.isSafeInteger(message.requestId)) return

@@ -771,6 +771,8 @@ export interface VisitResolveResultMessage {
   t: 'visit.resolve'
   requestId: number
   position: import('@/types/game').Position | null
+  /** 票据授权范围内的权威地址；旧存档或旧票据可能为空。 */
+  coordinate?: SerializedSiteCoordinate
 }
 
 export interface VisitRevokeResultMessage {

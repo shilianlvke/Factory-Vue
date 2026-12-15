@@ -5,10 +5,16 @@
  */
 import { createHash, randomBytes } from 'node:crypto'
 import type { Position } from '@/types/game'
+import type { SerializedSiteCoordinate } from '@/core/coordinates'
 
 export interface VisitGrant {
   token: string
   expiresAt: number
+}
+
+export interface VisitSite {
+  position: Position
+  coordinate?: SerializedSiteCoordinate
 }
 
 interface VisitTicket {
@@ -17,6 +23,7 @@ interface VisitTicket {
   /** 首次解析时绑定，之后其他账号无法使用同一张票据 */
   granteeId?: string
   position: Position
+  coordinate?: SerializedSiteCoordinate
   createdAt: number
   expiresAt: number
 }
@@ -31,7 +38,7 @@ const hashToken = (token: string): string => createHash('sha256').update(token).
 export class VisitService {
   private readonly tickets = new Map<string, VisitTicket>()
 
-  grant(granterId: string, position: Position, now = Date.now()): VisitGrant | null {
+  grant(granterId: string, site: VisitSite, now = Date.now()): VisitGrant | null {
     this.prune(now)
     const active = [...this.tickets.values()].filter(ticket => ticket.granterId === granterId)
     if (active.length >= MAX_ACTIVE_PER_GRANTER) {
@@ -49,21 +56,25 @@ export class VisitService {
     this.tickets.set(hash, {
       hash,
       granterId,
-      position: { ...position },
+      position: { ...site.position },
+      ...(site.coordinate ? { coordinate: { ...site.coordinate } } : {}),
       createdAt: now,
       expiresAt
     })
     return { token, expiresAt }
   }
 
-  resolve(token: string, viewerId: string, now = Date.now()): Position | null {
+  resolve(token: string, viewerId: string, now = Date.now()): VisitSite | null {
     this.prune(now)
     const ticket = this.tickets.get(hashToken(token))
     if (!ticket || ticket.expiresAt <= now) return null
     if (ticket.granteeId && ticket.granteeId !== viewerId) return null
     // 首次解析即绑定到当前账号；票据被转发后，后来者无法重复使用。
     ticket.granteeId = viewerId
-    return { ...ticket.position }
+    return {
+      position: { ...ticket.position },
+      ...(ticket.coordinate ? { coordinate: { ...ticket.coordinate } } : {})
+    }
   }
 
   revoke(token: string, granterId: string): boolean {

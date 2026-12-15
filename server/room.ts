@@ -335,8 +335,8 @@ export class Room {
 
   /** 为自己当前母星签发一张短时来访票据；没有母星时返回 null。 */
   grantVisit(playerId: string): VisitGrant | null {
-    const position = this.selfSite(playerId)
-    const grant = position ? this.visits.grant(playerId, position) : null
+    const site = this.selfSiteDetails(playerId)
+    const grant = site ? this.visits.grant(playerId, site) : null
     this.audit?.({
       type: grant ? 'visit.grant' : 'visit.grant_failed',
       accountId: playerId,
@@ -347,14 +347,14 @@ export class Room {
   }
 
   /** 解析来访票据；首次解析绑定到当前账号，之后只有同一账号可用。 */
-  resolveVisit(playerId: string, token: string): Planet['position'] | null {
-    const position = this.visits.resolve(token, playerId)
+  resolveVisit(playerId: string, token: string): { position: Planet['position']; coordinate?: Planet['coordinate'] } | null {
+    const site = this.visits.resolve(token, playerId)
     this.audit?.({
-      type: position ? 'visit.resolve' : 'visit.resolve_failed',
+      type: site ? 'visit.resolve' : 'visit.resolve_failed',
       accountId: playerId,
       accountName: this.profileOf(playerId)?.name
     })
-    return position
+    return site
   }
 
   revokeVisit(playerId: string, token: string): boolean {

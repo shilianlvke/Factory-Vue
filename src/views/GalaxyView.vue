@@ -8,39 +8,27 @@
       <span class="galaxy-vignette" />
     </div>
 
-    <Galaxy25DMap
-      ref="mapRef"
+    <StarMapCanvas
       class="galaxy-map"
-      :view="mapView"
-      :galaxy="currentGalaxy"
-      :system="currentSystem"
+      :level="mapView"
+      :nodes="mapView === 'region' ? regionNodes : galaxyNodes"
       :slots="systemSlots"
-      :focused-slot-position="focusKind === 'planet' ? selectedSlotPosition : null"
-      :selected-planet-id="focusKind === 'planet' ? selectedSlot?.planet?.id ?? null : null"
-      :selected-system-id="focusKind === 'system' ? selectedSystemId : null"
-      :selected-region="focusKind === 'region' ? selectedRegion : null"
-      :transparent-background="true"
-      @select-slot="onSelectSlot"
-      @select-system="onSelectSystem"
-      @select-region="onSelectRegion"
-      @exit-focus="closeFocus"
+      :selected-node-id="mapView === 'region' ? selectedGalaxyId : selectedSystemId"
+      :selected-position="selectedPlanetIndex"
+      :star-class="systemDetail?.starClass"
+      @select-node="mapView === 'region' ? onSelectGalaxy($event) : onSelectSystem($event)"
+      @select-planet="onSelectPlanet"
     />
 
     <header class="galaxy-topbar">
       <div class="galaxy-brand">
-        <button
-          type="button"
-          class="galaxy-icon-btn"
-          title="返回上一页"
-          aria-label="返回上一页"
-          @click="exitGalaxy"
-        >
+        <button type="button" class="galaxy-icon-btn" :title="t('galaxyMap.exit')" :aria-label="t('galaxyMap.exit')" @click="exitGalaxy">
           <ArrowLeft class="h-4 w-4" />
         </button>
         <div class="min-w-0">
           <div class="galaxy-kicker">{{ t('galaxyView.title') }}</div>
-          <div class="truncate text-sm font-semibold">{{ generateGalaxyName(currentCycle) }}</div>
-          <div class="galaxy-coords">[{{ currentGalaxy }}:{{ currentSystem }}] · {{ currentRegionName }}</div>
+          <div class="truncate text-sm font-semibold">{{ currentUniverseLabel }}</div>
+          <div class="galaxy-coords">{{ coordinateLabel }}</div>
         </div>
       </div>
 
@@ -84,14 +72,7 @@
         >
           <Ticket class="h-4 w-4" />
         </button>
-        <button type="button" class="galaxy-icon-btn" :title="t('galaxyMap.zoomIn')" :aria-label="t('galaxyMap.zoomIn')" @click="mapRef?.zoomIn()">
-          <Plus class="h-4 w-4" />
-        </button>
-        <button type="button" class="galaxy-icon-btn" :title="t('galaxyMap.zoomOut')" :aria-label="t('galaxyMap.zoomOut')" @click="mapRef?.zoomOut()">
-          <Minus class="h-4 w-4" />
-        </button>
-        <span class="galaxy-control-divider" />
-        <button type="button" class="galaxy-icon-btn" :title="t('galaxyMap.resetView')" :aria-label="t('galaxyMap.resetView')" @click="mapRef?.resetView()">
+        <button type="button" class="galaxy-icon-btn" :title="t('galaxyMap.resetView')" :aria-label="t('galaxyMap.resetView')" @click="locateSelf">
           <Maximize2 class="h-4 w-4" />
         </button>
       </div>
@@ -124,15 +105,11 @@
       </div>
     </section>
 
-    <aside
-      v-if="mapView === 'system'"
-      class="galaxy-roster"
-      :aria-label="t('galaxyResources.orbitIndex')"
-    >
+    <aside v-if="mapView === 'system'" class="galaxy-roster" :aria-label="t('galaxyResources.orbitIndex')">
       <div class="galaxy-roster-head">
         <div>
           <div class="galaxy-kicker">{{ t('galaxyResources.orbitIndex') }}</div>
-          <div class="galaxy-roster-title">{{ selectedSystemName }}</div>
+          <div class="galaxy-roster-title">{{ selectedSystemName || '恒星系' }}</div>
         </div>
         <span class="galaxy-roster-count">{{ occupiedSlots }}/{{ systemSlots.length }}</span>
       </div>
@@ -144,66 +121,39 @@
           type="button"
           class="galaxy-roster-item"
           :class="{
-            'is-active': focusKind === 'planet' && selectedSlotPosition === entry.slot.position,
-            'is-empty': !entry.slot.planet
+            'is-active': focusKind === 'planet' && selectedPlanetIndex === entry.slot.position,
+            'is-empty': !entry.slot.planet && !entry.slot.neighbor
           }"
-          :aria-pressed="focusKind === 'planet' && selectedSlotPosition === entry.slot.position"
+          :aria-pressed="focusKind === 'planet' && selectedPlanetIndex === entry.slot.position"
           :aria-label="`${entry.name} · ${entry.meta}`"
-          @click="onSelectSlot(entry.slot)"
+          @click="onSelectPlanet(entry.slot)"
         >
-          <PlanetOrb
-            v-if="entry.visual"
-            :visual="entry.visual"
-            size="xs"
-            :selected="focusKind === 'planet' && selectedSlotPosition === entry.slot.position"
-          />
-          <span v-else class="galaxy-roster-placeholder" aria-hidden="true">
-            {{ entry.slot.planet ? '?' : '·' }}
-          </span>
+          <PlanetOrb v-if="entry.visual" :visual="entry.visual" size="xs" :selected="focusKind === 'planet' && selectedPlanetIndex === entry.slot.position" />
+          <span v-else class="galaxy-roster-placeholder" aria-hidden="true">·</span>
           <span class="galaxy-roster-copy">
             <span class="galaxy-roster-name">{{ entry.name }}</span>
             <span class="galaxy-roster-meta">{{ entry.meta }}</span>
           </span>
-          <span class="galaxy-roster-resource" :style="{ '--resource-color': entry.traitColor }">
-            {{ entry.traitLabel }}
-          </span>
+          <span class="galaxy-roster-resource">{{ entry.traitLabel }}</span>
         </button>
       </div>
     </aside>
 
     <div class="galaxy-legend">
       <span class="galaxy-legend-item"><i class="galaxy-legend-dot galaxy-legend-dot--own" />{{ t('galaxyMap.legendOwn') }}</span>
-      <span class="galaxy-legend-item"><i class="galaxy-legend-dot galaxy-legend-dot--signal" />{{ t('galaxyMap.signal') }}</span>
       <span class="galaxy-legend-item"><i class="galaxy-legend-dot galaxy-legend-dot--scanned" />{{ t('galaxyMap.legendScanned') }}</span>
       <span class="galaxy-legend-divider" aria-hidden="true" />
-      <span class="galaxy-legend-resources">
-        <span v-for="meta in resourceLegend" :key="meta.key" class="galaxy-legend-item">
-          <i class="galaxy-legend-dot" :style="{ background: meta.color }" />{{ t(meta.labelKey) }}
-        </span>
-      </span>
+      <span class="galaxy-legend-item galaxy-legend-muted">星图只显示已注册恒星系；未扫描系统不显示行星档案。</span>
     </div>
 
     <Transition name="galaxy-panel">
-      <aside v-if="contextOpen" class="galaxy-panel">
+      <aside v-if="focusKind" class="galaxy-panel">
         <div class="galaxy-panel-head">
           <div class="min-w-0">
             <div class="galaxy-panel-title">{{ panelTitle }}</div>
             <div class="galaxy-panel-sub">{{ panelSubtitle }}</div>
-            <div v-if="selectedBearing && mapView !== 'galaxy'" class="galaxy-panel-sub">
-              {{ t('galaxyMap.stellarBearing') }} {{ selectedBearing }}
-            </div>
           </div>
           <div class="galaxy-panel-tools">
-            <button
-              v-if="mapView === 'region' && selectedSystem"
-              type="button"
-              class="galaxy-icon-btn galaxy-icon-btn--compact"
-              :title="t('galaxyMap.rename')"
-              :aria-label="t('galaxyMap.rename')"
-              @click="renameOpen = !renameOpen"
-            >
-              <Pencil class="h-3.5 w-3.5" />
-            </button>
             <button type="button" class="galaxy-icon-btn galaxy-icon-btn--compact" :title="t('common.close')" :aria-label="t('common.close')" @click="closeFocus">
               <X class="h-3.5 w-3.5" />
             </button>
@@ -215,230 +165,93 @@
             <template v-if="selectedSlot">
               <div class="galaxy-dossier" :class="{ 'is-locked': !selectedPlanetVisual }">
                 <div class="galaxy-dossier-art">
-                  <PlanetOrb
-                    v-if="selectedPlanetVisual"
-                    :visual="selectedPlanetVisual"
-                    size="lg"
-                    class="galaxy-dossier-orb"
-                    :selected="true"
-                    :ring="selectedPlanetVisual.id === 'ringed-relic'"
-                  />
-                  <div v-else class="galaxy-dossier-unknown" aria-hidden="true">
-                    {{ selectedSlot.planet ? '?' : '·' }}
-                  </div>
+                  <PlanetOrb v-if="selectedPlanetVisual" :visual="selectedPlanetVisual" size="lg" class="galaxy-dossier-orb" :selected="true" />
+                  <div v-else class="galaxy-dossier-unknown" aria-hidden="true">?</div>
                   <span class="galaxy-dossier-reticle" aria-hidden="true" />
                   <span class="galaxy-dossier-orbit">ORBIT {{ String(selectedSlot.position).padStart(2, '0') }}</span>
                 </div>
-
                 <div class="galaxy-dossier-copy">
-                  <div class="galaxy-dossier-kicker">
-                    {{ selectedPlanetVisual?.biome ?? t('galaxyResources.encrypted') }}
-                  </div>
-                  <div class="galaxy-dossier-title">
-                    {{ selectedSlot.solarBody ? t(selectedSlot.solarBody.nameKey) : selectedPlanetVisual?.label ?? (selectedSlot.planet ? t('galaxyResources.unknownPlanet') : t('galaxyResources.emptyOrbit')) }}
-                  </div>
+                  <div class="galaxy-dossier-kicker">{{ selectedSlot.planet?.biome || '未知' }}</div>
+                  <div class="galaxy-dossier-title">{{ selectedSlot.name }}</div>
                   <p class="galaxy-dossier-desc">
-                    {{ selectedPlanetVisual?.description ?? t('galaxyResources.scanToReveal') }}
+                    {{ selectedSlot.planet ? '已扫描行星档案；坐标与资源只对本人或授权来访者可见。' : '该轨道尚未扫描，无法读取行星档案。' }}
                   </p>
-                  <div v-if="selectedPlanetVisual" class="galaxy-dossier-tags">
-                    <span
-                      v-for="trait in selectedPlanetTraits.slice(0, 2)"
-                      :key="trait.key"
-                      class="galaxy-resource-tag"
-                      :style="{ '--resource-color': resourceColor(trait.key) }"
-                    >
-                      <i aria-hidden="true" />{{ resourceLabel(trait.key, true) }}
-                    </span>
-                  </div>
                 </div>
               </div>
 
-              <div v-if="selectedSlot.solarBody?.moonKeys?.length" class="galaxy-profile-row">
-                <span>{{ t('solarSystem.moons') }}</span>
-                <strong>{{ selectedSlot.solarBody.moonKeys.map(key => t(key)).join(' · ') }}</strong>
-              </div>
-
-              <section v-if="selectedSlot.planet" class="galaxy-resource-panel" :class="{ 'is-locked': !selectedPlanetVisual }">
+              <div v-if="selectedSlot.planet" class="galaxy-resource-panel">
                 <div class="galaxy-resource-head">
-                  <span>{{ t('galaxyResources.spectrum') }}</span>
-                  <span class="galaxy-resource-head-note">
-                    {{ selectedPlanetVisual ? t('galaxyResources.dominant') : t('galaxyResources.encrypted') }}
+                  <span>行星摘要</span>
+                  <span class="galaxy-resource-head-note">SCANNED</span>
+                </div>
+                <div class="galaxy-profile-row">
+                  <span>宜居度 {{ Math.round(selectedSlot.planet.habitability * 100) }}%</span>
+                  <span>资源 {{ Math.round(selectedSlot.planet.richness * 100) }}%</span>
+                  <span>卫星 {{ selectedSlot.planet.satelliteCount }}</span>
+                </div>
+                <div class="galaxy-chiprow">
+                  <span class="galaxy-chip">{{ selectedSlot.planet.size }}</span>
+                  <span class="galaxy-chip">{{ selectedSlot.planet.hazard }}</span>
+                  <span class="galaxy-chip">{{ selectedSlot.planet.resourceBias }}</span>
+                  <span class="galaxy-chip" :class="{ 'is-ok': selectedSlot.planet.homeworldEligible }">
+                    {{ selectedSlot.planet.homeworldEligible ? '可落户' : '不可落户' }}
                   </span>
                 </div>
-                <div v-if="selectedPlanetVisual" class="galaxy-resource-list">
-                  <div v-for="trait in selectedPlanetTraits" :key="trait.key" class="galaxy-resource-row">
-                    <span class="galaxy-resource-label">
-                      <i :style="{ background: resourceColor(trait.key) }" aria-hidden="true" />
-                      {{ resourceLabel(trait.key) }}
-                    </span>
-                    <span class="galaxy-resource-track" aria-hidden="true">
-                      <i :style="{ width: `${trait.value}%`, background: resourceColor(trait.key) }" />
-                    </span>
-                    <span class="galaxy-resource-value">{{ trait.value }}</span>
-                  </div>
-                </div>
-                <p v-else class="galaxy-resource-locked">{{ t('galaxyResources.scanToReveal') }}</p>
-              </section>
-
-              <div v-if="selectedPlanetProfile && selectedPlanetVisual" class="galaxy-profile-row">
-                <span>{{ t('galaxyMap.danger') }} {{ t(`galaxy.hazard.${selectedPlanetProfile.hazard}`) }}</span>
-                <span>{{ selectedPlanetProfile.orbitDistance }} AU</span>
-                <span>{{ selectedPlanetVisual.biome }}</span>
               </div>
 
               <div class="galaxy-chiprow">
-                <span class="galaxy-chip" :class="{ 'is-ok': systemScan }">
-                  <i class="galaxy-chip-dot" :class="{ 'is-ok': systemScan }" />
-                  {{ systemScan ? t('galaxyMap.scanned') : t('galaxyMap.unscanned') }}
-                </span>
-                <span class="galaxy-chip">{{ selectedSlot.solarBody && !selectedSlot.planet ? t('solarSystem.noBase') : slotOwnerLabel }}</span>
+                <span class="galaxy-chip" :class="{ 'is-ok': systemDetail?.scanned }">{{ systemDetail?.scanned ? t('galaxyMap.scanned') : t('galaxyMap.unscanned') }}</span>
+                <span class="galaxy-chip">{{ slotOwnerLabel }}</span>
               </div>
 
               <div class="galaxy-actions">
-                <Button
-                  v-if="!systemScan"
-                  class="galaxy-action flex-1"
-                  :variant="isOwnPlanet(selectedSlot.planet) ? 'outline' : 'default'"
-                  @click="scanSelectedSystem"
-                >
-                  <Radar class="mr-2 h-4 w-4" />{{ t('galaxyMap.scan') }}
-                </Button>
-                <Button v-if="isOwnPlanet(selectedSlot.planet)" class="galaxy-action flex-1" @click="goToSlotPlanet">
+                <Button v-if="selectedSlot.own" class="galaxy-action flex-1" @click="goToPlanet">
                   <Home class="mr-2 h-4 w-4" />{{ t('galaxyMap.goToPlanet') }}
                 </Button>
-                <Button v-if="selectedSlot.moon" variant="outline" class="galaxy-action flex-1" @click="goToSlotMoon">
-                  <Moon class="mr-2 h-4 w-4" />{{ t('galaxyMap.goToMoon') }}
+                <Button v-else variant="outline" class="galaxy-action flex-1" disabled>
+                  <Radar class="mr-2 h-4 w-4" />{{ t('galaxyMap.unscanned') }}
                 </Button>
               </div>
             </template>
             <div v-else class="galaxy-empty">{{ t('galaxyMap.selectHint') }}</div>
           </template>
 
-          <template v-else-if="mapView === 'region'">
-            <template v-if="selectedSystem">
-              <div v-if="selectedSystemVisual" class="galaxy-dossier galaxy-dossier--compact">
-                <PlanetOrb :visual="selectedSystemVisual" size="md" />
+          <template v-else-if="mapView === 'galaxy'">
+            <template v-if="selectedGalaxy">
+              <div class="galaxy-dossier galaxy-dossier--compact">
+                <div class="galaxy-dossier-unknown galaxy-dossier-unknown--compact" aria-hidden="true">◈</div>
                 <div class="galaxy-dossier-copy">
-                  <div class="galaxy-dossier-kicker">{{ selectedSystemVisual.biome }}</div>
-                  <div class="galaxy-dossier-title">{{ selectedSystemName }}</div>
-                  <p class="galaxy-dossier-desc">{{ selectedSystemVisual.description }}</p>
+                  <div class="galaxy-dossier-kicker">GALAXY</div>
+                  <div class="galaxy-dossier-title">星系 {{ shortCoordinate(selectedGalaxy.galaxy, 6) }}</div>
+                  <p class="galaxy-dossier-desc">只显示该星系内已注册的恒星系骨架；未扫描恒星系不包含行星档案。</p>
                 </div>
               </div>
-              <div v-else class="galaxy-dossier galaxy-dossier--compact is-locked">
-                <div class="galaxy-dossier-unknown galaxy-dossier-unknown--compact" aria-hidden="true">?</div>
-                <div class="galaxy-dossier-copy">
-                  <div class="galaxy-dossier-kicker">{{ t('galaxyResources.encrypted') }}</div>
-                  <div class="galaxy-dossier-title">{{ selectedSystemName }}</div>
-                  <p class="galaxy-dossier-desc">{{ t('galaxyResources.scanToReveal') }}</p>
-                </div>
-              </div>
-
               <div class="galaxy-chiprow">
-                <span class="galaxy-chip">{{ t(`galaxy.economy.${selectedSystem.economy}`) }}</span>
-                <span class="galaxy-chip">{{ t('galaxyMap.danger') }} {{ selectedSystem.danger }}</span>
-                <span class="galaxy-chip">{{ t('galaxyMap.wealth') }} {{ selectedSystem.wealth }}</span>
-                <span v-if="selectedSystem.hasStation" class="galaxy-chip">{{ t('galaxyMap.station') }}</span>
-                <span class="galaxy-chip" :class="{ 'is-ok': selectedSystemScan }">{{ selectedSystemScan ? t('galaxyMap.scanned') : t('galaxyMap.unscanned') }}</span>
+                <span class="galaxy-chip">{{ t('galaxyMap.systems') }} {{ selectedGalaxy.systemCount }}</span>
+                <span class="galaxy-chip">{{ t('galaxyMap.planets') }} {{ selectedGalaxy.planetCount }}</span>
               </div>
-
-              <div v-if="selectedGate" class="galaxy-row">
-                <span>{{ t('galaxyMap.gate') }}</span>
-                <span class="text-right">{{ selectedGate.owner === 'neutral' ? t('galaxyMap.neutral') : selectedGate.owner }} · {{ selectedGate.toll }}</span>
-              </div>
-
-              <div v-if="selectedSignal" class="galaxy-signal">
-                <div class="galaxy-signal-head">
-                  <span>{{ t('galaxyMap.signal') }} · {{ signalKindLabel(selectedSignal.kind) }}</span>
-                </div>
-
-                <Button
-                  v-if="selectedSignal.kind === 'wormhole'"
-                  size="sm"
-                  variant="outline"
-                  @click="handleSignal"
-                >
-                  {{ t('galaxyMap.warp') }}
-                </Button>
-                <Button
-                  v-else-if="selectedSignal.kind === 'derelict' || selectedSignal.kind === 'ruin'"
-                  size="sm"
-                  variant="outline"
-                  :disabled="signalClaimed"
-                  @click="handleSignal"
-                >
-                  {{ signalClaimed ? t('galaxyMap.cleared') : t('galaxyMap.collect') }}
-                </Button>
-
-                <div v-else-if="selectedSignal.kind === 'tradingPost' && selectedSignal.goods" class="galaxy-trades">
-                  <div v-for="(good, index) in selectedSignal.goods" :key="index" class="galaxy-trade-row">
-                    <span class="flex items-center gap-1">
-                      <FactoryIcon :id="good.material" size="sm" />
-                      {{ good.amount.toLocaleString() }}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      class="h-6 px-2 text-3xs"
-                      :disabled="isTradeSold(index)"
-                      @click="handleTrade(index)"
-                    >
-                      {{ isTradeSold(index) ? t('galaxyMap.soldOut') : t('galaxyMap.buyForDarkMatter', { price: good.price }) }}
-                    </Button>
-                  </div>
-                </div>
-
-                <div v-else-if="selectedSignal.kind === 'lair'" class="galaxy-trade-row">
-                  <span>{{ t('galaxyMap.lairPower', { power: selectedSignal.lairPower ?? 0 }) }}</span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    :disabled="lairCleared"
-                    @click="handleLair"
-                  >
-                    {{ lairCleared ? t('galaxyMap.cleared') : t('galaxyMap.challenge') }}
-                  </Button>
-                </div>
-              </div>
-
-              <div class="galaxy-actions">
-                <Button class="galaxy-action flex-1" @click="enterSelectedSystem">
-                  <Navigation class="mr-2 h-4 w-4" />{{ t('galaxyMap.enterSystem') }}
-                </Button>
-                <Button variant="outline" class="galaxy-action" :disabled="scanInFlight" @click="scanSelectedSystem">
-                  <Radar class="mr-2 h-4 w-4" />{{ t('galaxyMap.scan') }}
-                </Button>
-              </div>
-
-              <div v-if="renameOpen" class="galaxy-rename-row">
-                <Input
-                  v-model="renameDraft"
-                  :maxlength="24"
-                  :placeholder="t('galaxyMap.renamePlaceholder')"
-                  class="h-8"
-                  @keydown.enter="renameSelectedSystem"
-                />
-                <Button size="sm" variant="outline" @click="renameSelectedSystem">{{ t('galaxyMap.rename') }}</Button>
-              </div>
+              <Button class="galaxy-action w-full" @click="enterSelectedGalaxy">
+                <Navigation class="mr-2 h-4 w-4" />{{ t('galaxyMap.enterRegion') }}
+              </Button>
             </template>
             <div v-else class="galaxy-empty">{{ t('galaxyMap.selectSystemHint') }}</div>
           </template>
 
           <template v-else>
-            <template v-if="selectedRegionInfo">
-              <div v-if="selectedRegionVisual" class="galaxy-dossier galaxy-dossier--compact">
-                <PlanetOrb :visual="selectedRegionVisual" size="md" />
+            <template v-if="selectedGalaxy">
+              <div class="galaxy-dossier galaxy-dossier--compact">
+                <div class="galaxy-dossier-unknown galaxy-dossier-unknown--compact" aria-hidden="true">◇</div>
                 <div class="galaxy-dossier-copy">
-                  <div class="galaxy-dossier-kicker">{{ selectedRegionVisual.biome }}</div>
-                  <div class="galaxy-dossier-title">{{ regionName(selectedRegionInfo) }}</div>
-                  <p class="galaxy-dossier-desc">{{ selectedRegionVisual.description }}</p>
+                  <div class="galaxy-dossier-kicker">{{ t('galaxyMap.region') }}</div>
+                  <div class="galaxy-dossier-title">发行区 {{ currentRegionHex }}</div>
+                  <p class="galaxy-dossier-desc">发行区由账号注册时永久绑定；这里只显示已注册星系，不提供地址查询。</p>
                 </div>
               </div>
-
               <div class="galaxy-chiprow">
-                <span class="galaxy-chip">{{ t('galaxyMap.systems') }} {{ selectedRegionInfo.systems.length }}</span>
-                <span class="galaxy-chip">{{ t('galaxyMap.scannedSystems') }} {{ selectedRegionScanned }}</span>
+                <span class="galaxy-chip">{{ t('galaxyMap.systems') }} {{ selectedGalaxy.systemCount }}</span>
+                <span class="galaxy-chip">{{ t('galaxyMap.planets') }} {{ selectedGalaxy.planetCount }}</span>
               </div>
-              <Button class="galaxy-action w-full" @click="enterSelectedRegion">
+              <Button class="galaxy-action w-full" @click="enterSelectedGalaxy">
                 <Navigation class="mr-2 h-4 w-4" />{{ t('galaxyMap.enterRegion') }}
               </Button>
             </template>
@@ -447,49 +260,77 @@
         </div>
       </aside>
     </Transition>
+
+    <div v-if="loading" class="starmap-loading" role="status">
+      <span class="birth-spinner" />
+      正在读取星图…
+    </div>
+    <div v-else-if="error" class="starmap-error" role="alert">
+      <span>{{ error === 'NO_HOME_COORDINATE' ? '当前账号还没有可定位的母星坐标。' : '星图读取失败，请稍后重试。' }}</span>
+      <Button size="sm" variant="outline" @click="locateSelf">{{ t('common.retry') }}</Button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import FactoryIcon from '@/components/factory/FactoryIcon.vue'
-import Galaxy25DMap from '@/components/galaxy/Galaxy25DMap.vue'
 import PlanetOrb from '@/components/galaxy/PlanetOrb.vue'
-import { computed, nextTick, ref } from 'vue'
-import { regionOfGalaxy } from '@/config/galaxyConfig'
+import StarMapCanvas from '@/components/starmap/StarMapCanvas.vue'
 import { toast } from 'vue-sonner'
-import { formatStellarBearing } from '@/logic/stellarBearing'
-import { generateGalaxyName } from '@/logic/nameGenerator'
-import { ArrowLeft, Copy, Home, Maximize2, Minus, Moon, Navigation, Pencil, Plus, Radar, Share2, Ticket, X } from 'lucide-vue-next'
-import { useGalaxyView } from '../composables/useGalaxyView'
+import { ArrowLeft, Copy, Home, Maximize2, Navigation, Radar, Share2, Ticket, X } from 'lucide-vue-next'
+import { useGalaxyView, shortCoordinate } from '../composables/useGalaxyView'
 
-const { netStore, t, mapRef, mapView, currentGalaxy, currentSystem, selectedSlotPosition, selectedSystemId, selectedRegion, focusKind, renameDraft, renameOpen, scanInFlight, contextOpen, currentCycle, currentRegionName, systemSlots, selectedSlot, slotOwnerLabel, systemScan, selectedSystem, selectedSystemName, selectedSystemScan, selectedGate, selectedSignal, signalClaimed, lairCleared, isTradeSold, signalKindLabel, selectedRegionInfo, selectedRegionScanned, resourceLegend, resourceColor, resourceLabel, selectedPlanetVisual, selectedPlanetTraits, selectedSystemVisual, selectedRegionVisual, selectedPlanetProfile, occupiedSlots, rosterEntries, panelTitle, panelSubtitle, viewTabs, regionName, isOwnPlanet, closeFocus, exitGalaxy, setView, onSelectSlot, onSelectSystem, onSelectRegion, enterSelectedSystem, enterSelectedRegion, goToSlotPlanet, goToSlotMoon, scanSelectedSystem, renameSelectedSystem, handleSignal, handleTrade, handleLair } = useGalaxyView()
+const {
+  netStore,
+  t,
+  mapView,
+  selectedGalaxyId,
+  selectedSystemId,
+  selectedPlanetIndex,
+  focusKind,
+  loading,
+  error,
+  regionNodes,
+  galaxyNodes,
+  systemSlots,
+  systemDetail,
+  selectedGalaxy,
+  selectedSystemName,
+  selectedSlot,
+  selectedPlanetVisual,
+  slotOwnerLabel,
+  occupiedSlots,
+  rosterEntries,
+  viewTabs,
+  panelTitle,
+  panelSubtitle,
+  currentRegionHex,
+  currentGalaxy,
+  currentSystem,
+  closeFocus,
+  exitGalaxy,
+  setView,
+  onSelectGalaxy,
+  onSelectSystem,
+  onSelectPlanet,
+  enterSelectedGalaxy,
+  locateSelf,
+  resolveVisit,
+  goToPlanet
+} = useGalaxyView()
 
 const visitOpen = ref(false)
 const visitToken = ref('')
 const visitInput = ref('')
 const visitBusy = ref(false)
 
-async function focusPosition(position: { galaxy: number; system: number; position: number }): Promise<void> {
-  const { galaxy, system, position: slot } = position
-  currentGalaxy.value = galaxy
-  currentSystem.value = system
-  selectedSystemId.value = `${currentCycle.value}:${regionOfGalaxy(galaxy)}:${system}`
-  mapView.value = 'system'
-  await nextTick()
-  selectedSlotPosition.value = slot
-  focusKind.value = 'planet'
-}
-
-async function locateSelf(): Promise<void> {
-  const result = await netStore.locateSelf()
-  if (!result?.position) {
-    toast.error(t('galaxyMap.selfSiteUnavailable'))
-    return
-  }
-  await focusPosition(result.position)
-}
+const currentUniverseLabel = computed(() => `发行区 ${currentRegionHex.value}`)
+const coordinateLabel = computed(() => {
+  const galaxy = currentGalaxy.value ? shortCoordinate(currentGalaxy.value, 6) : '—'
+  const system = currentSystem.value ? shortCoordinate(currentSystem.value, 6) : '—'
+  return `${currentRegionHex.value}:${galaxy}:${system}`
+})
 
 async function issueVisit(): Promise<void> {
   visitBusy.value = true
@@ -529,16 +370,15 @@ async function useVisit(): Promise<void> {
   const token = visitInput.value.trim()
   if (!token) return
   visitBusy.value = true
-  const result = await netStore.resolveVisit(token)
+  const ok = await resolveVisit(token)
   visitBusy.value = false
-  if (!result?.position) {
+  if (!ok) {
     toast.error(t('galaxyMap.visitInvalid'))
     return
   }
-  await focusPosition(result.position)
+  visitInput.value = ''
+  visitOpen.value = false
 }
-
-const selectedBearing = computed(() => selectedSystem.value ? formatStellarBearing(selectedSystem.value).full : null)
 </script>
 
 <style scoped src="./GalaxyView.css"></style>

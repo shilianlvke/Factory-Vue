@@ -9,6 +9,10 @@ export interface Outpost {
   ore: MaterialId
   /** 矿井合计等级，即槽位数 */
   mineSlots: number
+  paused?: boolean
+  miningPaused?: boolean
+  transportPaused?: boolean
+  activeMines?: number
   warehouseLevel: number
   solarLevel: number
   /** 待运回的库存 */
@@ -61,9 +65,19 @@ export function outpostPower(o: Outpost): number {
   return OUTPOST_BASE_POWER + o.solarLevel * OUTPOST_SOLAR_POWER
 }
 
+export type OutpostControl =
+  | { action: 'paused' | 'miningPaused' | 'transportPaused'; value: boolean }
+  | { action: 'activeMines'; value: number }
+  | { action: 'remove'; facility: OutpostUpgrade; value: number }
+
+/** 暂停不覆盖原有的开工数量。 */
+export function workingMines(o: Outpost): number {
+  return o.paused || o.miningPaused ? 0 : Math.min(o.activeMines ?? o.mineSlots, o.mineSlots)
+}
+
 /** 前哨矿井用电需求（kW） */
 export function outpostPowerDemand(o: Outpost): number {
-  return o.mineSlots * OUTPOST_MINE_POWER
+  return workingMines(o) * OUTPOST_MINE_POWER
 }
 
 /** 前哨供电满足率，0~1 */
@@ -76,7 +90,7 @@ export function outpostYieldRate(o: Outpost): number {
   if (o.mineSlots <= 0) return 0
   const ratio = o.reserveMax > 0 ? o.reserve / o.reserveMax : 1
   const efficiency = ratio > 0.4 ? 1 : ratio > 0.2 ? 0.5 : 0.2
-  return MINE_YIELD_PER_SLOT * o.mineSlots * efficiency * outpostPowerRatio(o)
+  return MINE_YIELD_PER_SLOT * workingMines(o) * efficiency * outpostPowerRatio(o)
 }
 
 /** 一趟包含货船往返航程。 */
@@ -92,7 +106,7 @@ export function outpostTripSeconds(o: Outpost, multiplier = 1): number {
 
 /** 单趟装货量受已分配货舱和前哨仓容限制。 */
 export function outpostLoadCapacity(o: Outpost): number {
-  return Math.min(o.cargo, outpostStockCap(o))
+  return o.paused || o.transportPaused ? 0 : Math.min(o.cargo, outpostStockCap(o))
 }
 
 /** 近一小时入库量，按游戏时间的分钟桶汇总。 */

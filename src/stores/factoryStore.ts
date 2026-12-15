@@ -26,7 +26,7 @@ import type { FactionId, FreeFleetEventType } from '@/logic/factory/factions'
 import { createFactoryAccount, normalizeFactoryAccount, tickFactoryAccountAsync } from '@/logic/factory/account'
 import { previewHpAccount, waveCapAccount, waveCooldownLeftAccount, nextAutoWaveAccount } from '@/logic/factory/actions'
 import { shipCargoCapacity } from '@/logic/factory/ships'
-import { dispatchCommand } from '@/core/runtime'
+import { dispatchConfirmed, dispatchCommand } from '@/core/runtime'
 import { getActivePlugins } from '@/plugins/active'
 
 /**
@@ -259,7 +259,7 @@ export const useFactoryStore = defineStore('factory', {
     },
 
     buildBatch(type: BuildingId, cells: Array<{ x: number; y: number }>, level = 1) {
-      return dispatchCommand({ type: 'factory.buildBatch', buildingType: type, level, cells })
+      return dispatchConfirmed({ type: 'factory.buildBatch', buildingType: type, level, cells })
     },
 
     move(instanceId: string, x: number, y: number) {
@@ -284,7 +284,7 @@ export const useFactoryStore = defineStore('factory', {
       slots: Array<{ recipeId: string | null; powerMachine?: PowerMachine | null }>,
       options?: BuildingPasteOptions
     ) {
-      return dispatchCommand({ type: 'factory.batchConfigure', ids, buildingType, slots, options })
+      return dispatchConfirmed({ type: 'factory.batchConfigure', ids, buildingType, slots, options })
     },
 
     batchUpgrade(ids: string[], max = false) {
@@ -292,15 +292,15 @@ export const useFactoryStore = defineStore('factory', {
     },
 
     batchRecipe(ids: string[], recipeId: string, slotMode: 'all' | 'empty') {
-      return dispatchCommand({ type: 'factory.batchRecipe', ids, recipeId, slotMode })
+      return dispatchConfirmed({ type: 'factory.batchRecipe', ids, recipeId, slotMode })
     },
 
     batchOre(ids: string[], ore: MaterialId | null) {
-      return dispatchCommand({ type: 'factory.batchOre', ids, ore })
+      return dispatchConfirmed({ type: 'factory.batchOre', ids, ore })
     },
 
     batchModule(ids: string[], moduleType: ModuleType, count: number) {
-      return dispatchCommand({ type: 'factory.batchModule', ids, moduleType, count })
+      return dispatchConfirmed({ type: 'factory.batchModule', ids, moduleType, count })
     },
 
     swapGroups(placements: Array<{ instanceId: string; x: number; y: number }>) {

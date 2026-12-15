@@ -1,5 +1,5 @@
 <template>
-  <span class="inline-flex items-center gap-1 whitespace-nowrap" :class="sizeClass">
+  <span :data-recipe-material="props.id" class="inline-flex items-center gap-1 whitespace-nowrap" :class="sizeClass">
     <FactoryIcon :id="props.id" :size="props.size === 'md' ? 'md' : 'sm'" />
     <span class="text-muted-foreground">{{ name }}</span>
     <span v-if="amount !== undefined" class="font-medium text-foreground tabular-nums">{{ format(amount) }}</span>

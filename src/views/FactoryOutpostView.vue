@@ -62,6 +62,16 @@
           <Progress :model-value="reservePercent(op)" class="mt-1 h-1.5" />
         </CardHeader>
         <CardContent class="space-y-3">
+          <div class="flex flex-wrap items-center gap-1">
+            <Button size="sm" variant="outline" @click="control(op,{action:'paused',value:!op.paused})">{{ op.paused ? '恢复运行' : '暂停全部' }}</Button>
+            <Button size="sm" variant="outline" :disabled="op.paused" @click="control(op,{action:'miningPaused',value:!op.miningPaused})">{{ op.miningPaused ? '恢复采矿' : '暂停采矿' }}</Button>
+            <Button size="sm" variant="outline" :disabled="op.paused" @click="control(op,{action:'transportPaused',value:!op.transportPaused})">{{ op.transportPaused ? '恢复运输' : '暂停运输' }}</Button>
+          </div>
+          <label class="flex items-center gap-2 text-xs">开工数量
+            <input type="number" class="w-16 rounded border bg-background p-1" min="0" :max="op.mineSlots" :value="op.activeMines ?? op.mineSlots"
+              :disabled="op.paused || op.miningPaused" @change="changeMines(op, $event)" /> / {{ op.mineSlots }}
+            <span class="text-muted-foreground">在途货物照常送达</span>
+          </label>
           <div class="grid grid-cols-3 gap-1.5 text-center text-2xs">
             <div class="rounded-md border bg-muted/20 p-1.5"><div class="text-muted-foreground">开采上限</div><div class="font-semibold tabular-nums">{{ formatNumber(outpostYieldRate(op) * 3600) }}/h</div></div>
             <div class="rounded-md border bg-muted/20 p-1.5"><div class="text-muted-foreground">运输上限</div><div class="font-semibold tabular-nums">{{ formatNumber(outpostLoadCapacity(op) * 3600 / tripSeconds(op)) }}/h</div></div>
@@ -96,6 +106,7 @@
               </div>
               <div class="flex shrink-0 items-center gap-1.5">
                 <MaterialToken v-for="part in materialCosts(upgrade.cost)" :key="part.id" :id="part.id" :amount="part.amount" size="xs" />
+                <Button v-if="op[key]" variant="ghost" size="sm" class="h-7 px-1 text-3xs" @click="removal = { op, key, count: 1 }">拆除</Button>
                 <Button size="sm" class="h-7 px-2 text-3xs" @click="openQuantity({ kind: 'upgrade', op, upgrade: key })">升级</Button>
               </div>
             </div>
@@ -225,6 +236,20 @@
       </AlertDialogContent>
     </AlertDialog>
 
+    <AlertDialog :open="!!removal" @update:open="!$event && (removal = null)">
+      <AlertDialogContent v-if="removal">
+        <AlertDialogHeader>
+          <AlertDialogTitle>拆除{{ upgradeLabel(removal.op, removal.key) }} · {{ removal.op.name }}</AlertDialogTitle>
+          <AlertDialogDescription>返还 50% 建材。仓容不足时不会拆除。</AlertDialogDescription>
+        </AlertDialogHeader>
+        <label class="flex items-center gap-2">拆除数量
+          <input class="w-24 rounded border bg-background p-2" type="number" min="1" :max="removal.op[removal.key]" v-model.number="removal.count" /> / {{ removal.op[removal.key] }}
+        </label>
+        <AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel>
+          <Button variant="destructive" :disabled="!Number.isInteger(removal.count) || removal.count < 1 || removal.count > removal.op[removal.key]" @click="removeFacility">确认拆除</Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     <AlertDialog :open="Boolean(deleteTarget)" @update:open="(open: boolean) => { if (!open) deleteTarget = null }">
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -261,7 +286,8 @@
   import { MATERIALS } from '@/config/gameConfig'
   import { MAX_OUTPOSTS, SHIP_COSTS, SOLAR_SATELLITE_MAX_COUNT, type ShipCostDef } from '@/config/gameConfig'
   import { SHIP_NAMES, shipMeta, type ShipRole } from '@/config/gameConfig'
-  import { OUTPOST_ORES, OUTPOST_UPGRADES, isOilOutpost, outpostDeliveredLastHour, outpostLoadCapacity, outpostPower, outpostPowerDemand, outpostPowerRatio, outpostStockCap, outpostTransportMultiplier, outpostTripSeconds, outpostYieldRate, type Outpost, type OutpostUpgrade } from '@/logic/factory/outposts'
+  import { dispatchConfirmed } from '@/core/runtime'
+  import { type OutpostControl, OUTPOST_ORES, OUTPOST_UPGRADES, isOilOutpost, outpostDeliveredLastHour, outpostLoadCapacity, outpostPower, outpostPowerDemand, outpostPowerRatio, outpostStockCap, outpostTransportMultiplier, outpostTripSeconds, outpostYieldRate, type Outpost, type OutpostUpgrade } from '@/logic/factory/outposts'
   import { darkMatterRatePerHour, fleetCombatPower, solarSatelliteMultiplier, solarSatellitePower, spyScanCooldownMultiplier } from '@/logic/factory/ships'
   import type { MaterialId } from '@/types/factory'
 
@@ -398,6 +424,7 @@
   function shipmentStatus(op: Outpost): string {
     const shipment = op.shipment
     if (!shipment) {
+      if (op.paused || op.transportPaused) return '已暂停发船'
       if (op.cargo <= 0) return '未分配运力'
       if (isWaitingForCargo(op)) return '等待运力 · 其他航线仍在运输或卸货'
       return '等待装货'
@@ -485,12 +512,32 @@
     quantityAction.value = null
   }
 
-  function deleteOutpost(): void {
-    if (!deleteTarget.value) return
-    const name = deleteTarget.value.name
-    if (store.deleteOutpost(deleteTarget.value.id)) toast.success(`已拆除前哨：${name}`)
-    else toast.error('拆除失败')
+  const removal = ref<{ op: Outpost; key: OutpostUpgrade; count: number } | null>(null)
+  async function control(op: Outpost, command: OutpostControl) {
+    const result = await dispatchConfirmed({ type: 'factory.outpost.control', id: op.id, control: command })
+    if (!result.ok) toast.warning(['upgrade_timeout', 'connection_lost'].includes(result.reason ?? '')
+      ? '结果尚未确认，请先核对前哨状态' : result.reason ?? '操作失败')
+    return result.ok
+  }
+  function changeMines(op: Outpost, event: Event) {
+    const input = event.target as HTMLInputElement
+    const value = input.valueAsNumber
+    input.value = String(op.activeMines ?? op.mineSlots)
+    void control(op, { action: 'activeMines', value })
+  }
+  async function removeFacility() {
+    const target = removal.value
+    if (!target) return
+    removal.value = null
+    if (await control(target.op, { action: 'remove', facility: target.key, value: target.count })) toast.success('已拆除并返还建材')
+  }
+  async function deleteOutpost() {
+    const op = deleteTarget.value
+    if (!op) return
     deleteTarget.value = null
+    const result = await dispatchConfirmed({ type: 'factory.outpost.delete', id: op.id })
+    if (result.ok) toast.success(`已拆除前哨：${op.name}`)
+    else toast.warning('未确认拆除，请检查前哨状态和基地仓容')
   }
 
   function onCargoInput(id: string, event: Event): void {

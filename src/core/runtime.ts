@@ -19,6 +19,7 @@ export interface GameRuntime {
 
 /** 联机模式下的命令通道（由网络层注入） */
 export interface CommandTransport {
+  sendCommandAndWait(command: GameCommand): Promise<CommandResult>
   sendCommand(command: GameCommand): CommandResult
 }
 
@@ -64,4 +65,9 @@ export const dispatchCommand = (command: GameCommand): CommandResult => {
   const result = applyCommand(currentRuntime.world, currentRuntime.ctx, command)
   currentRuntime.changed?.()
   return result
+}
+
+/** 需要显示执行数量的操作必须等待服务端确认，超时不重发。 */
+export async function dispatchConfirmed(command: GameCommand): Promise<CommandResult> {
+  return onlineTransport ? onlineTransport.sendCommandAndWait(command) : dispatchCommand(command)
 }

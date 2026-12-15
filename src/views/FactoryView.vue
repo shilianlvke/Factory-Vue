@@ -71,6 +71,10 @@
             <Button size="sm" variant="outline" class="h-6 gap-1 px-2 text-3xs" :disabled="selectedIds.length === 0" @click="batchConfigOpen = true">
               <Settings2 class="h-3 w-3" />批量配置
             </Button>
+            <template v-if="selectedIds.length > 1">
+              <Button size="sm" variant="outline" class="h-6 px-2 text-3xs" @click="batchSection = 'limit'; batchConfigOpen = true">库存上限</Button>
+              <Button v-if="selectedBuildings.some(inst => BUILDINGS[inst.type].moduleSlots)" size="sm" variant="outline" class="h-6 px-2 text-3xs" @click="batchSection = 'modules'; batchConfigOpen = true">模块</Button>
+            </template>
             <Button size="sm" variant="outline" class="h-6 gap-1 px-2 text-3xs" :disabled="selectedIds.length === 0" :title="shortcutHint('upgrade')" @click="batchUpgrade">
               <ArrowUpCircle class="h-3 w-3" />批量升级
             </Button>
@@ -202,12 +206,11 @@
     <BuildLibraryDialog v-model:open="buildDialogOpen" :cells="buildCells" @build="buildFromLibrary" />
     <ZoneManager v-model:open="zoneManagerOpen" v-model:zone-id="managedZoneId" :zones="zones" :cells="selectedRegionCells" @create="createFromManager" @locate="locateZone" />
     <ZoneDialog v-model:open="zoneDialogOpen" :cells="zoneCells" :zones="zones" @create="createZoneFromDialog" />
-    <BatchConfigDialog
+    <BatchConfigDialog :initial-section="batchSection" @update:open="!$event && (batchSection = '')"
       v-model:open="batchConfigOpen"
       :buildings="selectedBuildings"
       @recipe="batchRecipe"
       @ore="batchOre"
-      @module="batchModule"
       @copy="batchCopyConfig"
       @upgrade="batchUpgrade"
     />
@@ -230,7 +233,7 @@
         </div>
         <div class="mt-1 text-3xs text-muted-foreground">
           槽位 {{ activeSlotCount(tooltipInstance) }} / {{ tooltipInstance.slots.length }}
-          <span v-if="tooltipInstance.modules.length"> · 模块 {{ tooltipInstance.modules.length }}</span>
+          <span v-if="tooltipInstance.modules.filter(Boolean).length"> · 模块 {{ tooltipInstance.modules.filter(Boolean).length }}</span>
         </div>
         <p v-for="issue in tooltipProductionIssues" :key="issue" class="mt-1 text-xs text-[var(--warn)]">{{ issue }}</p>
         <div class="mt-1.5 grid grid-cols-8 gap-0.5">
@@ -397,6 +400,8 @@
 
 
 <script setup lang="ts">
+import { ref as sectionRef } from 'vue'
+const batchSection = sectionRef('')
 import { Activity, ArrowUpCircle, Check, ClipboardPaste, Copy, Crosshair, Eraser, Factory, Hand, LayoutGrid, LayoutTemplate, ListOrdered, MapPinned, MousePointer2, Move, Plus, Power, PowerOff, Scan, Settings2, Trash2, X, ZoomIn, ZoomOut } from 'lucide-vue-next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -420,7 +425,7 @@ import { useFactoryView } from '../composables/useFactoryView'
 
 const props = defineProps<{ embedded?: boolean }>()
 
-const { store, isDark, buildings, runningCount, selectedIds, selectedSet, selectedBuildings, panelOpen, activeId, selectedCells, selectedRegionCells, selectedCellPath, zones, zoneManagerOpen, managedZoneId, zoneDialogOpen, zoneCells, buildDialogOpen, buildCells, cellContextMenu, clearSelection, selectAll, selectSameType, openSelected, cellSize, tool, gridScroll, gridEl, panning, hoverCell, dragState, tooltipInstance, tooltipProductionIssues, contextMenu, gridPixels, minCell, zoomPercent, panMode, gridStyle, renderedBuildings, hoveredZoneId, zoneFillPath, zoneLabelStyle, zoneBorderPath, openZoneManager, createFromManager, locateZone, createZoneFromDialog, openZoneDialogFromContext, openZoneDialogFromCellMenu, openBuildDialogForSelection, buildFromLibrary, openBuildFromSelection, openBuildFromCellMenu, clearCellContextSelection, onCanvasContextMenu, closeCellContextMenu, slotIconId, slotCellClass, contextMenuInstance, contextZone, contextSelectionTargets, canPasteContext, marquee, marqueeStyle, resetCanvas, zoomBy, onCanvasWheel, onCanvasPointerDown, onCanvasPointerMove, onCanvasPointerUp, onCanvasPointerCancel, onCanvasPointerLeave, onCanvasDoubleClick, STATUS_LABEL, statusOf, activeSlotCount, demolishOpen, pendingDemolishIds, batchConfigOpen, applyBatch, requestDemolish, batchUpgrade, upgradeBuildings, batchRecipe, batchOre, batchModule, batchCopyConfig, closeContextMenu, dragTargetIds, dragGhostPath, tooltipStyle, tooltipSlotCells, openContextInstance, copyContextConfig, pasteContextConfig, pasteContextToSelection, toggleContextEnabled, upgradeContext, clearContextSlots, selectContextType, focusContextInstance, demolishContext, confirmDemolish, autoSort, shortcutHint, canvasActionTitle, pendingShortcutAction, focusConfirmation, confirmShortcutAction, requestClearSelection } = useFactoryView()
+const { store, isDark, buildings, runningCount, selectedIds, selectedSet, selectedBuildings, panelOpen, activeId, selectedCells, selectedRegionCells, selectedCellPath, zones, zoneManagerOpen, managedZoneId, zoneDialogOpen, zoneCells, buildDialogOpen, buildCells, cellContextMenu, clearSelection, selectAll, selectSameType, openSelected, cellSize, tool, gridScroll, gridEl, panning, hoverCell, dragState, tooltipInstance, tooltipProductionIssues, contextMenu, gridPixels, minCell, zoomPercent, panMode, gridStyle, renderedBuildings, hoveredZoneId, zoneFillPath, zoneLabelStyle, zoneBorderPath, openZoneManager, createFromManager, locateZone, createZoneFromDialog, openZoneDialogFromContext, openZoneDialogFromCellMenu, openBuildDialogForSelection, buildFromLibrary, openBuildFromSelection, openBuildFromCellMenu, clearCellContextSelection, onCanvasContextMenu, closeCellContextMenu, slotIconId, slotCellClass, contextMenuInstance, contextZone, contextSelectionTargets, canPasteContext, marquee, marqueeStyle, resetCanvas, zoomBy, onCanvasWheel, onCanvasPointerDown, onCanvasPointerMove, onCanvasPointerUp, onCanvasPointerCancel, onCanvasPointerLeave, onCanvasDoubleClick, STATUS_LABEL, statusOf, activeSlotCount, demolishOpen, pendingDemolishIds, batchConfigOpen, applyBatch, requestDemolish, batchUpgrade, upgradeBuildings, batchRecipe, batchOre, batchCopyConfig, closeContextMenu, dragTargetIds, dragGhostPath, tooltipStyle, tooltipSlotCells, openContextInstance, copyContextConfig, pasteContextConfig, pasteContextToSelection, toggleContextEnabled, upgradeContext, clearContextSlots, selectContextType, focusContextInstance, demolishContext, confirmDemolish, autoSort, shortcutHint, canvasActionTitle, pendingShortcutAction, focusConfirmation, confirmShortcutAction, requestClearSelection } = useFactoryView()
 // 模板 ref 由 Vue 在挂载时写入；显式引用避免 noUnusedLocals 误报。
 void gridScroll
 void gridEl

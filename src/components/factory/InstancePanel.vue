@@ -3,7 +3,7 @@
     <ScrollableDialogContent v-if="instance" container-class="sm:max-w-3xl max-h-[88vh]" @open-auto-focus="focusPanelTitle">
       <template #header>
         <DialogHeader>
-          <DialogTitle data-instance-title tabindex="-1" class="flex flex-wrap items-center gap-2">
+          <DialogTitle data-instance-title tabindex="-1" class="outline-none flex flex-wrap items-center gap-2">
             <FactoryIcon :id="instance.type" size="md" class="text-foreground" />
             {{ def.name }}
             <Badge variant="secondary">Lv {{ instance.level }}</Badge>
@@ -20,7 +20,7 @@
             <Badge v-if="instance.level < MAX_LEVEL" variant="outline" class="gap-1 py-1 text-3xs font-normal">
               <span>升级所需:</span>
               <span v-for="(n, id) in upgradeTargetCost" :key="id" class="inline-flex items-center gap-0.5">
-                <FactoryIcon :id="String(id)" size="xs" />
+                <FactoryIcon :id="String(id)" :data-recipe-material="id" size="xs" />
                 <span>{{ n }}</span>
               </span>
             </Badge>
@@ -30,6 +30,17 @@
               {{ formatPower(actualPower) }}/{{ formatPower(powerDemand) }}
             </Badge>
           </DialogTitle>
+          <button type="button" class="flex w-full flex-wrap items-center gap-2 rounded-md border px-2 py-1.5 text-xs hover:border-primary"
+            @click="ui.openTool('statistics')">
+            <span v-if="missingInputs.length" class="font-medium text-[var(--warn)]">缺料</span>
+            <span v-for="row in missingInputs" :data-recipe-material="row.id" :key="row.id" class="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-1">
+              <FactoryIcon :id="row.id" size="sm" />{{ MATERIALS[row.id].name }}
+              <strong class="tabular-nums text-[var(--warn)]">缺 {{ Number(row.missing.toFixed(4)) }}</strong>
+            </span>
+            <span class="ml-auto inline-flex items-center gap-1.5 text-muted-foreground">查看产耗统计
+              <kbd v-if="preferences.panelsEnabled && preferences.keys.statistics" class="rounded border px-1.5">{{ preferences.keys.statistics }}</kbd>
+            </span>
+          </button>
           <DialogDescription>{{ def.description }}</DialogDescription>
         </DialogHeader>
       </template>
@@ -43,7 +54,7 @@
           :title="instance.coalMode ? '当前燃煤，点击切换为电驱' : '当前电驱，点击切换为燃煤'"
           @click="store.toggleCoalMode(instance.id)"
         >
-          <FactoryIcon v-if="instance.coalMode" id="coal" size="md" />
+          <FactoryIcon v-if="instance.coalMode" id="coal" data-recipe-material="coal" size="md" />
           <Zap v-else class="h-4 w-4 text-[var(--success)]" />
         </Button>
         <Button
@@ -54,7 +65,7 @@
           title="仅燃煤，不可切换"
           class="text-[var(--text-3)]"
         >
-          <FactoryIcon id="coal" size="md" />
+          <FactoryIcon id="coal" data-recipe-material="coal" size="md" />
         </Button>
         <Button
           variant="outline"
@@ -100,9 +111,8 @@
           <div v-for="(slot, index) in instance.slots" :key="index" class="rounded-lg border bg-muted/20 p-2">
             <div class="mb-1 flex items-center justify-between">
               <span class="text-2xs text-muted-foreground">槽 {{ index + 1 }}</span>
-              <Badge variant="outline" class="text-3xs">{{ slot.stockLimitWaitSince === undefined ? STATUS_LABEL[slot.status] : '等待入库' }}</Badge>
+              <Badge variant="outline" class="text-3xs" :title="slotIssue(slot)" :class="{ 'text-[var(--warn)]': slot.status === 'starved' }">{{ slot.stockLimitWaitSince === undefined ? STATUS_LABEL[slot.status] : '等待入库' }}</Badge>
             </div>
-            <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-[var(--warn)]">{{ slotIssue(slot) }}</p>
             <div v-if="slot.powerMachine" class="flex flex-col items-center gap-1 py-1">
               <FactoryIcon :id="slot.powerMachine" size="lg" />
               <span class="text-2xs font-medium">{{ powerMachineLabel }}</span>
@@ -127,7 +137,7 @@
               :class="fuel.id === currentFuel ? 'border-primary/50 bg-primary/10' : ''"
               @click="chooseFuel(fuel.id)"
             >
-              <FactoryIcon :id="fuel.id" size="sm" />
+              <FactoryIcon :id="fuel.id" :data-recipe-material="fuel.id" size="sm" />
               {{ fuel.label }}
             </button>
           </div>
@@ -196,9 +206,8 @@
           <div v-for="(slot, index) in instance.slots" :key="index" class="rounded-lg border bg-muted/20 p-2">
             <div class="mb-1 flex items-center justify-between">
               <span class="text-2xs text-muted-foreground">槽 {{ index + 1 }}</span>
-              <Badge variant="outline" class="text-3xs">{{ slot.stockLimitWaitSince === undefined ? STATUS_LABEL[slot.status] : '等待入库' }}</Badge>
+              <Badge variant="outline" class="text-3xs" :title="slotIssue(slot)" :class="{ 'text-[var(--warn)]': slot.status === 'starved' }">{{ slot.stockLimitWaitSince === undefined ? STATUS_LABEL[slot.status] : '等待入库' }}</Badge>
             </div>
-            <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-[var(--warn)]">{{ slotIssue(slot) }}</p>
 
             <Popover>
               <PopoverTrigger as-child>
@@ -289,14 +298,13 @@
           <div v-for="(slot, index) in instance.slots" :key="index" class="rounded-lg border bg-muted/20 p-2">
             <div class="mb-1 flex items-center justify-between">
               <span class="text-2xs text-muted-foreground">槽 {{ index + 1 }}</span>
-              <Badge variant="outline" class="text-3xs">{{ STATUS_LABEL[slot.status] }}</Badge>
+              <Badge variant="outline" class="text-3xs" :title="slotIssue(slot)" :class="{ 'text-[var(--warn)]': slot.status === 'starved' }">{{ STATUS_LABEL[slot.status] }}</Badge>
             </div>
-            <p v-if="slotIssue(slot)" class="mb-2 text-xs font-medium text-[var(--warn)]">{{ slotIssue(slot) }}</p>
 
             <Popover>
               <PopoverTrigger as-child>
                 <Button variant="outline" class="h-20 w-full flex-col gap-1 px-1"
-                  :data-recipe-material="slot.recipeId ? outputOf(slot.recipeId) : undefined"
+                  :data-recipe-material="slot.recipeId ? recipeMaterial(slot.recipeId, slot.outputItem) : undefined"
                   :data-recipe-instance="instance.id"
                 >
                   <FactoryIcon v-if="slot.recipeId" :id="outputOf(slot.recipeId)" size="lg" />
@@ -313,6 +321,8 @@
                 <div class="grid max-h-72 grid-cols-2 gap-1 overflow-y-auto">
                   <button
                     v-for="recipe in recipeOptions"
+                    :data-recipe-material="recipeMaterial(recipe.id)"
+                    :data-recipe-instance="instance.id"
                     :key="recipe.id"
                     type="button"
                     class="flex items-center gap-2 rounded-md border p-1.5 text-left transition-colors hover:bg-muted/70"
@@ -342,30 +352,8 @@
       <!-- 插件声明式检查器：只读快照 + 命令 -->
       <PluginInspectorPanel v-if="instance && pluginBehavior" :instance="instance" :behavior="pluginBehavior" />
 
-      <!-- 模块 -->
-      <div v-if="def.moduleSlots" class="mt-4 space-y-2">
-        <div class="flex items-center justify-between">
-          <div class="text-sm font-medium">模块</div>
-          <div class="text-xs text-muted-foreground">{{ instance.modules.length }} / {{ moduleCapacity }}</div>
-        </div>
-        <div class="grid gap-2 sm:grid-cols-3">
-          <div v-for="m in MODULE_META" :key="m.type" class="rounded-md border p-2">
-            <div class="mb-1 flex items-center justify-between text-xs">
-              <span class="font-medium">{{ m.name }}</span>
-              <span class="text-muted-foreground">{{ m.effect }}</span>
-            </div>
-            <div class="flex items-center gap-1">
-              <Button variant="outline" size="icon-sm" @click="onModule(m.type, countOf(m.type) - 1)">
-                <Minus class="h-3 w-3" />
-              </Button>
-              <span class="w-6 text-center text-sm tabular-nums">{{ countOf(m.type) }}</span>
-              <Button variant="outline" size="icon-sm" @click="onModule(m.type, countOf(m.type) + 1)">
-                <Plus class="h-3 w-3" />
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <ModuleSlots v-if="def.moduleSlots" :key="instance.id" class="mt-4" :layout="instance.modules"
+        :capacity="moduleCapacity(store.factory, instance)" :level="instance.level" @change="changeModule" />
 
       <!-- 拆除确认 -->
       <Dialog v-model:open="demolishOpen">
@@ -389,8 +377,9 @@
 </template>
 
 <script setup lang="ts">
+  import { parseOutputLimit } from '@/logic/factory/outputLimit'
   import { computed, onBeforeUnmount, ref, watch } from 'vue'
-  import { AlertTriangle, ArrowUpCircle, Copy, Eraser, Lock, Minus, PaintBucket, Plus, Power, PowerOff, Trash2, Wand2, X, Zap } from 'lucide-vue-next'
+  import { AlertTriangle, ArrowUpCircle, Copy, Eraser, Lock, PaintBucket, Power, PowerOff, Trash2, Wand2, X, Zap } from 'lucide-vue-next'
   import { Badge } from '@/components/ui/badge'
   import { Button } from '@/components/ui/button'
   import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, ScrollableDialogContent } from '@/components/ui/dialog'
@@ -407,8 +396,10 @@
   import { PAYLOAD_ICON, PAYLOAD_NAME } from '@/config/gameConfig'
   import { MAX_LEVEL, TURRET_LEVEL_DAMAGE_BONUS, BOILER_COAL_PER_SECOND, BOILER_SOLID_FUEL_PER_SECOND, BOILER_GAS_PER_SECOND, STEAM_ENGINE_POWER, STEAM_ENGINE_WATER_PER_SECOND, STEAM_TURBINE_POWER, STEAM_TURBINE_WATER_PER_SECOND, REACTOR_FUEL_PER_SECOND } from '@/config/gameConfig'
   import { slotProductionIssue } from '@/logic/factory/diagnostics'
-  import { isRecipeUnlocked, buildingLevelSpeed, buildingPowerDemand, labResearchSpeed, upgradeDeltaCost } from '@/logic/factory/engine'
-  import { productionProgressRatesOfAccount } from '@/logic/factory/account'
+  import ModuleSlots from './ModuleSlots.vue'
+  import { moduleCapacity, isRecipeUnlocked, buildingLevelSpeed, buildingPowerDemand, labResearchSpeed, upgradeDeltaCost } from '@/logic/factory/engine'
+  import { useFactoryShortcuts } from '@/composables/useFactoryShortcuts'
+  import { machineMaterials, productionProgressRatesOfAccount } from '@/logic/factory/account'
   import { cycleProgressPercent, useFactoryProgress } from '@/composables/useFactoryProgress'
   import { useUiStore } from '@/stores/uiStore'
   import { toast } from 'vue-sonner'
@@ -424,6 +415,11 @@
   const lastRecipe = ref<string | null>(null)
 
   const instance = computed(() => store.factory.buildings.find(b => b.id === props.instanceId) ?? null)
+  const { preferences } = useFactoryShortcuts()
+  const missingInputs = computed(() => {
+    void store.revision
+    return props.open && instance.value?.enabled ? machineMaterials(store.account, instance.value.id).filter(row => row.missing > 0) : []
+  })
   function focusPanelTitle(event: Event): void {
     const title = (event.target as HTMLElement | null)?.closest('[role="dialog"]')
       ?.querySelector<HTMLElement>('[data-instance-title]')
@@ -436,19 +432,7 @@
   const outputLimitDraft = ref('')
   let outputLimitTimer: ReturnType<typeof setTimeout> | undefined
   let pendingOutputLimit: { id: string; limit: number | null } | undefined
-  const parsedOutputLimit = computed(() => {
-    const value = outputLimitDraft.value
-    if (!value) return null
-    const match = /^(\d+(?:\.\d+)?|\.\d+)([kmw])?$/i.exec(value)
-    if (!match) return undefined
-    const digits = match[1]!
-    const suffix = match[2]?.toLowerCase()
-    const exponent = suffix === 'k' ? 3 : suffix === 'm' ? 6 : suffix === 'w' ? 4 : 0
-    const fraction = digits.split('.')[1]?.replace(/0+$/, '') ?? ''
-    if ((!suffix && digits.includes('.')) || fraction.length > exponent) return undefined
-    const amount = Number(digits + 'e' + exponent)
-    return Number.isSafeInteger(amount) ? amount : undefined
-  })
+  const parsedOutputLimit = computed(() => parseOutputLimit(outputLimitDraft.value))
 
   function handleOutputLimitInput(event: Event): void {
     const input = event.target as HTMLInputElement
@@ -469,6 +453,9 @@
     outputLimitDraft.value = String(instance.value?.outputStockLimit ?? '')
   }, { immediate: true })
 
+  watch(() => instance.value?.outputStockLimit, value => {
+    if (!pendingOutputLimit) outputLimitDraft.value = String(value ?? '')
+  })
   function saveOutputStockLimit(): void {
     clearTimeout(outputLimitTimer)
     const pending = pendingOutputLimit
@@ -590,10 +577,6 @@
   )
   const canUpgrade = computed(() => Boolean(instance.value) && instance.value!.level < MAX_LEVEL && affordable(upgradeTargetCost.value))
   const lastPick = computed(() => (isFluidSlot.value ? lastOre.value : lastRecipe.value))
-  watch(() => ui.recipeLookup, lookup => {
-    if (lookup && props.open) emit('update:open', false)
-  })
-
   watch(
     () => props.instanceId,
     () => {
@@ -636,13 +619,6 @@
     equipment: '装备'
   }
 
-  const MODULE_META: { type: ModuleType; name: string; effect: string }[] = [
-    { type: 'speed', name: '速度模块', effect: '速度 +20%' },
-    { type: 'productivity', name: '产能模块', effect: '产出 +10%' },
-    { type: 'efficiency', name: '效率模块', effect: '能耗 −30%' }
-  ]
-
-  const moduleCapacity = computed(() => Math.floor((instance.value?.level ?? 1) / 4) + (store.factory.techs.includes('robotLogistics') ? 1 : 0))
   const usedSlots = computed(() => instance.value?.slots.filter(s => s.recipeId).length ?? 0)
 
   const recipeOptions = computed(() =>
@@ -657,6 +633,11 @@
 
   function recipeName(recipeId: string): string {
     return RECIPE_MAP[recipeId]?.name ?? recipeId
+  }
+
+  function recipeMaterial(id: string, output?: MaterialId | null) {
+    const recipe = RECIPE_MAP[id]
+    return output ?? Object.keys(recipe?.outputs ?? {})[0]
   }
 
   function outputOf(recipeId: string): string {
@@ -709,9 +690,9 @@
     return instance.value?.slots.find(slot => slot.recipeId)?.recipeId ?? null
   }
 
-  function applySourceToAll(source: string): number {
+  async function applySourceToAll(source: string): Promise<number> {
     if (!instance.value) return 0
-    const result = store.batchConfigure(
+    const result = await store.batchConfigure(
       [instance.value.id],
       instance.value.type,
       instance.value.slots.map(slot => ({ recipeId: source, powerMachine: slot.powerMachine }))
@@ -719,9 +700,9 @@
     return result.ok ? (result.batchConfig?.slots ?? 0) : 0
   }
 
-  function quickClear(): void {
+  async function quickClear(): Promise<void> {
     if (!instance.value) return
-    const result = store.batchConfigure(
+    const result = await store.batchConfigure(
       [instance.value.id],
       instance.value.type,
       instance.value.slots.map(slot => ({ recipeId: null, powerMachine: slot.powerMachine }))
@@ -729,24 +710,24 @@
     toast.success(result.ok ? '已清空全部槽位' : '清空槽位失败')
   }
 
-  function quickSync(): void {
+  async function quickSync(): Promise<void> {
     const source = firstConfiguredSlot() ?? lastPick.value
     if (!source) {
       toast.info('请先配置任意一个槽位')
       return
     }
-    const changed = applySourceToAll(source)
+    const changed = await applySourceToAll(source)
     toast.success(changed > 0 ? `已同步 ${changed} 个槽位` : '所有槽位已经是同一配置')
   }
 
-  function quickFill(): void {
+  async function quickFill(): Promise<void> {
     if (!instance.value) return
     const source = firstConfiguredSlot() ?? lastPick.value
     if (!source) {
       toast.info('请先配置任意一个槽位')
       return
     }
-    const result = store.batchConfigure(
+    const result = await store.batchConfigure(
       [instance.value.id],
       instance.value.type,
       instance.value.slots.map(slot => ({
@@ -758,10 +739,10 @@
     toast.success(changed > 0 ? `已补齐 ${changed} 个空槽` : '没有需要补齐的空槽')
   }
 
-  function quickApplyLast(): void {
+  async function quickApplyLast(): Promise<void> {
     const source = lastPick.value
     if (!source) return
-    const changed = applySourceToAll(source)
+    const changed = await applySourceToAll(source)
     toast.success(changed > 0 ? `已应用上次选择到 ${changed} 个槽位` : '所有槽位已是该配置')
   }
 
@@ -802,11 +783,11 @@
     }
   }
 
-  function countOf(type: ModuleType) {
-    return instance.value?.modules.filter(m => m === type).length ?? 0
-  }
-
-  function onModule(type: ModuleType, count: number) {
-    if (instance.value) store.setModule(instance.value.id, type, count)
+  async function changeModule(modules: (ModuleType | null)[], moduleIndex: number) {
+    const inst = instance.value
+    if (!inst) return
+    const result = await store.batchConfigure([inst.id], inst.type, [], { modules, moduleIndex })
+    if (!result.ok) toast.warning(result.reason === 'upgrade_timeout' || result.reason === 'connection_lost'
+      ? '尚未确认，请查看模块槽位' : '请检查模块库存和退回空间')
   }
 </script>

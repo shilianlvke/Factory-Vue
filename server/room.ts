@@ -10,13 +10,20 @@ import type { TranslateFn, World } from '@/core/types'
 import { createWorld } from '@/core/world'
 import { defaultGameContext, type GameContext } from '@/core/context'
 import type { Planet, Player } from '@/types/game'
-import type { VisibilityMode, WorldSnapshot, CandidateBatchView, CandidateSystemView } from '@/core/protocol'
+import type { VisibilityMode, WorldSnapshot, CandidateBatchView, CandidateSystemView, TemplateSummaryView, TemplatePreviewView } from '@/core/protocol'
 import type { AccountRequestMessage, AccountResultMessage } from '@/core/protocol'
 import type { GameCommand } from '@/core/commands'
 import { createGlobalMarketState, syncGlobalMarketMirror } from '@/logic/factory/globalMarket'
 import { VisitService, type VisitGrant } from './visits/service'
 import { CandidateService } from './candidates/service'
-import { getTemplate, type GenerationConfig, TemplateError } from '@/logic/worldgen'
+import {
+  getTemplate,
+  listTemplateSummaries,
+  previewTemplate,
+  type GenerationConfig,
+  type TemplateScope,
+  TemplateError
+} from '@/logic/worldgen'
 import { candidateView } from '@/logic/starmap'
 import * as playerBootstrap from '@/logic/playerBootstrap'
 import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
@@ -411,6 +418,43 @@ export class Room {
       if (error instanceof TemplateError) {
         return { ok: false, error: error.code }
       }
+      throw error
+    }
+  }
+
+  /** 内置模板目录；不返回权重与阈值。 */
+  templateList(scope: TemplateScope): TemplateSummaryView[] {
+    return listTemplateSummaries(scope)
+  }
+
+  /** 模板示例预览；固定种子，不写注册表，也不代表真实坐标。 */
+  templatePreview(
+    templateId: string,
+    config?: GenerationConfig,
+    templateVersion?: number
+  ): { ok: true; preview: TemplatePreviewView } | { ok: false; error: string } {
+    const template = getTemplate(templateId)
+    if (!template) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    if (templateVersion !== undefined && templateVersion !== template.version) {
+      return { ok: false, error: 'TEMPLATE_VERSION_UNSUPPORTED' }
+    }
+    try {
+      const preview = previewTemplate(template, config)
+      return {
+        ok: true,
+        preview: {
+          templateId: preview.templateId,
+          templateVersion: preview.templateVersion,
+          configHash: preview.configHash,
+          starClass: preview.starClass,
+          starCount: preview.starCount,
+          planetCount: preview.planetCount,
+          planets: preview.planets,
+          summary: preview.summary
+        }
+      }
+    } catch (error) {
+      if (error instanceof TemplateError) return { ok: false, error: error.code }
       throw error
     }
   }

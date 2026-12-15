@@ -667,6 +667,20 @@ export const useNetStore = defineStore('net', {
       return client.requestCandidates(input)
     },
 
+    async requestTemplates(scope: 'homeworld' | 'library' = 'homeworld') {
+      if (!client || !this.isOnline) return null
+      return client.requestTemplates(scope)
+    },
+
+    async previewTemplate(
+      templateId: string,
+      config?: import('@/logic/worldgen').GenerationConfig,
+      templateVersion?: number
+    ) {
+      if (!client || !this.isOnline) return null
+      return client.previewTemplate(templateId, config, templateVersion)
+    },
+
     async deleteAccount(password: string): Promise<boolean> {
       const result = await this.performAccountRequest({ action: 'delete', password })
       if (result?.ok) this.closeAccountSession()

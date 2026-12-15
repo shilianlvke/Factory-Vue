@@ -134,6 +134,61 @@ export interface HomeworldCandidatesRequestMessage {
   refresh?: boolean
 }
 
+/** 模板列表摘要；权重、范围和阈值不下发，预览时由服务端生成。 */
+export interface TemplateSummaryView {
+  id: string
+  version: number
+  name: string
+  family: string
+  description: string
+  homeworldAllowed: boolean
+  planetMin: number
+  planetMax: number
+  satelliteMax: number
+}
+
+export interface TemplatePlanetPreviewView {
+  index: number
+  biome: string
+  size: string
+  hazard: string
+  habitability: number
+  resourceBias: string
+  satelliteCount: number
+  homeworldEligible: boolean
+}
+
+export interface TemplatePreviewView {
+  templateId: string
+  templateVersion: number
+  configHash: string
+  starClass: string
+  starCount: number
+  planetCount: number
+  planets: TemplatePlanetPreviewView[]
+  summary: {
+    habitability: number
+    resourceDiversity: number
+    danger: number
+    satelliteCount: number
+  }
+}
+
+export interface TemplateListRequestMessage {
+  t: 'template.list'
+  requestId: number
+  /** homeworld 只列可母星内置模板；library 列全部内置模板。 */
+  scope?: 'homeworld' | 'library'
+}
+
+export interface TemplatePreviewRequestMessage {
+  t: 'template.preview'
+  requestId: number
+  templateId: string
+  templateVersion?: number
+  config?: GenerationConfig
+}
+
 export const ARRIVAL_FACTION_IDS: readonly ArrivalFactionId[] = ['industry', 'frontier', 'council']
 export const ARRIVAL_PLANET_TYPES: readonly ArrivalPlanetType[] = [...HOMEWORLD_BIOMES]
 /** 与 GALAXY_CONFIG 保持一致；协议层只做边界校验，不反向依赖服务端配置。 */
@@ -343,6 +398,8 @@ export type ClientMessage =
   | FocusMessage
   | AccountRequestMessage
   | HomeworldCandidatesRequestMessage
+  | TemplateListRequestMessage
+  | TemplatePreviewRequestMessage
   | { t: 'site.self'; requestId: number }
   | { t: 'visit.grant'; requestId: number }
   | { t: 'visit.resolve'; requestId: number; token: string }
@@ -488,6 +545,22 @@ export interface HomeworldCandidatesResultMessage {
   retryAfterMs?: number
 }
 
+export interface TemplateListResultMessage {
+  t: 'template.list'
+  requestId: number
+  ok: boolean
+  templates?: TemplateSummaryView[]
+  error?: string
+}
+
+export interface TemplatePreviewResultMessage {
+  t: 'template.preview'
+  requestId: number
+  ok: boolean
+  preview?: TemplatePreviewView
+  error?: string
+}
+
 export interface VisitGrantResultMessage {
   t: 'visit.grant'
   requestId: number
@@ -519,6 +592,8 @@ export type ServerMessage =
   | AccountResultMessage
   | SiteSelfResultMessage
   | HomeworldCandidatesResultMessage
+  | TemplateListResultMessage
+  | TemplatePreviewResultMessage
   | VisitGrantResultMessage
   | VisitResolveResultMessage
   | VisitRevokeResultMessage

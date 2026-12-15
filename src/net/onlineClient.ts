@@ -13,6 +13,8 @@ import type {
   ServerMessage,
   SiteSelfResultMessage,
   HomeworldCandidatesResultMessage,
+  TemplateListResultMessage,
+  TemplatePreviewResultMessage,
   VisitGrantResultMessage,
   VisitResolveResultMessage,
   VisitRevokeResultMessage
@@ -80,6 +82,14 @@ export class OnlineClient {
   private candidates?: {
     requestId: number
     finish: (result: HomeworldCandidatesResultMessage | null) => void
+  }
+  private templateList?: {
+    requestId: number
+    finish: (result: TemplateListResultMessage | null) => void
+  }
+  private templatePreview?: {
+    requestId: number
+    finish: (result: TemplatePreviewResultMessage | null) => void
   }
   private accountSeq = 0
   private readonly accountWaiters = new Map<
@@ -197,6 +207,12 @@ export class OnlineClient {
         case 'homeworld.candidates':
           if (this.candidates?.requestId === message.requestId) this.candidates.finish(message)
           break
+        case 'template.list':
+          if (this.templateList?.requestId === message.requestId) this.templateList.finish(message)
+          break
+        case 'template.preview':
+          if (this.templatePreview?.requestId === message.requestId) this.templatePreview.finish(message)
+          break
         case 'error':
           this.options.onError(message.message)
           break
@@ -226,6 +242,8 @@ export class OnlineClient {
       this.selfSite?.finish(null)
       this.visit?.finish(null)
       this.candidates?.finish(null)
+      this.templateList?.finish(null)
+      this.templatePreview?.finish(null)
       this.rejectAccountWaiters('connection_closed')
       if (this.manuallyClosed) {
         this.options.onStatus('idle')
@@ -268,6 +286,8 @@ export class OnlineClient {
     this.selfSite?.finish(null)
     this.visit?.finish(null)
     this.candidates?.finish(null)
+      this.templateList?.finish(null)
+      this.templatePreview?.finish(null)
     this.rejectAccountWaiters('client_closed')
     if (this.ws) {
       try {
@@ -372,6 +392,40 @@ export class OnlineClient {
       const timer = setTimeout(() => finish(null), 8000)
       this.candidates = { requestId, finish }
       if (!this.send({ t: 'homeworld.candidates', requestId, ...input })) finish(null)
+    })
+  }
+
+  requestTemplates(scope: 'homeworld' | 'library' = 'homeworld'): Promise<TemplateListResultMessage | null> {
+    this.templateList?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: TemplateListResultMessage | null): void => {
+        clearTimeout(timer)
+        if (this.templateList?.requestId === requestId) this.templateList = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.templateList = { requestId, finish }
+      if (!this.send({ t: 'template.list', requestId, scope })) finish(null)
+    })
+  }
+
+  previewTemplate(
+    templateId: string,
+    config?: GenerationConfig,
+    templateVersion?: number
+  ): Promise<TemplatePreviewResultMessage | null> {
+    this.templatePreview?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: TemplatePreviewResultMessage | null): void => {
+        clearTimeout(timer)
+        if (this.templatePreview?.requestId === requestId) this.templatePreview = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.templatePreview = { requestId, finish }
+      if (!this.send({ t: 'template.preview', requestId, templateId, templateVersion, config })) finish(null)
     })
   }
 

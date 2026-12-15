@@ -2,7 +2,7 @@
    state · local archive, accounts, settings
    ============================================================ */
 
-import { PLANET_TYPES, FACTIONS, DEMO_ACCOUNT, SAVE_SEED } from './data'
+import { PLANET_TYPES, FACTIONS } from './data'
 import { runtime } from './runtime'
 import { sceneTypeOfBiome, defaultHomeworld, homeworldInfo, randomHomeworld } from './homeworld'
 
@@ -19,13 +19,6 @@ export const DEFAULT_SETTINGS = {
 }
 
 const now = () => Date.now()
-
-const uid = () => {
-  try {
-    if (crypto?.randomUUID) return crypto.randomUUID().slice(0, 8)
-  } catch {}
-  return Math.random().toString(36).slice(2, 10)
-}
 
 const safeParse = (raw: any) => {
   try {
@@ -357,6 +350,17 @@ function registrationErrorText(code: string): string {
 const transientRegistrationError = (code: string): boolean =>
   code === 'network' || code === 'timeout' || code === 'invalid_response'
 
+/** 注册确认页：预检即将永久绑定的发行区；不创建账号 */
+export async function previewRegistrationRegion() {
+  const rt = runtime()
+  if (!rt?.previewRegion) return { ok: false, error: 'network' }
+  try {
+    return await rt.previewRegion()
+  } catch {
+    return { ok: false, error: 'network' }
+  }
+}
+
 export async function createAccount(input: any) {
   const rt = runtime()
   const s = loadStore()
@@ -382,8 +386,8 @@ export async function createAccount(input: any) {
     } catch {
       remote = { ok: false, error: 'network' }
     }
-    if (remote && !remote.ok) {
-      const code = String(remote.error || '')
+    if (!remote || !remote.ok) {
+      const code = String(remote?.error || 'network')
       // 注册请求可能已在服务器成功、只是响应丢失；仅当本地没有同邮箱档案时，
       // 用邮箱+密码确认账号归属后直接接管，避免把已有账号的密码错误计入失败次数。
       const hasLocalEmail = s.accounts.some(
@@ -410,65 +414,31 @@ export async function createAccount(input: any) {
           console.warn('[arrival] account adopt failed', err)
         }
       }
-      if (!transientRegistrationError(code)) {
-        const error = new Error(registrationErrorText(code)) as Error & { code?: string }
-        error.code = code
+      if (transientRegistrationError(code)) {
+        const error = new Error('无法连接游戏服务器。单机与联机都必须先创建服务器账号，请检查网络后重试。') as Error & {
+          code?: string
+        }
+        error.code = 'network'
         throw error
       }
+      const error = new Error(registrationErrorText(code)) as Error & { code?: string }
+      error.code = code
+      throw error
     }
+  } else {
+    const error = new Error('当前入口没有连接游戏服务器，无法创建账号。') as Error & { code?: string }
+    error.code = 'network'
+    throw error
   }
 
   const salt = makeSalt()
   const passwordHash = await hashPassword(input.password, salt)
-  const online = Boolean(remote?.ok && remote.account?.id)
-  // 只有服务器不可达时才落本地待联机档案；此时无法向服务器查重，必须在本地拦住重复邮箱/呼号。
-  if (!online) {
-    const email = normalizeAccountEmail(input.email)
-    if (email && s.accounts.some((account: any) => normalizeAccountEmail(account.email) === email)) {
-      const error = new Error('本地已存在该邮箱档案。请返回登录；联网后会自动校验服务器账号。') as Error & {
-        code?: string
-      }
-      error.code = 'email_taken'
-      throw error
-    }
-    if (
-      chosenCallsign &&
-      s.accounts.some((account: any) => String(account.callsign || '').toLowerCase() === chosenCallsign.toLowerCase())
-    ) {
-      const error = new Error('本地已存在该呼号档案。请返回登录；联网后会自动校验服务器账号。') as Error & {
-        code?: string
-      }
-      error.code = 'name_taken'
-      throw error
-    }
+  const account: any = {
+    ...remote.account,
+    id: String(remote.account.id),
+    serverId: String(remote.account.serverId || remote.account.id),
+    emailTicket: ''
   }
-  const account: any = online
-    ? {
-        ...remote.account,
-        id: String(remote.account.id),
-        serverId: String(remote.account.serverId || remote.account.id),
-        pendingServer: false,
-        emailTicket: ''
-      }
-    : {
-        id: uid(),
-        serverId: '',
-        pendingServer: Boolean(rt?.registerRemoteAccount),
-        callsign: chosenCallsign,
-        email: normalizeAccountEmail(input.email),
-        // 注册票据只用于首次联机建号：60 分钟内有效、绑定本设备，过期后需重新验证
-        emailTicket: String(input.emailTicket || ''),
-        emailTicketExpiresAt: input.emailTicket ? now() + 60 * 60 * 1000 : 0,
-        profile: {
-          displayName: input.displayName || chosenCallsign,
-          faction: input.faction || 'frontier',
-          bio: input.bio || '',
-          avatar: chosenAvatar
-        },
-        homeworld: chosenHomeworld ?? undefined,
-        createdAt: now(),
-        lastLogin: now()
-      }
   account.pass = { salt, hash: passwordHash, iterations: PASSWORD_ITERATIONS }
   account.profile = {
     displayName: account.profile?.displayName || account.callsign,
@@ -481,15 +451,17 @@ export async function createAccount(input: any) {
   else delete account.homeworld
   account.createdAt = Number(account.createdAt) || now()
   account.lastLogin = now()
-  if (online) s.accounts = s.accounts.filter((item: any) => item.id !== account.id)
+  if (s.accounts.some((item: any) => item.id === account.id)) {
+    s.accounts = s.accounts.filter((item: any) => item.id !== account.id)
+  }
   s.accounts.push(account)
-  if (online) reconcileEmailDuplicates(s, account.email, account.id)
+  reconcileEmailDuplicates(s, account.email, account.id)
   s.session = { accountId: account.id, at: now() }
   if (!Array.isArray(s.saves[account.id])) s.saves[account.id] = []
   persist()
   if (rt?.accountCreated) {
     try {
-      await rt.accountCreated(account, input.password, online ? '' : input.emailTicket)
+      await rt.accountCreated(account, input.password, '')
     } catch (err) {
       console.warn('[arrival] account bridge failed', err)
     }
@@ -501,7 +473,6 @@ async function mergeRemoteAccount(account: any, recovered: any, password: any) {
   const salt = makeSalt()
   account.pass = { salt, hash: await hashPassword(String(password || ''), salt), iterations: PASSWORD_ITERATIONS }
   account.serverId = String(recovered.id || account.serverId || '')
-  account.pendingServer = false
   // 服务器账号已存在/已验证，旧的注册票据不再需要，避免下次登录误带过期票据。
   delete account.emailTicket
   delete account.emailTicketExpiresAt
@@ -579,6 +550,42 @@ export async function loginAccount(identifier: any, password: any) {
     }
   }
   if (!account) return { ok: false, code: 'not-found', message: '未找到匹配的指挥官档案。' }
+  // 单机与联机都要求服务器账号；本地档案必须能从服务器确认归属
+  if (!account.serverId) {
+    const rt = runtime()
+    if (!rt?.recoverRemoteAccount) {
+      return {
+        ok: false,
+        code: 'server-unreachable',
+        message: '该档案没有服务器账号。请连接游戏服务器后重新登录。'
+      }
+    }
+    let remote: any = null
+    try {
+      remote = await rt.recoverRemoteAccount(String(identifier || '').trim(), String(password || ''))
+    } catch (err) {
+      console.warn('[arrival] remote account verify failed', err)
+    }
+    if (!remote?.ok) {
+      const error = String(remote?.error || 'network')
+      if (error === 'invalid_credentials') {
+        return { ok: false, code: 'bad-pass', message: '账号或通行密钥不正确，请重新输入。' }
+      }
+      if (error === 'account_locked') {
+        return { ok: false, code: 'locked', message: '通行密钥连续输错，账号已暂时锁定，请稍后再试。' }
+      }
+      if (error === 'account_disabled') {
+        return { ok: false, code: 'disabled', message: '该账号已被禁用。' }
+      }
+      return {
+        ok: false,
+        code: 'server-unreachable',
+        message: '该档案尚未绑定服务器账号，且当前无法连接服务器。请检查网络后重试。'
+      }
+    }
+    account = await adoptRemoteAccount(remote.account, password, s)
+    verifiedByServer = true
+  }
   let valid = verifiedByServer || (await verifyPassword(account, password))
   // 本地哈希可能因在线改密/重置而过期：本地校验失败时让服务器做最终裁决
   if (!valid) {
@@ -697,7 +704,6 @@ export function markAccountLinked(id: any, server: any) {
   const s = loadStore()
   const account = s.accounts.find((a: any) => a.id === id)
   if (!account) return null
-  account.pendingServer = false
   delete account.emailTicket
   delete account.emailTicketExpiresAt
   if (server?.id) account.serverId = String(server.id)
@@ -725,48 +731,13 @@ export function discardPendingAccount(id: any, allowUnlinked = false) {
   const index = s.accounts.findIndex((a: any) => a.id === id)
   if (index < 0) return false
   const account = s.accounts[index]
-  if (!account?.pendingServer && !allowUnlinked) return false
+  if (account?.serverId && !allowUnlinked) return false
   if (Array.isArray(s.saves[id]) && s.saves[id].length > 0) return false
   s.accounts.splice(index, 1)
   if (s.session?.accountId === id) s.session = null
   delete s.saves[id]
   persist()
   return true
-}
-
-export async function ensureDemoAccount({ signIn = true }: any = {}) {
-  const s = loadStore()
-  let account = s.accounts.find((a: any) => a.callsign === DEMO_ACCOUNT.callsign)
-  if (!account) {
-    const salt = makeSalt()
-    account = {
-      id: uid(),
-      callsign: DEMO_ACCOUNT.callsign,
-      email: DEMO_ACCOUNT.email,
-      pass: { salt, hash: await hashPassword(DEMO_ACCOUNT.password, salt) },
-      profile: {
-        displayName: DEMO_ACCOUNT.displayName,
-        faction: DEMO_ACCOUNT.faction,
-        bio: DEMO_ACCOUNT.bio,
-        avatar: DEMO_ACCOUNT.avatar
-      },
-      homeworld: { ...DEMO_ACCOUNT.homeworld },
-      createdAt: now() - 1000 * 60 * 60 * 24 * 97,
-      lastLogin: now(),
-      demo: true
-    }
-    s.accounts.push(account)
-  }
-  if (!s.saves[account.id] || s.saves[account.id].length === 0) {
-    s.saves[account.id] = SAVE_SEED.map((row: any, i: any) => ({
-      id: uid(),
-      ...row,
-      updated: now() - 1000 * 60 * 60 * (i * 19 + 2)
-    }))
-  }
-  if (signIn) s.session = { accountId: account.id, at: now() }
-  persist()
-  return account
 }
 
 export function getSaves(accountId: any) {

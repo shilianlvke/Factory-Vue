@@ -383,23 +383,6 @@ export const EVENT_COPY = {
   }
 }
 
-export const SAVE_SEED = [
-  { name: '曙光前哨', day: 42, planet: '苍翠·索拉里斯 III', planetId: 'verdant', playtime: '18h 24m', mode: 'single' },
-  { name: '铁砧计划', day: 118, planet: '赤砂·铁砧 II', planetId: 'arid', playtime: '41h 07m', mode: 'single' },
-  { name: '第一次跃迁', day: 7, planet: '苍翠·长夜 I', planetId: 'verdant', playtime: '2h 12m', mode: 'single' }
-]
-
-export const DEMO_ACCOUNT = {
-  callsign: 'ARCLIGHT',
-  email: 'arclight@origin.local',
-  password: 'arrival',
-  displayName: '弧光',
-  faction: 'frontier',
-  bio: '从第一座熔炉开始，直到星图尽头。',
-  avatar: 'sigil-2',
-  homeworld: { galaxy: 1, system: 1, orbit: 3, planet: 'lush' }
-}
-
 export const SCENE_LABELS = {
   brand: 'FIRST CONTACT',
   auth: 'ARRIVAL PROTOCOL',

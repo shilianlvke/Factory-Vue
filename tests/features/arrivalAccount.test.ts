@@ -62,7 +62,6 @@ const seedLocalAccount = (state: any) => {
   store.accounts.push({
     id: 'local-old',
     serverId: 'p_deleted',
-    pendingServer: false,
     callsign: 'PILOT',
     email: 'pilot@example.com',
     pass: { salt: 'salt', hash: 'hash', iterations: 1 },
@@ -137,23 +136,23 @@ describe('arrival account storage', () => {
     expect(state.loadStore().session?.accountId).toBe('p_server001')
   })
 
-  it('离线注册遇到本地同邮箱档案时拒绝创建第二个账号', async () => {
+  it('离线注册一律拒绝，不落本地待联机档案', async () => {
     const registerRemoteAccount = vi.fn(async () => ({ ok: false, error: 'network' }))
     const { state } = await setup({ registerRemoteAccount, accountCreated: vi.fn() })
-    seedLocalAccount(state)
 
     await expect(
       state.createAccount({
-        callsign: 'PILOT2',
+        callsign: 'PILOT',
         email: 'pilot@example.com',
-        password: 'PilotPass123!'
+        password: 'PilotPass123!',
+        emailTicket: 'ticket'
       })
-    ).rejects.toMatchObject({ code: 'email_taken' })
-    expect(state.loadStore().accounts).toHaveLength(1)
-    expect(state.loadStore().accounts[0].id).toBe('local-old')
+    ).rejects.toMatchObject({ code: 'network' })
+    expect(state.loadStore().accounts).toHaveLength(0)
+    expect(state.loadStore().session).toBeNull()
   })
 
-  it('服务器注册成功后使用服务器账号 ID 并清除待联机标记', async () => {
+  it('服务器注册成功后使用服务器账号 ID', async () => {
     const registerRemoteAccount = vi.fn(async () => ({
       ok: true,
       token: 'token',
@@ -169,39 +168,13 @@ describe('arrival account storage', () => {
       emailTicket: 'ticket'
     })
     expect(account.id).toBe('p_server001')
-    expect(account.pendingServer).toBe(false)
     expect(state.loadStore().accounts[0]?.serverId).toBe('p_server001')
     expect(accountCreated).toHaveBeenCalledWith(account, 'PilotPass123!', '')
   })
 
-  it('网络不可达时保留本地待联机档案和注册票据', async () => {
-    const registerRemoteAccount = vi.fn(async () => ({ ok: false, error: 'network' }))
-    const { state } = await setup({ registerRemoteAccount, accountCreated: vi.fn() })
-
-    const account = await state.createAccount({
-      callsign: 'PILOT',
-      email: 'pilot@example.com',
-      password: 'PilotPass123!',
-      emailTicket: 'ticket'
-    })
-    expect(account.id).not.toBe('p_server001')
-    expect(account.pendingServer).toBe(true)
-    expect(account.emailTicket).toBe('ticket')
-  })
-
-  it('本地密码过期时由服务器裁决并回写新哈希', async () => {
-    const registerRemoteAccount = vi.fn(async () => ({ ok: false, error: 'network' }))
-    const { state, runtime } = await setup({
-      registerRemoteAccount,
-      accountCreated: vi.fn(),
-      recoverRemoteAccount: vi.fn()
-    })
-    const account = await state.createAccount({
-      callsign: 'PILOT',
-      email: 'pilot@example.com',
-      password: 'OldPass123!',
-      emailTicket: 'ticket'
-    })
+  it('本人本地密码过期时由服务器裁决并回写新哈希', async () => {
+    const { state, runtime } = await setup({})
+    seedLocalAccount(state)
 
     const recoverRemoteAccount = vi.fn(async () => ({ ok: true, account: serverAccount }))
     runtime.setRuntime({ recoverRemoteAccount })
@@ -213,7 +186,6 @@ describe('arrival account storage', () => {
     const again = await state.loginAccount('PILOT', 'NewPass123!')
     expect(again.ok).toBe(true)
     expect(recoverRemoteAccount).toHaveBeenCalledTimes(1)
-    expect(account.id).toBe(login.account.id)
   })
 
   it('服务器更新清理本地账号档案时保留单机存档、设置与统计', async () => {

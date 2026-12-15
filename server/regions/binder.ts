@@ -89,6 +89,20 @@ export class RegionBinder {
     return fallback('ipv6_unavailable', 'ipv4')
   }
 
+  /**
+   * 注册前预检：返回与正式绑定同源的发行区结果，但不写入账号，也不持久化动态分配。
+   * 预检只用于确认页展示；正式注册仍由 `bind()` 重新解析并落库。
+   */
+  preview(input?: RegistrationIpInput): RegionBinding {
+    const saved = this.state.regions
+    this.state.regions = structuredClone(normalizeRegionRegistry(saved))
+    try {
+      return this.bind(input)
+    } finally {
+      this.state.regions = saved
+    }
+  }
+
   private bindingForCountry(country: string, family: RegionBinding['ipFamily'], address: string): RegionBinding {
     const normalizedCountry = normalizeCountryCode(country)
     const resolution = normalizedCountry

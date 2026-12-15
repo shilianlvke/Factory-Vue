@@ -36,6 +36,7 @@ import type { AccountAuditEvent } from './accounts'
 import { normalizeEmail, sanitizeName } from './accounts'
 import { MailService } from './mail/mailService'
 import { RegionBinder } from './regions/binder'
+import { regionDisplayName } from './regions/types'
 import { resolveClientAddresses } from './regions/clientIp'
 import { openGeoIp } from './regions/geoip'
 
@@ -181,6 +182,21 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       trustedProxies
     })
 
+  // 注册前发行区预检：按连接地址限流，避免被用于批量探测/耗尽动态区段
+  const regionPreviewHits = new Map<string, { count: number; resetAt: number }>()
+  const allowRegionPreview = (address?: string): boolean => {
+    const key = address || 'unknown'
+    const now = Date.now()
+    const hit = regionPreviewHits.get(key)
+    if (!hit || hit.resetAt <= now) {
+      regionPreviewHits.set(key, { count: 1, resetAt: now + 60_000 })
+      return true
+    }
+    if (hit.count >= 30) return false
+    hit.count += 1
+    return true
+  }
+
   // 同一数据目录只允许一个进程；陈旧锁会在 acquireServerLock 内自动接管。
   const lock = options.dataDir ? acquireServerLock(options.dataDir) : null
   const mail = options.mail ?? new MailService({ dataDir: options.dataDir ?? null })
@@ -322,6 +338,39 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           sendJson(res, 400, { ok: false, error: 'invalid_request' })
         }
       }
+      return
+    }
+
+    if (pathname === '/api/account/region/preview') {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+      res.setHeader('Cache-Control', 'no-store')
+      if (req.method === 'OPTIONS') {
+        res.statusCode = 204
+        res.end()
+        return
+      }
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'method_not_allowed' })
+        return
+      }
+      if (!allowRegionPreview(req.socket.remoteAddress)) {
+        sendJson(res, 429, { ok: false, error: 'RATE_LIMITED' })
+        return
+      }
+      const binding = regionBinder.preview(resolveRegistrationIp(req))
+      sendJson(res, 200, {
+        ok: true,
+        region: {
+          code: binding.regionCode,
+          name: regionDisplayName(binding.regionCode, binding.registrationCountry),
+          ...(binding.registrationCountry ? { country: binding.registrationCountry } : {}),
+          confidence: binding.geoConfidence,
+          needsReview: Boolean(binding.needsReview),
+          fallbackReason: binding.fallbackReason
+        }
+      })
       return
     }
 

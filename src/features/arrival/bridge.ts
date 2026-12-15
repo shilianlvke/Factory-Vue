@@ -42,10 +42,8 @@ export interface ArrivalHomeworld {
 
 export interface ArrivalAccount {
   id: string
-  /** 服务端账号 ID；本地离线档案在首次联机成功后回写 */
+  /** 服务端账号 ID；本地档案在首次联机成功后回写 */
   serverId?: string
-  /** 仅本地建档、尚未在服务器落库；首次联机成功后清除 */
-  pendingServer?: boolean
   callsign: string
   email: string
   profile: {
@@ -126,6 +124,11 @@ export interface ArrivalBridge {
     identifier: string,
     password: string
   ): Promise<{ ok: true; account: ArrivalAccount } | { ok: false; error: string }>
+  /** 注册前预检：展示即将永久绑定的发行区，不创建账号 */
+  previewRegion(): Promise<
+    | { ok: true; region: { code: string; name: string; country?: string; confidence: string; needsReview: boolean } }
+    | { ok: false; error: string }
+  >
   /** 注册：先在服务器创建账号，成功后才落本地档案；网络不可达时由调用方决定是否离线建档 */
   registerRemoteAccount(input: {
     callsign: string
@@ -329,7 +332,7 @@ async function attemptConnect(account: ArrivalAccount): Promise<void> {
     await waitForOnline()
   } catch (error) {
     const code = netStore.error
-    if (code && DISCARD_PENDING_ERRORS.has(code) && (account.pendingServer || !account.serverId)) {
+    if (code && DISCARD_PENDING_ERRORS.has(code) && !account.serverId) {
       try {
         const state = await import('./app/state')
         // 旧版本可能已留下无 serverId 的孤儿档案；仅在没有单机存档时允许清理
@@ -497,6 +500,25 @@ export function createArrivalBridge(): ArrivalBridge {
       return { ok: true }
     },
 
+    async previewRegion() {
+      const result = await emailApi('/api/account/region/preview', {})
+      if (!result.ok) return { ok: false as const, error: String(result.error || 'request_failed') }
+      const raw = result.region as
+        | { code?: unknown; name?: unknown; country?: unknown; confidence?: unknown; needsReview?: unknown }
+        | undefined
+      if (!raw || typeof raw.code !== 'string' || !raw.code) return { ok: false as const, error: 'invalid_response' }
+      return {
+        ok: true as const,
+        region: {
+          code: raw.code,
+          name: String(raw.name || raw.code),
+          ...(typeof raw.country === 'string' ? { country: raw.country } : {}),
+          confidence: String(raw.confidence || 'low'),
+          needsReview: raw.needsReview === true
+        }
+      }
+    },
+
     async registerRemoteAccount(input) {
       const locale = useGameStore().locale
       let avatarUrl = input.avatar || ''
@@ -546,7 +568,6 @@ export function createArrivalBridge(): ArrivalBridge {
         account: {
           id: raw.id,
           serverId: raw.id,
-          pendingServer: false,
           callsign,
           email: String(raw.email || input.email)
             .trim()
@@ -580,7 +601,6 @@ export function createArrivalBridge(): ArrivalBridge {
         account: {
           id: summary.id,
           serverId: summary.id,
-          pendingServer: false,
           callsign: summary.name,
           email: summary.email ?? (identifier.includes('@') ? identifier.trim() : ''),
           profile: {

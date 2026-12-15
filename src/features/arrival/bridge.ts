@@ -319,13 +319,41 @@ function clearNetSession(): void {
   }
 }
 
+/**
+ * 开局链路失败统一返回“机器码 + 原因”。
+ *
+ * 只回中文句子会让界面无法区分断线、超时与服务端拒绝，最后只能显示
+ * “请检查网络”——用户看不到真正的问题。
+ */
+function failureOf(error: unknown): { ok: false; error: string; message: string } {
+  const code = (error as { code?: string })?.code
+  const message = String((error as Error)?.message || '').trim()
+  return { ok: false, error: code || 'network', message }
+}
+
+/** 联机请求没有回包：区分“链路已断”与“服务端超时未响应”。 */
+function noReplyOf(action: string): { ok: false; error: string; message: string } {
+  if (useNetStore().status !== 'online') {
+    return {
+      ok: false,
+      error: 'connection_failed',
+      message: '联机服务器连接已断开，请确认服务端已启动或宇宙地址可访问。'
+    }
+  }
+  return { ok: false, error: 'timeout', message: `${action}没有在限定时间内返回结果，请稍后重试。` }
+}
+
 async function waitForOnline(timeoutMs = 18_000): Promise<void> {
   const netStore = useNetStore()
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
     if (netStore.status === 'online' && netStore.account) return
     if (netStore.modSync?.status === 'needed') {
-      throw new Error('服务器模组清单与本地不一致。请先确认模组同步，同步完成后会自动刷新。')
+      const err = new Error('服务器模组清单与本地不一致。请先确认模组同步，同步完成后会自动刷新。') as Error & {
+        code?: string
+      }
+      err.code = 'mods_mismatch'
+      throw err
     }
     if (netStore.status === 'error' || netStore.error) {
       const error = netStore.error || '服务器拒绝连接'
@@ -365,7 +393,9 @@ async function waitForOnline(timeoutMs = 18_000): Promise<void> {
     }
     await sleep(120)
   }
-  throw new Error('连接宇宙服务器超时，请稍后重试。')
+  const timeout = new Error('连接宇宙服务器超时，请稍后重试。') as Error & { code?: string }
+  timeout.code = 'timeout'
+  throw timeout
 }
 
 function buildProfile(account: ArrivalAccount, avatarUrl: string) {
@@ -825,11 +855,11 @@ export function createArrivalBridge(): ArrivalBridge {
 
     async requestCandidates(universe, options = {}) {
       const account = activeAccount
-      if (!account) return { ok: false, error: 'account_required' }
+      if (!account) return { ok: false, error: 'account_required', message: '本次会话没有账号信息，请重新登录。' }
       try {
         await this.connectUniverse(universe, account)
       } catch (error) {
-        return { ok: false, error: String((error as Error)?.message || 'network') }
+        return failureOf(error)
       }
       const result = await useNetStore().requestCandidates({
         universeId: universe.id,
@@ -838,43 +868,43 @@ export function createArrivalBridge(): ArrivalBridge {
         ...(options.config ? { config: options.config as import('@/logic/worldgen').GenerationConfig } : {}),
         ...(options.refresh ? { refresh: true } : {})
       })
-      return result ?? { ok: false, error: 'network' }
+      return result ?? noReplyOf('候选批次请求')
     },
 
     async claimHomeworld(universe, input) {
       const account = activeAccount
-      if (!account) return { ok: false, error: 'account_required' }
+      if (!account) return { ok: false, error: 'account_required', message: '本次会话没有账号信息，请重新登录。' }
       try {
         await this.connectUniverse(universe, account)
       } catch (error) {
-        return { ok: false, error: String((error as Error)?.message || 'network') }
+        return failureOf(error)
       }
       const result = await useNetStore().claimHomeworld({ universeId: universe.id, ...input })
-      return result ?? { ok: false, error: 'network' }
+      return result ?? noReplyOf('落户请求')
     },
 
     async resolveInvite(universe, code, options = {}) {
       const account = activeAccount
-      if (!account) return { ok: false, error: 'account_required' }
+      if (!account) return { ok: false, error: 'account_required', message: '本次会话没有账号信息，请重新登录。' }
       try {
         await this.connectUniverse(universe, account)
       } catch (error) {
-        return { ok: false, error: String((error as Error)?.message || 'network') }
+        return failureOf(error)
       }
       const result = await useNetStore().resolveInvite(code, options)
-      return result ?? { ok: false, error: 'network' }
+      return result ?? noReplyOf('邀请码校验请求')
     },
 
     async claimInvite(universe, input) {
       const account = activeAccount
-      if (!account) return { ok: false, error: 'account_required' }
+      if (!account) return { ok: false, error: 'account_required', message: '本次会话没有账号信息，请重新登录。' }
       try {
         await this.connectUniverse(universe, account)
       } catch (error) {
-        return { ok: false, error: String((error as Error)?.message || 'network') }
+        return failureOf(error)
       }
       const result = await useNetStore().claimInvite({ universeId: universe.id, ...input })
-      return result ?? { ok: false, error: 'network' }
+      return result ?? noReplyOf('邀请落户请求')
     },
 
     async requestTemplates(universe) {
@@ -883,10 +913,10 @@ export function createArrivalBridge(): ArrivalBridge {
       try {
         await this.connectUniverse(universe, account)
       } catch (error) {
-        return { ok: false, error: String((error as Error)?.message || 'network') }
+        return failureOf(error)
       }
       const result = await useNetStore().requestTemplates('homeworld')
-      return result ?? { ok: false, error: 'network' }
+      return result ?? noReplyOf('模板请求')
     },
 
     async previewTemplate(universe, templateId, config) {
@@ -895,13 +925,13 @@ export function createArrivalBridge(): ArrivalBridge {
       try {
         await this.connectUniverse(universe, account)
       } catch (error) {
-        return { ok: false, error: String((error as Error)?.message || 'network') }
+        return failureOf(error)
       }
       const result = await useNetStore().previewTemplate(
         templateId,
         config as import('@/logic/worldgen').GenerationConfig | undefined
       )
-      return result ?? { ok: false, error: 'network' }
+      return result ?? noReplyOf('模板请求')
     },
 
     async saveTemplate(universe, input) {
@@ -910,9 +940,9 @@ export function createArrivalBridge(): ArrivalBridge {
       try {
         await this.connectUniverse(universe, account)
       } catch (error) {
-        return { ok: false, error: String((error as Error)?.message || 'network') }
+        return failureOf(error)
       }
-      return (await useNetStore().saveTemplate(input)) ?? { ok: false, error: 'network' }
+      return (await useNetStore().saveTemplate(input)) ?? noReplyOf('模板保存请求')
     },
 
     async shareTemplate(universe, templateId) {
@@ -921,9 +951,9 @@ export function createArrivalBridge(): ArrivalBridge {
       try {
         await this.connectUniverse(universe, account)
       } catch (error) {
-        return { ok: false, error: String((error as Error)?.message || 'network') }
+        return failureOf(error)
       }
-      return (await useNetStore().shareTemplate(templateId)) ?? { ok: false, error: 'network' }
+      return (await useNetStore().shareTemplate(templateId)) ?? noReplyOf('模板分享请求')
     },
 
     async revokeTemplateShare(universe, templateId) {
@@ -932,9 +962,9 @@ export function createArrivalBridge(): ArrivalBridge {
       try {
         await this.connectUniverse(universe, account)
       } catch (error) {
-        return { ok: false, error: String((error as Error)?.message || 'network') }
+        return failureOf(error)
       }
-      return (await useNetStore().revokeTemplateShare(templateId)) ?? { ok: false, error: 'network' }
+      return (await useNetStore().revokeTemplateShare(templateId)) ?? noReplyOf('分享撤销请求')
     },
 
     async deleteTemplate(universe, templateId) {
@@ -943,9 +973,9 @@ export function createArrivalBridge(): ArrivalBridge {
       try {
         await this.connectUniverse(universe, account)
       } catch (error) {
-        return { ok: false, error: String((error as Error)?.message || 'network') }
+        return failureOf(error)
       }
-      return (await useNetStore().deleteTemplate(templateId)) ?? { ok: false, error: 'network' }
+      return (await useNetStore().deleteTemplate(templateId)) ?? noReplyOf('模板删除请求')
     },
 
     async importTemplate(universe, code, name) {
@@ -954,22 +984,30 @@ export function createArrivalBridge(): ArrivalBridge {
       try {
         await this.connectUniverse(universe, account)
       } catch (error) {
-        return { ok: false, error: String((error as Error)?.message || 'network') }
+        return failureOf(error)
       }
-      return (await useNetStore().importTemplate(code, name)) ?? { ok: false, error: 'network' }
+      return (await useNetStore().importTemplate(code, name)) ?? noReplyOf('分享码导入请求')
     },
 
     async connectUniverse(universe, account) {
       activeAccount = account
       const netStore = useNetStore()
-      if (universe.status !== 'online') throw new Error(universe.lock || '该宇宙当前不可接入。')
+      if (universe.status !== 'online') {
+        const unavailable = new Error(universe.lock || '该宇宙当前不可接入。') as Error & { code?: string }
+        unavailable.code = 'universe_unavailable'
+        throw unavailable
+      }
       if (netStore.status === 'online') {
         if (netStore.account?.name === account.callsign || netStore.account?.email === account.email) return
         clearNetSession()
         await nextTick()
       }
       if (!activePassword && !netStore.token) {
-        throw new Error('本次会话没有可用的通行密钥。请退出后重新登录，再接入宇宙。')
+        const missing = new Error('本次会话没有可用的通行密钥。请退出后重新登录，再接入宇宙。') as Error & {
+          code?: string
+        }
+        missing.code = 'password_required'
+        throw missing
       }
       netStore.serverUrl = universe.address === '—' ? defaultServerUrl() : universe.address
       // 服务端已通过呼号和邮箱查找账号，同一密钥只提交一次。

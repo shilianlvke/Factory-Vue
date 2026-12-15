@@ -310,6 +310,29 @@ export function createCandidates(ctx: any, opts: any = {}) {
     if (advancedOpen) renderPanel()
   }
 
+  /** 链路未给出可读原因时的兜底文案；有 message 时一律优先显示真实原因。 */
+  const FAILURE_TEXT: Record<string, string> = {
+    network: '与联机服务器的链路中断，请确认服务端已启动后重试。',
+    connection_failed: '无法连接联机服务器，请确认服务端已启动或宇宙地址可访问。',
+    timeout: '服务器没有在限定时间内返回结果，请稍后重试。',
+    account_required: '本次会话没有账号信息，请重新登录。'
+  }
+
+  /** 开局失败统一出口：优先用链路给出的原因，并保留错误码便于排查。 */
+  const showFailure = (title: string, kicker: string, result: any) => {
+    const code = String(result?.error || 'network')
+    const given = String(result?.message || '').trim()
+    const text =
+      code === 'CANDIDATE_REFRESH_COOLDOWN'
+        ? '刷新太快了，请等待冷却结束。'
+        : code === 'RATE_LIMITED'
+          ? '请求过于频繁，请稍后再试。'
+          : code === 'SPAWN_ALREADY_CLAIMED'
+            ? '该账号在当前宇宙已有母星。'
+            : given || FAILURE_TEXT[code] || `服务器拒绝了本次请求（${code}）。`
+    toast({ title, kicker: `${kicker} · ${code.toUpperCase()}`, desc: text, tone: 'red', icon: 'alert' })
+  }
+
   const load = async (refresh: boolean, regenerateCandidateId?: string) => {
     if (busy || destroyed) return
     setBusy(true, refresh ? '正在刷新候选…' : regenerateCandidateId ? '正在重生成当前候选…' : '正在生成候选…')
@@ -329,16 +352,7 @@ export function createCandidates(ctx: any, opts: any = {}) {
           })
       if (destroyed) return
       if (!result?.ok || !result.batch) {
-        const code = String(result?.error || 'network')
-        const message =
-          code === 'CANDIDATE_REFRESH_COOLDOWN'
-            ? '刷新太快了，请等待冷却结束。'
-            : code === 'RATE_LIMITED'
-              ? '请求过于频繁，请稍后再试。'
-              : code === 'SPAWN_ALREADY_CLAIMED'
-                ? '该账号在当前宇宙已有母星。'
-                : '候选生成失败，请检查网络后重试。'
-        toast({ title: '未能生成候选', kicker: 'CANDIDATE FAILED', desc: message, tone: 'red', icon: 'alert' })
+        showFailure('未能生成候选', 'CANDIDATE FAILED', result)
         return
       }
       const nextBatch = result.batch as CandidateBatchView
@@ -739,10 +753,12 @@ export function createCandidates(ctx: any, opts: any = {}) {
                   ? '该行星已被其他玩家占用，请换一颗。'
                   : code === 'INVITE_INVALID'
                     ? '邀请码已失效或次数已用完。'
-                : code === 'RATE_LIMITED'
-                  ? '落位请求过于频繁，请稍后再试。'
-                  : '落位没有完成，请稍后重试。'
-        toast({ title: '未能落户', kicker: 'CLAIM FAILED', desc: text, tone: 'red', icon: 'alert' })
+                    : code === 'RATE_LIMITED'
+                      ? '落位请求过于频繁，请稍后再试。'
+                      : String(result?.message || '').trim() ||
+                        FAILURE_TEXT[code] ||
+                        `落位没有完成（${code}）。`
+        toast({ title: '未能落户', kicker: `CLAIM FAILED · ${code.toUpperCase()}`, desc: text, tone: 'red', icon: 'alert' })
         return
       }
       await finishHomeworld(result.spawn)

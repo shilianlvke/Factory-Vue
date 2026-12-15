@@ -134,6 +134,12 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
 
   const universeId = options.universeId ?? process.env.UNIVERSE_ID ?? 'default'
   let state: ServerState | null = stateFile ? loadWorld(stateFile, context, coordinateKeys ?? undefined) : null
+  // 宇宙隔离：一个 data 目录只属于一个宇宙，避免把 A 宇宙的星图与落户记录挂到 B 宇宙。
+  if (state && state.universeId && state.universeId !== universeId) {
+    throw new Error(
+      `[server] 存档属于宇宙 ${state.universeId}，当前 UNIVERSE_ID=${universeId}；拒绝在错误的宇宙目录启动`
+    )
+  }
   if (!state && stateFile && existsSync(stateFile)) {
     const backup = prepareWorldReset({
       dataDir: options.dataDir!,

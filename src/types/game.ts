@@ -517,8 +517,6 @@ export interface PlayerSpawn {
 
 export interface Planet {
   id: string
-  /** 母星所属恒星系的天体模板。 */
-  systemTemplate?: 'solar'
   /** 128 位坐标的 JSON 边界形式；新模型唯一地点标识。 */
   coordinate?: SerializedSiteCoordinate
   /** 该行星上玩家基地的唯一 ID；一个行星最多一个基地。 */

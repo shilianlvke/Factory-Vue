@@ -156,6 +156,22 @@ describe('server persistence', () => {
     await server.close()
   })
 
+  it('数据目录里是别的宇宙时拒绝启动，避免串档', async () => {
+    const dir = tempDir()
+    const base = {
+      port: 0,
+      host: '127.0.0.1',
+      staticDir: 'docs',
+      dataDir: dir,
+      serveStatic: false,
+      tickMs: 60_000,
+      autosaveMs: 60_000
+    }
+    const first = await startServer({ ...base, universeId: 'universe-a' })
+    await first.close()
+    await expect(startServer({ ...base, universeId: 'universe-b' })).rejects.toThrow(/存档属于宇宙 universe-a/)
+  })
+
   it('备份按保留策略清理旧档', () => {
     const dir = tempDir()
     const player = initializePlayer('p1', 'P1')

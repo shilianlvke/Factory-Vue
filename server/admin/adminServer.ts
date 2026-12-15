@@ -1370,6 +1370,67 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       }
     }
 
+    // ------------------------------ 坐标运营 ------------------------------
+    if (pathname === '/api/coordinates' && method === 'GET') {
+      const query = (url.searchParams.get('q') ?? '').trim()
+      json(res, 200, {
+        overview: context.domain.coordinateOverview(),
+        systems: context.domain.coordinateSystems({ query, limit: 100 }),
+        bodies: context.domain.coordinateBodies({ query, limit: 100 }),
+        tombstones: context.domain.coordinateTombstones(100)
+      })
+      return
+    }
+
+    if (pathname === '/api/coordinates/lookup' && method === 'GET') {
+      const address = (url.searchParams.get('address') ?? '').trim()
+      const accountId = (url.searchParams.get('account') ?? '').trim()
+      json(res, 200, context.domain.coordinateLookup({ address, accountId }))
+      return
+    }
+
+    if (pathname === '/api/coordinates/release' && method === 'POST') {
+      let body: { accountId?: unknown; note?: unknown }
+      try {
+        body = (await readBody(req)) as { accountId?: unknown; note?: unknown }
+      } catch {
+        json(res, 400, { ok: false, error: 'body_invalid' })
+        return
+      }
+      const accountId = typeof body.accountId === 'string' ? sanitizeId(body.accountId) : ''
+      if (!accountId) {
+        json(res, 400, { ok: false, error: 'account_required' })
+        return
+      }
+      const account = context.domain.findAccount(accountId)
+      if (!account) {
+        json(res, 404, { ok: false, error: 'account_not_found' })
+        return
+      }
+      const note = noteOf(body)
+      // 先备份分片，再解除归属；失败时保留原档。
+      const backup = backupPlayerShard(
+        options.dataDir,
+        accountId,
+        'before_homeworld_release',
+        context.domain.getPlayer(accountId)
+      )
+      const result = context.domain.releaseHomeworld(accountId, note || 'admin_release')
+      if (!result.ok) {
+        json(res, 400, { ok: false, error: result.error })
+        return
+      }
+      const saved = context.domain.persistNow()
+      auditWithEvent({
+        type: 'admin.homeworld_release',
+        accountId,
+        accountName: account.name,
+        detail: `address=${result.address}；backup=${backup?.id ?? 'none'}${note ? `；${note}` : ''}`
+      })
+      json(res, 200, { ok: true, address: result.address, backup, saved })
+      return
+    }
+
     // ------------------------------ 账号 ------------------------------
     if (pathname === '/api/accounts' && method === 'GET') {
       const listed = context.domain.listAccounts()

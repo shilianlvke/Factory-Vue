@@ -258,6 +258,9 @@ export const ADMIN_SCRIPT = String.raw`
         var accounts = await api('/api/accounts');
         state.accounts = accounts.accounts || [];
         renderAccounts(state.accounts);
+      } else if (view === 'coordinates') {
+        var coordinates = await api('/api/coordinates' + (state.coordFilter ? '?q=' + encodeURIComponent(state.coordFilter) : ''));
+        renderCoordinatesView(coordinates);
       } else if (view === 'mods') {
         var mods = await api('/api/mods');
         state.mods = mods;

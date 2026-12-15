@@ -236,6 +236,16 @@ export class CoordinateRegistry {
         throw new RegistryError('PLANET_OCCUPIED', '该行星已有其他玩家')
       }
       if (existing.status === 'retired') throw new RegistryError('BODY_NOT_FOUND', '该行星已退休')
+      // 运营释放过的行星仍可用：重新落户时重新写入归属，不新建记录。
+      if (!existing.ownerId) {
+        existing.ownerId = input.ownerId
+        existing.baseId = input.baseId
+        if (input.name) existing.name = input.name
+        existing.releasedAt = undefined
+        existing.releaseReason = undefined
+        entry.record.settlerCount += 1
+        entry.record.firstSettledAt ??= Date.now()
+      }
       return existing
     }
     if (this.isTombstoned({
@@ -378,6 +388,26 @@ export class CoordinateRegistry {
     throw new RegistryError('SYSTEM_NOT_FOUND', '恒星系不存在')
   }
 
+  /**
+   * 归属释放（运营工单执行）：只解除玩家归属，坐标保持可用。
+   * 不写墓表、不退休天体，同系其他玩家不受影响。
+   */
+  releaseBodyOwner(coordinate: SiteCoordinate, reason = 'manual'): BodyEntry {
+    const key = siteKey(coordinate)
+    const body = this.bodies.get(key)
+    if (!body) throw new RegistryError('BODY_NOT_FOUND', '天体不存在')
+    if (body.kind !== 'planet') throw new RegistryError('SATELLITE_NOT_SETTLEABLE', '卫星没有归属')
+    if (body.status !== 'active') throw new RegistryError('BODY_NOT_FOUND', '该行星已退休')
+    if (!body.ownerId) throw new RegistryError('INVALID_BODY', '该行星没有归属')
+    body.ownerId = undefined
+    body.baseId = undefined
+    body.releasedAt = Date.now()
+    body.releaseReason = reason
+    const system = this.findSystem(coordinate.universeId, coordinate.region, coordinate.galaxy, coordinate.system)
+    if (system) system.record.settlerCount = Math.max(0, system.record.settlerCount - 1)
+    return body
+  }
+
   retireBody(coordinate: SiteCoordinate, reason = 'manual'): void {
     const key = siteKey(coordinate)
     const body = this.bodies.get(key)
@@ -469,6 +499,41 @@ export class CoordinateRegistry {
 
   listBodies(): BodyEntry[] {
     return [...this.bodies.values()]
+  }
+
+  /** 后台统计：只返回计数，不复制整份注册表。 */
+  counts(): {
+    galaxies: number
+    systems: number
+    bodies: number
+    planets: number
+    satellites: number
+    occupied: number
+    tombstones: number
+    claims: number
+  } {
+    let planets = 0
+    let satellites = 0
+    let occupied = 0
+    for (const body of this.bodies.values()) {
+      if (body.kind === 'planet') planets += 1
+      else satellites += 1
+      if (body.status === 'active' && body.ownerId) occupied += 1
+    }
+    return {
+      galaxies: this.galaxies.size,
+      systems: this.systems.size,
+      bodies: this.bodies.size,
+      planets,
+      satellites,
+      occupied,
+      tombstones: this.tombstones.size,
+      claims: this.claims.size
+    }
+  }
+
+  listTombstones(): Tombstone[] {
+    return [...this.tombstones.values()]
   }
 
   /** 便于外部持久化读取/写入；数值坐标以定长地址输出，不把 bigint 交给 JSON。 */

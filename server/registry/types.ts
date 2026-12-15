@@ -36,6 +36,9 @@ export interface BodyEntry {
   status: RegistryStatus
   createdAt: number
   retiredAt?: number
+  /** 归属被运营释放的时间；行星仍可用，只是不再属于任何账号。 */
+  releasedAt?: number
+  releaseReason?: string
 }
 
 export interface Tombstone {

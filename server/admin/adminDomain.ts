@@ -8,6 +8,15 @@
  */
 import type { AccountSummary } from '@/core/protocol'
 import type { Player } from '@/types/game'
+import {
+  deserializeSiteCoordinate,
+  formatAligned,
+  formatFixed,
+  formatSystemAddress,
+  parseCoordinateAddress,
+  type SiteCoordinate
+} from '@/core/coordinates'
+import type { CoordinateRegistry, Tombstone } from '../registry'
 import type { Account, ServerState } from '../state'
 import type { AccountService } from '../accounts'
 import type { AccountActionResult } from '../accounts'
@@ -143,4 +152,302 @@ export class AdminDomainService {
       saveMigrated
     }
   }
+
+  /* ------------------------------ 坐标运营 ------------------------------ */
+
+  /** 注册表概览；未配置坐标密钥时 enabled=false，后台只显示提示。 */
+  coordinateOverview(): {
+    enabled: boolean
+    universeId: string
+    counts: ReturnType<CoordinateRegistry['counts']>
+  } {
+    const registry = this.state.coordinateRegistry
+    return {
+      enabled: Boolean(registry),
+      universeId: this.state.universeId,
+      counts: registry?.counts() ?? {
+        galaxies: 0,
+        systems: 0,
+        bodies: 0,
+        planets: 0,
+        satellites: 0,
+        occupied: 0,
+        tombstones: 0,
+        claims: 0
+      }
+    }
+  }
+
+  /** 恒星系列表；query 支持地址片段与模板 ID。 */
+  coordinateSystems(input: { query?: string; limit?: number } = {}): AdminSystemRow[] {
+    const registry = this.state.coordinateRegistry
+    if (!registry) return []
+    const query = (input.query ?? '').trim().toLowerCase()
+    const rows: AdminSystemRow[] = []
+    for (const entry of registry.listSystems()) {
+      const address = formatSystemAddress(entry.record)
+      if (query && !address.toLowerCase().includes(query) && !entry.record.templateId.toLowerCase().includes(query)) {
+        continue
+      }
+      rows.push({
+        address,
+        templateId: entry.record.templateId,
+        templateVersion: entry.record.templateVersion,
+        starClass: entry.record.starClass,
+        planetCount: entry.record.planets.length,
+        settlerCount: entry.record.settlerCount,
+        status: entry.status,
+        createdAt: entry.createdAt
+      })
+    }
+    rows.sort((a, b) => b.createdAt - a.createdAt)
+    return rows.slice(0, Math.min(500, Math.max(1, input.limit ?? 100)))
+  }
+
+  /** 天体列表；只投影坐标、归属与状态，不返回天体细节。 */
+  coordinateBodies(input: { query?: string; limit?: number; occupiedOnly?: boolean } = {}): AdminBodyRow[] {
+    const registry = this.state.coordinateRegistry
+    if (!registry) return []
+    const query = (input.query ?? '').trim().toLowerCase()
+    const rows: AdminBodyRow[] = []
+    for (const body of registry.listBodies()) {
+      if (input.occupiedOnly && !body.ownerId) continue
+      const address = formatAligned(body.coordinate)
+      const ownerName = body.ownerId ? (this.accounts.findById(body.ownerId)?.name ?? '') : ''
+      if (
+        query &&
+        !address.toLowerCase().includes(query) &&
+        !(body.ownerId ?? '').toLowerCase().includes(query) &&
+        !ownerName.toLowerCase().includes(query) &&
+        !(body.name ?? '').toLowerCase().includes(query)
+      ) {
+        continue
+      }
+      rows.push({
+        address,
+        fixedAddress: formatFixed(body.coordinate),
+        kind: body.kind,
+        name: body.name ?? '',
+        ownerId: body.ownerId ?? '',
+        ownerName,
+        baseId: body.baseId ?? '',
+        status: body.status,
+        createdAt: body.createdAt,
+        releasedAt: body.releasedAt ?? null,
+        releaseReason: body.releaseReason ?? ''
+      })
+    }
+    rows.sort((a, b) => b.createdAt - a.createdAt)
+    return rows.slice(0, Math.min(500, Math.max(1, input.limit ?? 100)))
+  }
+
+  /** 墓表；地址字段保留未退役层级为 undefined，后台显示为 * */
+  coordinateTombstones(limit = 100): AdminTombstoneRow[] {
+    const registry = this.state.coordinateRegistry
+    if (!registry) return []
+    return registry
+      .listTombstones()
+      .slice()
+      .sort((a, b) => b.retiredAt - a.retiredAt)
+      .slice(0, Math.min(500, Math.max(1, limit)))
+      .map(tombstone => ({
+        scope: tombstone.scope,
+        address: addressOfTombstone(tombstone),
+        reason: tombstone.reason,
+        retiredAt: tombstone.retiredAt
+      }))
+  }
+
+  /** 按精确地址或账号查坐标；地址必须带宇宙作用域。 */
+  coordinateLookup(input: { address?: string; accountId?: string }): AdminCoordinateLookup {
+    const registry = this.state.coordinateRegistry
+    if (!registry) return { ok: false, error: 'registry_disabled' }
+    const address = (input.address ?? '').trim()
+    const accountId = (input.accountId ?? '').trim()
+    let addressError = ''
+    if (address) {
+      let coordinate: SiteCoordinate | null = null
+      const segments = address.split(':').length
+      try {
+        // 后台允许只输入恒星系（3 段）或行星（4 段）地址；行星段占位 1，只为通过坐标校验。
+        const padded = segments === 3 ? `${address}:1:0` : segments === 4 ? `${address}:0` : address
+        coordinate = parseCoordinateAddress(this.state.universeId, padded)
+      } catch {
+        addressError = 'address_invalid'
+      }
+      if (coordinate) {
+        const system = registry.findSystem(coordinate.universeId, coordinate.region, coordinate.galaxy, coordinate.system)
+        const body = segments === 3 ? undefined : registry.findBody(coordinate)
+        if (!system && !body) return { ok: false, error: 'coordinate_not_found' }
+        return {
+          ok: true,
+          coordinate: {
+            address: formatAligned(coordinate),
+            fixedAddress: formatFixed(coordinate),
+            system: system
+              ? {
+                  templateId: system.record.templateId,
+                  templateVersion: system.record.templateVersion,
+                  starClass: system.record.starClass,
+                  planetCount: system.record.planets.length,
+                  settlerCount: system.record.settlerCount,
+                  status: system.status
+                }
+              : null,
+            body: body
+              ? {
+                  kind: body.kind,
+                  name: body.name ?? '',
+                  ownerId: body.ownerId ?? '',
+                  ownerName: body.ownerId ? (this.accounts.findById(body.ownerId)?.name ?? '') : '',
+                  baseId: body.baseId ?? '',
+                  status: body.status,
+                  createdAt: body.createdAt
+                }
+              : null
+          }
+        }
+      }
+    }
+    if (!accountId) return { ok: false, error: addressError || 'query_required' }
+    const account = this.accounts.findById(accountId) ?? this.accounts.listAccounts().find(item => item.name === accountId)
+    if (!account) return { ok: false, error: addressError || 'account_not_found' }
+    const spawn = account.profile?.spawns?.[this.state.universeId]
+    const spawnCoordinate = spawn ? deserializeSiteCoordinate(spawn.coordinate) : null
+    const owned = registry
+      .listBodies()
+      .filter(body => body.ownerId === account.id)
+      .map(body => ({
+        address: formatAligned(body.coordinate),
+        fixedAddress: formatFixed(body.coordinate),
+        status: body.status,
+        createdAt: body.createdAt
+      }))
+    const player = this.state.players[account.id]
+    return {
+      ok: true,
+      account: {
+        id: account.id,
+        name: account.name,
+        spawn: spawnCoordinate
+          ? {
+              address: formatAligned(spawnCoordinate),
+              fixedAddress: formatFixed(spawnCoordinate)
+            }
+          : null,
+        planets: owned,
+        online: this.room.onlinePlayerIds().includes(account.id),
+        hasPlayer: Boolean(player)
+      }
+    }
+  }
+
+  /**
+   * 归属释放工单执行：解除注册表归属、清空该宇宙 spawn、删除玩家分片。
+   * 天体坐标保持可用，不退休、不写墓表；调用方负责先备份分片并写审计。
+   */
+  releaseHomeworld(
+    accountId: string,
+    reason: string
+  ): { ok: true; address: string } | { ok: false; error: string } {
+    const registry = this.state.coordinateRegistry
+    if (!registry) return { ok: false, error: 'registry_disabled' }
+    const account = this.accounts.findById(accountId)
+    if (!account) return { ok: false, error: 'account_not_found' }
+    const body = registry.findOwnedPlanet(this.state.universeId, accountId)
+    if (!body) return { ok: false, error: 'homeworld_not_found' }
+    try {
+      registry.releaseBodyOwner(body.coordinate, reason)
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'release_failed' }
+    }
+    if (account.profile?.spawns?.[this.state.universeId]) {
+      delete account.profile.spawns[this.state.universeId]
+    }
+    this.room.kick(accountId, 'homeworld_released')
+    this.room.saveAdmin.deletePlayerSave(accountId)
+    return { ok: true, address: formatAligned(body.coordinate) }
+  }
+}
+
+export interface AdminSystemRow {
+  address: string
+  templateId: string
+  templateVersion: number
+  starClass: string
+  planetCount: number
+  settlerCount: number
+  status: string
+  createdAt: number
+}
+
+export interface AdminBodyRow {
+  address: string
+  fixedAddress: string
+  kind: 'planet' | 'satellite'
+  name: string
+  ownerId: string
+  ownerName: string
+  baseId: string
+  status: string
+  createdAt: number
+  releasedAt: number | null
+  releaseReason: string
+}
+
+export interface AdminTombstoneRow {
+  scope: string
+  address: string
+  reason: string
+  retiredAt: number
+}
+
+export type AdminCoordinateLookup =
+  | {
+      ok: true
+      coordinate: {
+        address: string
+        fixedAddress: string
+        system: {
+          templateId: string
+          templateVersion: number
+          starClass: string
+          planetCount: number
+          settlerCount: number
+          status: string
+        } | null
+        body: {
+          kind: string
+          name: string
+          ownerId: string
+          ownerName: string
+          baseId: string
+          status: string
+          createdAt: number
+        } | null
+      }
+    }
+  | {
+      ok: true
+      account: {
+        id: string
+        name: string
+        spawn: { address: string; fixedAddress: string } | null
+        planets: Array<{ address: string; fixedAddress: string; status: string; createdAt: number }>
+        online: boolean
+        hasPlayer: boolean
+      }
+    }
+  | { ok: false; error: string }
+
+const addressOfTombstone = (tombstone: Tombstone): string => {
+  const parts = [
+    tombstone.universeId,
+    tombstone.region,
+    tombstone.galaxy.toString(),
+    tombstone.system === undefined ? '*' : tombstone.system.toString(),
+    tombstone.planet === undefined ? '*' : String(tombstone.planet),
+    tombstone.satellite === undefined ? '*' : String(tombstone.satellite)
+  ]
+  return parts.join(':')
 }

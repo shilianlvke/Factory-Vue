@@ -80,6 +80,14 @@ export const formatAligned = (coordinate: SiteCoordinate): string => {
   ].join(':')
 }
 
+/** 星系/恒星系地址：只到父级层级，用于后台检索与日志，不构成可落户地址。 */
+export const formatSystemAddress = (coordinate: Pick<SiteCoordinate, 'region' | 'galaxy' | 'system'>): string =>
+  [
+    coordinate.region.toString(16),
+    coordinate.galaxy.toString(16),
+    coordinate.system.toString(16)
+  ].join(':')
+
 /** 定长 8 段：只用于存储、交换和后台审计。 */
 export const formatFixed = (coordinate: SiteCoordinate): string => {
   assertSiteCoordinate(coordinate)

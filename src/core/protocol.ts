@@ -973,7 +973,6 @@ export const toPublicPlanet = (planet: Planet): Planet => ({
   name: planet.name,
   occupied: Boolean(planet.ownerId),
   ...(planet.visualId ? { visualId: planet.visualId } : {}),
-  ...(planet.systemTemplate ? { systemTemplate: planet.systemTemplate } : {}),
   position: planet.position
 })
 

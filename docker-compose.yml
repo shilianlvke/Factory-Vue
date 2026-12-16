@@ -36,12 +36,16 @@ services:
       # 注册入口必须有 IPv4；容器内固定双栈监听，由端口映射暴露。
       HOST: "0.0.0.0"
       ADMIN_PORT: "25123"
-      # 发行区 GeoIP：把 GeoLite2-Country.mmdb 放到 ./data/ 即按默认路径读取；
-      # 文件缺失时注册仍可完成，发行区回退 2e00（geo_db_miss）。
+      # 发行区 GeoIP：库缺失/损坏时启动期自动从镜像拉取并原子落盘（GEOIP_AUTO_UPDATE=0 关闭）；
+      # 也可提前把 GeoLite2-Country.mmdb 放到 ./data/。
       GEOIP_DB_PATH: "${GEOIP_DB_PATH:-/app/data/GeoLite2-Country.mmdb}"
-      # 游戏注册入口的受信任反向代理（IP 或 CIDR，逗号分隔）；
-      # 只有这些来源的 X-Forwarded-For 会参与发行区解析，直连部署保持为空。
-      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-}"
+      GEOIP_AUTO_UPDATE: "1"
+      # 游戏注册入口的受信任反向代理（IP 或 CIDR，逗号分隔）。
+      # 本项目默认反代是同机 Lucky（后端 127.0.0.1:25122），容器看到的来源是回环或 Docker 网桥，
+      # 因此默认信任回环 + Docker 私有网段；只有这些来源的 X-Forwarded-For 会参与发行区解析。
+      # 反代需同时传递 X-Forwarded-For（Lucky：子规则 → 高级设置 → 后端请求头）。
+      # 换用其它反代/网段时直接改这一行；不要在公网直连时填 0.0.0.0/0。
+      TRUSTED_PROXIES: "127.0.0.1,::1,172.16.0.0/12"
       # 生产默认 trust=required：未签名插件及其内容不会进入服务端世界。
       # 官方/社区服请配置 FACTORY_PLUGIN_TRUST_KEYS 与 FACTORY_PLUGIN_ALLOWLIST。
       FACTORY_PLUGIN_TRUST: "${FACTORY_PLUGIN_TRUST:-required}"

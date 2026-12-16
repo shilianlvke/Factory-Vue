@@ -164,6 +164,14 @@ export interface ArrivalBridge {
    * 成功返回新的发行区，供指挥甲板就地刷新。
    */
   rebindRegion(): Promise<{ ok: true; region: ArrivalRegion; message?: string } | { ok: false; error: string }>
+  /**
+   * 删除当前账号在本宇宙的角色：母星释放可再落户，清空玩家分片、挂单、邀请码与来访票据。
+   * 账号本体与账号级模板保留；`confirm` 必须等于呼号（服务端按大写比较）。
+   */
+  deleteCharacter(confirm: string): Promise<
+    | { ok: true; releasedPlanets: string[]; marketOrders: number; invites: number }
+    | { ok: false; error: string }
+  >
   /** 注册：先在服务器创建账号，成功后才落本地档案；网络不可达时由调用方决定是否离线建档 */
   registerRemoteAccount(input: {
     callsign: string
@@ -681,6 +689,63 @@ export function createArrivalBridge(): ArrivalBridge {
           }
         }
         return { ok: true as const, region, ...(data.message ? { message: data.message } : {}) }
+      } catch (error) {
+        const aborted = error instanceof DOMException && error.name === 'AbortError'
+        return { ok: false as const, error: aborted ? 'timeout' : 'network' }
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+
+    async deleteCharacter(confirm) {
+      const netStore = useNetStore()
+      const token = netStore.tokenUsable ? netStore.token : ''
+      if (!token) return { ok: false as const, error: 'unauthorized' }
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 20_000)
+      try {
+        const response = await fetch(`${emailHttpBase()}/api/account/character/delete`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirm }),
+          signal: controller.signal
+        })
+        const data = (await response.json().catch(() => null)) as
+          | {
+              ok?: boolean
+              error?: string
+              universeId?: string
+              releasedPlanets?: unknown
+              marketOrders?: unknown
+              invites?: unknown
+            }
+          | null
+        if (!data || data.ok !== true) return { ok: false as const, error: String(data?.error || 'request_failed') }
+        const releasedPlanets = Array.isArray(data.releasedPlanets)
+          ? data.releasedPlanets.filter((item): item is string => typeof item === 'string')
+          : []
+        // 本地档案同步清掉母星，指挥甲板随即回到「尚未选择母星」状态
+        if (netStore.account) {
+          netStore.account = {
+            ...netStore.account,
+            profile: { ...netStore.account.profile, homeworld: undefined }
+          }
+        }
+        if (activeAccount) {
+          activeAccount = { ...activeAccount, homeworld: null }
+          try {
+            const state = await import('./app/state')
+            state.clearAccountCharacter(activeAccount.id)
+          } catch {
+            // 本地缓存失败只影响本机旧缓存，服务端已删除
+          }
+        }
+        return {
+          ok: true as const,
+          releasedPlanets,
+          marketOrders: Number(data.marketOrders) || 0,
+          invites: Number(data.invites) || 0
+        }
       } catch (error) {
         const aborted = error instanceof DOMException && error.name === 'AbortError'
         return { ok: false as const, error: aborted ? 'timeout' : 'network' }

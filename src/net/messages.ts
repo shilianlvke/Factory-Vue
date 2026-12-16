@@ -57,6 +57,8 @@ export const describeNetError = (raw: string | undefined | null, t: Translator, 
       return t('online.error.saveReset')
     case 'session:save_deleted':
       return t('online.error.saveDeleted')
+    case 'session:character_deleted':
+      return t('online.error.characterDeleted')
     case 'session:save_restored':
       return t('online.error.saveRestored')
     case 'session:save_migrated':

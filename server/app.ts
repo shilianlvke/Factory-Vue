@@ -233,6 +233,21 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     return true
   }
 
+  // 自助删除在线角色：不可撤销，按连接地址限流，避免令牌泄露后被反复利用
+  const characterDeleteHits = new Map<string, { count: number; resetAt: number }>()
+  const allowCharacterDelete = (address?: string): boolean => {
+    const key = address || 'unknown'
+    const now = Date.now()
+    const hit = characterDeleteHits.get(key)
+    if (!hit || hit.resetAt <= now) {
+      characterDeleteHits.set(key, { count: 1, resetAt: now + 60_000 })
+      return true
+    }
+    if (hit.count >= 3) return false
+    hit.count += 1
+    return true
+  }
+
   // 同一数据目录只允许一个进程；陈旧锁会在 acquireServerLock 内自动接管。
   const lock = options.dataDir ? acquireServerLock(options.dataDir) : null
   const mail = options.mail ?? new MailService({ dataDir: options.dataDir ?? null })
@@ -446,8 +461,66 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       return
     }
 
-    if (pathname === '/api/account/register') {
+    if (pathname === '/api/account/character/delete') {
       res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+      res.setHeader('Cache-Control', 'no-store')
+      if (req.method === 'OPTIONS') {
+        res.statusCode = 204
+        res.end()
+        return
+      }
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'method_not_allowed' })
+        return
+      }
+      if (!allowCharacterDelete(req.socket.remoteAddress)) {
+        sendJson(res, 429, { ok: false, error: 'RATE_LIMITED' })
+        return
+      }
+      const authorization = req.headers.authorization
+      const token =
+        typeof authorization === 'string' && authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : ''
+      const account = token ? room.accounts.findAccountByToken(token) : undefined
+      if (!account) {
+        sendJson(res, 401, { ok: false, error: 'unauthorized' })
+        return
+      }
+      let body: { universeId?: unknown; confirm?: unknown } | null = null
+      try {
+        body = (await readJsonBody(req, 8 * 1024)) as { universeId?: unknown; confirm?: unknown } | null
+      } catch {
+        sendJson(res, 400, { ok: false, error: 'invalid_request' })
+        return
+      }
+      const universeId = typeof body?.universeId === 'string' ? body.universeId : ''
+      if (universeId && universeId !== state.universeId) {
+        sendJson(res, 409, { ok: false, error: 'universe_mismatch' })
+        return
+      }
+      const result = room.deleteCharacter(account.id, typeof body?.confirm === 'string' ? body.confirm : '')
+      if (!result.ok) {
+        const status =
+          result.error === 'account_not_found' || result.error === 'character_not_found'
+            ? 404
+            : result.error === 'account_disabled'
+              ? 403
+              : 409
+        sendJson(res, status, { ok: false, error: result.error })
+        return
+      }
+      sendJson(res, 200, {
+        ok: true,
+        universeId: state.universeId,
+        releasedPlanets: result.releasedPlanets,
+        marketOrders: result.orders,
+        invites: result.invites
+      })
+      return
+    }
+
+    if (pathname === '/api/account/register') {      res.setHeader('Access-Control-Allow-Origin', '*')
       res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
       res.setHeader('Cache-Control', 'no-store')

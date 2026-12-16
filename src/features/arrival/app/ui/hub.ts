@@ -3,6 +3,7 @@
    ============================================================ */
 
 import {
+  deleteOnlineCharacter,
   escapeHTML,
   factionById,
   formatDay,
@@ -14,7 +15,7 @@ import {
   relativeTime
 } from '../state'
 import { UNIVERSES } from '../data'
-import { avatarSlot, confirmModal, icon, planetSlot, toast } from './components'
+import { avatarSlot, confirmModal, confirmTypedModal, icon, planetSlot, toast } from './components'
 
 const RANKS: any[] = [
   { name: '见习协调员', en: 'JUNIOR COORDINATOR', at: 0 },
@@ -35,6 +36,18 @@ const REGION_ERRORS: Record<string, string> = {
   network: '无法连接服务器，请检查网络后重试。',
   timeout: '服务器响应超时，请重试。',
   request_failed: '服务器拒绝了本次校准，请稍后重试。'
+}
+
+const CHARACTER_ERRORS: Record<string, string> = {
+  confirm_mismatch: '呼号不一致，未执行删除。',
+  character_not_found: '该宇宙没有可删除的角色。',
+  universe_mismatch: '服务器宇宙与当前部署不一致，请刷新后重试。',
+  account_disabled: '该账号已被禁用。',
+  unauthorized: '登录状态已失效，请重新登录。',
+  RATE_LIMITED: '操作过于频繁，请稍后再试。',
+  network: '无法连接服务器，请检查网络后重试。',
+  timeout: '服务器响应超时，请重试。',
+  request_failed: '服务器拒绝了本次删除，请稍后重试。'
 }
 
 /** 指挥甲板的发行区行：只在服务端返回过绑定时渲染；`2e00` 待复核时给出一次性纠偏入口。 */
@@ -162,19 +175,24 @@ export function createHub(ctx: any) {
           </div>
         </button>
 
-        <button class="mission-card is-multi" type="button" data-multi data-index="02">
-          <span class="mission-top">
-            <span class="mission-ico">${icon('globe', 16)}</span>
-            <span class="mission-tag">MULTIPLAYER · UNIVERSE</span>
-          </span>
-          <h3>联机游戏</h3>
-          <div class="m-en">JOIN A SHARED UNIVERSE</div>
-          <p>选择一个宇宙，与其它指挥官共享星图、市场与产线。当前内置宇宙「起源」可用。</p>
-          <div class="mission-foot">
-            <span class="mission-meta">${online.code} <i></i> ${online.pop}/${online.cap} 在线 <i></i> ${online.latency}</span>
-            <span class="mission-go">${icon('arrow', 14)}</span>
-          </div>
-        </button>
+        <div class="mission-slot">
+          <button class="mission-card is-multi" type="button" data-multi data-index="02">
+            <span class="mission-top">
+              <span class="mission-ico">${icon('globe', 16)}</span>
+              <span class="mission-tag">MULTIPLAYER · UNIVERSE</span>
+            </span>
+            <h3>联机游戏</h3>
+            <div class="m-en">JOIN A SHARED UNIVERSE</div>
+            <p>选择一个宇宙，与其它指挥官共享星图、市场与产线。当前内置宇宙「起源」可用。</p>
+            <div class="mission-foot">
+              <span class="mission-meta">${online.code} <i></i> ${online.pop}/${online.cap} 在线 <i></i> ${online.latency}</span>
+              <span class="mission-go">${icon('arrow', 14)}</span>
+            </div>
+          </button>
+          <button class="mission-danger" type="button" data-delete-character title="删除该宇宙的角色">
+            ${icon('alert', 11)} 删除角色
+          </button>
+        </div>
       </div>
 
       <div class="utility-grid">
@@ -281,6 +299,54 @@ export function createHub(ctx: any) {
     logout()
     ctx.setAccount(null)
     ctx.go('brand')
+  })
+
+  el.querySelector('[data-delete-character]')?.addEventListener('click', async () => {
+    ctx.audio.click()
+    const callsign = String(account.callsign || '')
+    const ok = await confirmTypedModal({
+      title: '删除该宇宙的角色？',
+      sub: 'DELETE CHARACTER · IRREVERSIBLE',
+      desc: `将永久删除 <b>${escapeHTML(callsign)}</b> 在「${escapeHTML(online.name)}」宇宙的全部角色痕迹：母星归属、工厂与科技进度、市场挂单、未用完的邀请码、来访授权票据。母星坐标会释放，可被其他指挥官重新落户。账号与本机单机存档不受影响。`,
+      expect: callsign,
+      label: '输入呼号以确认',
+      confirmText: '永久删除角色'
+    })
+    if (!ok) return
+    const button = el.querySelector('[data-delete-character]')
+    if (button) {
+      button.disabled = true
+      button.textContent = '正在删除…'
+    }
+    const result = await deleteOnlineCharacter(callsign)
+    if (!result || result.ok !== true) {
+      const code = String(result?.error || 'request_failed')
+      toast({
+        title: '删除角色失败',
+        kicker: 'CHARACTER',
+        desc: CHARACTER_ERRORS[code] || CHARACTER_ERRORS.request_failed,
+        tone: 'red',
+        icon: 'alert',
+        duration: 5400
+      })
+      if (button) {
+        button.disabled = false
+        button.innerHTML = `${icon('alert', 11)} 删除角色`
+      }
+      return
+    }
+    ctx.setAccount({ ...ctx.account, homeworld: null })
+    toast({
+      title: '角色已删除',
+      kicker: 'CHARACTER',
+      desc: result.releasedPlanets.length
+        ? `母星 ${result.releasedPlanets.join('、')} 已释放，可重新落户。下次进入会重新选择开局。`
+        : '该宇宙的角色痕迹已清空，下次进入会重新选择开局。',
+      tone: 'green',
+      icon: 'check',
+      duration: 6000
+    })
+    ctx.go('hub')
   })
 
   function bindRegionFix() {

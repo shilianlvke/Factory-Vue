@@ -373,8 +373,31 @@ export async function rebindAccountRegion() {
   }
 }
 
-export async function createAccount(input: any) {
+/**
+ * 删除当前账号在本宇宙的角色：母星释放可再落户，账号与账号级模板保留。
+ * `confirm` 需要与服务端呼号一致，服务端会再次校验。
+ */
+export async function deleteOnlineCharacter(confirm: string) {
   const rt = runtime()
+  if (!rt?.deleteCharacter) return { ok: false, error: 'network' }
+  try {
+    return await rt.deleteCharacter(confirm)
+  } catch {
+    return { ok: false, error: 'network' }
+  }
+}
+
+/** 角色删除后清掉本地档案里的母星，指挥甲板回到「尚未选择母星」 */
+export function clearAccountCharacter(id: any) {
+  const s = loadStore()
+  const account = s.accounts.find((a: any) => a.id === id)
+  if (!account) return null
+  delete account.homeworld
+  persist()
+  return account
+}
+
+export async function createAccount(input: any) {  const rt = runtime()
   const s = loadStore()
   const chosenCallsign = String(input.callsign || '')
     .trim()

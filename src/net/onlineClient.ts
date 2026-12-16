@@ -326,6 +326,7 @@ export class OnlineClient {
         'password_reset',
         'save_reset',
         'save_deleted',
+        'character_deleted',
         'save_restored',
         'save_migrated',
         'account_merged'

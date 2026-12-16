@@ -703,6 +703,74 @@ export function confirmModal({
   })
 }
 
+/**
+ * 需要输入确认文本的危险操作弹层。
+ *
+ * 输入与 `expect` 一致前确认按钮保持禁用，避免误触删除；返回是否确认。
+ * 呼号比较忽略大小写与服务端“大写存储”口径一致；存档名同样按去空格比较。
+ */
+export function confirmTypedModal({
+  title,
+  desc = '',
+  expect,
+  label = '确认文本',
+  placeholder = '',
+  confirmText = '确认删除',
+  cancelText = '取消',
+  sub = ''
+}: any) {
+  return new Promise((resolve: any) => {
+    let settled = false
+    const wanted = String(expect ?? '').trim()
+    openModal({
+      title,
+      sub,
+      body: `
+        <p class="confirm-typed-desc">${desc}</p>
+        <label class="confirm-typed">
+          <span>${escapeHTML(label)}</span>
+          <input type="text" data-typed autocomplete="off" spellcheck="false" autocapitalize="characters"
+            placeholder="${escapeHTML(placeholder || wanted)}" aria-describedby="confirm-typed-hint" />
+        </label>
+        <p class="confirm-typed-hint" id="confirm-typed-hint">请输入 <b>${escapeHTML(wanted)}</b> 以确认</p>
+      `,
+      foot: `<button class="btn btn-ghost" type="button" data-cancel>${escapeHTML(cancelText)}</button>
+             <button class="btn btn-danger" type="button" data-confirm disabled>${escapeHTML(confirmText)}</button>`,
+      initialFocus: '[data-typed]',
+      onReady: (root: any) => {
+        const input = root.querySelector('[data-typed]')
+        const confirm = root.querySelector('[data-confirm]')
+        const sync = () => {
+          const matched = input.value.trim().toUpperCase() === wanted.toUpperCase()
+          confirm.disabled = !matched
+          root.querySelector('.confirm-typed')?.classList.toggle('is-matched', matched)
+        }
+        input.addEventListener('input', sync)
+        input.addEventListener('keydown', (e: any) => {
+          if (e.key !== 'Enter') return
+          e.preventDefault()
+          if (!confirm.disabled) confirm.click()
+        })
+        root.querySelector('[data-cancel]').addEventListener('click', () => {
+          settled = true
+          closeModal()
+          resolve(false)
+        })
+        confirm.addEventListener('click', () => {
+          if (confirm.disabled) return
+          settled = true
+          closeModal()
+          resolve(true)
+        })
+        sync()
+      },
+      onClose: () => {
+        if (!settled) resolve(false)
+      }
+    })
+  })
+}
+
 /* ---------- misc ---------- */
 
 export function statusPill(status: any) {

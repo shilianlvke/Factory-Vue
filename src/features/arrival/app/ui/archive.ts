@@ -4,8 +4,8 @@
 
 import { escapeHTML, getSaves, relativeTime } from '../state'
 import { UNIVERSES } from '../data'
-import { createLocalSaveId } from '@/services/gamePersistence'
-import { icon, drawOrb } from './components'
+import { createLocalSaveId, deleteLocalSave } from '@/services/gamePersistence'
+import { confirmTypedModal, icon, drawOrb, toast } from './components'
 
 const ORB_COLOR: Record<string, string> = {
   verdant: '#6fbf8a',
@@ -37,7 +37,7 @@ export function createArchive(ctx: any) {
       </div>
       <div class="u-address">
         <div class="addr-head"><span>LOCAL ARCHIVE</span><span class="pill is-on"><i></i>本机</span></div>
-        <div class="addr-value">${saves.length ? `SLOT ${padSlot(0)} · READY` : 'NO LOCAL SAVE'}</div>
+        <div class="addr-value" data-addr>${saves.length ? `SLOT ${padSlot(0)} · READY` : 'NO LOCAL SAVE'}</div>
         <div class="addr-meta">
           <span>STORAGE <b>LOCAL</b></span>
           <span>SYNC <b>OFF</b></span>
@@ -50,6 +50,9 @@ export function createArchive(ctx: any) {
       <div class="universe-cards" data-cards></div>
       <div class="universe-dock">
         <div class="dock-info" data-dock></div>
+        <button class="btn btn-ghost btn-danger-quiet" type="button" data-delete-save hidden>
+          ${icon('alert', 14)} 删除该存档
+        </button>
         <button class="btn btn-amber btn-lg btn-connect" type="button" data-load>${icon('play', 16)} 载入该存档</button>
       </div>
       <div class="universe-hint">CLICK TO SELECT · DOUBLE CLICK TO LOAD</div>
@@ -59,6 +62,8 @@ export function createArchive(ctx: any) {
   const cardsRoot = el.querySelector('[data-cards]')
   const dock = el.querySelector('[data-dock]')
   const loadBtn = el.querySelector('[data-load]')
+  const deleteBtn = el.querySelector('[data-delete-save]')
+  const addrValue = el.querySelector('[data-addr]')
 
   function cardMarkup(save: any, index: number) {
     const planetId = String(save.planetId || 'verdant')
@@ -99,6 +104,7 @@ export function createArchive(ctx: any) {
 
   function renderCards() {
     cardsRoot.innerHTML = saves.map(cardMarkup).join('') + addMarkup()
+    if (addrValue) addrValue.textContent = saves.length ? `SLOT ${padSlot(0)} · READY` : 'NO LOCAL SAVE'
 
     cardsRoot.querySelectorAll('canvas[data-orb]').forEach((c: any) => {
       const save = saves.find((s: any) => s.id === c.dataset.orb)
@@ -124,6 +130,9 @@ export function createArchive(ctx: any) {
 
   function renderDock() {
     const save = saves.find((s: any) => s.id === selectedId) || null
+    // 删除只针对已选中的具体存档；新建卡没有存档可删。锁定档（其它账号建档）也允许删除，
+    // 因为数据只存在本机，仍需输入存档名二次确认。
+    if (deleteBtn) deleteBtn.hidden = !save || launching
     if (save) {
       const locked = save.locked === true
       dock.innerHTML = locked
@@ -230,6 +239,51 @@ export function createArchive(ctx: any) {
     ctx.go('hub')
   })
   loadBtn.addEventListener('click', () => void launch())
+
+  deleteBtn.addEventListener('click', async () => {
+    const save = saves.find((s: any) => s.id === selectedId) || null
+    if (!save || launching) return
+    ctx.audio.click()
+    const ok = await confirmTypedModal({
+      title: '删除这份单机存档？',
+      sub: 'DELETE LOCAL SAVE · IRREVERSIBLE',
+      desc: `将永久删除本机存档 <b>${escapeHTML(save.name)}</b>（第 ${Number(save.day) || 1} 天 · 周期 ${Number(save.cycle) || 1}${
+        save.locked ? ` · 归属 ${escapeHTML(save.ownerName || '未知账号')}` : ''
+      }）。删除后无法恢复，账号与在线宇宙角色不受影响。`,
+      expect: String(save.name || ''),
+      label: '输入存档名以确认',
+      confirmText: '永久删除存档'
+    })
+    if (!ok) return
+    deleteBtn.disabled = true
+    const removed = await deleteLocalSave(save.id)
+    deleteBtn.disabled = false
+    if (!removed) {
+      toast({
+        title: '没有找到该存档',
+        kicker: 'ARCHIVE',
+        desc: '可能已在其它标签页删除，列表已刷新。',
+        tone: 'red',
+        icon: 'alert',
+        duration: 4600
+      })
+    }
+    const index = saves.findIndex((s: any) => s.id === save.id)
+    if (index >= 0) saves.splice(index, 1)
+    selectedId = saves.find((s: any) => !s.locked)?.id || 'new'
+    renderCards()
+    renderDock()
+    if (removed) {
+      toast({
+        title: '存档已删除',
+        kicker: 'ARCHIVE',
+        desc: `${save.name} 已从本机存档阵列移除。`,
+        tone: 'green',
+        icon: 'check',
+        duration: 4600
+      })
+    }
+  })
 
   renderCards()
   renderDock()

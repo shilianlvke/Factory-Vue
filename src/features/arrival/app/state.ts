@@ -308,6 +308,7 @@ async function adoptRemoteAccount(recovered: any, password: any, target: any) {
         avatar: recovered.profile?.avatar || ''
       },
       homeworld: recovered.homeworld || undefined,
+      ...(recovered.region ? { region: recovered.region } : {}),
       createdAt: Number(recovered.createdAt) || now(),
       lastLogin: now()
     }
@@ -361,8 +362,42 @@ export async function previewRegistrationRegion() {
   }
 }
 
-export async function createAccount(input: any) {
+/** 待复核纠偏：指挥甲板按钮入口；只在服务端确认可用时才发起 */
+export async function rebindAccountRegion() {
   const rt = runtime()
+  if (!rt?.rebindRegion) return { ok: false, error: 'network' }
+  try {
+    return await rt.rebindRegion()
+  } catch {
+    return { ok: false, error: 'network' }
+  }
+}
+
+/**
+ * 删除当前账号在本宇宙的角色：母星释放可再落户，账号与账号级模板保留。
+ * `confirm` 需要与服务端呼号一致，服务端会再次校验。
+ */
+export async function deleteOnlineCharacter(confirm: string) {
+  const rt = runtime()
+  if (!rt?.deleteCharacter) return { ok: false, error: 'network' }
+  try {
+    return await rt.deleteCharacter(confirm)
+  } catch {
+    return { ok: false, error: 'network' }
+  }
+}
+
+/** 角色删除后清掉本地档案里的母星，指挥甲板回到「尚未选择母星」 */
+export function clearAccountCharacter(id: any) {
+  const s = loadStore()
+  const account = s.accounts.find((a: any) => a.id === id)
+  if (!account) return null
+  delete account.homeworld
+  persist()
+  return account
+}
+
+export async function createAccount(input: any) {  const rt = runtime()
   const s = loadStore()
   const chosenCallsign = String(input.callsign || '')
     .trim()
@@ -493,6 +528,7 @@ async function mergeRemoteAccount(account: any, recovered: any, password: any) {
   if (recovered.homeworld) {
     account.homeworld = normalizeHomeworld(recovered.homeworld)
   }
+  if (recovered.region && typeof recovered.region === 'object') account.region = recovered.region
   return account
 }
 
@@ -710,6 +746,8 @@ export function markAccountLinked(id: any, server: any) {
   if (server?.email) account.email = String(server.email).trim().toLowerCase()
   if (server?.name) account.callsign = String(server.name)
   if (account.email) reconcileEmailDuplicates(s, account.email, account.id)
+  // 发行区由服务器权威；本地只做展示缓存，用于指挥甲板离线提示
+  if (server?.region && typeof server.region === 'object') account.region = server.region
   if (server?.profile && typeof server.profile === 'object') {
     account.profile = {
       ...account.profile,
@@ -725,8 +763,18 @@ export function markAccountLinked(id: any, server: any) {
   return account
 }
 
-/** 服务器明确拒绝首次注册时撤销刚落的本地档案，避免留下无法联机的孤儿账号 */
-export function discardPendingAccount(id: any, allowUnlinked = false) {
+/** 待复核纠偏成功后回写本地档案里的发行区，供指挥甲板直接显示 */
+export function setAccountRegion(id: any, region: any) {
+  const s = loadStore()
+  const account = s.accounts.find((a: any) => a.id === id)
+  if (!account) return null
+  if (region && typeof region === 'object') account.region = region
+  else delete account.region
+  persist()
+  return account
+}
+
+/** 服务器明确拒绝首次注册时撤销刚落的本地档案，避免留下无法联机的孤儿账号 */export function discardPendingAccount(id: any, allowUnlinked = false) {
   const s = loadStore()
   const index = s.accounts.findIndex((a: any) => a.id === id)
   if (index < 0) return false

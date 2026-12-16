@@ -35,6 +35,7 @@ import {
 } from '@/logic/worldgen'
 import { candidateView, CandidateError, type CandidateBatch } from '@/logic/starmap'
 import { claimHomeworld, HomeworldClaimError } from './homeworld/service'
+import { clearCharacterTraces, hasCharacter } from './character/service'
 import {
   consumeInvite,
   createInvite as createInviteRecord,
@@ -399,6 +400,58 @@ export class Room {
 
   clearCandidates(playerId: string): void {
     this.candidates.clear(playerId)
+  }
+
+  /**
+   * 玩家自助删除在线角色：只清该账号在本宇宙的角色痕迹，账号本体保留。
+   *
+   * - 母星行星在注册表里释放归属，可被后来者重新落户，不退休、不写墓表；
+   * - 清空 spawn、账号级母星选择、玩家分片、市场挂单、未用完邀请码、来访票据与候选缓存；
+   * - 在线连接会以 `character_deleted` 断开，客户端据此提示账号状态已变化、不再自动重连。
+   */
+  deleteCharacter(
+    accountId: string,
+    confirm: string
+  ):
+    | { ok: true; releasedPlanets: string[]; orders: number; invites: number }
+    | { ok: false; error: 'account_not_found' | 'account_disabled' | 'character_not_found' | 'confirm_mismatch' } {
+    const account = this.state.accounts[accountId]
+    if (!account) return { ok: false, error: 'account_not_found' }
+    if (account.status === 'disabled') return { ok: false, error: 'account_disabled' }
+    if (!hasCharacter(this.state, accountId, this.state.universeId)) {
+      return { ok: false, error: 'character_not_found' }
+    }
+    // 呼号在服务端统一大写存储，确认输入按同一口径比较
+    if (confirm.trim().toUpperCase() !== account.name.trim().toUpperCase()) {
+      return { ok: false, error: 'confirm_mismatch' }
+    }
+
+    this.kick(accountId, 'character_deleted')
+    this.revokeVisits(accountId)
+    this.clearCandidates(accountId)
+
+    const traces = clearCharacterTraces(this.state, accountId, this.state.universeId)
+    // 世界与状态通常共用同一份市场；极少数旧档会在启动时另建镜像，这里一并清理
+    if (this.world.globalMarket && this.world.globalMarket !== this.state.globalMarket) {
+      this.world.globalMarket.orders = this.world.globalMarket.orders.filter(order => order.ownerId !== accountId)
+    }
+    // 玩家存档、星球前哨记录与分片文件统一由存档门面移除并同步世界
+    this.saveAdmin.removePlayerData(accountId)
+
+    this.audit?.({
+      type: 'account.character_deleted',
+      accountId,
+      accountName: account.name,
+      detail: JSON.stringify({
+        universe_id: this.state.universeId,
+        released_planets: traces.releasedPlanets,
+        market_orders: traces.orders,
+        invites: traces.invites
+      })
+    })
+    this.dirty = true
+    this.persistNow()
+    return { ok: true, ...traces }
   }
 
   /** 生成或刷新当前账号的候选批次；不写注册表。 */

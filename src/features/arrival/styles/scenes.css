@@ -2262,6 +2262,91 @@
   color: var(--ink-4);
 }
 
+.hub-region {
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+
+.hub-region-row {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.hub-region-kicker {
+  font-family: var(--font-m);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+
+.hub-region-row b {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ink-1);
+}
+
+.hub-region-name {
+  color: var(--ink-3);
+}
+
+.hub-region-row em {
+  font-style: normal;
+  font-family: var(--font-m);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--amber) 55%, transparent);
+  color: var(--amber);
+}
+
+.hub-region.is-review .hub-region-row b {
+  color: var(--amber);
+}
+
+.hub-region-fix {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  padding: 5px 10px;
+  background: none;
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent);
+  color: var(--amber);
+  font-family: var(--font-m);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+
+.hub-region-fix:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  border-color: var(--amber);
+}
+
+.hub-region-fix:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.hub-region-fix .ico {
+  color: inherit;
+}
+
+.hub-region-note {
+  display: block;
+  margin-top: 7px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--ink-4);
+}
+
 .hub-main {
   position: absolute;
   left: calc(clamp(32px, 5vw, 88px) + 352px);
@@ -2307,6 +2392,49 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+
+/* 联机卡与其危险操作：卡片本身是 button，不能内嵌按钮，所以用角标浮在卡内空白处 */
+.mission-slot {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.mission-slot .mission-card {
+  flex: 1;
+}
+
+.mission-danger {
+  position: absolute;
+  top: 52px;
+  right: 14px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid rgba(216, 106, 106, 0.22);
+  border-radius: 999px;
+  background: rgba(10, 6, 8, 0.55);
+  font-family: var(--font-m);
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  color: rgba(216, 106, 106, 0.82);
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+}
+
+.mission-danger:hover:not([disabled]) {
+  border-color: rgba(216, 106, 106, 0.48);
+  background: rgba(216, 106, 106, 0.16);
+  color: var(--ink-1);
+}
+
+.mission-danger[disabled] {
+  opacity: 0.55;
+  cursor: progress;
 }
 
 .mission-card {

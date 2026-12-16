@@ -20,6 +20,7 @@ import type { Locale } from '@/locales'
 import { RegionBinder } from './regions/binder'
 import type { RegistrationIpInput } from './regions/clientIp'
 import { nullGeoIp } from './regions/geoip'
+import type { RegionBinding } from './regions/types'
 import { regionDisplayName } from './regions/types'
 
 export const MAX_NAME_LENGTH = 24
@@ -89,6 +90,12 @@ export type AccountActionError =
   | 'homeworld_invalid'
   | 'account_disabled'
   | 'same_account'
+  /** 发行区不在待复核状态，没有可纠正的绑定 */
+  | 'region_not_pending_review'
+  /** 待复核纠偏只有一次，已用过 */
+  | 'region_review_used'
+  /** 账号已落户：发行区已写进母星坐标，不能再改 */
+  | 'region_review_locked'
 
 export interface AccountPolicy {
   registrationMode: 'open' | 'closed'
@@ -362,11 +369,65 @@ export class AccountService {
               ...(region.registrationCountry ? { country: region.registrationCountry } : {}),
               confidence: region.geoConfidence,
               boundAt: region.boundAt,
-              needsReview: Boolean(region.needsReview)
+              needsReview: Boolean(region.needsReview),
+              reviewUsed: Boolean(region.reviewReboundAt)
             }
           }
         : {})
     }
+  }
+
+  /**
+   * 待复核账号的「首次复核纠偏」：用本次请求的可信地址重新解析发行区。
+   *
+   * 只有三个条件同时满足才允许：绑定仍是 `2e00` 待复核、这一次机会没用过、账号尚未落户。
+   * 发行区是坐标第一段，一旦写进母星坐标就不再改动，因此已落户账号不允许纠偏。
+   * 纠偏机会用掉后即使仍解析失败也不会再给第二次，`needsReview` 留给运营复核。
+   */
+  rebindRegion(accountId: string, registrationIp?: RegistrationIpInput): AccountActionResult {
+    const account = this.state.accounts[accountId]
+    if (!account) return { ok: false, error: 'not_found' }
+    if (account.status === 'disabled') return { ok: false, error: 'account_disabled' }
+
+    const current = account.regionBinding
+    if (!current?.needsReview) return { ok: false, error: 'region_not_pending_review' }
+    if (current.reviewReboundAt) return { ok: false, error: 'region_review_used' }
+    if (this.hasLanded(account)) return { ok: false, error: 'region_review_locked' }
+
+    const next = this.regionBinder.bind(registrationIp)
+    const rebound: RegionBinding = { ...next, reviewReboundAt: Date.now() }
+    account.regionBinding = rebound
+    this.audit({
+      type: 'account.region_rebound',
+      accountId: account.id,
+      accountName: account.name,
+      detail: JSON.stringify({
+        from_code: current.regionCode,
+        from_fallback_reason: current.fallbackReason,
+        to_code: rebound.regionCode,
+        to_registration_country: rebound.registrationCountry ?? '',
+        geo_db_version: rebound.geoDbVersion,
+        geo_confidence: rebound.geoConfidence,
+        fallback_reason: rebound.fallbackReason,
+        ip_family: rebound.ipFamily,
+        ip_hash: rebound.ipHash,
+        needs_review: Boolean(rebound.needsReview)
+      })
+    })
+    return {
+      ok: true,
+      account: this.summary(account),
+      message: rebound.needsReview
+        ? '仍未解析出国家/地区，已转入人工复核'
+        : `发行区已校准为 ${regionDisplayName(rebound.regionCode, rebound.registrationCountry)}`
+    }
+  }
+
+  /** 是否已经落户（任一宇宙写过 spawn，或选过母星）；发行区此时已固化进坐标。 */
+  private hasLanded(account: Account): boolean {
+    const spawns = account.profile?.spawns
+    if (spawns && Object.keys(spawns).length > 0) return true
+    return Boolean(account.profile?.homeworld)
   }
 
   /* ------------------------------- 登录 / 注册 ------------------------------- */

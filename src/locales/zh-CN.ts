@@ -401,6 +401,7 @@ export default {
       passwordReset: '账号密码已被管理员重置，请重新登录',
       saveReset: '在线存档已被管理员重置，本连接已断开',
       saveDeleted: '在线存档已被管理员删除，本连接已断开',
+      characterDeleted: '你在该宇宙的角色已被删除，本连接已断开；账号仍然保留',
       saveRestored: '在线存档已被管理员恢复到备份，本连接已断开',
       saveMigrated: '在线存档已被管理员迁移或替换，本连接已断开',
       accountMerged: '该账号已被管理员合并到其它账号，本连接已断开',

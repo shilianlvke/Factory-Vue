@@ -55,6 +55,7 @@
     "smoke:max": "cross-env SMOKE_ENTRY=scripts/max-account-smoke.ts vite build --config scripts/vite.smoke.config.ts && node scripts/.smoke-out/smoke.js",
     "check:i18n": "node --experimental-strip-types scripts/i18n.ts check",
     "check:docs": "node --experimental-strip-types scripts/check-doc-counts.ts",
+    "geoip:update": "node --experimental-strip-types scripts/geoip-update.ts",
     "lint": "biome lint src server scripts tests",
     "format": "biome format --write src server scripts tests",
     "format:check": "biome format src server scripts tests",

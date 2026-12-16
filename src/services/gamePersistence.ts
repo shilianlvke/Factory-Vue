@@ -354,6 +354,39 @@ export function loadLocalGame(store: GameStore, saveId?: string, owner?: LocalSa
 }
 
 /**
+ * 删除一份本机单机存档。
+ *
+ * 同时清 IndexedDB 与 localStorage 兜底，并在活动指针指向它时清空指针，
+ * 避免下次启动把已删除的档当成"当前存档"再次载入。账号与在线角色不受影响。
+ */
+export async function deleteLocalSave(id: string): Promise<boolean> {
+  if (!id) return false
+  const key = localSaveStorageKey(id)
+  const existed = readRawFor(id).length > 0
+  saveStorage.removeItem(key)
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      // 隐私模式下 localStorage 不可用，IDB 已删除即可
+    }
+  }
+  if ((getActiveLocalSaveId() || activeSaveId) === id) {
+    saveStorage.removeItem(ACTIVE_SAVE_KEY)
+    if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.removeItem(ACTIVE_SAVE_KEY)
+      } catch {
+        // 同上
+      }
+    }
+    activeSaveId = null
+  }
+  await flushSaveStorage()
+  return existed
+}
+
+/**
  * 立即保存一次。
  *
  * 每次都同步写一份 localStorage 兜底：IndexedDB 是异步的，pagehide 时可能来不及

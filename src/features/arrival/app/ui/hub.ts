@@ -346,7 +346,7 @@ export function createHub(ctx: any) {
       icon: 'check',
       duration: 6000
     })
-    ctx.go('hub')
+    ctx.go('hub', { force: true })
   })
 
   function bindRegionFix() {

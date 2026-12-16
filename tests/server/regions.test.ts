@@ -306,6 +306,27 @@ describe('账号发行区摘要', () => {
     expect(login.account.regionBinding?.registrationCountry).toBe('CN')
   })
 
+  it('规范化保留纠偏记录，2e00 与已纠偏状态互不覆盖', () => {
+    const base = {
+      regionCode: '2e00',
+      boundAt: 1,
+      geoDbVersion: 'none',
+      geoConfidence: 'low',
+      fallbackReason: 'geo_db_miss',
+      ipFamily: 'ipv4',
+      ipHash: 'a'.repeat(64),
+      source: 'registration_ip'
+    }
+    expect(normalizeRegionBinding(base)?.needsReview).toBe(true)
+    expect(normalizeRegionBinding(base)?.reviewReboundAt).toBeUndefined()
+    const rebound = normalizeRegionBinding({ ...base, reviewReboundAt: 1700000000000 })
+    expect(rebound?.reviewReboundAt).toBe(1700000000000)
+    expect(rebound?.needsReview).toBe(true)
+    expect(normalizeRegionBinding({ ...base, regionCode: '240e', reviewReboundAt: 1700000000000 })?.needsReview).toBe(
+      false
+    )
+  })
+
   it('绑定审计只记录 IP 哈希，不记录原始地址', async () => {
     const state = createState({})
     const events: Array<{ type: string; detail?: string }> = []
@@ -328,5 +349,96 @@ describe('账号发行区摘要', () => {
     expect(regionEvent).toBeDefined()
     expect(regionEvent?.detail).toContain('"region_code":"2600"')
     expect(regionEvent?.detail).not.toContain('8.8.8.8')
+  })
+})
+
+describe('待复核账号的首次复核纠偏', () => {
+  const serviceFor = (countries: Record<string, string>, events?: Array<{ type: string; detail?: string }>) => {
+    const state = createState({})
+    const service = new AccountService(state, {
+      policy: () => ({ registrationMode: 'open', maxAccounts: 0, requireEmailVerification: false }),
+      failureDelayMs: 0,
+      regionBinder: new RegionBinder(state, fakeGeoIp(countries)),
+      ...(events ? { audit: (event: { type: string; detail?: string }) => events.push(event) } : {})
+    })
+    return { state, service }
+  }
+
+  const pendingAccount = async (service: AccountService, name: string) => {
+    const result = await service.authenticate({ name, password: 'password123' })
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error('账号创建失败')
+    expect(result.account.regionBinding?.needsReview).toBe(true)
+    return result.account
+  }
+
+  it('按新出口 IP 改写发行区、清标记并写审计', async () => {
+    const events: Array<{ type: string; detail?: string }> = []
+    const { service } = serviceFor({ '8.8.4.4': 'CN' }, events)
+    const account = await pendingAccount(service, 'RebindAlpha')
+
+    const result = service.rebindRegion(account.id, { ipv4: ipv4('8.8.4.4') })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.account?.region?.code).toBe('240e')
+    expect(result.account?.region?.name).toBe('中国')
+    expect(result.account?.region?.needsReview).toBe(false)
+    expect(result.account?.region?.reviewUsed).toBe(true)
+
+    const event = events.find(item => item.type === 'account.region_rebound')
+    expect(event).toBeDefined()
+    expect(event?.detail).toContain('"from_code":"2e00"')
+    expect(event?.detail).toContain('"to_code":"240e"')
+    expect(event?.detail).not.toContain('8.8.4.4')
+  })
+
+  it('仍然解析失败也消耗掉唯一一次机会', async () => {
+    const { service } = serviceFor({})
+    const account = await pendingAccount(service, 'RebindBeta')
+
+    const first = service.rebindRegion(account.id, { ipv4: ipv4('8.8.8.8') })
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(first.account?.region?.code).toBe('2e00')
+    expect(first.account?.region?.needsReview).toBe(true)
+    expect(first.account?.region?.reviewUsed).toBe(true)
+
+    const second = service.rebindRegion(account.id, { ipv4: ipv4('8.8.8.8') })
+    expect(second.ok).toBe(false)
+    if (second.ok) return
+    expect(second.error).toBe('region_review_used')
+  })
+
+  it('已落户账号不允许纠偏，发行区继续与母星坐标一致', async () => {
+    const { service } = serviceFor({ '8.8.4.4': 'CN' })
+    const account = await pendingAccount(service, 'RebindGamma')
+    account.profile = {
+      ...(account.profile ?? { bio: '', avatarUrl: '' }),
+      spawns: { testUniverse: { universeId: 'testUniverse' } }
+    } as typeof account.profile
+
+    const result = service.rebindRegion(account.id, { ipv4: ipv4('8.8.4.4') })
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.error).toBe('region_review_locked')
+    expect(account.regionBinding?.regionCode).toBe('2e00')
+    expect(account.regionBinding?.reviewReboundAt).toBeUndefined()
+  })
+
+  it('非待复核账号没有可纠正的绑定', async () => {
+    const { service } = serviceFor({ '8.8.4.4': 'CN' })
+    const result = await service.authenticate({
+      name: 'RebindDelta',
+      password: 'password123',
+      registrationIp: { ipv4: ipv4('8.8.4.4') }
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.account.regionBinding?.regionCode).toBe('240e')
+
+    const rebind = service.rebindRegion(result.account.id, { ipv4: ipv4('8.8.4.4') })
+    expect(rebind.ok).toBe(false)
+    if (rebind.ok) return
+    expect(rebind.error).toBe('region_not_pending_review')
   })
 })

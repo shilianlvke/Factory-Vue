@@ -10,10 +10,11 @@ import {
   homeworldInfo,
   logout,
   playtimeTotal,
+  rebindAccountRegion,
   relativeTime
 } from '../state'
 import { UNIVERSES } from '../data'
-import { avatarSlot, confirmModal, icon, planetSlot } from './components'
+import { avatarSlot, confirmModal, icon, planetSlot, toast } from './components'
 
 const RANKS: any[] = [
   { name: '见习协调员', en: 'JUNIOR COORDINATOR', at: 0 },
@@ -23,6 +24,44 @@ const RANKS: any[] = [
   { name: '资深指挥官', en: 'SENIOR COMMANDER', at: 100 },
   { name: '抵达者', en: 'THE ARRIVED', at: 200 }
 ]
+
+const REGION_ERRORS: Record<string, string> = {
+  region_not_pending_review: '该账号的发行区不在待复核状态，无需校准。',
+  region_review_used: '这次复核纠偏的机会已经用过了。',
+  region_review_locked: '账号已落户，发行区已写进母星坐标，不能再改。',
+  account_disabled: '该账号已被禁用。',
+  unauthorized: '登录状态已失效，请重新登录。',
+  RATE_LIMITED: '操作过于频繁，请稍后再试。',
+  network: '无法连接服务器，请检查网络后重试。',
+  timeout: '服务器响应超时，请重试。',
+  request_failed: '服务器拒绝了本次校准，请稍后重试。'
+}
+
+/** 指挥甲板的发行区行：只在服务端返回过绑定时渲染；`2e00` 待复核时给出一次性纠偏入口。 */
+function regionMarkup(region: any): string {
+  if (!region || typeof region.code !== 'string' || !region.code) return ''
+  const pending = region.needsReview === true
+  const used = region.reviewUsed === true
+  const status = pending ? (used ? '待人工复核' : '待复核') : ''
+  return `
+    <div class="hub-region ${pending ? 'is-review' : ''}" data-region>
+      <div class="hub-region-row">
+        <span class="hub-region-kicker">发行区 / REGION</span>
+        <b class="mono">${escapeHTML(region.code)}</b>
+        <span class="hub-region-name">${escapeHTML(region.name || '')}</span>
+        ${status ? `<em>${status}</em>` : ''}
+      </div>
+      ${
+        pending && !used
+          ? `<button type="button" class="hub-region-fix" data-region-fix>
+        重新校准发行区${icon('arrow', 12)}
+      </button>
+      <span class="hub-region-note">按当前出口 IP 重解析，每账号仅一次，落户后不可校准</span>`
+          : ''
+      }
+    </div>
+  `
+}
 
 export function createHub(ctx: any) {
   const account = ctx.account
@@ -95,6 +134,8 @@ export function createHub(ctx: any) {
         </div>`
         }
       </div>
+
+      <div data-region-slot>${regionMarkup(account.region)}</div>
     </aside>
 
     <section class="hub-main">
@@ -241,6 +282,52 @@ export function createHub(ctx: any) {
     ctx.setAccount(null)
     ctx.go('brand')
   })
+
+  function bindRegionFix() {
+    const button = el.querySelector('[data-region-fix]')
+    if (!button) return
+    button.addEventListener('click', async () => {
+      ctx.audio.click()
+      const ok = await confirmModal({
+        title: '重新校准发行区？',
+        sub: 'REGION REVIEW · ONCE',
+        desc: '按当前出口 IP 重新解析国家/地区。每个账号只有一次机会，且落户后发行区已写进母星坐标，不能再改。',
+        confirmText: '开始校准'
+      })
+      if (!ok) return
+      button.disabled = true
+      button.textContent = '校准中…'
+      const result = await rebindAccountRegion()
+      const slot = el.querySelector('[data-region-slot]')
+      if (!result || result.ok !== true) {
+        const code = String(result?.error || 'request_failed')
+        toast({
+          title: '发行区校准失败',
+          kicker: 'REGION',
+          desc: REGION_ERRORS[code] || REGION_ERRORS.request_failed,
+          tone: 'red',
+          icon: 'alert',
+          duration: 5200
+        })
+        button.disabled = false
+        button.innerHTML = `重新校准发行区${icon('arrow', 12)}`
+        return
+      }
+      ctx.account = { ...ctx.account, region: result.region }
+      if (slot) slot.innerHTML = regionMarkup(result.region)
+      bindRegionFix()
+      const stillPending = result.region.needsReview === true
+      toast({
+        title: stillPending ? '仍未解析出国家/地区' : `发行区已校准为 ${result.region.name}`,
+        kicker: 'REGION',
+        desc: stillPending ? '这次机会已用完，账号转入人工复核。' : `新发行区 ${result.region.code}；落户后不可再更改。`,
+        tone: stillPending ? '' : 'green',
+        icon: stillPending ? 'info' : 'check',
+        duration: 5600
+      })
+    })
+  }
+  bindRegionFix()
 
   el.addEventListener('pointerenter', () => ctx.audio.hover(), { once: true })
 

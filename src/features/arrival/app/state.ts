@@ -308,6 +308,7 @@ async function adoptRemoteAccount(recovered: any, password: any, target: any) {
         avatar: recovered.profile?.avatar || ''
       },
       homeworld: recovered.homeworld || undefined,
+      ...(recovered.region ? { region: recovered.region } : {}),
       createdAt: Number(recovered.createdAt) || now(),
       lastLogin: now()
     }
@@ -356,6 +357,17 @@ export async function previewRegistrationRegion() {
   if (!rt?.previewRegion) return { ok: false, error: 'network' }
   try {
     return await rt.previewRegion()
+  } catch {
+    return { ok: false, error: 'network' }
+  }
+}
+
+/** 待复核纠偏：指挥甲板按钮入口；只在服务端确认可用时才发起 */
+export async function rebindAccountRegion() {
+  const rt = runtime()
+  if (!rt?.rebindRegion) return { ok: false, error: 'network' }
+  try {
+    return await rt.rebindRegion()
   } catch {
     return { ok: false, error: 'network' }
   }
@@ -493,6 +505,7 @@ async function mergeRemoteAccount(account: any, recovered: any, password: any) {
   if (recovered.homeworld) {
     account.homeworld = normalizeHomeworld(recovered.homeworld)
   }
+  if (recovered.region && typeof recovered.region === 'object') account.region = recovered.region
   return account
 }
 
@@ -710,6 +723,8 @@ export function markAccountLinked(id: any, server: any) {
   if (server?.email) account.email = String(server.email).trim().toLowerCase()
   if (server?.name) account.callsign = String(server.name)
   if (account.email) reconcileEmailDuplicates(s, account.email, account.id)
+  // 发行区由服务器权威；本地只做展示缓存，用于指挥甲板离线提示
+  if (server?.region && typeof server.region === 'object') account.region = server.region
   if (server?.profile && typeof server.profile === 'object') {
     account.profile = {
       ...account.profile,
@@ -725,8 +740,18 @@ export function markAccountLinked(id: any, server: any) {
   return account
 }
 
-/** 服务器明确拒绝首次注册时撤销刚落的本地档案，避免留下无法联机的孤儿账号 */
-export function discardPendingAccount(id: any, allowUnlinked = false) {
+/** 待复核纠偏成功后回写本地档案里的发行区，供指挥甲板直接显示 */
+export function setAccountRegion(id: any, region: any) {
+  const s = loadStore()
+  const account = s.accounts.find((a: any) => a.id === id)
+  if (!account) return null
+  if (region && typeof region === 'object') account.region = region
+  else delete account.region
+  persist()
+  return account
+}
+
+/** 服务器明确拒绝首次注册时撤销刚落的本地档案，避免留下无法联机的孤儿账号 */export function discardPendingAccount(id: any, allowUnlinked = false) {
   const s = loadStore()
   const index = s.accounts.findIndex((a: any) => a.id === id)
   if (index < 0) return false

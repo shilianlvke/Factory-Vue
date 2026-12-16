@@ -366,6 +366,8 @@ export interface AccountRegionSummary {
   boundAt: number
   /** `2e00` 回退账号，等待运营复核 */
   needsReview: boolean
+  /** 待复核纠偏是否已经用过（每账号仅一次，且只在落户前可用） */
+  reviewUsed?: boolean
 }
 
 /** 账号管理界面可见的账号信息（不含密码哈希 / 令牌） */

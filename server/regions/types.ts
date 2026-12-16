@@ -1,7 +1,8 @@
 /**
  * 发行区（16 位注册坐标第一段）的类型、静态映射与持久化规范化。
  *
- * 规则见 `.codex/计划/06-发行区与邀请码.md`：注册时按 IP 快照绑定账号发行区，账号级永久不变，所有宇宙共用，玩家不可更改。
+ * 规则见 `.codex/计划/06-发行区与邀请码.md`：注册时按 IP 快照绑定账号发行区，账号级不变，所有宇宙共用，玩家不可更改；
+ * 唯一例外是 `2e00` 待复核账号在落户前的一次「纠偏」（见 RegionBinding.reviewReboundAt）。
  *
  * 这里是纯数据与校验层，不依赖 ServerState。
  */
@@ -40,6 +41,12 @@ export interface RegionBinding {
   source: RegionBindingSource
   /** `2e00` 回退账号标记为待运营复核 */
   needsReview?: boolean
+  /**
+   * 待复核账号用过「纠偏」的时间；存在即表示这一次机会已消耗。
+   *
+   * 纠偏只在账号尚未落户时有意义：发行区是坐标第一段，一旦写入母星坐标就不能再改。
+   */
+  reviewReboundAt?: number
 }
 
 /**
@@ -205,6 +212,10 @@ export const normalizeRegionBinding = (raw: unknown): RegionBinding | undefined 
       : 'geo_db_miss'
   const ipFamily =
     typeof raw.ipFamily === 'string' && REGION_IP_FAMILIES.has(raw.ipFamily) ? (raw.ipFamily as RegionIpFamily) : 'ipv4'
+  const reviewReboundAt =
+    typeof raw.reviewReboundAt === 'number' && Number.isFinite(raw.reviewReboundAt) && raw.reviewReboundAt > 0
+      ? raw.reviewReboundAt
+      : undefined
 
   return {
     regionCode: code,
@@ -217,6 +228,7 @@ export const normalizeRegionBinding = (raw: unknown): RegionBinding | undefined 
     ipFamily,
     ipHash,
     source: 'registration_ip',
-    needsReview: code === '2e00'
+    needsReview: code === '2e00',
+    ...(reviewReboundAt ? { reviewReboundAt } : {})
   }
 }

@@ -218,6 +218,21 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     return true
   }
 
+  // 待复核纠偏：每账号只有一次，按连接地址限流，避免被用来试探不同出口 IP 的发行区
+  const regionRebindHits = new Map<string, { count: number; resetAt: number }>()
+  const allowRegionRebind = (address?: string): boolean => {
+    const key = address || 'unknown'
+    const now = Date.now()
+    const hit = regionRebindHits.get(key)
+    if (!hit || hit.resetAt <= now) {
+      regionRebindHits.set(key, { count: 1, resetAt: now + 60_000 })
+      return true
+    }
+    if (hit.count >= 5) return false
+    hit.count += 1
+    return true
+  }
+
   // 同一数据目录只允许一个进程；陈旧锁会在 acquireServerLock 内自动接管。
   const lock = options.dataDir ? acquireServerLock(options.dataDir) : null
   const mail = options.mail ?? new MailService({ dataDir: options.dataDir ?? null })
@@ -392,6 +407,42 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           fallbackReason: binding.fallbackReason
         }
       })
+      return
+    }
+
+    if (pathname === '/api/account/region/rebind') {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+      res.setHeader('Cache-Control', 'no-store')
+      if (req.method === 'OPTIONS') {
+        res.statusCode = 204
+        res.end()
+        return
+      }
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'method_not_allowed' })
+        return
+      }
+      if (!allowRegionRebind(req.socket.remoteAddress)) {
+        sendJson(res, 429, { ok: false, error: 'RATE_LIMITED' })
+        return
+      }
+      const authorization = req.headers.authorization
+      const token =
+        typeof authorization === 'string' && authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : ''
+      const account = token ? room.accounts.findAccountByToken(token) : undefined
+      if (!account) {
+        sendJson(res, 401, { ok: false, error: 'unauthorized' })
+        return
+      }
+      const result = room.accounts.rebindRegion(account.id, resolveRegistrationIp(req))
+      if (!result.ok) {
+        sendJson(res, result.error === 'not_found' ? 404 : 409, { ok: false, error: result.error })
+        return
+      }
+      room.persistNow()
+      sendJson(res, 200, { ok: true, account: result.account, message: result.message })
       return
     }
 

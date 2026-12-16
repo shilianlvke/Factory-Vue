@@ -670,7 +670,7 @@ export function removeBuilding(state: PlanetFactory, instanceId: string): boolea
     productivity: 'productivityModule',
     efficiency: 'efficiencyModule'
   }
-  for (const m of inst.modules) state.stock[moduleCount[m]] = (state.stock[moduleCount[m]] ?? 0) + 1
+  for (const m of inst.modules) if (m) state.stock[moduleCount[m]] = (state.stock[moduleCount[m]] ?? 0) + 1
   state.buildings.splice(idx, 1)
   return true
 }
@@ -946,11 +946,32 @@ export function applyConfigToBuildings(
 ): BatchConfigStats {
   const unique = [...new Set(ids)]
   const stats: BatchConfigStats = { buildings: 0, slots: 0, skipped: 0 }
+  const byId = new Map(state.buildings.map(inst => [inst.id, inst]))
   for (const id of unique) {
-    const target = state.buildings.find(inst => inst.id === id)
-    if (!target || target.type !== type) continue
-    const def = BUILDINGS[type]
+    const target = byId.get(id)
+    if (!target) continue
+    const def = BUILDINGS[target.type]
     let changed = false
+    if (options.modules && def.moduleSlots) {
+      if (!replaceModules(state, target, options.modules, options.slotMode === 'empty', options.moduleIndex)) {
+        stats.skipped++
+        continue
+      }
+      changed = true
+    }
+    if (options.outputStockLimit !== undefined && (options.slotMode !== 'empty' || target.outputStockLimit === undefined)) {
+      if ((target.outputStockLimit ?? null) === options.outputStockLimit) changed ||= Boolean(def.yieldPerSlot || def.categories.length)
+      else if (setOutputStockLimit(state, id, options.outputStockLimit)) changed = true
+    }
+    if (typeof options.enabled === 'boolean') {
+      target.enabled = options.enabled
+      changed = true
+    }
+    if (target.type !== type) {
+      if (changed) stats.buildings++
+      else stats.skipped++
+      continue
+    }
     if (options.slotMode !== 'empty') {
       if (def.canElectrify && typeof options.coalMode === 'boolean' && Boolean(target.coalMode) !== options.coalMode) {
         target.coalMode = options.coalMode
@@ -967,6 +988,7 @@ export function applyConfigToBuildings(
       const to = target.slots[index]!
       if (options.slotMode === 'empty' && (to.recipeId || to.powerMachine || to.techId)) continue
       let applied = false
+      if (from.recipeId && from.recipeId === to.recipeId && !def.powerSlots) continue
       if (from.recipeId) {
         applied =
           def.yieldPerSlot || type === 'ventValve'
@@ -1027,33 +1049,57 @@ export function assignRecipe(state: PlanetFactory, instanceId: string, recipeId:
   }
 }
 
-/** 装配 / 拆除模块 */
+/** 三类模块共用一排槽位。 */
+export const MODULE_LIMIT = 9
+export const MODULE_ITEMS = {
+  speed: 'speedModule', productivity: 'productivityModule', efficiency: 'efficiencyModule'
+} as const
+
+/** 等级提供基础槽，额外加成可以提前解锁。 */
+export function moduleCapacity(state: PlanetFactory, inst: BuildingInstance): number {
+  if (!BUILDINGS[inst.type].moduleSlots) return 0
+  const bonus = Number(state.techs.includes('robotLogistics')) + (state.moduleSlotBonus ?? 0) + equipmentEffects(state).moduleSlots
+  return Math.min(MODULE_LIMIT, 1 + Math.floor(inst.level / 2) + bonus)
+}
+
+/** 按位置替换。先核算仓库净变化，单台机器不能只装一半。 */
+function replaceModules(state: PlanetFactory, inst: BuildingInstance, layout: BuildingInstance['modules'], emptyOnly = false, index?: number) {
+  const capacity = moduleCapacity(state, inst)
+  if (!capacity || !Array.isArray(layout) || layout.length > MODULE_LIMIT ||
+      layout.some(m => m !== null && (typeof m !== 'string' || !Object.prototype.hasOwnProperty.call(MODULE_ITEMS, m))) ||
+      (index !== undefined && (!Number.isInteger(index) || index < 0 || index >= capacity))) return false
+  const next = Array.from({ length: capacity }, (_, n) => {
+    const old = inst.modules[n] ?? null
+    if ((index !== undefined && index !== n) || (emptyOnly && old)) return old
+    return layout[n] ?? null
+  })
+  while (next.length && !next[next.length - 1]) next.pop()
+  const changes = (Object.keys(MODULE_ITEMS) as ModuleType[]).map(type => {
+    const id = MODULE_ITEMS[type]
+    const delta = inst.modules.filter(m => m === type).length - next.filter(m => m === type).length
+    return { id, delta, amount: (state.stock[id] ?? 0) + delta }
+  })
+  if (changes.some(row => row.amount < 0 || (row.delta > 0 && row.amount > storageCap(state)))) return false
+  for (const row of changes) if (row.delta) state.stock[row.id] = row.amount
+  inst.modules = next
+  return true
+}
+
+/** 数量指令保留其他模块的位置。 */
 export function setModuleCount(state: PlanetFactory, instanceId: string, type: ModuleType, count: number): boolean {
   const inst = state.buildings.find(b => b.id === instanceId)
-  if (!inst) return false
-  const def = BUILDINGS[inst.type]
-  if (!def.moduleSlots) return false
-  const capacity =
-    Math.floor(inst.level / 4) +
-    (state.techs.includes('robotLogistics') ? 1 : 0) +
-    (state.moduleSlotBonus ?? 0) +
-    equipmentEffects(state).moduleSlots
-  const current = inst.modules.filter(m => m === type).length
-  const target = Math.max(0, Math.min(capacity - (inst.modules.length - current), count))
-  if (target === current) return true
-  const material: MaterialId =
-    type === 'speed' ? 'speedModule' : type === 'productivity' ? 'productivityModule' : 'efficiencyModule'
-  if (target > current) {
-    const need = target - current
-    if ((state.stock[material] ?? 0) < need) return false
-    state.stock[material] = (state.stock[material] ?? 0) - need
-    for (let i = 0; i < need; i++) inst.modules.push(type)
-  } else {
-    const drop = current - target
-    for (let i = 0; i < drop; i++) inst.modules.splice(inst.modules.indexOf(type), 1)
-    state.stock[material] = (state.stock[material] ?? 0) + drop
+  if (!inst || !Number.isInteger(count) || count < 0 || !Object.prototype.hasOwnProperty.call(MODULE_ITEMS, type)) return false
+  let remaining = count
+  const next = inst.modules.map(m => {
+    if (m !== type) return m
+    if (!remaining) return null
+    remaining--
+    return m
+  })
+  for (let n = 0; n < moduleCapacity(state, inst) && remaining; n++) {
+    if (!next[n]) { next[n] = type; remaining-- }
   }
-  return true
+  return !remaining && replaceModules(state, inst, next)
 }
 
 /** 仓库单种上限 */
@@ -1516,7 +1562,7 @@ function scaleRates(rates: MaterialRates, factor: number): MaterialRates {
 }
 
 /** 设备速率按配置计算，库存结算的批次进度不参与。 */
-function planMaterialDevice(
+export function planMaterialDevice(
   state: PlanetFactory,
   ctx: FactoryContext,
   inst: BuildingInstance,
@@ -1542,12 +1588,14 @@ function planMaterialDevice(
       return {
         ...base,
         produced: {},
+        inputs: { water: def.waterPerMachine ?? STEAM_ENGINE_WATER_PER_SECOND, [fuel]: rate },
         consumed: { water: (def.waterPerMachine ?? STEAM_ENGINE_WATER_PER_SECOND) * fraction, [fuel]: rate * fraction },
         reason: fraction > 0 ? undefined : '未调度'
       }
     }
     return {
       ...base,
+      inputs: { water: def.waterPerMachine ?? STEAM_TURBINE_WATER_PER_SECOND, nuclearFuelCell: REACTOR_FUEL_PER_SECOND },
       produced: { depletedNuclearFuelCell: REACTOR_FUEL_PER_SECOND * fraction },
       consumed: {
         water: (def.waterPerMachine ?? STEAM_TURBINE_WATER_PER_SECOND) * fraction,

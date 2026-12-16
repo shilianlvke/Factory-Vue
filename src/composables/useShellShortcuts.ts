@@ -46,7 +46,7 @@ export function useShellShortcuts(): void {
         return
       }
       // 统计面板及其弹窗交给 Dialog 按层处理 Esc。
-      if (ui.activeTool === 'statistics') return
+      if (ui.statsMaterialId || ui.activeTool === 'statistics' || ui.activeTool === 'recipes') return
       if (ui.activeTool) {
         ui.closeTool()
         return
@@ -64,12 +64,22 @@ export function useShellShortcuts(): void {
     if (route.path === '/') return
     if (event.repeat || isTypingTarget(event.target)) return
     const key = factoryShortcutKey(event)
+    if (ui.statsMaterialId || ui.activeTool === 'statistics') return
     if (ui.activeTool === 'recipes' && key === 'F') return
     const focused = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-recipe-material]') : null
     const hovered = document.querySelectorAll<HTMLElement>('[data-recipe-material]:hover')
-    const target = focused ?? hovered[hovered.length - 1]
+    const pointed = hovered[hovered.length - 1]
+    const hoveredId = pointed?.dataset.recipeMaterial as MaterialId | undefined
+    // T 只认鼠标下的物料，不沿用上一次点击留下的键盘焦点。
+    if (key && key === preferences.value.keys.statistics && preferences.value.panelsEnabled &&
+        hoveredId && MATERIALS[hoveredId] && !document.querySelector('[role="alertdialog"][data-state="open"]')) {
+      event.preventDefault()
+      ui.statsMaterialId = hoveredId
+      return
+    }
+    const target = pointed ?? focused
     const materialId = target?.dataset.recipeMaterial as MaterialId | undefined
-    const dialog = document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')
+    const dialog = target?.closest('[role="dialog"][data-state="open"]') ?? document.querySelector('[role="dialog"][data-state="open"]')
     if (
       key &&
       preferences.value.panelsEnabled &&

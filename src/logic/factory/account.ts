@@ -3,6 +3,7 @@ import {
   createFactoryState,
   fluidCap,
   liveMaterialRates,
+  planMaterialDevice,
   normalizeFactoryState,
   storageCap,
   tickFactory,
@@ -468,3 +469,27 @@ export const resetFactoryWindow = (account: FactoryAccount): void => {
 
 /** 提供给 UI 的类型便捷别名 */
 export type { PlanetFactory, MarketState, AchievementStats, FreeFleetEvent, MaterialId }
+
+/** 每个已配置槽位各完成一轮所需的原料，多个槽位共享同一份库存。 */
+export function machineMaterials(account: FactoryAccount, id: string) {
+  const state = account.factory
+  const inst = state.buildings.find(item => item.id === id)
+  if (!inst) return []
+  const ctx = contextOf(account)
+  const rows = new Map<MaterialId, { id: MaterialId; need: number; output: boolean }>()
+  inst.slots.forEach((slot, index) => {
+    const plan = planMaterialDevice(state, ctx, inst, slot, index)
+    if (!plan) return
+    for (const key of Object.keys({ ...plan.consumed, ...plan.produced })) {
+      const material = key as MaterialId
+      const row = rows.get(material) ?? { id: material, need: 0, output: false }
+      row.need += plan.inputs?.[material] ?? plan.consumed[material] ?? 0
+      row.output ||= material in plan.produced
+      rows.set(material, row)
+    }
+  })
+  return [...rows.values()].map(row => {
+    const stock = (MATERIALS[row.id].fluid ? state.fluids : state.stock)[row.id] ?? 0
+    return { ...row, stock, missing: Math.max(0, row.need - stock) }
+  }).sort((a,b) => Number(b.missing > 0) - Number(a.missing > 0))
+}

@@ -349,7 +349,7 @@ export interface BuildingInstance {
   level: number
   enabled: boolean
   slots: Slot[]
-  modules: ModuleType[]
+  modules: (ModuleType | null)[]
   /** 36×36 生产格子图坐标（左上角，0 起） */
   x: number
   y: number
@@ -601,6 +601,10 @@ export interface CampaignChapter {
 }
 
 export interface BuildingPasteOptions {
+  modules?: BuildingInstance['modules']
+  outputStockLimit?: number | null
+  enabled?: boolean
+  moduleIndex?: number
   slotMode?: 'all' | 'empty'
   coalMode?: boolean
   fuelType?: PowerFuel

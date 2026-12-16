@@ -2,6 +2,7 @@
   <DialogPortal>
     <DialogOverlay
       data-slot="dialog-overlay"
+      :style="{ zIndex: props.overlayLevel }"
       class="data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-60 bg-[var(--scrim)] flex items-center justify-center p-4"
     >
       <DialogContent
@@ -41,12 +42,12 @@
     inheritAttrs: false
   })
 
-  const props = withDefaults(defineProps<DialogContentProps & { class?: HTMLAttributes['class']; showCloseButton?: boolean }>(), {
+  const props = withDefaults(defineProps<DialogContentProps & { class?: HTMLAttributes['class']; showCloseButton?: boolean; overlayLevel?: number }>(), {
     showCloseButton: true
   })
   const emits = defineEmits<DialogContentEmits>()
 
-  const delegatedProps = reactiveOmit(props, 'class')
+  const delegatedProps = reactiveOmit(props, 'class', 'overlayLevel')
 
   const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>

@@ -62,7 +62,7 @@ export class CommandQueue {
       // 限流日志：便于发现异常客户端
       metrics.inc('commandRejects')
       logEvent('warn', 'room.command_rate_limited', {
-        playerId: session.playerId,
+        playerId: session.playerId, seq, command: command.type,
         limit: this.host.commandRateLimit()
       })
       session.connection.send({ t: 'reject', seq })
@@ -116,7 +116,7 @@ export class CommandQueue {
       metrics.inc('commandRejects')
       // 未知命令类型通常意味着客户端被篡改，记一条日志便于排查
       logEvent(result.reason?.startsWith('unknown command') ? 'warn' : 'info', 'room.command_rejected', {
-        playerId: player.id,
+        playerId: player.id, seq: item.seq, command: item.command.type,
         reason: result.reason ?? 'rejected'
       })
       item.session.connection.send({ t: 'reject', seq: item.seq, reason: result.reason })
@@ -125,7 +125,9 @@ export class CommandQueue {
     item.session.connection.send({
       t: 'ack',
       seq: item.seq,
-      batchAction: item.command.type === 'factory.batchUpgrade' ? result.batchAction : undefined
+      batchAction: result.batchAction,
+      batchBuild: result.batchBuild,
+      batchConfig: result.batchConfig
     })
     this.host.markPlayerDirty(player.id)
     return true

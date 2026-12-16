@@ -27,17 +27,14 @@
     <FactoryLeaderboard v-else bare />
   </FloatingPanel>
 
-  <FloatingPanel
-    id="recipes"
-    title="配方图鉴"
-    :icon="BookOpen"
-    width="min(1060px, calc(100vw - 2rem))"
-    height="min(720px, calc(100svh - 2rem))"
-    :body-scroll="false"
-    flush
-  >
-    <FactoryRecipeCatalog />
-  </FloatingPanel>
+  <Dialog :open="ui.activeTool === 'recipes'" @update:open="!$event && ui.closeTool()">
+    <DialogContent :overlay-level="70" @open-auto-focus="focusCatalog" class="flex h-[min(720px,94svh)] w-[min(1060px,96vw)] max-w-none flex-col gap-0 overflow-hidden p-0">
+      <DialogTitle class="flex h-10 shrink-0 items-center gap-2 border-b bg-muted/60 px-3 text-sm">
+        <BookOpen class="size-4 text-primary" />配方图鉴
+      </DialogTitle>
+      <div class="min-h-0 flex-1 overflow-hidden"><FactoryRecipeCatalog /></div>
+    </DialogContent>
+  </Dialog>
 
   <ChatPanel v-if="netStore.enabled" ref="chatRef" hide-trigger />
 </template>
@@ -50,6 +47,7 @@
   import { useFactoryStore } from '@/stores/factoryStore'
   import { useNetStore } from '@/stores/netStore'
 
+  import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
   import FloatingPanel from '@/components/factory/FloatingPanel.vue'
   import FactoryStatsDialog from '@/components/factory/FactoryStatsDialog.vue'
   import FactoryEquipment from '@/components/factory/FactoryEquipment.vue'
@@ -66,9 +64,20 @@
   const progressTab = ref<'campaign' | 'achievements' | 'leaderboard'>('campaign')
   const chatRef = ref<{ setOpen: (value: boolean) => void } | null>(null)
 
+  function focusCatalog(event: Event) {
+    const catalog = document.querySelector<HTMLElement>('[role="dialog"] .codex')
+    if (!catalog) return
+    event.preventDefault()
+    catalog.focus({ preventScroll: true })
+  }
+
   const statsOpen = computed({
-    get: () => ui.activeTool === 'statistics',
-    set: value => { if (!value) ui.closeTool() }
+    get: () => ui.statsMaterialId !== null || ui.activeTool === 'statistics',
+    set: value => {
+      if (value) return
+      ui.statsMaterialId = null
+      if (ui.activeTool === 'statistics') ui.closeTool()
+    }
   })
 
   const campaignBadge = computed(() => factoryStore.campaignReady.filter(id => !factoryStore.campaignClaimed.includes(id)).length)

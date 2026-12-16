@@ -33,12 +33,8 @@ export const describeNetError = (raw: string | undefined | null, t: Translator, 
       return t('online.error.emailVerificationUnavailable')
     case 'auth:password_required':
       return t('online.error.passwordRequired')
-    case 'auth:device_required':
-      return t('online.error.deviceRequired')
-    case 'auth:device_bound':
-      return t('online.error.deviceBound')
-    case 'auth:device_verification_failed':
-      return t('online.error.deviceVerificationFailed')
+    case 'auth:session_replaced':
+      return t('online.error.sessionReplaced')
     case 'auth:registration_closed':
       return t('online.error.registrationClosed')
     case 'auth:server_full':
@@ -51,10 +47,6 @@ export const describeNetError = (raw: string | undefined | null, t: Translator, 
       return t('online.error.tokenExpired')
     case 'session:replaced':
       return t('online.error.replaced')
-    case 'session:device_replaced':
-      return t('online.error.deviceReplaced')
-    case 'session:device_unbound':
-      return t('online.error.deviceUnbound')
     case 'session:account_closed':
       return t('online.error.accountClosed')
     case 'session:account_disabled':

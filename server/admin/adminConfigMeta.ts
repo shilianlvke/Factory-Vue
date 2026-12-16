@@ -52,7 +52,7 @@ export const CONFIG_FIELDS: readonly ConfigFieldMeta[] = [
       { value: 'open', label: '开放注册' },
       { value: 'closed', label: '关闭注册' }
     ],
-    help: '关闭后新设备无法建号，已登录玩家不受影响。'
+    help: '关闭后新账号无法注册，已登录玩家不受影响。'
   },
   {
     key: 'maxAccounts',
@@ -65,27 +65,6 @@ export const CONFIG_FIELDS: readonly ConfigFieldMeta[] = [
     max: 100000,
     unit: '个',
     help: '0 表示不限。达到上限后注册会被拒绝。'
-  },
-  {
-    key: 'maxDevicesPerAccount',
-    label: '每账号设备上限',
-    group: '账号与注册',
-    type: 'number',
-    impact: 'hot',
-    affectsOnline: false,
-    min: 1,
-    max: 32,
-    unit: '台',
-    help: '超出时自动解绑最早的设备。'
-  },
-  {
-    key: 'allowDeviceSelfUnbind',
-    label: '允许玩家自行解绑设备',
-    group: '账号与注册',
-    type: 'boolean',
-    impact: 'hot',
-    affectsOnline: false,
-    help: '需要密码校验；关闭后只能由后台解绑。'
   },
   {
     key: 'requireEmailVerification',

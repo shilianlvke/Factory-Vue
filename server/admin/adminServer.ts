@@ -6,7 +6,7 @@
  * - 态势感知：指标带、告警规则、事件流（SSE）、依赖健康
  * - 联机配置：分组表单、变更预演、版本历史与回滚
  * - 在线存档：列表 / 下载 / 备份 / 重置 / 删除 / 恢复 / 体检 / 批量干跑
- * - 账号列表 / 解绑设备 / 禁用 / 重置密码 / 注销
+ * - 账号列表 / 禁用 / 重置密码 / 注销
  * - 内容包与插件目录、启用状态、运行时诊断
  * - 审计检索与导出
  */
@@ -788,8 +788,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         .map(account => ({
           id: account.id,
           name: account.name,
-          status: account.status,
-          devices: account.devices.length
+          status: account.status
         }))
       const saves = rows
         .filter(row => hits(row.name) || hits(row.id) || hits(row.accountName))
@@ -1371,6 +1370,67 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       }
     }
 
+    // ------------------------------ 坐标运营 ------------------------------
+    if (pathname === '/api/coordinates' && method === 'GET') {
+      const query = (url.searchParams.get('q') ?? '').trim()
+      json(res, 200, {
+        overview: context.domain.coordinateOverview(),
+        systems: context.domain.coordinateSystems({ query, limit: 100 }),
+        bodies: context.domain.coordinateBodies({ query, limit: 100 }),
+        tombstones: context.domain.coordinateTombstones(100)
+      })
+      return
+    }
+
+    if (pathname === '/api/coordinates/lookup' && method === 'GET') {
+      const address = (url.searchParams.get('address') ?? '').trim()
+      const accountId = (url.searchParams.get('account') ?? '').trim()
+      json(res, 200, context.domain.coordinateLookup({ address, accountId }))
+      return
+    }
+
+    if (pathname === '/api/coordinates/release' && method === 'POST') {
+      let body: { accountId?: unknown; note?: unknown }
+      try {
+        body = (await readBody(req)) as { accountId?: unknown; note?: unknown }
+      } catch {
+        json(res, 400, { ok: false, error: 'body_invalid' })
+        return
+      }
+      const accountId = typeof body.accountId === 'string' ? sanitizeId(body.accountId) : ''
+      if (!accountId) {
+        json(res, 400, { ok: false, error: 'account_required' })
+        return
+      }
+      const account = context.domain.findAccount(accountId)
+      if (!account) {
+        json(res, 404, { ok: false, error: 'account_not_found' })
+        return
+      }
+      const note = noteOf(body)
+      // 先备份分片，再解除归属；失败时保留原档。
+      const backup = backupPlayerShard(
+        options.dataDir,
+        accountId,
+        'before_homeworld_release',
+        context.domain.getPlayer(accountId)
+      )
+      const result = context.domain.releaseHomeworld(accountId, note || 'admin_release')
+      if (!result.ok) {
+        json(res, 400, { ok: false, error: result.error })
+        return
+      }
+      const saved = context.domain.persistNow()
+      auditWithEvent({
+        type: 'admin.homeworld_release',
+        accountId,
+        accountName: account.name,
+        detail: `address=${result.address}；backup=${backup?.id ?? 'none'}${note ? `；${note}` : ''}`
+      })
+      json(res, 200, { ok: true, address: result.address, backup, saved })
+      return
+    }
+
     // ------------------------------ 账号 ------------------------------
     if (pathname === '/api/accounts' && method === 'GET') {
       const listed = context.domain.listAccounts()
@@ -1491,7 +1551,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           accountId,
           accountName: account.name,
           detail: withNote(
-            `merged=${mergeId}/${merged.merged.name}；devices=${merged.devicesMoved}；save=${saveMode}${saveMigrated ? '(migrated)' : ''}`,
+            `merged=${mergeId}/${merged.merged.name}；save=${saveMode}${saveMigrated ? '(migrated)' : ''}`,
             noteOf(body)
           )
         })
@@ -1500,38 +1560,11 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           saved,
           account: merged.account,
           merged: merged.merged,
-          devicesMoved: merged.devicesMoved,
           saveMode,
           saveMigrated,
           backup: keepBackup,
           mergedBackup
         })
-        return
-      }
-
-      if (action === 'unbind' && method === 'POST') {
-        let body: { deviceId?: unknown }
-        try {
-          body = (await readBody(req)) as { deviceId?: unknown }
-        } catch (error) {
-          json(res, 400, { ok: false, error: error instanceof Error ? error.message : 'invalid_body' })
-          return
-        }
-        const deviceId = typeof body.deviceId === 'string' ? body.deviceId : ''
-        const result = context.domain.unbindDevice(accountId, deviceId)
-        if (!result.ok) {
-          json(res, accountErrorStatus(result.error), { ok: false, error: result.error })
-          return
-        }
-        if (context.domain.deviceOf(accountId) === deviceId) context.domain.kick(accountId, 'device_unbound')
-        context.domain.persistNow()
-        auditWithEvent({
-          type: 'admin.device_unbind',
-          accountId,
-          accountName: account.name,
-          deviceId
-        })
-        json(res, 200, { ok: true, account: result.account })
         return
       }
 

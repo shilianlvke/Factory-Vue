@@ -8,13 +8,16 @@
  *
  * 注意：本文件是纯函数/纯类型，客户端与服务端共用，不依赖 Node 或 DOM。
  */
-import type { DebrisField, FleetMission, Planet, Player } from '@/types/game'
+import type { DebrisField, FleetMission, Planet, Player, PlayerSpawn } from '@/types/game'
+import type { SerializedSiteCoordinate } from '@/core/coordinates'
 import type { Locale } from '@/locales'
 import type { EngineEvent, World } from './types'
 import type { GameCommand } from './commands'
 import { allPlayers, inCurrentCycle, positionKey } from './world'
+import { systemIdAt } from './galaxyContext'
 import { diffFactory, applyFactoryDelta, type FactoryDelta } from './factoryDelta'
 import type { FactoryScore } from '@/logic/progression/contracts'
+import type { GenerationConfig } from '@/logic/worldgen'
 
 /** 内容哈希算法；旧版本只有 64 位非密码学哈希，没有该字段 */
 export type HashAlgorithm = 'sha256'
@@ -85,6 +88,248 @@ export interface HomeworldSelection {
   label?: string
 }
 
+/** 候选行星摘要；不包含卫星详情、归属或基地。 */
+export interface CandidatePlanetView {
+  index: number
+  biome: string
+  size: string
+  hazard: string
+  habitability: number
+  resourceBias: string
+  richness: number
+  satelliteCount: number
+  homeworldEligible: boolean
+}
+
+/** 候选恒星系摘要；编号只对当前账号的当前批次有效。 */
+export interface CandidateSystemView {
+  candidateId: string
+  galaxy: string
+  system: string
+  templateId: string
+  templateVersion: number
+  kind: 'virtual' | 'registered'
+  configHash: string
+  distanceLy?: number
+  starClass: string
+  starCount: number
+  planetCount: number
+  planets: CandidatePlanetView[]
+}
+
+export interface CandidateBatchView {
+  batchId: string
+  nonce: number
+  templateId: string
+  templateVersion: number
+  configHash: string
+  expiresAt: number
+  refreshAvailableAt: number
+  source: 'standard' | 'invite'
+  candidates: CandidateSystemView[]
+}
+
+/** 星图发行区聚合，只包含已注册恒星系。 */
+export interface StarmapRegionSummaryView {
+  galaxy: string
+  systemCount: number
+  planetCount: number
+}
+
+/** 星图恒星系骨架；未扫描时没有 `planets`。 */
+export interface StarmapSystemSummaryView {
+  galaxy: string
+  system: string
+  starClass: string
+  starCount: number
+  planetCount: number
+  satelliteCount: number
+  scanned: boolean
+}
+
+export interface StarmapSystemDetailView extends StarmapSystemSummaryView {
+  planets?: CandidatePlanetView[]
+  /** 同系邻居投影；只给渲染位置，不给坐标或归属。 */
+  neighbors?: Array<{ position: number; name: string; visualId: string; occupied: true }>
+}
+
+export interface HomeworldCandidatesRequestMessage {
+  t: 'homeworld.candidates'
+  requestId: number
+  universeId: string
+  templateId: string
+  templateVersion?: number
+  config?: GenerationConfig
+  refresh?: boolean
+  /** 只重生成该虚拟候选；其他候选不变。 */
+  candidateId?: string
+}
+
+export interface HomeworldClaimRequestMessage {
+  t: 'homeworld.claim'
+  requestId: number
+  /** 稳定的落位幂等键；重试必须复用，缺省退回消息 requestId。 */
+  claimId?: string
+  universeId: string
+  candidateId: string
+  planetIndex: number
+  name?: string
+}
+
+export interface StarmapRegionRequestMessage {
+  t: 'starmap.region'
+  requestId: number
+  universeId: string
+  region: number
+}
+
+export interface StarmapGalaxyRequestMessage {
+  t: 'starmap.galaxy'
+  requestId: number
+  universeId: string
+  region: number
+  galaxy: string
+}
+
+export interface StarmapSystemRequestMessage {
+  t: 'starmap.system'
+  requestId: number
+  universeId: string
+  region: number
+  galaxy: string
+  system: string
+}
+
+export interface StarmapRegionResultMessage {
+  t: 'starmap.region'
+  requestId: number
+  ok: boolean
+  universeId?: string
+  region?: number
+  galaxies?: StarmapRegionSummaryView[]
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface StarmapGalaxyResultMessage {
+  t: 'starmap.galaxy'
+  requestId: number
+  ok: boolean
+  universeId?: string
+  region?: number
+  galaxy?: string
+  systems?: StarmapSystemSummaryView[]
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface StarmapSystemResultMessage {
+  t: 'starmap.system'
+  requestId: number
+  ok: boolean
+  universeId?: string
+  region?: number
+  galaxy?: string
+  system?: string
+  detail?: StarmapSystemDetailView
+  error?: string
+  retryAfterMs?: number
+}
+
+/** 模板列表摘要；权重、范围和阈值不下发，预览时由服务端生成。 */
+export interface TemplateSummaryView {
+  id: string
+  version: number
+  name: string
+  family: string
+  description: string
+  homeworldAllowed: boolean
+  planetMin: number
+  planetMax: number
+  satelliteMax: number
+  custom: boolean
+  baseTemplateId?: string
+  /** 自制模板当前有效的分享码；内置模板没有。 */
+  shareCode?: string
+  shareExpiresAt?: number
+}
+
+export interface TemplatePlanetPreviewView {
+  index: number
+  biome: string
+  size: string
+  hazard: string
+  habitability: number
+  resourceBias: string
+  satelliteCount: number
+  homeworldEligible: boolean
+}
+
+export interface TemplatePreviewView {
+  templateId: string
+  templateVersion: number
+  configHash: string
+  starClass: string
+  starCount: number
+  planetCount: number
+  planets: TemplatePlanetPreviewView[]
+  summary: {
+    habitability: number
+    resourceDiversity: number
+    danger: number
+    satelliteCount: number
+  }
+}
+
+export interface TemplateListRequestMessage {
+  t: 'template.list'
+  requestId: number
+  /** homeworld 只列可母星内置模板；library 列全部内置模板。 */
+  scope?: 'homeworld' | 'library'
+}
+
+export interface TemplatePreviewRequestMessage {
+  t: 'template.preview'
+  requestId: number
+  templateId: string
+  templateVersion?: number
+  config?: GenerationConfig
+}
+
+/** 保存自制模板：只收参数快照，不收脚本。 */
+export interface TemplateCustomSaveRequestMessage {
+  t: 'template.custom.save'
+  requestId: number
+  name: string
+  baseTemplateId: string
+  config?: Partial<GenerationConfig>
+}
+
+export interface TemplateCustomDeleteRequestMessage {
+  t: 'template.custom.delete'
+  requestId: number
+  templateId: string
+}
+
+export interface TemplateShareCreateRequestMessage {
+  t: 'template.share.create'
+  requestId: number
+  templateId: string
+}
+
+export interface TemplateShareRevokeRequestMessage {
+  t: 'template.share.revoke'
+  requestId: number
+  templateId: string
+}
+
+export interface TemplateShareImportRequestMessage {
+  t: 'template.share.import'
+  requestId: number
+  code: string
+  name?: string
+}
+
 export const ARRIVAL_FACTION_IDS: readonly ArrivalFactionId[] = ['industry', 'frontier', 'council']
 export const ARRIVAL_PLANET_TYPES: readonly ArrivalPlanetType[] = [...HOMEWORLD_BIOMES]
 /** 与 GALAXY_CONFIG 保持一致；协议层只做边界校验，不反向依赖服务端配置。 */
@@ -105,16 +350,8 @@ export interface AccountProfile {
   faction?: ArrivalFactionId
   /** 新指挥官母星；旧账号为空 */
   homeworld?: HomeworldSelection
-}
-
-/** 账号绑定的设备摘要 */
-export interface AccountDeviceSummary {
-  id: string
-  label: string
-  boundAt: number
-  lastSeenAt: number
-  /** 是否是当前连接使用的设备 */
-  current: boolean
+  /** 按宇宙保存的首次落户记录；每个宇宙最多一条 */
+  spawns?: Record<string, PlayerSpawn>
 }
 
 /** 注册时绑定的发行区摘要（只读，不含 IP 哈希） */
@@ -150,7 +387,6 @@ export interface AccountSummary {
   profile: AccountProfile
   /** 发行区绑定；旧账号或未绑定账号为空 */
   region?: AccountRegionSummary
-  devices: AccountDeviceSummary[]
 }
 
 /** 公开服务器信息（登录页通过 HTTP 获取，不鉴权） */
@@ -159,8 +395,6 @@ export interface ServerInfo {
   motd: string
   registrationMode: 'open' | 'closed'
   maxAccounts: number
-  maxDevicesPerAccount: number
-  allowDeviceSelfUnbind: boolean
   /** 新账号注册是否强制验证邮箱（v10 起） */
   emailVerification?: {
     required: boolean
@@ -211,15 +445,6 @@ export interface HelloMessage {
   /** 重连令牌：服务端在 welcome 中下发 */
   token?: string
   locale?: Locale
-  /**
-   * 本机随机设备 ID（不含硬件指纹），用于「每台设备只绑定一个账号」。
-   * v7 起必填；缺失时服务端拒绝连接。
-   */
-  deviceId?: string
-  /** 设备展示名（如 Windows · Chrome），仅用于账号管理列表 */
-  deviceLabel?: string
-  /** 服务端首次绑定设备时下发的设备密钥，后续连接用于证明设备身份 */
-  deviceSecret?: string
   /** 当前客户端活动内容包的稳定哈希 */
   contentHash?: string
   /** 内容哈希算法；v8 起为 sha256 */
@@ -280,7 +505,7 @@ export interface AccountRequestMessage {
   t: 'account'
   /** 请求序号；服务端原样回传，便于并发请求匹配 */
   requestId?: string
-  action: 'get' | 'profile' | 'password' | 'unbind' | 'delete' | 'logout_all' | 'email_code' | 'email'
+  action: 'get' | 'profile' | 'password' | 'delete' | 'logout' | 'email_code' | 'email'
   /** profile：新昵称 */
   nickname?: string
   /** email_code / email：目标邮箱（换绑为新地址，补验为当前地址）；profile 不再接受该字段 */
@@ -301,10 +526,51 @@ export interface AccountRequestMessage {
   current?: string
   /** password：新密码 */
   next?: string
-  /** password / unbind / delete / logout_all：当前密码 */
+  /** password / delete / logout：当前密码 */
   password?: string
-  /** unbind：要解绑的设备 ID；省略表示当前设备 */
-  deviceId?: string
+}
+
+export interface InviteCreateRequestMessage {
+  t: 'invite.create'
+  requestId: number
+  universeId: string
+  ttlDays?: 7 | 30
+  maxUses?: 1 | 3 | 5
+  note?: string
+}
+
+export interface InviteListRequestMessage {
+  t: 'invite.list'
+  requestId: number
+  universeId: string
+}
+
+export interface InviteRevokeRequestMessage {
+  t: 'invite.revoke'
+  requestId: number
+  code: string
+}
+
+export interface InviteResolveRequestMessage {
+  t: 'invite.resolve'
+  requestId: number
+  code: string
+  refresh?: boolean
+  /** 仅重生成该虚拟补位候选。 */
+  candidateId?: string
+  config?: GenerationConfig
+}
+
+export interface InviteClaimRequestMessage {
+  t: 'invite.claim'
+  requestId: number
+  /** 稳定落位幂等键；重试复用。 */
+  claimId?: string
+  universeId: string
+  code: string
+  candidateId: string
+  planetIndex: number
+  name?: string
 }
 
 export type ClientMessage =
@@ -315,7 +581,27 @@ export type ClientMessage =
   | ResumeMessage
   | FocusMessage
   | AccountRequestMessage
-  | { t: 'site.lookup'; requestId: number; address: string }
+  | HomeworldCandidatesRequestMessage
+  | HomeworldClaimRequestMessage
+  | InviteCreateRequestMessage
+  | InviteListRequestMessage
+  | InviteRevokeRequestMessage
+  | InviteResolveRequestMessage
+  | InviteClaimRequestMessage
+  | StarmapRegionRequestMessage
+  | StarmapGalaxyRequestMessage
+  | StarmapSystemRequestMessage
+  | TemplateListRequestMessage
+  | TemplatePreviewRequestMessage
+  | TemplateCustomSaveRequestMessage
+  | TemplateCustomDeleteRequestMessage
+  | TemplateShareCreateRequestMessage
+  | TemplateShareRevokeRequestMessage
+  | TemplateShareImportRequestMessage
+  | { t: 'site.self'; requestId: number }
+  | { t: 'visit.grant'; requestId: number }
+  | { t: 'visit.resolve'; requestId: number; token: string }
+  | { t: 'visit.revoke'; requestId: number; token: string }
 
 /* -------------------------------------------------------------------------- */
 /*                                    服务端                                   */
@@ -366,16 +652,14 @@ export interface WelcomeMessage {
   token: string
   tick: number
   serverTime: number
-  snapshot: WorldSnapshot
+  /** 到达会话（unspawned）没有玩家快照；落位成功后重连才会带快照 */
+  snapshot?: WorldSnapshot
+  /** 账号已登录但本宇宙还没落位：只允许选模板、看候选、报价落位 */
+  pending?: boolean
+  /** 本服务端的宇宙标识：候选、落位、星图都以它为准 */
+  universeId?: string
   /** 账号信息（v7 起） */
   account?: AccountSummary
-  /** 设备绑定结果（v7 起）：客户端必须持久化 secret */
-  device?: {
-    id: string
-    secret: string
-    /** 因设备上限被自动解绑的旧设备 */
-    replaced?: { id: string; label: string }
-  }
   /** 服务端公告 */
   motd?: string
   /** 服务端当前内容包清单；客户端应在进入世界前核对 */
@@ -406,8 +690,6 @@ export interface AccountResultMessage {
   account?: AccountSummary
   /** email_code：验证码投递结果（用于倒计时与掩码提示） */
   emailDelivery?: { maskedEmail: string; cooldownSec: number; expiresInSec: number }
-  /** 当前设备新的 secret（解绑/恢复后可能轮换） */
-  device?: { id: string; secret: string }
 }
 
 /** 从主菜单恢复时的全量快照（不重新认证、不换令牌） */
@@ -450,10 +732,189 @@ export interface ErrorMessage {
   message: string
 }
 
-export interface SiteLookupResultMessage {
-  t: 'site.lookup'
+/** 只返回当前账号自己的母星位置；不解析地址、不查询他人。 */
+export interface SiteSelfResultMessage {
+  t: 'site.self'
   requestId: number
   position: import('@/types/game').Position | null
+  /** 新坐标模型的权威地址；旧存档玩家可能为空。 */
+  coordinate?: SerializedSiteCoordinate
+  error?: 'SITE_UNAVAILABLE' | 'RATE_LIMITED'
+  retryAfterMs?: number
+}
+
+export interface HomeworldCandidatesResultMessage {
+  t: 'homeworld.candidates'
+  requestId: number
+  ok: boolean
+  batch?: CandidateBatchView
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface HomeworldClaimResultMessage {
+  t: 'homeworld.claim'
+  requestId: number
+  ok: boolean
+  spawn?: PlayerSpawn
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface InviteSummaryView {
+  code: string
+  universeId: string
+  regionCode: string
+  galaxy: string
+  system: string
+  createdAt: number
+  expiresAt: number
+  maxUses: number
+  usedCount: number
+  status: 'active' | 'expired' | 'revoked' | 'exhausted'
+  note?: string
+}
+
+/** 邀请锚点：只到恒星系层级；行星只列未占、可落户对象。 */
+export interface InviteAnchorView {
+  regionCode: string
+  galaxy: string
+  system: string
+  starClass: string
+  starCount: number
+  planetCount: number
+}
+
+export interface InviteCreateResultMessage {
+  t: 'invite.create'
+  requestId: number
+  ok: boolean
+  invite?: InviteSummaryView
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface InviteListResultMessage {
+  t: 'invite.list'
+  requestId: number
+  ok: boolean
+  invites?: InviteSummaryView[]
+  error?: string
+}
+
+export interface InviteRevokeResultMessage {
+  t: 'invite.revoke'
+  requestId: number
+  ok: boolean
+  error?: string
+}
+
+export interface InviteResolveResultMessage {
+  t: 'invite.resolve'
+  requestId: number
+  ok: boolean
+  scope?: 'invite' | 'system'
+  reason?: 'INVITE_UNIVERSE_MISMATCH' | 'INVITE_REGION_MISMATCH'
+  invite?: InviteSummaryView
+  /** 同区同宇宙：3–5 个附近候选；跨区/跨宇宙没有该字段。 */
+  batch?: CandidateBatchView
+  anchor?: InviteAnchorView
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface InviteClaimResultMessage {
+  t: 'invite.claim'
+  requestId: number
+  ok: boolean
+  spawn?: PlayerSpawn
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface TemplateListResultMessage {
+  t: 'template.list'
+  requestId: number
+  ok: boolean
+  templates?: TemplateSummaryView[]
+  error?: string
+}
+
+export interface TemplatePreviewResultMessage {
+  t: 'template.preview'
+  requestId: number
+  ok: boolean
+  preview?: TemplatePreviewView
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface TemplateCustomSaveResultMessage {
+  t: 'template.custom.save'
+  requestId: number
+  ok: boolean
+  template?: TemplateSummaryView
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface TemplateCustomDeleteResultMessage {
+  t: 'template.custom.delete'
+  requestId: number
+  ok: boolean
+  error?: string
+}
+
+export interface TemplateShareCreateResultMessage {
+  t: 'template.share.create'
+  requestId: number
+  ok: boolean
+  code?: string
+  expiresAt?: number
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface TemplateShareRevokeResultMessage {
+  t: 'template.share.revoke'
+  requestId: number
+  ok: boolean
+  error?: string
+}
+
+export interface TemplateShareImportResultMessage {
+  t: 'template.share.import'
+  requestId: number
+  ok: boolean
+  template?: TemplateSummaryView
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface VisitGrantResultMessage {
+  t: 'visit.grant'
+  requestId: number
+  ok: boolean
+  token?: string
+  expiresAt?: number
+  error?: 'SITE_UNAVAILABLE' | 'RATE_LIMITED'
+  retryAfterMs?: number
+}
+
+export interface VisitResolveResultMessage {
+  t: 'visit.resolve'
+  requestId: number
+  position: import('@/types/game').Position | null
+  /** 票据授权范围内的权威地址；旧存档或旧票据可能为空。 */
+  coordinate?: SerializedSiteCoordinate
+  error?: 'SITE_UNAVAILABLE' | 'RATE_LIMITED'
+  retryAfterMs?: number
+}
+
+export interface VisitRevokeResultMessage {
+  t: 'visit.revoke'
+  requestId: number
+  ok: boolean
 }
 
 export type ServerMessage =
@@ -465,7 +926,27 @@ export type ServerMessage =
   | PongMessage
   | ScanMessage
   | AccountResultMessage
-  | SiteLookupResultMessage
+  | SiteSelfResultMessage
+  | HomeworldCandidatesResultMessage
+  | HomeworldClaimResultMessage
+  | InviteCreateResultMessage
+  | InviteListResultMessage
+  | InviteRevokeResultMessage
+  | InviteResolveResultMessage
+  | InviteClaimResultMessage
+  | StarmapRegionResultMessage
+  | StarmapGalaxyResultMessage
+  | StarmapSystemResultMessage
+  | TemplateListResultMessage
+  | TemplatePreviewResultMessage
+  | TemplateCustomSaveResultMessage
+  | TemplateCustomDeleteResultMessage
+  | TemplateShareCreateResultMessage
+  | TemplateShareRevokeResultMessage
+  | TemplateShareImportResultMessage
+  | VisitGrantResultMessage
+  | VisitResolveResultMessage
+  | VisitRevokeResultMessage
   | ProgressionCatalogMessage
   | ErrorMessage
 
@@ -473,15 +954,30 @@ export type ServerMessage =
 /*                                  可见性处理                                 */
 /* -------------------------------------------------------------------------- */
 
+const hashPublicId = (value: string): string => {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(36)
+}
+
+/** 公共行星 id 只用于本次视图内引用，不编码账号、地址或坐标。 */
+export const publicPlanetId = (planet: Planet): string => {
+  const key = positionKey(planet.position)
+  return `pub_${hashPublicId(key)}${hashPublicId(`${key}#${planet.name}`)}`
+}
+
 /**
  * 星球公开视图：只保留身份与坐标。
  * 资源、建筑、舰队等旧数据已不在工厂版 Player 上。
  */
 export const toPublicPlanet = (planet: Planet): Planet => ({
-  id: planet.id,
+  id: publicPlanetId(planet),
   name: planet.name,
-  ownerId: planet.ownerId,
-  ...(planet.systemTemplate ? { systemTemplate: planet.systemTemplate } : {}),
+  occupied: Boolean(planet.ownerId),
+  ...(planet.visualId ? { visualId: planet.visualId } : {}),
   position: planet.position
 })
 
@@ -491,16 +987,24 @@ export const planetMapKey = (planet: Planet): string => positionKey(planet.posit
 /** 当前视角下可见的「非自己」星球 */
 export const collectVisiblePlanets = (world: World, viewer: Player): Record<string, Planet> => {
   const result: Record<string, Planet> = {}
+  const discovered = viewer.discoveredSystems ?? {}
+  const isDiscovered = (planet: Planet): boolean => Boolean(discovered[systemIdAt(world, planet.position)])
+  // 他人行星只作为「同系邻居」出现；其他已发现恒星系只保留骨架，不下发个体行星。
+  const ownSystems = new Set(
+    viewer.planets.map(planet => `${planet.position.galaxy}:${planet.position.system}`)
+  )
 
   for (const player of allPlayers(world)) {
     if (player.id === viewer.id) continue
     for (const planet of player.planets) {
+      if (!ownSystems.has(`${planet.position.galaxy}:${planet.position.system}`)) continue
+      if (!isDiscovered(planet)) continue
       result[planetMapKey(planet)] = planet
     }
   }
 
   for (const planet of Object.values(world.planets)) {
-    if (!inCurrentCycle(world, planet)) continue
+    if (!inCurrentCycle(world, planet) || !isDiscovered(planet)) continue
     result[planetMapKey(planet)] = planet
   }
 

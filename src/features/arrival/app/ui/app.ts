@@ -20,9 +20,7 @@ import { setRuntime } from '../runtime'
 import { setDomRoot } from '../dom'
 import { createBrand } from './brand'
 import { createAuth } from './auth'
-import { createSector } from './sector'
-import { createSystem } from './system'
-import { createOrbit } from './orbit'
+import { createCandidates } from './candidates'
 import { createHub } from './hub'
 import { createUniverse } from './universe'
 import { createArchive } from './archive'
@@ -33,9 +31,7 @@ import { icon, orbitMark, toast, wait, hydrateAvatars, hydratePlanets } from './
 const FACTORIES: Record<string, any> = {
   brand: createBrand,
   auth: createAuth,
-  sector: createSector,
-  system: createSystem,
-  orbit: createOrbit,
+  candidates: createCandidates,
   hub: createHub,
   universe: createUniverse,
   archive: createArchive,
@@ -207,47 +203,73 @@ function mount(scene: any, opts: any = {}) {
 
 /* ---------- router ---------- */
 
+/**
+ * 界面场景 → 相机机位。
+ *
+ * 星图类页面没有独立机位，直接复用引擎已经建好的星区/系统/轨道机位；
+ * 两侧各自维护一套坐标只会让“新增页面”再次漏配机位。
+ */
+const CAMERA_ANCHOR: Record<string, string> = {
+  candidates: 'sector'
+}
+
+/** 相机转场失败（含机位缺失的同步抛错）不能拦住页面切换。 */
+function cameraMove(scene: string, opts: any): Promise<void> {
+  if (world === nullWorld) return Promise.resolve()
+  const anchor = CAMERA_ANCHOR[scene] || scene
+  try {
+    return Promise.resolve(world.director.moveTo(anchor, { duration: opts.fast ? 1.15 : undefined })).catch(
+      (err: any) => {
+        console.warn('[arrival] camera move interrupted', scene, err)
+      }
+    )
+  } catch (err) {
+    console.warn('[arrival] camera anchor missing', scene, anchor, err)
+    return Promise.resolve()
+  }
+}
+
 async function go(scene: any, opts: any = {}) {
   if (!FACTORIES[scene]) return false
   if (currentScene === scene && !opts.force) return true
   // 新场景在相机移动结束前就已经可交互；此时点击入口不能静默丢弃。
   // 等到当前转场释放 navLock 后再进入，避免“点了没反应”。
-  while (navLock && !opts.force) {
+  if (navLock && !opts.force) {
     const ready = await waitForNavReady()
-    if (!ready) return false
+    // 转场超时说明上一次导航没有收尾。这里强行接管，否则整个入口页会永久失去响应。
+    if (!ready) console.warn('[arrival] navigation lock timed out, taking over', scene)
   }
   navLock = true
-  if (opts.delay) await wait(opts.delay)
-  const previous = current
-  if (previous) {
-    previous.el.classList.add('is-leaving')
-    previous.el.style.pointerEvents = 'none'
-    previous.el.setAttribute('aria-hidden', 'true')
-    previous.el.inert = true
+  try {
+    if (opts.delay) await wait(opts.delay)
+    const previous = current
+    if (previous) {
+      previous.el.classList.add('is-leaving')
+      previous.el.style.pointerEvents = 'none'
+      previous.el.setAttribute('aria-hidden', 'true')
+      previous.el.inert = true
+    }
+    const move = cameraMove(scene, opts)
+    mount(scene, { ...opts, reveal: false, transition: true })
+    const next = current
+    if (next) {
+      next.el.classList.add('is-entering')
+      void next.el.offsetWidth
+      await wait(opts.fast ? 40 : 90)
+      next.el.classList.add('is-live')
+      window.setTimeout(() => next.el?.classList.remove('is-entering'), 1400)
+    }
+    await Promise.all([move, wait(opts.fast ? 760 : 1100)])
+    if (next) {
+      next.el.classList.add('is-live')
+      next.el.classList.remove('is-entering')
+    }
+    if (previous?.el?.isConnected) previous.el.remove()
+    return true
+  } finally {
+    // 任何异常都必须释放导航锁，否则后续所有入口都会静默失效。
+    navLock = false
   }
-  const move =
-    world !== nullWorld
-      ? world.director.moveTo(scene, { duration: opts.fast ? 1.15 : undefined }).catch((err: any) => {
-          console.warn('[arrival] camera move interrupted', err)
-        })
-      : Promise.resolve()
-  mount(scene, { ...opts, reveal: false, transition: true })
-  const next = current
-  if (next) {
-    next.el.classList.add('is-entering')
-    void next.el.offsetWidth
-    await wait(opts.fast ? 40 : 90)
-    next.el.classList.add('is-live')
-    window.setTimeout(() => next.el?.classList.remove('is-entering'), 1400)
-  }
-  await Promise.all([move, wait(opts.fast ? 760 : 1100)])
-  if (next) {
-    next.el.classList.add('is-live')
-    next.el.classList.remove('is-entering')
-  }
-  if (previous?.el?.isConnected) previous.el.remove()
-  navLock = false
-  return true
 }
 
 /**
@@ -291,6 +313,19 @@ function showWarpHud(voyage: any) {
   return el
 }
 
+/** 跃迁动画只是表现层：机位缺失或动画抛错都不能拦住进入游戏。 */
+function warpAnimation(): Promise<void> {
+  if (world === nullWorld) return Promise.resolve()
+  try {
+    return Promise.resolve(world.director.playWarp('preview', { duration: 3.2 })).catch((err: any) => {
+      console.warn('[arrival] warp animation failed', err)
+    })
+  } catch (err) {
+    console.warn('[arrival] warp anchor missing', err)
+    return Promise.resolve()
+  }
+}
+
 async function enterHost(voyage: any) {
   if (!ctx.bridge?.enterGame) {
     mount('preview', { ...voyage, reveal: true })
@@ -310,14 +345,13 @@ async function enterHost(voyage: any) {
   }
 }
 
-async function startVoyage(voyage: any): Promise<boolean> {
-  // 甲板/宇宙页可能在相机转场完成前就接受点击。先等转场结束，
+async function startVoyage(voyage: any): Promise<boolean> {  // 甲板/宇宙页可能在相机转场完成前就接受点击。先等转场结束，
   // 而不是直接 return，否则按钮会停在“正在建立光链路”且没有任何反馈。
   if (navLock) {
     const ready = await waitForNavReady()
-    if (!ready) return false
+    // 超时说明上一次转场没有收尾；强行接管，避免跃迁入口永久失效。
+    if (!ready) console.warn('[arrival] navigation lock timed out, taking over voyage')
   }
-  if (navLock) return false
   navLock = true
   ctx.voyage = voyage
   const instant = world === nullWorld || world.director.reduced || world.director.static
@@ -351,14 +385,13 @@ async function startVoyage(voyage: any): Promise<boolean> {
   }
   let warpTimer: ReturnType<typeof setTimeout> | undefined
   try {
-    const animation = world.director.playWarp('preview', { duration: 3.2 })
     const deadline = new Promise<void>(resolve => {
       warpTimer = setTimeout(() => {
         window.factoryDiagnostics?.record('跃迁动画超时，继续载入游戏')
         resolve()
       }, 8000)
     })
-    await Promise.race([animation, deadline])
+    await Promise.race([warpAnimation(), deadline])
     clearTimeout(warpTimer)
     await enterHost(voyage)
     return true

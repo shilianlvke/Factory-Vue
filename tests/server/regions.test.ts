@@ -28,6 +28,18 @@ const binderWith = (countries: Record<string, string>) => {
 }
 
 describe('RegionBinder', () => {
+  it('预检不写入发行区，正式绑定复用同一结果', () => {
+    const { state, binder } = binderWith({ '8.8.4.4': 'AQ' })
+    const before = JSON.stringify(state.regions)
+    const preview = binder.preview({ ipv4: ipv4('8.8.4.4') })
+    expect(preview.regionCode).toMatch(/^[0-9a-f]{4}$/)
+    expect(JSON.stringify(state.regions)).toBe(before)
+
+    const bound = binder.bind({ ipv4: ipv4('8.8.4.4') })
+    expect(bound.regionCode).toBe(preview.regionCode)
+    expect(bound.registrationCountry).toBe('AQ')
+  })
+
   it('按静态表绑定首批国家，港澳台归入中国发行区', () => {
     const { binder } = binderWith({
       '1.1.1.1': 'CN',
@@ -245,8 +257,6 @@ describe('账号发行区摘要', () => {
       policy: () => ({
         registrationMode: 'open',
         maxAccounts: 0,
-        maxDevicesPerAccount: 2,
-        allowDeviceSelfUnbind: true,
         requireEmailVerification: false
       }),
       failureDelayMs: 0,
@@ -255,7 +265,6 @@ describe('账号发行区摘要', () => {
     const result = await service.authenticate({
       name: 'RegionTester',
       password: 'password123',
-      deviceId: 'device-region',
       address: '127.0.0.1',
       registrationIp: { ipv4: ipv4('8.8.8.8') }
     })
@@ -275,8 +284,6 @@ describe('账号发行区摘要', () => {
       policy: () => ({
         registrationMode: 'open',
         maxAccounts: 0,
-        maxDevicesPerAccount: 2,
-        allowDeviceSelfUnbind: true,
         requireEmailVerification: false
       }),
       failureDelayMs: 0,
@@ -285,14 +292,12 @@ describe('账号发行区摘要', () => {
     const first = await service.authenticate({
       name: 'StableRegion',
       password: 'password123',
-      deviceId: 'device-region-1',
       registrationIp: { ipv4: ipv4('8.8.8.8') }
     })
     expect(first.ok).toBe(true)
     const login = await service.authenticate({
       name: 'StableRegion',
       password: 'password123',
-      deviceId: 'device-region-2',
       registrationIp: { ipv4: ipv4('9.9.9.9') }
     })
     expect(login.ok).toBe(true)
@@ -308,8 +313,6 @@ describe('账号发行区摘要', () => {
       policy: () => ({
         registrationMode: 'open',
         maxAccounts: 0,
-        maxDevicesPerAccount: 2,
-        allowDeviceSelfUnbind: true,
         requireEmailVerification: false
       }),
       failureDelayMs: 0,
@@ -319,7 +322,6 @@ describe('账号发行区摘要', () => {
     await service.authenticate({
       name: 'AuditRegion',
       password: 'password123',
-      deviceId: 'device-region-audit',
       registrationIp: { ipv4: ipv4('8.8.8.8') }
     })
     const regionEvent = events.find(event => event.type === 'account.region_bound')

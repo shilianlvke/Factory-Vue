@@ -19,8 +19,6 @@ import type { Account } from '../server/state'
 const policy = {
   registrationMode: 'open' as const,
   maxAccounts: 0,
-  maxDevicesPerAccount: 4,
-  allowDeviceSelfUnbind: true,
   // 本脚本只验证密码/锁定策略，邮箱强制注册由 smoke:email 覆盖
   requireEmailVerification: false
 }
@@ -42,7 +40,6 @@ const injectAccount = (state: ReturnType<typeof createState>, name: string, pass
   const account: Account = {
     id: `p_${name.toLowerCase()}`,
     name,
-    tokens: {},
     locale: 'zh-CN',
     createdAt: Date.now(),
     lastSeenAt: Date.now(),
@@ -66,8 +63,6 @@ const main = async (): Promise<void> => {
   const short = await service.authenticate({
     name: 'Bob',
     password: '1234567',
-    deviceId: 'policy-device-bob',
-    deviceLabel: 'Bob',
     address: '10.1.0.1'
   })
   assert.equal(short.ok, false, '7 位密码不应允许注册')
@@ -76,8 +71,6 @@ const main = async (): Promise<void> => {
   const alice = await service.authenticate({
     name: 'Alice',
     password: 'alice-pass-1234',
-    deviceId: 'policy-device-alice',
-    deviceLabel: 'Alice',
     address: '10.1.0.1'
   })
   if (!alice.ok) throw new Error(`8 位以上密码注册失败：${alice.error}`)
@@ -87,8 +80,6 @@ const main = async (): Promise<void> => {
   const wrong = await service.authenticate({
     name: 'Alice',
     password: 'wrong-password',
-    deviceId: 'policy-device-alice',
-    deviceSecret: alice.device.secret,
     address: '10.1.0.1'
   })
   assert.equal(wrong.ok, false, '错误密码未被拒绝')
@@ -97,8 +88,6 @@ const main = async (): Promise<void> => {
   injectAccount(state, 'LegacyNoPassword')
   const legacy = await service.authenticate({
     name: 'LegacyNoPassword',
-    deviceId: 'policy-device-legacy',
-    deviceLabel: 'Legacy',
     address: '10.1.0.2'
   })
   assert.equal(legacy.ok, false, '无密码旧账号不应被同名抢占')
@@ -110,8 +99,6 @@ const main = async (): Promise<void> => {
     const attempt = await service.authenticate({
       name: 'Alice',
       password: 'wrong-password',
-      deviceId: 'policy-device-alice',
-      deviceSecret: alice.device.secret,
       address: '10.1.0.1'
     })
     assert.equal(attempt.ok, false)
@@ -119,8 +106,6 @@ const main = async (): Promise<void> => {
   const locked = await service.authenticate({
     name: 'Alice',
     password: 'alice-pass-1234',
-    deviceId: 'policy-device-alice',
-    deviceSecret: alice.device.secret,
     address: '10.1.0.1'
   })
   assert.equal(locked.ok, false, '锁定后正确密码仍可登录')
@@ -137,8 +122,7 @@ const main = async (): Promise<void> => {
     const attempt = await service.authenticate({
       name: 'Carol',
       password: 'wrong-password',
-      deviceId: 'policy-device-carol',
-      address: '10.9.9.9'
+        address: '10.9.9.9'
     })
     if (!attempt.ok && attempt.error === 'too_many_attempts') {
       throttled = { ok: false, error: attempt.error }
@@ -153,15 +137,13 @@ const main = async (): Promise<void> => {
   const weakLogin = await service.authenticate({
     name: 'Weak',
     password: '1234',
-    deviceId: 'policy-device-weak',
-    deviceLabel: 'Weak',
     address: '10.2.2.2'
   })
   if (!weakLogin.ok) throw new Error(`旧短密码账号被拒绝登录：${weakLogin.error}`)
   assert.equal(weakLogin.summary.passwordWeak, true, '旧短密码账号未标记弱密码')
-  const changed = service.changePassword(weakAccount.id, '1234', 'weak-strong-pass-1', 'policy-device-weak')
+  const changed = service.changePassword(weakAccount.id, '1234', 'weak-strong-pass-1')
   assert.ok(changed.ok, '旧账号改密失败')
-  const afterChange = service.summary(weakAccount, 'policy-device-weak')
+  const afterChange = service.summary(weakAccount)
   assert.equal(afterChange.passwordWeak, false, '改密后弱密码标记未清除')
   console.log('[policy] 旧短密码账号允许登录并提示改密')
 
@@ -171,14 +153,12 @@ const main = async (): Promise<void> => {
   await delayedService.authenticate({
     name: 'Delay',
     password: 'delay-pass-1234',
-    deviceId: 'policy-device-delay',
     address: '10.3.3.3'
   })
   const startedAt = Date.now()
   const failure = await delayedService.authenticate({
     name: 'Delay',
     password: 'wrong-password',
-    deviceId: 'policy-device-delay',
     address: '10.3.3.3'
   })
   const elapsed = Date.now() - startedAt

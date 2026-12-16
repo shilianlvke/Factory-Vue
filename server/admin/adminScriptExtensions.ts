@@ -10,6 +10,202 @@
 
 export const ADMIN_SCRIPT_EXTENSIONS = String.raw`
   /* ============================================================
+   * 八.1 坐标运营：注册表统计 / 精确查询 / 归属释放工单
+   * ============================================================ */
+
+  function coordCounts(data) {
+    var counts = (data.overview && data.overview.counts) || {};
+    return [
+      { label: '星系', value: counts.galaxies },
+      { label: '恒星系', value: counts.systems },
+      { label: '行星', value: counts.planets },
+      { label: '卫星', value: counts.satellites },
+      { label: '已落户', value: counts.occupied },
+      { label: '墓表', value: counts.tombstones }
+    ];
+  }
+
+  function coordStatCard(item) {
+    return '<div class="stat"><div class="k">' + esc(item.label) + '</div><div class="v mono">' + esc(fmtNum(item.value || 0)) + '</div></div>';
+  }
+
+  function renderCoordinatesView(data) {
+    state.coord = data;
+    var overview = data.overview || {};
+    var tab = state.coordTab || 'systems';
+    var html = '';
+
+    if (!overview.enabled) {
+      html += '<div class="card"><div class="empty">未配置坐标密钥，注册表不可用。请设置坐标密钥后重启服务端。</div></div>';
+      $('view').innerHTML = html;
+      return;
+    }
+
+    html += '<div class="card"><div class="card-head"><h3>注册表</h3><div class="right">' +
+      '<span class="badge">宇宙 ' + esc(overview.universeId || '') + '</span>' +
+      '<button class="btn sm" id="coord-refresh">刷新</button></div></div>' +
+      '<div class="grid-4">' + coordCounts(data).map(coordStatCard).join('') + '</div></div>';
+
+    html += '<div class="card"><div class="card-head"><h3>精确查询</h3><div class="right">' +
+      '<span class="dim">地址支持 3 段恒星系、4 段行星、5 段天体；也支持账号 ID 或名称</span></div></div>' +
+      '<div class="card-body" style="display:flex;gap:8px">' +
+      '<input type="search" id="coord-query" value="' + esc(state.coordQuery || '') + '" placeholder="坐标地址 / 账号" style="flex:1" />' +
+      '<button class="btn sm primary" id="coord-lookup">查询</button></div>' +
+      '<div class="card-body" id="coord-result">' + (state.coordResult ? renderCoordResult(state.coordResult) : '') + '</div></div>';
+
+    html += '<div class="card"><div class="card-head"><h3>注册内容</h3><div class="right">' +
+      '<input type="search" id="coord-filter" value="' + esc(state.coordFilter || '') + '" placeholder="筛选地址 / 模板 / 归属" style="width:220px" />' +
+      '<span class="badge">' + esc((data.systems || []).length) + ' 恒星系 · ' + esc((data.bodies || []).length) + ' 天体</span>' +
+      '</div></div>';
+    html += '<div class="tab-row">' +
+      '<button class="btn sm' + (tab === 'systems' ? ' primary' : '') + '" data-coord-tab="systems">恒星系</button>' +
+      '<button class="btn sm' + (tab === 'bodies' ? ' primary' : '') + '" data-coord-tab="bodies">天体</button>' +
+      '<button class="btn sm' + (tab === 'tombstones' ? ' primary' : '') + '" data-coord-tab="tombstones">墓表</button>' +
+      '</div>';
+
+    if (tab === 'systems') {
+      html += '<div class="table-wrap"><table><thead><tr><th>地址</th><th>模板</th><th>恒星</th><th>行星</th><th>落户</th><th>状态</th><th>创建</th></tr></thead><tbody>';
+      if (!(data.systems || []).length) html += '<tr><td colspan="7"><div class="empty">没有匹配的恒星系</div></td></tr>';
+      (data.systems || []).forEach(function (system) {
+        html += '<tr><td class="mono">' + esc(system.address) + '</td>' +
+          '<td><div>' + esc(system.templateId) + '</div><div class="dim mono">v' + esc(system.templateVersion) + '</div></td>' +
+          '<td>' + esc(system.starClass) + '</td>' +
+          '<td class="mono">' + esc(system.planetCount) + '</td>' +
+          '<td class="mono">' + esc(system.settlerCount) + '</td>' +
+          '<td>' + (system.status === 'active' ? '<span class="badge ok">在用</span>' : '<span class="badge warn">已退役</span>') + '</td>' +
+          '<td class="nowrap">' + fmtDate(system.createdAt) + '</td></tr>';
+      });
+      html += '</tbody></table></div>';
+    } else if (tab === 'bodies') {
+      html += '<div class="table-wrap"><table><thead><tr><th>地址</th><th>类型</th><th>归属</th><th>状态</th><th>创建</th><th></th></tr></thead><tbody>';
+      if (!(data.bodies || []).length) html += '<tr><td colspan="6"><div class="empty">没有匹配的天体</div></td></tr>';
+      (data.bodies || []).forEach(function (body) {
+        var occupied = Boolean(body.ownerId) && body.status === 'active';
+        html += '<tr><td class="mono">' + esc(body.address) + '<div class="dim">' + esc(body.fixedAddress) + '</div></td>' +
+          '<td>' + (body.kind === 'planet' ? '行星' : '卫星') + (body.name ? '<div class="dim">' + esc(body.name) + '</div>' : '') + '</td>' +
+          '<td>' + (body.ownerId ? '<div>' + esc(body.ownerName || body.ownerId) + '</div><div class="mono dim">' + esc(body.ownerId) + '</div>' : '<span class="dim">无主</span>') +
+          (body.releasedAt ? '<div class="dim">已释放 ' + fmtDate(body.releasedAt) + '</div>' : '') + '</td>' +
+          '<td>' + (body.status === 'active' ? '<span class="badge ok">在用</span>' : '<span class="badge warn">已退休</span>') + '</td>' +
+          '<td class="nowrap">' + fmtDate(body.createdAt) + '</td>' +
+          '<td><div class="actions">' + (occupied ? '<button class="btn sm danger" data-release="' + esc(body.ownerId) + '">释放归属</button>' : '') + '</div></td></tr>';
+      });
+      html += '</tbody></table></div>';
+    } else {
+      html += '<div class="table-wrap"><table><thead><tr><th>层级</th><th>地址</th><th>原因</th><th>退役时间</th></tr></thead><tbody>';
+      if (!(data.tombstones || []).length) html += '<tr><td colspan="4"><div class="empty">墓表为空</div></td></tr>';
+      (data.tombstones || []).forEach(function (tomb) {
+        var scope = tomb.scope === 'galaxy' ? '星系' : (tomb.scope === 'system' ? '恒星系' : '天体');
+        html += '<tr><td>' + esc(scope) + '</td><td class="mono">' + esc(tomb.address) + '</td>' +
+          '<td>' + esc(tomb.reason || '—') + '</td><td class="nowrap">' + fmtDate(tomb.retiredAt) + '</td></tr>';
+      });
+      html += '</tbody></table></div>';
+    }
+    html += '</div>';
+
+    $('view').innerHTML = html;
+    $('coord-refresh').addEventListener('click', function () { loadView('coordinates'); });
+    $('coord-lookup').addEventListener('click', runCoordLookup);
+    $('coord-query').addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') runCoordLookup();
+    });
+    $('coord-filter').addEventListener('input', function (event) {
+      state.coordFilter = event.currentTarget.value.trim();
+      var caret = event.currentTarget.selectionStart;
+      renderCoordinatesView(state.coord || data);
+      var again = $('coord-filter');
+      if (again) { again.focus(); again.setSelectionRange(caret, caret); }
+    });
+    var tabs = document.querySelectorAll('[data-coord-tab]');
+    for (var t = 0; t < tabs.length; t++) {
+      tabs[t].addEventListener('click', function (event) {
+        state.coordTab = event.currentTarget.getAttribute('data-coord-tab');
+        loadView('coordinates');
+      });
+    }
+    var releases = document.querySelectorAll('[data-release]');
+    for (var r = 0; r < releases.length; r++) {
+      releases[r].addEventListener('click', function (event) {
+        openReleaseDialog(event.currentTarget.getAttribute('data-release'));
+      });
+    }
+  }
+
+  function renderCoordResult(result) {
+    if (!result) return '';
+    if (!result.ok) return '<div class="warn-box">查询失败：' + esc(result.error) + '</div>';
+    if (result.account) {
+      var account = result.account;
+      var rows = (account.planets || []).map(function (planet) {
+        return '<li class="mono">' + esc(planet.address) + ' · ' + esc(planet.status) + '</li>';
+      }).join('');
+      return '<div class="kv"><div class="k">账号</div><div class="v">' + esc(account.name) + ' <span class="mono dim">' + esc(account.id) + '</span>' +
+        (account.online ? ' <span class="badge ok">在线</span>' : '') + '</div></div>' +
+        '<div class="kv"><div class="k">母星</div><div class="v mono">' + (account.spawn ? esc(account.spawn.address) : '未落户') + '</div></div>' +
+        '<div class="kv"><div class="k">管辖天体</div><div class="v">' + (rows ? '<ul class="plain">' + rows + '</ul>' : '<span class="dim">无</span>') + '</div></div>';
+    }
+    var coordinate = result.coordinate;
+    var body = coordinate.body;
+    var system = coordinate.system;
+    return '<div class="kv"><div class="k">地址</div><div class="v mono">' + esc(coordinate.address) + '<div class="dim">' + esc(coordinate.fixedAddress) + '</div></div></div>' +
+      '<div class="kv"><div class="k">恒星系</div><div class="v">' + (system
+        ? esc(system.templateId) + ' v' + esc(system.templateVersion) + ' · ' + esc(system.starClass) + ' · 行星 ' + esc(system.planetCount) + ' · 落户 ' + esc(system.settlerCount) + ' · ' + esc(system.status)
+        : '<span class="dim">未注册</span>') + '</div></div>' +
+      '<div class="kv"><div class="k">天体</div><div class="v">' + (body
+        ? (body.kind === 'planet' ? '行星' : '卫星') + ' · ' + esc(body.status) + ' · ' + (body.ownerId ? '归属 ' + esc(body.ownerName || body.ownerId) : '无主')
+        : '<span class="dim">未物化</span>') + '</div></div>' +
+      (body && body.ownerId && body.status === 'active'
+        ? '<div class="actions" style="justify-content:flex-start"><button class="btn sm danger" data-release="' + esc(body.ownerId) + '">释放归属</button></div>'
+        : '');
+  }
+
+  async function runCoordLookup() {
+    var input = $('coord-query');
+    var value = input ? input.value.trim() : '';
+    if (!value) { toast('请输入坐标地址或账号', 'err'); return; }
+    state.coordQuery = value;
+    var button = $('coord-lookup');
+    button.disabled = true;
+    try {
+      var result = await api('/api/coordinates/lookup?address=' + encodeURIComponent(value) + '&account=' + encodeURIComponent(value));
+      state.coordResult = result;
+      var box = $('coord-result');
+      if (box) box.innerHTML = renderCoordResult(result);
+      var releases = document.querySelectorAll('[data-release]');
+      for (var i = 0; i < releases.length; i++) {
+        releases[i].addEventListener('click', function (event) {
+          openReleaseDialog(event.currentTarget.getAttribute('data-release'));
+        });
+      }
+      if (!result.ok) toast('未找到：' + result.error, 'err');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function openReleaseDialog(accountId) {
+    if (!accountId) return;
+    openModal('释放归属',
+      '<div class="dialog-text">释放后该行星不再属于任何账号，坐标保持可用；该账号在当前宇宙的母星记录与玩家存档会被清除（操作前自动备份）。</div>' +
+      '<div class="kv"><div class="k">账号</div><div class="v mono">' + esc(accountId) + '</div></div>' +
+      '<div class="field"><label for="release-note">工单说明</label><input id="release-note" maxlength="120" placeholder="例如：玩家申诉退出，运营确认释放" /></div>',
+      '<button class="btn" data-close>取消</button><button class="btn danger" id="release-ok">确认释放</button>');
+    $('release-ok').addEventListener('click', async function () {
+      var button = $('release-ok');
+      var note = ($('release-note') && $('release-note').value.trim()) || '';
+      button.disabled = true;
+      try {
+        var result = await api('/api/coordinates/release', { method: 'POST', body: { accountId: accountId, note: note } });
+        toast('已释放 ' + result.address, 'ok');
+        closeModal();
+        await loadView('coordinates');
+      } catch (cause) {
+        toast('释放失败：' + cause.message, 'err');
+        button.disabled = false;
+      }
+    });
+  }
+
+  /* ============================================================
    * 八、扩展模块：态势感知 / 告警 / 事件流 / 命令面板 / 批量治理
    * ============================================================ */
 
@@ -551,7 +747,7 @@ export const ADMIN_SCRIPT_EXTENSIONS = String.raw`
         local.push({
           group: '账号',
           label: account.name,
-          hint: account.status === 'disabled' ? '已禁用' : (account.devices + ' 台设备'),
+          hint: account.status === 'disabled' ? '已禁用' : '玩家账号',
           run: function () {
             state.groupQuery = query;
             switchView('accounts');
@@ -1256,7 +1452,6 @@ export const ADMIN_SCRIPT_EXTENSIONS = String.raw`
         ' <span class="badge">' + esc(entry.actor) + '</span>' +
         (risk ? ' <span class="badge err">高危</span>' : '') + '</div><div class="sub">' + fmtDate(entry.at) +
         (entry.accountName ? ' · ' + esc(entry.accountName) : '') +
-        (entry.deviceLabel ? ' · ' + esc(entry.deviceLabel) : '') +
         (entry.detail ? ' · ' + esc(entry.detail) : '') + '</div></div></div>';
     });
     html += '</div></div></div>';
@@ -2157,7 +2352,7 @@ export const ADMIN_SCRIPT_EXTENSIONS = String.raw`
   /* ------------------------------ 视图标题与初始化 ------------------------------ */
 
   function viewTitles() {
-    return { overview: '总览', deploy: '部署管理', alerts: '告警', config: '联机设置', mail: '官方邮箱与邮件', saves: '在线存档', progression: '进度与排行榜', accounts: '账号', mods: '模组', audit: '审计日志' };
+    return { overview: '总览', deploy: '部署管理', alerts: '告警', config: '联机设置', mail: '官方邮箱与邮件', saves: '在线存档', progression: '进度与排行榜', coordinates: '坐标运营', accounts: '账号', mods: '模组', audit: '审计日志' };
   }
 
   function initExtensions() {

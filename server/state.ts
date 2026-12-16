@@ -2,7 +2,7 @@
  * 服务端世界状态：定义、创建、序列化
  */
 import { randomBytes } from 'node:crypto'
-import type { DebrisField, Planet, Player } from '@/types/game'
+import type { DebrisField, Planet, Player, PlayerSpawn } from '@/types/game'
 import type { Locale } from '@/locales'
 import type {
   AccountProfile,
@@ -12,13 +12,16 @@ import type {
   HomeworldSelection
 } from '@/core/protocol'
 import { ARRIVAL_FACTION_IDS, ARRIVAL_PLANET_TYPES, HOMEWORLD_LIMITS } from '@/core/protocol'
+import { deserializeSiteCoordinate } from '@/core/coordinates'
+import { CoordinateRegistry, type CoordinateKeyRing, type RegistrySnapshot } from './registry'
 import { contentMetaOf } from '@/content/active'
 import { sanitizeFactoryAccount } from '@/content/saveSanitize'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
+import type { CustomTemplate } from '@/logic/worldgen'
+import { configHash } from '@/logic/worldgen'
+import { normalizeInviteRecords, type InviteRecord } from './invites/service'
 import type { GlobalMarketState } from '@/logic/factory/globalMarket'
 import { resolveContent, resolvePlugins, type GameContext, type GameContextRef } from '@/core/context'
-import { applyStateMigrations } from './migrations'
-import { hashToken } from './auth'
 import {
   createRegionRegistry,
   normalizeRegionBinding,
@@ -27,46 +30,38 @@ import {
   type RegionRegistry
 } from './regions/types'
 
-/** 存档格式版本（v6：发行区绑定与动态分配表） */
-export const STATE_VERSION = 6
+/** 存档格式版本（v7：账号会话化、世界坐标注册表） */
+export const STATE_VERSION = 7
 
-/** 每个设备独立的重连令牌；换设备登录不会踢掉其它已绑定设备 */
-export interface AccountToken {
-  /** SHA-256(令牌) 十六进制；服务端不再保存明文令牌 */
-  hash?: string
-  /** 旧版明文令牌（仅迁移期读取；加载后立即转为 hash 并清空） */
-  token?: string
+/** 账号当前登录会话；服务端只保存令牌哈希，不保存设备标识 */
+export interface AccountSession {
+  /** SHA-256(令牌) 十六进制 */
+  hash: string
   issuedAt: number
   lastUsedAt: number
-  /** 过期时间戳；旧版令牌没有该字段，首次使用后补写 */
-  expiresAt?: number
+  expiresAt: number
 }
 
 /**
  * 账号。
  *
- * v4 起设备绑定归属账号：`Account.deviceBindings` 记录该账号登录过的设备，
- * 一台设备可以同时出现在多个账号的设备列表里，不再有全局独占绑定。
+ * 身份只由邮箱、密码和会话令牌构成；不再保存设备 ID、设备密钥或设备列表。
  */
 export interface Account {
   id: string
   name: string
-  /** 统一账号邮箱；旧账号在首次带邮箱登录时补绑 */
+  /** 统一账号邮箱；账号唯一登录标识 */
   email?: string
-  /** 邮箱通过验证码确认归属的时间；缺失表示未验证（旧账号 / 换绑前） */
+  /** 邮箱通过验证码确认归属的时间；缺失表示未验证 */
   emailVerifiedAt?: number
-  /** 旧版单令牌（v2 及以前）；首次登录后迁移到 tokens[deviceId]，然后清空 */
-  token?: string
-  /** 旧版单令牌的 SHA-256；加载迁移后代替明文 token 参与校验 */
-  legacyTokenHash?: string
-  /** 设备 ID → 令牌（v3） */
-  tokens?: Record<string, AccountToken>
-  /** 设备 ID → 该账号在该设备上的绑定（v4）；与 tokens 分开保存，吊销令牌不会丢设备展示信息 */
-  deviceBindings?: Record<string, DeviceBinding>
+  /** 当前会话；同一账号新登录会替换它 */
+  session?: AccountSession
+  /** 被替换会话的哈希，仅用于返回明确的 session_replaced，不恢复该会话 */
+  previousSessionHash?: string
   locale: Locale
   createdAt: number
   lastSeenAt: number
-  /** 密码哈希（scrypt）；老账号可能没有，只能靠令牌重连 */
+  /** 密码哈希（scrypt） */
   passwordHash?: string
   passwordSalt?: string
   /** 联机账号资料（头像/简介）；昵称就是 name */
@@ -78,37 +73,22 @@ export interface Account {
   lockedUntil?: number
   /** 旧账号密码短于当前策略：允许登录，但提示改密 */
   passwordWeak?: boolean
-  /** 最近一次登录使用的设备（诊断） */
-  lastDeviceId?: string
-  /** 注册时绑定的发行区；旧账号或未绑定账号可能没有 */
+  /** 注册时绑定的发行区；账号创建后不可更改 */
   regionBinding?: RegionBinding
-}
-
-/** 账号在某台设备上的绑定信息（v4 起由 Account.deviceBindings 持有） */
-export interface DeviceBinding {
-  id: string
-  accountId: string
-  /** 展示名（Windows · Chrome），不参与身份判定 */
-  label: string
-  /** 服务端下发的设备密钥；客户端丢失时可用账号密码恢复 */
-  secret: string
-  boundAt: number
-  lastSeenAt: number
+  /** 账号级自制模板；跨宇宙共用，不随玩家存档删除 */
+  templates?: CustomTemplate[]
 }
 
 /** 服务端完整世界 */
 export interface ServerState {
   version: number
+  /** 当前世界文件所属宇宙；账号 `spawns` 以它为键。 */
+  universeId: string
   createdAt: number
   addressPrefix?: string
   gameSpeed: number
   locale: Locale
   accounts: Record<string, Account>
-  /**
-   * v3 及以前的全局设备绑定表；v4 起仅保留为空对象。
-   * 新代码只读写 `Account.deviceBindings`，这里不再作为身份判据。
-   */
-  devices: Record<string, DeviceBinding>
   players: Record<string, Player>
   /** 星球（key = galaxy:system:position），NPC 已下线后主要承载玩家前哨/星图记录 */
   planets: Record<string, Planet>
@@ -123,14 +103,24 @@ export interface ServerState {
   lastTickAt?: number
   /** 动态分配的发行区表；静态国家表固定在代码中 */
   regions?: RegionRegistry
+  /** 该宇宙的坐标注册表；只在配置了坐标密钥时创建 */
+  coordinateRegistry?: CoordinateRegistry
+  /** 真实恒星系 → 旧快照显示槽位的稳定映射。 */
+  viewSystems?: Record<string, { galaxy: number; system: number }>
+  /** 邀请码记录；只保存短引用与锚定恒星系，不保存明文坐标。 */
+  invites?: InviteRecord[]
 }
 
 export interface CreateStateOptions {
+  /** 世界文件所属宇宙；缺省为 default。 */
+  universeId?: string
   gameSpeed?: number
   locale?: Locale
   content?: ContentHandshake
   /** 显式内容/插件上下文；未提供时回退进程级单例（迁移期兼容） */
   context?: GameContext
+  /** 提供时创建该宇宙的坐标注册表 */
+  coordinateKeys?: CoordinateKeyRing
 }
 
 /** 创建一份全新的世界状态（NPC 已下线，星球由玩家前哨/信号系统承载） */
@@ -138,18 +128,19 @@ export const createState = (options: CreateStateOptions = {}): ServerState => {
   const locale = options.locale ?? 'zh-CN'
   return {
     version: STATE_VERSION,
+    universeId: options.universeId ?? 'default',
     createdAt: Date.now(),
     addressPrefix: randomBytes(6).toString('hex'),
     gameSpeed: options.gameSpeed ?? 1,
     locale,
     accounts: {},
-    devices: {},
     players: {},
     planets: {},
     debrisFields: {},
     content: options.content ?? contentMetaOf(options.context?.content),
     lastTickAt: Date.now(),
-    regions: createRegionRegistry()
+    regions: createRegionRegistry(),
+    ...(options.coordinateKeys ? { coordinateRegistry: new CoordinateRegistry(options.coordinateKeys) } : {})
   }
 }
 
@@ -186,32 +177,152 @@ export const normalizeHomeworld = (raw: unknown): HomeworldSelection | undefined
   }
 }
 
+/** 只接受当前坐标模型。 */
+export const normalizeSpawn = (raw: unknown): PlayerSpawn | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined
+  const source = raw as Partial<PlayerSpawn>
+  if (
+    typeof source.universeId !== 'string' ||
+    !source.universeId ||
+    typeof source.templateId !== 'string' ||
+    !Number.isInteger(source.templateVersion) ||
+    typeof source.claimId !== 'string' ||
+    !source.claimId ||
+    typeof source.claimedAt !== 'number' ||
+    !Number.isFinite(source.claimedAt)
+  ) {
+    return undefined
+  }
+  try {
+    const coordinate = deserializeSiteCoordinate(source.coordinate as PlayerSpawn['coordinate'])
+    if (coordinate.universeId !== source.universeId || coordinate.satellite !== 0) return undefined
+    const name = typeof source.name === 'string' ? Array.from(source.name.trim()).slice(0, 48).join('') : ''
+    return {
+      universeId: source.universeId,
+      coordinate: source.coordinate as PlayerSpawn['coordinate'],
+      templateId: source.templateId,
+      templateVersion: source.templateVersion as number,
+      claimId: source.claimId,
+      claimedAt: source.claimedAt,
+      ...(name ? { name } : {}),
+      ...(typeof source.biome === 'string' ? { biome: source.biome } : {}),
+      ...(typeof source.size === 'string' ? { size: source.size } : {}),
+      ...(typeof source.hazard === 'string' ? { hazard: source.hazard } : {}),
+      ...(Number.isInteger(source.satelliteCount) && (source.satelliteCount as number) >= 0
+        ? { satelliteCount: source.satelliteCount as number }
+        : {})
+    }
+  } catch {
+    return undefined
+  }
+}
+
+const normalizeSpawns = (raw: unknown): Record<string, PlayerSpawn> => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const spawns: Record<string, PlayerSpawn> = {}
+  for (const [universeId, value] of Object.entries(raw)) {
+    const spawn = normalizeSpawn(value)
+    if (spawn && spawn.universeId === universeId) spawns[universeId] = spawn
+  }
+  return spawns
+}
+
+const normalizeTemplates = (raw: unknown, ownerAccountId: string): CustomTemplate[] => {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const templates: CustomTemplate[] = []
+  for (const value of raw) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+    const template = value as Partial<CustomTemplate>
+    let hashMatches = false
+    if (template.config && typeof template.config === 'object' && typeof template.configHash === 'string') {
+      try {
+        hashMatches = configHash(template.config) === template.configHash
+      } catch {
+        hashMatches = false
+      }
+    }
+    if (
+      typeof template.id !== 'string' ||
+      !template.id.startsWith('custom_') ||
+      seen.has(template.id) ||
+      template.ownerAccountId !== ownerAccountId ||
+      typeof template.name !== 'string' ||
+      template.name.length === 0 ||
+      template.name.length > 32 ||
+      typeof template.baseTemplateId !== 'string' ||
+      typeof template.configHash !== 'string' ||
+      !hashMatches ||
+      typeof template.version !== 'number' ||
+      !Number.isSafeInteger(template.version) ||
+      template.version < 1 ||
+      typeof template.homeworldAllowed !== 'boolean' ||
+      !template.config ||
+      typeof template.config !== 'object' ||
+      (template.visibility !== 'private' && template.visibility !== 'share_code') ||
+      typeof template.createdAt !== 'number'
+    ) {
+      continue
+    }
+    seen.add(template.id)
+    templates.push(template as CustomTemplate)
+  }
+  return templates.slice(0, 64)
+}
+
+const normalizeViewSystems = (raw: unknown): Record<string, { galaxy: number; system: number }> => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const result: Record<string, { galaxy: number; system: number }> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+    const item = value as { galaxy?: unknown; system?: unknown }
+    if (
+      !Number.isInteger(item.galaxy) ||
+      !Number.isInteger(item.system) ||
+      !inRange(item.galaxy as number, HOMEWORLD_LIMITS.galaxy) ||
+      !inRange(item.system as number, HOMEWORLD_LIMITS.system)
+    ) {
+      continue
+    }
+    result[key] = { galaxy: item.galaxy as number, system: item.system as number }
+  }
+  return result
+}
+
 /**
- * 把旧账号补成 v3 结构（幂等）。
+ * 账号归一化（幂等）。
  *
- * 迁移期安全处理：任何旧版明文令牌（单令牌或设备令牌）都会转成 SHA-256 哈希后清空，
- * 保证落盘的 world.json 不再出现明文令牌。
+ * 业务层只认邮箱、密码与当前会话。
  */
 export const normalizeAccount = (account: Account): Account => {
-  if (typeof account.token === 'string' && account.token) {
-    account.legacyTokenHash = hashToken(account.token)
-    delete account.token
-  }
-  if (!account.tokens || typeof account.tokens !== 'object' || Array.isArray(account.tokens)) {
-    account.tokens = {}
-  } else {
-    for (const [deviceId, entry] of Object.entries(account.tokens)) {
-      if (!entry || typeof entry !== 'object') {
-        delete account.tokens[deviceId]
-        continue
+  const rawSession = account.session as unknown
+  if (rawSession && typeof rawSession === 'object') {
+    const session = rawSession as Partial<AccountSession>
+    if (
+      typeof session.hash !== 'string' ||
+      !session.hash ||
+      typeof session.issuedAt !== 'number' ||
+      typeof session.lastUsedAt !== 'number' ||
+      typeof session.expiresAt !== 'number'
+    ) {
+      delete account.session
+    } else {
+      account.session = {
+        hash: session.hash,
+        issuedAt: session.issuedAt,
+        lastUsedAt: session.lastUsedAt,
+        expiresAt: session.expiresAt
       }
-      const legacyToken = (entry as { token?: unknown }).token
-      if (typeof legacyToken === 'string' && legacyToken) entry.hash = hashToken(legacyToken)
-      delete (entry as { token?: unknown }).token
-      if (typeof entry.hash !== 'string' || !entry.hash) delete account.tokens[deviceId]
     }
+  } else {
+    delete account.session
   }
+  if (typeof account.previousSessionHash !== 'string' || !account.previousSessionHash) {
+    delete account.previousSessionHash
+  }
+
   const rawProfile = (account.profile ?? {}) as Partial<AccountProfile>
+  const spawns = normalizeSpawns(rawProfile.spawns)
   account.profile = {
     bio: typeof rawProfile.bio === 'string' ? rawProfile.bio : '',
     avatarUrl: typeof rawProfile.avatarUrl === 'string' ? rawProfile.avatarUrl : '',
@@ -219,7 +330,8 @@ export const normalizeAccount = (account: Account): Account => {
     ...(ARRIVAL_FACTION_IDS.includes(rawProfile.faction as ArrivalFactionId)
       ? { faction: rawProfile.faction as ArrivalFactionId }
       : {}),
-    ...(normalizeHomeworld(rawProfile.homeworld) ? { homeworld: normalizeHomeworld(rawProfile.homeworld) } : {})
+    ...(normalizeHomeworld(rawProfile.homeworld) ? { homeworld: normalizeHomeworld(rawProfile.homeworld) } : {}),
+    ...(Object.keys(spawns).length > 0 ? { spawns } : {})
   }
   if (typeof account.email === 'string') {
     const email = account.email.trim().toLowerCase()
@@ -231,68 +343,24 @@ export const normalizeAccount = (account: Account): Account => {
   if (typeof account.emailVerifiedAt !== 'number' || !Number.isFinite(account.emailVerifiedAt) || !account.email) {
     delete account.emailVerifiedAt
   }
-  if (!account.deviceBindings || typeof account.deviceBindings !== 'object' || Array.isArray(account.deviceBindings)) {
-    account.deviceBindings = {}
-  } else {
-    for (const [deviceId, binding] of Object.entries(account.deviceBindings)) {
-      if (!binding || typeof binding !== 'object') {
-        delete account.deviceBindings[deviceId]
-        continue
-      }
-      binding.id = deviceId
-      binding.accountId = account.id
-      binding.label = typeof binding.label === 'string' && binding.label ? binding.label : '未知设备'
-      binding.secret = typeof binding.secret === 'string' ? binding.secret : ''
-      binding.boundAt = typeof binding.boundAt === 'number' ? binding.boundAt : Date.now()
-      binding.lastSeenAt = typeof binding.lastSeenAt === 'number' ? binding.lastSeenAt : binding.boundAt
-      // 账号表不长期保存原始 IP；旧档残留字段在加载时清除。
-      delete (binding as DeviceBinding & { lastAddress?: string }).lastAddress
-    }
-  }
   const regionBinding = normalizeRegionBinding(account.regionBinding)
   if (regionBinding) account.regionBinding = regionBinding
   else delete account.regionBinding
   if (account.status !== 'disabled') account.status = 'active'
   if (account.role !== 'admin') account.role = 'player'
+  const templates = normalizeTemplates(account.templates, account.id)
+  if (templates.length > 0) account.templates = templates
+  else delete account.templates
   return account
 }
 
 /**
- * 给只有令牌、没有设备绑定的账号补默认绑定（v4 加载/迁移兼容）。
- * 不覆盖已有绑定，避免把真实设备标签和设备密钥替换成默认值。
- */
-export const ensureAccountDeviceBindings = (account: Account): void => {
-  account.deviceBindings ??= {}
-  for (const [deviceId, entry] of Object.entries(account.tokens ?? {})) {
-    if (account.deviceBindings[deviceId]) continue
-    const boundAt = typeof entry.issuedAt === 'number' ? entry.issuedAt : Date.now()
-    const lastSeenAt = typeof entry.lastUsedAt === 'number' ? entry.lastUsedAt : boundAt
-    account.deviceBindings[deviceId] = {
-      id: deviceId,
-      accountId: account.id,
-      label: '未知设备',
-      secret: '',
-      boundAt,
-      lastSeenAt
-    }
-  }
-}
-
-/**
- * 迁移旧存档：补设备表、账号资料与玩家资料镜像。
- * 旧账号没有设备绑定，第一次登录时由 AccountService 按密码/令牌补绑。
+ * 世界整体重建：v7 以前的存档不迁移，只在启动入口备份。
+ * 保留函数是为了让调用方明确失败，而不是半载入旧结构。
  */
 export const migrateState = (state: ServerState): void => {
-  if (state.version >= STATE_VERSION) return
-  const from = state.version
-  const result = applyStateMigrations(state, { normalizeAccount, defaultProfile: defaultAccountProfile })
-  if (!result.ok) {
-    console.warn('[state] 迁移失败，已回滚到迁移前快照', result.error)
-    return
-  }
-  if (result.applied.length > 0) {
-    console.log(`[state] 迁移 v${from} 存档 → v${state.version}：${result.applied.join(', ')}`)
-    for (const account of Object.values(state.accounts)) ensureAccountDeviceBindings(account)
+  if (state.version !== STATE_VERSION) {
+    throw new Error(`存档版本 ${state.version} 不适用当前坐标体系，请先备份并重建世界`)
   }
 }
 
@@ -308,27 +376,44 @@ export const serializeState = (state: ServerState, context?: GameContextRef): st
 }
 
 /** 反序列化（带版本校验，失败返回 null） */
-export const parseState = (raw: string, context?: GameContextRef): ServerState | null => {
+export const parseState = (
+  raw: string,
+  context?: GameContextRef,
+  coordinateKeys?: CoordinateKeyRing
+): ServerState | null => {
   try {
     const parsed = JSON.parse(raw) as ServerState
     if (!parsed || typeof parsed !== 'object') return null
     if (
       typeof parsed.version !== 'number' ||
       !Number.isInteger(parsed.version) ||
-      parsed.version < 1 ||
-      parsed.version > STATE_VERSION
+      parsed.version !== STATE_VERSION
     ) {
-      console.warn(`[state] 存档版本不匹配：${parsed.version} != ${STATE_VERSION}`)
+      console.warn(`[state] 存档版本不适用当前坐标体系：${parsed.version} != ${STATE_VERSION}`)
       return null
     }
     parsed.content ??= contentMetaOf(context?.content)
+    if (typeof parsed.universeId !== 'string' || !parsed.universeId) parsed.universeId = 'default'
+    parsed.viewSystems = normalizeViewSystems(parsed.viewSystems)
+    parsed.invites = normalizeInviteRecords(parsed.invites)
     parsed.accounts ??= {}
-    parsed.devices ??= {}
     parsed.players ??= {}
     parsed.planets ??= {}
     parsed.debrisFields ??= {}
     parsed.regions = normalizeRegionRegistry(parsed.regions)
+    const rawRegistry = (parsed as unknown as { coordinateRegistry?: unknown }).coordinateRegistry
+    if (rawRegistry) {
+      if (!coordinateKeys) {
+        console.error('[state] 存档包含坐标注册表，但当前进程没有配置坐标密钥')
+        return null
+      }
+      parsed.coordinateRegistry = CoordinateRegistry.fromJSON(rawRegistry as RegistrySnapshot, coordinateKeys)
+    }
     for (const player of Object.values(parsed.players)) {
+      // 存储边界：旧存档没有母星 ID 时，以首个行星补齐一次；业务层不再回退 planets[0]。
+      if (!player.homeworldPlanetId && player.planets?.[0]) {
+        player.homeworldPlanetId = player.planets[0].id
+      }
       if (!player.factory) player.factory = createFactoryAccount()
       else {
         sanitizeFactoryAccount(player.factory, resolveContent(context?.content))
@@ -337,13 +422,8 @@ export const parseState = (raw: string, context?: GameContextRef): ServerState |
       }
     }
     migrateState(parsed)
-    // v4 起设备绑定只存在于 Account.deviceBindings；旧全局表即使被手工写入也不再作为判据
-    if (parsed.version >= 4) parsed.devices = {}
-    // 版本号相同也可能残留旧明文令牌（如手工编辑/旧写盘路径）；
-    // 加载时统一归一化，保证服务端内存与下次落盘都不再出现明文。
     for (const account of Object.values(parsed.accounts)) {
       normalizeAccount(account)
-      ensureAccountDeviceBindings(account)
     }
     return parsed
   } catch (error) {

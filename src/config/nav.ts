@@ -5,6 +5,7 @@ import {
   Factory,
   FlaskConical,
   Globe2,
+  Layers,
   LayoutDashboard,
   ListChecks,
   MessageCircle,
@@ -34,7 +35,8 @@ export const SHELL_NAV: ShellNavItem[] = [
   { path: '/base', tab: 'tech', label: '继续研究', icon: FlaskConical },
   { path: '/base', tab: 'combat', label: '前线', icon: Swords },
   { path: '/base', tab: 'market', label: '市场', icon: Store },
-  { path: '/galaxy', label: '星图', icon: Globe2 }
+  { path: '/galaxy', label: '星图', icon: Globe2 },
+  { path: '/templates', label: '模板库', icon: Layers }
 ]
 
 export const BASE_TABS: BaseTabItem[] = [
@@ -63,7 +65,8 @@ const ROUTE_TITLES: Record<string, string> = {
   '/': '启动台',
   '/overview': '总览',
   '/base': '基地',
-  '/galaxy': '星图'
+  '/galaxy': '星图',
+  '/templates': '模板库'
 }
 
 export function routeTitle(path: string): string {

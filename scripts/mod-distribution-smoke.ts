@@ -125,7 +125,7 @@ try {
   assert.equal(clientSupervisor.simHash, supervisor.simHash, '客户端插件 simHash 应与服务端一致')
 
   const clientMeta = contentMetaOf(clientIndex)
-  const joinClient = (name: string, deviceId: string, simHash: string): Promise<ServerMessage> =>
+  const joinClient = (name: string, _deviceId: string, simHash: string): Promise<ServerMessage> =>
     new Promise((resolveJoin, rejectJoin) => {
       const socket = new WebSocket(`ws://127.0.0.1:${running.port}/ws`)
       const timer = setTimeout(() => rejectJoin(new Error(`${name} 握手超时`)), 5000)
@@ -141,8 +141,6 @@ try {
               avatarUrl: '',
               homeworld: { galaxy: 1, system: 1, orbit: name === 'ModClientA' ? 1 : 2, planetType: 'lush' }
             },
-            deviceId,
-            deviceLabel: 'Mods Smoke',
             contentHash: clientMeta.hash,
             contentPacks: clientMeta.packs,
             simHash,

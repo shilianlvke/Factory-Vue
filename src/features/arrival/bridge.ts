@@ -28,8 +28,22 @@ import {
 import { remoteLogin } from '@/services/accountRecovery'
 import { flushSaveStorage, saveStorage } from '@/services/saveStorage'
 import { APP_ID } from '@/config/brand'
-import { getDeviceIdentity } from '@/net/deviceIdentity'
-import type { ArrivalFactionId, ArrivalPlanetType, HomeworldSelection } from '@/core/protocol'
+import type {
+  ArrivalFactionId,
+  ArrivalPlanetType,
+  HomeworldCandidatesResultMessage,
+  HomeworldClaimResultMessage,
+  InviteClaimResultMessage,
+  InviteResolveResultMessage,
+  HomeworldSelection,
+  TemplateCustomDeleteResultMessage,
+  TemplateCustomSaveResultMessage,
+  TemplateListResultMessage,
+  TemplatePreviewResultMessage,
+  TemplateShareCreateResultMessage,
+  TemplateShareImportResultMessage,
+  TemplateShareRevokeResultMessage
+} from '@/core/protocol'
 import { positionOfHomeworld, visualForHomeworldBiome } from '@/core/arrivalHomeworld'
 import { homeworldLabelOf } from '@/logic/homeworld'
 
@@ -43,10 +57,8 @@ export interface ArrivalHomeworld {
 
 export interface ArrivalAccount {
   id: string
-  /** 服务端账号 ID；本地离线档案在首次联机成功后回写 */
+  /** 服务端账号 ID；本地档案在首次联机成功后回写 */
   serverId?: string
-  /** 仅本地建档、尚未在服务器落库；首次联机成功后清除 */
-  pendingServer?: boolean
   callsign: string
   email: string
   profile: {
@@ -127,6 +139,11 @@ export interface ArrivalBridge {
     identifier: string,
     password: string
   ): Promise<{ ok: true; account: ArrivalAccount } | { ok: false; error: string }>
+  /** 注册前预检：展示即将永久绑定的发行区，不创建账号 */
+  previewRegion(): Promise<
+    | { ok: true; region: { code: string; name: string; country?: string; confidence: string; needsReview: boolean } }
+    | { ok: false; error: string }
+  >
   /** 注册：先在服务器创建账号，成功后才落本地档案；网络不可达时由调用方决定是否离线建档 */
   registerRemoteAccount(input: {
     callsign: string
@@ -139,11 +156,57 @@ export interface ArrivalBridge {
     avatar?: string
     homeworld?: ArrivalHomeworld
   }): Promise<{ ok: true; account: ArrivalAccount; token: string } | { ok: false; error: string }>
-  /** 出生坐标预检：只查询占用，不建立玩家 */
-  checkHomeworld(
+  /** 开局候选：由服务器按账号、宇宙与模板生成，不写注册表 */
+  requestCandidates(
     universe: ArrivalUniverse,
-    selection: HomeworldSelection
-  ): Promise<{ ok: true; valid: boolean; occupied: boolean } | { ok: false; error: string }>
+    options?: {
+      templateId?: string
+      templateVersion?: number
+      config?: Partial<import('@/logic/worldgen').GenerationConfig>
+      refresh?: boolean
+      candidateId?: string
+    }
+  ): Promise<HomeworldCandidatesResultMessage | { ok: false; error: string }>
+  /** 确认落位：成功后服务器写入注册表与账号 spawn */
+  claimHomeworld(
+    universe: ArrivalUniverse,
+    input: { candidateId: string; planetIndex: number; claimId: string; name?: string }
+  ): Promise<HomeworldClaimResultMessage | { ok: false; error: string }>
+  /** 邀请码预览：只到恒星系层级，行星仅列未占可落户对象 */
+  resolveInvite(
+    universe: ArrivalUniverse,
+    code: string,
+    options?: { refresh?: boolean; candidateId?: string; config?: Partial<import('@/logic/worldgen').GenerationConfig> }
+  ): Promise<InviteResolveResultMessage | { ok: false; error: string }>
+  /** 邀请码落位：成功后服务器扣减邀请次数并写入 spawn */
+  claimInvite(
+    universe: ArrivalUniverse,
+    input: { code: string; candidateId: string; planetIndex: number; claimId: string; name?: string }
+  ): Promise<InviteClaimResultMessage | { ok: false; error: string }>
+  requestTemplates(universe: ArrivalUniverse): Promise<TemplateListResultMessage | { ok: false; error: string }>
+  previewTemplate(
+    universe: ArrivalUniverse,
+    templateId: string,
+    config?: Partial<import('@/logic/worldgen').GenerationConfig>
+  ): Promise<TemplatePreviewResultMessage | { ok: false; error: string }>
+  saveTemplate(
+    universe: ArrivalUniverse,
+    input: { name: string; baseTemplateId: string; config?: Partial<import('@/logic/worldgen').GenerationConfig> }
+  ): Promise<TemplateCustomSaveResultMessage | { ok: false; error: string }>
+  shareTemplate(universe: ArrivalUniverse, templateId: string): Promise<TemplateShareCreateResultMessage | { ok: false; error: string }>
+  revokeTemplateShare(
+    universe: ArrivalUniverse,
+    templateId: string
+  ): Promise<TemplateShareRevokeResultMessage | { ok: false; error: string }>
+  deleteTemplate(
+    universe: ArrivalUniverse,
+    templateId: string
+  ): Promise<TemplateCustomDeleteResultMessage | { ok: false; error: string }>
+  importTemplate(
+    universe: ArrivalUniverse,
+    code: string,
+    name?: string
+  ): Promise<TemplateShareImportResultMessage | { ok: false; error: string }>
   accountAuthenticated(account: ArrivalAccount): Promise<void>
   loggedOut(): void
   accountUpdated(account: ArrivalAccount): void
@@ -249,11 +312,40 @@ async function resolveAvatar(account: ArrivalAccount): Promise<string> {
   }
 }
 
+/** 宇宙标识以服务端握手为准：内置宇宙列表里的 id 只是界面占位。 */
+function universeIdOf(universe: ArrivalUniverse): string {
+  return useNetStore().universeId || universe.id
+}
+
 function clearNetSession(): void {
   const netStore = useNetStore()
   if (netStore.enabled || netStore.status !== 'idle') {
     netStore.disconnect()
   }
+}
+
+/**
+ * 开局链路失败统一返回“机器码 + 原因”。
+ *
+ * 只回中文句子会让界面无法区分断线、超时与服务端拒绝，最后只能显示
+ * “请检查网络”——用户看不到真正的问题。
+ */
+function failureOf(error: unknown): { ok: false; error: string; message: string } {
+  const code = (error as { code?: string })?.code
+  const message = String((error as Error)?.message || '').trim()
+  return { ok: false, error: code || 'network', message }
+}
+
+/** 联机请求没有回包：区分“链路已断”与“服务端超时未响应”。 */
+function noReplyOf(action: string): { ok: false; error: string; message: string } {
+  if (useNetStore().status !== 'online') {
+    return {
+      ok: false,
+      error: 'connection_failed',
+      message: '联机服务器连接已断开，请确认服务端已启动或宇宙地址可访问。'
+    }
+  }
+  return { ok: false, error: 'timeout', message: `${action}没有在限定时间内返回结果，请稍后重试。` }
 }
 
 async function waitForOnline(timeoutMs = 18_000): Promise<void> {
@@ -262,7 +354,11 @@ async function waitForOnline(timeoutMs = 18_000): Promise<void> {
   while (Date.now() - started < timeoutMs) {
     if (netStore.status === 'online' && netStore.account) return
     if (netStore.modSync?.status === 'needed') {
-      throw new Error('服务器模组清单与本地不一致。请先确认模组同步，同步完成后会自动刷新。')
+      const err = new Error('服务器模组清单与本地不一致。请先确认模组同步，同步完成后会自动刷新。') as Error & {
+        code?: string
+      }
+      err.code = 'mods_mismatch'
+      throw err
     }
     if (netStore.status === 'error' || netStore.error) {
       const error = netStore.error || '服务器拒绝连接'
@@ -302,7 +398,9 @@ async function waitForOnline(timeoutMs = 18_000): Promise<void> {
     }
     await sleep(120)
   }
-  throw new Error('连接宇宙服务器超时，请稍后重试。')
+  const timeout = new Error('连接宇宙服务器超时，请稍后重试。') as Error & { code?: string }
+  timeout.code = 'timeout'
+  throw timeout
 }
 
 function buildProfile(account: ArrivalAccount, avatarUrl: string) {
@@ -330,7 +428,7 @@ async function attemptConnect(account: ArrivalAccount): Promise<void> {
     await waitForOnline()
   } catch (error) {
     const code = netStore.error
-    if (code && DISCARD_PENDING_ERRORS.has(code) && (account.pendingServer || !account.serverId)) {
+    if (code && DISCARD_PENDING_ERRORS.has(code) && !account.serverId) {
       try {
         const state = await import('./app/state')
         // 旧版本可能已留下无 serverId 的孤儿档案；仅在没有单机存档时允许清理
@@ -398,7 +496,7 @@ async function emailApi(path: string, payload: Record<string, unknown>): Promise
     const response = await fetch(`${emailHttpBase()}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...payload, deviceId: getDeviceIdentity().id }),
+      body: JSON.stringify(payload),
       signal: controller.signal
     })
     const data = (await response.json().catch(() => null)) as Record<string, unknown> | null
@@ -498,6 +596,25 @@ export function createArrivalBridge(): ArrivalBridge {
       return { ok: true }
     },
 
+    async previewRegion() {
+      const result = await emailApi('/api/account/region/preview', {})
+      if (!result.ok) return { ok: false as const, error: String(result.error || 'request_failed') }
+      const raw = result.region as
+        | { code?: unknown; name?: unknown; country?: unknown; confidence?: unknown; needsReview?: unknown }
+        | undefined
+      if (!raw || typeof raw.code !== 'string' || !raw.code) return { ok: false as const, error: 'invalid_response' }
+      return {
+        ok: true as const,
+        region: {
+          code: raw.code,
+          name: String(raw.name || raw.code),
+          ...(typeof raw.country === 'string' ? { country: raw.country } : {}),
+          confidence: String(raw.confidence || 'low'),
+          needsReview: raw.needsReview === true
+        }
+      }
+    },
+
     async registerRemoteAccount(input) {
       const locale = useGameStore().locale
       let avatarUrl = input.avatar || ''
@@ -515,7 +632,6 @@ export function createArrivalBridge(): ArrivalBridge {
         password: input.password,
         emailTicket: input.emailTicket || '',
         locale,
-        deviceLabel: getDeviceIdentity().label,
         profile: {
           displayName: input.displayName || input.callsign,
           faction: input.faction || 'frontier',
@@ -548,7 +664,6 @@ export function createArrivalBridge(): ArrivalBridge {
         account: {
           id: raw.id,
           serverId: raw.id,
-          pendingServer: false,
           callsign,
           email: String(raw.email || input.email)
             .trim()
@@ -582,7 +697,6 @@ export function createArrivalBridge(): ArrivalBridge {
         account: {
           id: summary.id,
           serverId: summary.id,
-          pendingServer: false,
           callsign: summary.name,
           email: summary.email ?? (identifier.includes('@') ? identifier.trim() : ''),
           profile: {
@@ -744,45 +858,162 @@ export function createArrivalBridge(): ArrivalBridge {
       }
     },
 
-    async checkHomeworld(universe, selection) {
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 8000)
+    async requestCandidates(universe, options = {}) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required', message: '本次会话没有账号信息，请重新登录。' }
       try {
-        const url = new URL('/api/world/homeworld', universeHttpBase(universe))
-        url.searchParams.set('galaxy', String(selection.galaxy))
-        url.searchParams.set('system', String(selection.system))
-        url.searchParams.set('orbit', String(selection.orbit))
-        const response = await fetch(url, { signal: controller.signal })
-        const data = (await response.json().catch(() => null)) as {
-          ok?: boolean
-          valid?: boolean
-          occupied?: boolean
-          error?: string
-        } | null
-        if (!data || data.ok !== true) {
-          return { ok: false, error: String(data?.error || 'request_failed') }
-        }
-        return { ok: true, valid: data.valid === true, occupied: data.occupied === true }
+        await this.connectUniverse(universe, account)
       } catch (error) {
-        const aborted = error instanceof DOMException && error.name === 'AbortError'
-        return { ok: false, error: aborted ? 'timeout' : 'network' }
-      } finally {
-        clearTimeout(timer)
+        return failureOf(error)
       }
+      const result = await useNetStore().requestCandidates({
+        universeId: universeIdOf(universe),
+        templateId: options.templateId || 'temperate',
+        ...(options.templateVersion !== undefined ? { templateVersion: options.templateVersion } : {}),
+        ...(options.config ? { config: options.config as import('@/logic/worldgen').GenerationConfig } : {}),
+        ...(options.refresh ? { refresh: true } : {})
+      })
+      return result ?? noReplyOf('候选批次请求')
+    },
+
+    async claimHomeworld(universe, input) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required', message: '本次会话没有账号信息，请重新登录。' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return failureOf(error)
+      }
+      const result = await useNetStore().claimHomeworld({ universeId: universeIdOf(universe), ...input })
+      return result ?? noReplyOf('落户请求')
+    },
+
+    async resolveInvite(universe, code, options = {}) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required', message: '本次会话没有账号信息，请重新登录。' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return failureOf(error)
+      }
+      const result = await useNetStore().resolveInvite(code, options)
+      return result ?? noReplyOf('邀请码校验请求')
+    },
+
+    async claimInvite(universe, input) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required', message: '本次会话没有账号信息，请重新登录。' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return failureOf(error)
+      }
+      const result = await useNetStore().claimInvite({ universeId: universeIdOf(universe), ...input })
+      return result ?? noReplyOf('邀请落户请求')
+    },
+
+    async requestTemplates(universe) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return failureOf(error)
+      }
+      const result = await useNetStore().requestTemplates('homeworld')
+      return result ?? noReplyOf('模板请求')
+    },
+
+    async previewTemplate(universe, templateId, config) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return failureOf(error)
+      }
+      const result = await useNetStore().previewTemplate(
+        templateId,
+        config as import('@/logic/worldgen').GenerationConfig | undefined
+      )
+      return result ?? noReplyOf('模板请求')
+    },
+
+    async saveTemplate(universe, input) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return failureOf(error)
+      }
+      return (await useNetStore().saveTemplate(input)) ?? noReplyOf('模板保存请求')
+    },
+
+    async shareTemplate(universe, templateId) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return failureOf(error)
+      }
+      return (await useNetStore().shareTemplate(templateId)) ?? noReplyOf('模板分享请求')
+    },
+
+    async revokeTemplateShare(universe, templateId) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return failureOf(error)
+      }
+      return (await useNetStore().revokeTemplateShare(templateId)) ?? noReplyOf('分享撤销请求')
+    },
+
+    async deleteTemplate(universe, templateId) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return failureOf(error)
+      }
+      return (await useNetStore().deleteTemplate(templateId)) ?? noReplyOf('模板删除请求')
+    },
+
+    async importTemplate(universe, code, name) {
+      const account = activeAccount
+      if (!account) return { ok: false, error: 'account_required' }
+      try {
+        await this.connectUniverse(universe, account)
+      } catch (error) {
+        return failureOf(error)
+      }
+      return (await useNetStore().importTemplate(code, name)) ?? noReplyOf('分享码导入请求')
     },
 
     async connectUniverse(universe, account) {
       activeAccount = account
       const netStore = useNetStore()
-      if (universe.status !== 'online') throw new Error(universe.lock || '该宇宙当前不可接入。')
+      if (universe.status !== 'online') {
+        const unavailable = new Error(universe.lock || '该宇宙当前不可接入。') as Error & { code?: string }
+        unavailable.code = 'universe_unavailable'
+        throw unavailable
+      }
       if (netStore.status === 'online') {
-        if (netStore.account?.name === account.callsign || netStore.account?.email === account.email) return
-        clearNetSession()
+        // 到达会话只是“账号已登录、还没落户”；落位后必须重新握手才能拿到玩家与快照
+        const sameAccount = netStore.account?.name === account.callsign || netStore.account?.email === account.email
+        const needsSpawn = netStore.arrivalPending && Boolean(account.homeworld)
+        if (sameAccount && !needsSpawn) return
+        // 落位成功要重新握手拿快照，但仍是同一次登录：保留令牌，别走退出登录的清理
+        if (needsSpawn) netStore.restartForArrival()
+        else clearNetSession()
         await nextTick()
       }
-      if (!activePassword && !netStore.token) {
-        throw new Error('本次会话没有可用的通行密钥。请退出后重新登录，再接入宇宙。')
-      }
+      // 会话凭据（密码或已保存的令牌）由服务端裁定：这里不预判，避免刷新后
+      // 令牌还没水合就误报“没有通行密钥”。
       netStore.serverUrl = universe.address === '—' ? defaultServerUrl() : universe.address
       // 服务端已通过呼号和邮箱查找账号，同一密钥只提交一次。
       await attemptConnect(account)
@@ -799,6 +1030,7 @@ export function createArrivalBridge(): ArrivalBridge {
 
       if (voyage.mode === 'multi') {
         if (netStore.status !== 'online') throw new Error('联机链路尚未建立，请重新选择宇宙。')
+        if (netStore.arrivalPending) throw new Error('该账号还没有在本宇宙落户，请先完成母星落位。')
         // 联机模式同样属于“已确认进入游戏”；否则路由守卫会把 /overview 退回入口页，
         // 跃迁动画结束后只剩星空背景。
         gameStore.player.privacyAgreed = true

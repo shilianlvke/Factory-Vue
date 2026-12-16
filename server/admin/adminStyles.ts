@@ -374,6 +374,9 @@ ${tokensCss}
 
   .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
   .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .tab-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 13px 12px; border-top: 1px solid var(--line); }
+  .plain { margin: 0; padding-left: 16px; }
+  .plain li { margin: 2px 0; }
 
   .stat { padding: 12px 13px; }
   .stat .k { color: var(--text-3); font-size: var(--fs-11); }
@@ -411,7 +414,6 @@ ${tokensCss}
   tbody tr:hover { background: var(--hover); }
 
   .col-mods { max-width: 240px; }
-  .col-devices { min-width: 220px; }
 
   .mono {
     font-family: var(--admin-mono);

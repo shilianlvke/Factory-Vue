@@ -5,19 +5,48 @@
  * SessionRegistry、CommandQueue、TickLoop、BroadcastService、
  * SaveAdminFacade、JoinService 与 AccountGateway；不依赖 `ws`。
  */
+import { createHmac } from 'node:crypto'
 import type { Locale } from '@/locales'
 import type { TranslateFn, World } from '@/core/types'
-import { createWorld, cycleOfPlanet } from '@/core/world'
-import { normalizeSiteAddress } from '@/core/siteAddress'
-import { systemIdAt } from '@/core/galaxyContext'
+import { createWorld } from '@/core/world'
 import { defaultGameContext, type GameContext } from '@/core/context'
-import type { Player, Position } from '@/types/game'
-import type { VisibilityMode, WorldSnapshot } from '@/core/protocol'
+import type { Planet, Player, PlayerSpawn } from '@/types/game'
+import type { VisibilityMode, WorldSnapshot, CandidateBatchView, CandidateSystemView, TemplateSummaryView, TemplatePreviewView, InviteSummaryView, InviteAnchorView } from '@/core/protocol'
 import type { AccountRequestMessage, AccountResultMessage } from '@/core/protocol'
 import type { GameCommand } from '@/core/commands'
 import { createGlobalMarketState, syncGlobalMarketMirror } from '@/logic/factory/globalMarket'
+import { VisitService, type VisitGrant } from './visits/service'
+import { CandidateService } from './candidates/service'
+import { galaxyView, regionView, systemView } from './starmap/service'
+import {
+  deleteCustomTemplate,
+  importSharedTemplate,
+  listTemplatesFor,
+  resolveTemplate,
+  revokeCustomTemplateShare,
+  saveCustomTemplate,
+  shareCustomTemplate
+} from './templates/service'
+import {
+  previewTemplate,
+  type GenerationConfig,
+  type TemplateScope,
+  TemplateError
+} from '@/logic/worldgen'
+import { candidateView, CandidateError, type CandidateBatch } from '@/logic/starmap'
+import { claimHomeworld, HomeworldClaimError } from './homeworld/service'
+import {
+  consumeInvite,
+  createInvite as createInviteRecord,
+  inviteStatusOf,
+  resolveInvite,
+  revokeInvite,
+  type InviteRecord
+} from './invites/service'
 import * as playerBootstrap from '@/logic/playerBootstrap'
 import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
+import { deserializeSiteCoordinate } from '@/core/coordinates/serialize'
+import { sha256Hex } from '@/core/sha256'
 import { AccountService } from './accounts'
 import type { AccountAuditEvent } from './accounts'
 import type { MailService } from './mail/mailService'
@@ -30,6 +59,7 @@ import { createPlayerForAccount, syncWorldPlayers } from './playerFactory'
 import { createRoomServices } from './roomServices'
 import type { RoomServices } from './roomServices'
 import type { RegionBinder } from './regions/binder'
+import { QueryGuard, type AccessAction } from './access/queryGuard'
 
 export type { ClientConnection, Session } from './session'
 export type { JoinInput, JoinFailure, JoinResult } from './joinService'
@@ -67,6 +97,10 @@ export class Room {
   private readonly configStore: ServerConfigStore
   private readonly translators: TranslatorRegistry
   private readonly services: RoomServices
+  private readonly visits = new VisitService()
+  private readonly candidates = new CandidateService()
+  private readonly access = new QueryGuard()
+  private readonly audit?: (event: AccountAuditEvent) => void
 
   /** 启动期离线补算的秒数与基准时间；由 settleServerRestart 消费。 */
   private restartAt = Date.now()
@@ -84,6 +118,7 @@ export class Room {
       dataDir: options.dataDir ?? '',
       accountTokenTtlMs: options.accountTokenTtlMs ?? 0
     }
+    this.audit = options.audit
     // 存档状态跟随唯一配置源；热更新只通过 ServerConfigStore 触发
     state.gameSpeed = this.configStore.get().gameSpeed
     state.locale = this.configStore.get().locale
@@ -93,8 +128,6 @@ export class Room {
         return {
           registrationMode: config.registrationMode,
           maxAccounts: config.maxAccounts,
-          maxDevicesPerAccount: config.maxDevicesPerAccount,
-          allowDeviceSelfUnbind: config.allowDeviceSelfUnbind,
           requireEmailVerification: config.requireEmailVerification
         }
       },
@@ -144,6 +177,9 @@ export class Room {
       syncPlayers: () => syncWorldPlayers(this.state, this.world),
       createPlayer: account =>
         createPlayerForAccount(this.state, this.world, account, player => this.dirtyPlayers.add(player.id)),
+      revokeVisits: playerId => this.revokeVisits(playerId),
+      releaseHomeworld: playerId => this.releaseHomeworld(playerId),
+      clearCandidates: playerId => this.clearCandidates(playerId),
       kick: (playerId, reason) => this.kick(playerId, reason)
     })
 
@@ -234,10 +270,6 @@ export class Room {
     this.state.gameSpeed = config.gameSpeed
     this.state.locale = config.locale
     this.dirty = true
-    // 收紧设备上限时立即解绑多余设备，并断开仍在线的旧设备
-    const removed = this.accounts.enforceDeviceLimits()
-    for (const item of removed) this.services.sessions.closeByDevice(item.deviceId, 'device_replaced', item.accountId)
-    if (removed.length > 0) this.services.saveAdmin.persistNow()
   }
 
   /* ----------------------------- 存档 / 后台 ----------------------------- */
@@ -248,10 +280,6 @@ export class Room {
 
   kick(playerId: string, reason = 'kicked'): boolean {
     return this.services.sessions.close(playerId, reason)
-  }
-
-  deviceOf(playerId: string): string | undefined {
-    return this.services.sessions.get(playerId)?.deviceId
   }
 
   persistNow(): boolean {
@@ -301,22 +329,610 @@ export class Room {
     return this.state.players[playerId]
   }
 
-  /** 只定位本人的基地或已经扫描过的同周目地点。 */
-  locateSite(playerId: string, input: unknown): Position | null {
-    const address = normalizeSiteAddress(input)
+  /** 只定位当前账号自己的母星；不接受地址，也不遍历其他玩家。 */
+  selfSite(playerId: string): Planet['position'] | null {
+    return this.selfSiteDetails(playerId)?.position ?? null
+  }
+
+  /** 本人母星的渲染位置与权威地址；旧存档没有 coordinate 时只给位置。 */
+  selfSiteDetails(playerId: string): { position: Planet['position']; coordinate?: Planet['coordinate'] } | null {
     const viewer = this.profileOf(playerId)
-    if (!address || !viewer) return null
-    const cycle = viewer.cycle ?? 1
-    for (const owner of Object.values(this.state.players)) {
-      if ((owner.cycle ?? 1) !== cycle) continue
-      const planet = owner.planets.find(candidate => candidate.siteAddress === address)
-      if (!planet || cycleOfPlanet(planet) !== cycle) continue
-      if (owner.id === viewer.id) return planet.position
-      const systemId = systemIdAt({ ...this.world, cycle }, planet.position)
-      if (viewer.discoveredSystems?.[systemId]) return planet.position
-      return null
+    if (!viewer) return null
+    const planet = viewer.planets.find(candidate => candidate.id === viewer.homeworldPlanetId)
+    if (!planet) return null
+    return { position: planet.position, ...(planet.coordinate ? { coordinate: planet.coordinate } : {}) }
+  }
+
+  /** 为自己当前母星签发一张短时来访票据；没有母星时返回 null。 */
+  grantVisit(playerId: string): VisitGrant | null {
+    const site = this.selfSiteDetails(playerId)
+    const grant = site ? this.visits.grant(playerId, site) : null
+    if (grant) this.audit?.({
+      type: 'visit.grant',
+      accountId: playerId,
+      accountName: this.profileOf(playerId)?.name,
+      detail: `ttl=${Math.round((grant.expiresAt - Date.now()) / 1000)}s`
+    })
+    return grant
+  }
+
+  /** 解析来访票据；首次解析绑定到当前账号，之后只有同一账号可用。 */
+  resolveVisit(playerId: string, token: string): { position: Planet['position']; coordinate?: Planet['coordinate'] } | null {
+    const site = this.visits.resolve(token, playerId)
+    if (site) this.audit?.({
+      type: 'visit.resolve',
+      accountId: playerId,
+      accountName: this.profileOf(playerId)?.name
+    })
+    return site
+  }
+
+  revokeVisit(playerId: string, token: string): boolean {
+    const ok = this.visits.revoke(token, playerId)
+    this.audit?.({
+      type: ok ? 'visit.revoke' : 'visit.revoke_failed',
+      accountId: playerId,
+      accountName: this.profileOf(playerId)?.name
+    })
+    return ok
+  }
+
+  /** 账号或玩家数据被删除时清空其签发的来访票据。 */
+  revokeVisits(playerId: string): void {
+    this.visits.revokeAll(playerId)
+  }
+
+  /** 账号删除时释放注册表里的母星与基地，旧存档没有坐标则跳过。 */
+  releaseHomeworld(playerId: string): void {
+    const player = this.state.players[playerId]
+    const registry = this.state.coordinateRegistry
+    if (!player || !registry) return
+    for (const planet of player.planets) {
+      if (!planet.coordinate) continue
+      const coordinate = deserializeSiteCoordinate(planet.coordinate)
+      const body = registry.findBody(coordinate)
+      if (body?.ownerId === playerId && body.status === 'active') {
+        registry.retireBody(coordinate, 'account_deleted')
+      }
     }
-    return null
+  }
+
+  clearCandidates(playerId: string): void {
+    this.candidates.clear(playerId)
+  }
+
+  /** 生成或刷新当前账号的候选批次；不写注册表。 */
+  starmapRegion(playerId: string, universeId: string, region: number) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    return regionView(this.state, viewer, region)
+  }
+
+  starmapGalaxy(playerId: string, universeId: string, region: number, galaxy: bigint) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    return galaxyView(this.state, this.world, viewer, region, galaxy)
+  }
+
+  starmapSystem(playerId: string, universeId: string, region: number, galaxy: bigint, system: bigint) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    return systemView(this.state, this.world, viewer, region, galaxy, system)
+  }
+
+  requestCandidates(
+    playerId: string,
+    universeId: string,
+    request: {
+      templateId: string
+      templateVersion?: number
+      config?: GenerationConfig
+      refresh?: boolean
+      candidateId?: string
+    }
+  ):
+    | { ok: true; batch: CandidateBatchView }
+    | { ok: false; error: string; retryAfterMs?: number } {
+    const account = this.state.accounts[playerId]
+    if (account?.profile?.spawns?.[universeId]) {
+      return { ok: false, error: 'SPAWN_ALREADY_CLAIMED' }
+    }
+    const code = account?.regionBinding?.regionCode
+    const region = code ? Number.parseInt(code, 16) : Number.NaN
+    if (!code || !Number.isInteger(region)) {
+      return { ok: false, error: 'REGION_REQUIRED' }
+    }
+    const template = account ? resolveTemplate(account, request.templateId) : undefined
+    if (!template) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    if (request.templateVersion !== undefined && request.templateVersion !== template.version) {
+      return { ok: false, error: 'TEMPLATE_VERSION_UNSUPPORTED' }
+    }
+    try {
+      if (request.candidateId && request.config) {
+        const current = this.candidates.current(playerId)
+        if (current?.source !== 'standard') return { ok: false, error: 'CANDIDATE_NOT_FOUND' }
+        const regenerated = this.candidates.regenerate(
+          playerId,
+          request.candidateId,
+          request.config,
+          Date.now(),
+          (galaxy, system) => Boolean(this.state.coordinateRegistry?.isSystemUsed(universeId, region, galaxy, system))
+        )
+        if (!regenerated.ok || !regenerated.batch) {
+          return { ok: false, error: regenerated.error ?? 'CANDIDATE_INVALID', retryAfterMs: regenerated.retryAfterMs }
+        }
+        return { ok: true, batch: this.candidateBatchView(regenerated.batch) }
+      }
+      const result = this.candidates.request({
+        accountId: playerId,
+        universeId,
+        region,
+        template: template.template,
+        config: template.config ? { ...template.config, ...request.config } : request.config,
+        refresh: Boolean(request.refresh),
+        isUsed: (galaxy, system) => Boolean(this.state.coordinateRegistry?.isSystemUsed(universeId, region, galaxy, system))
+      })
+      if (!result.ok || !result.batch) {
+        return {
+          ok: false,
+          error: result.error ?? 'CANDIDATE_INVALID',
+          retryAfterMs: result.retryAfterMs
+        }
+      }
+      return {
+        ok: true,
+        batch: this.candidateBatchView(result.batch)
+      }
+    } catch (error) {
+      if (error instanceof TemplateError || error instanceof CandidateError) {
+        return { ok: false, error: error.code }
+      }
+      throw error
+    }
+  }
+
+  private candidateBatchView(batch: CandidateBatch): CandidateBatchView {
+    return {
+      batchId: batch.batchId,
+      nonce: batch.nonce,
+      templateId: batch.templateId,
+      templateVersion: batch.templateVersion,
+      configHash: batch.configHash,
+      expiresAt: batch.expiresAt,
+      refreshAvailableAt: batch.refreshAvailableAt,
+      source: batch.source,
+      candidates: batch.systems.map(candidateView) as CandidateSystemView[]
+    }
+  }
+
+  /** 候选落位：注册表 + 账号 spawn 原子写入；玩家首档由下一次 join 创建。 */
+  claimHomeworld(
+    playerId: string,
+    universeId: string,
+    request: { candidateId: string; planetIndex: number; requestId: number; claimId?: string; name?: string }
+  ): { ok: true; spawn: PlayerSpawn } | { ok: false; error: string } {
+    const claimId = request.claimId || String(request.requestId)
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'ACCOUNT_NOT_FOUND' }
+    const existing = account.profile?.spawns?.[universeId]
+    if (existing?.claimId === `claim_${claimId}`) return { ok: true, spawn: existing }
+    if (existing) return { ok: false, error: 'SPAWN_ALREADY_CLAIMED' }
+    const batch = this.candidates.current(playerId)
+    const candidate = this.candidates.find(playerId, request.candidateId)
+    if (!batch || batch.source !== 'standard' || !candidate) return { ok: false, error: 'CANDIDATE_INVALID' }
+    try {
+      const spawn = claimHomeworld({
+        state: this.state,
+        account,
+        universeId,
+        candidate,
+        template: candidate.template,
+        config: candidate.config,
+        planetIndex: request.planetIndex,
+        requestId: request.requestId,
+        claimId,
+        name: request.name
+      })
+      this.candidates.clear(playerId)
+      return { ok: true, spawn }
+    } catch (error) {
+      if (error instanceof HomeworldClaimError) return { ok: false, error: error.code }
+      if (error instanceof TemplateError || error instanceof CandidateError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  /** 邀请码只锚定邀请人母星所在恒星系，不暴露行星/基地坐标。 */
+  createInvite(
+    playerId: string,
+    universeId: string,
+    input: { ttlDays?: 7 | 30; maxUses?: 1 | 3 | 5; note?: string }
+  ): { ok: true; invite: InviteSummaryView } | { ok: false; error: string } {
+    if (universeId !== this.state.universeId) return { ok: false, error: 'CROSS_UNIVERSE_UNAVAILABLE' }
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'ACCOUNT_NOT_FOUND' }
+    const regionCode = account.regionBinding?.regionCode
+    const spawn = account.profile?.spawns?.[universeId]
+    if (!regionCode || !spawn) return { ok: false, error: 'HOMEWORLD_REQUIRED' }
+    const coordinate = deserializeSiteCoordinate(spawn.coordinate)
+    if (coordinate.universeId !== universeId || coordinate.region !== Number.parseInt(regionCode, 16)) {
+      return { ok: false, error: 'HOMEWORLD_REQUIRED' }
+    }
+    try {
+      const record = createInviteRecord((this.state.invites ??= []), {
+        inviterId: playerId,
+        universeId,
+        regionCode,
+        galaxyId: coordinate.galaxy,
+        systemId: coordinate.system,
+        ttlMs: input.ttlDays === 30 ? 30 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000,
+        maxUses: input.maxUses,
+        note: input.note
+      })
+      this.state.invites.push(record)
+      this.audit?.({ type: 'invite.created', accountId: playerId, detail: sha256Hex(record.code).slice(0, 16) })
+      return { ok: true, invite: this.inviteSummary(record) }
+    } catch {
+      return { ok: false, error: 'INVITE_CREATE_FAILED' }
+    }
+  }
+
+  listInvites(playerId: string, universeId: string): InviteSummaryView[] {
+    if (universeId !== this.state.universeId) return []
+    return (this.state.invites ?? [])
+      .filter(record => record.inviterId === playerId && record.universeId === universeId)
+      .sort((left, right) => right.createdAt - left.createdAt)
+      .map(record => this.inviteSummary(record))
+  }
+
+  revokeInvite(playerId: string, code: string): { ok: true } | { ok: false; error: string } {
+    const record = (this.state.invites ?? []).find(
+      item => item.inviterId === playerId && item.code.replace(/-/g, '') === code.replace(/-/g, '').toUpperCase()
+    )
+    if (!record) return { ok: false, error: 'INVITE_INVALID' }
+    revokeInvite(record)
+    this.audit?.({ type: 'invite.revoked', accountId: playerId, detail: sha256Hex(record.code).slice(0, 16) })
+    return { ok: true }
+  }
+
+  /** 兑换预览：同区返回附近候选；跨区/跨宇宙只返回恒星系骨架。 */
+  resolveInvite(
+    playerId: string,
+    code: string,
+    options: { refresh?: boolean; candidateId?: string; config?: GenerationConfig } = {}
+  ): {
+    ok: true
+    scope: 'invite' | 'system'
+    reason?: 'INVITE_UNIVERSE_MISMATCH' | 'INVITE_REGION_MISMATCH'
+    invite: InviteSummaryView
+    batch?: CandidateBatchView
+    anchor?: InviteAnchorView
+  } | { ok: false; error: string } {
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'ACCOUNT_NOT_FOUND' }
+    if (account.profile?.spawns?.[this.state.universeId]) return { ok: false, error: 'SPAWN_ALREADY_CLAIMED' }
+    const regionCode = account.regionBinding?.regionCode
+    if (!regionCode) return { ok: false, error: 'REGION_REQUIRED' }
+    const result = resolveInvite(this.state.invites ?? [], {
+      code,
+      universeId: this.state.universeId,
+      regionCode
+    })
+    if (!result.ok) {
+      return { ok: false, error: result.error }
+    }
+    const anchor = this.inviteAnchor(result.record)
+    if (!anchor) return { ok: false, error: 'INVITE_INVALID' }
+    if (result.scope !== 'invite') {
+      this.audit?.({ type: 'invite.scope_denied', accountId: playerId, detail: sha256Hex(code).slice(0, 16) })
+      return {
+        ok: true,
+        scope: 'system',
+        reason: result.reason,
+        invite: this.inviteSummary(result.record),
+        anchor
+      }
+    }
+    const registry = this.state.coordinateRegistry
+    if (!registry) return { ok: false, error: 'INVITE_INVALID' }
+    const region = Number.parseInt(result.record.regionCode, 16)
+    const current = this.candidates.current(playerId)
+    try {
+      if (options.candidateId && options.config && current?.source === 'invite' && current.inviteId === result.record.inviteId) {
+        const regenerated = this.candidates.regenerate(
+          playerId,
+          options.candidateId,
+          options.config,
+          Date.now(),
+          (galaxy, system) => registry.isSystemUsed(this.state.universeId, region, galaxy, system)
+        )
+        if (!regenerated.ok || !regenerated.batch) {
+          return { ok: false, error: regenerated.error ?? 'CANDIDATE_INVALID' }
+        }
+        return {
+          ok: true,
+          scope: 'invite',
+          invite: this.inviteSummary(result.record),
+          batch: this.candidateBatchView(regenerated.batch)
+        }
+      }
+      const virtual = current?.systems.find(candidate => candidate.kind === 'virtual')
+      const template = virtual?.template ?? resolveTemplate(account, 'temperate')?.template
+      if (!template) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+      const nearby = this.candidates.requestNearby({
+        accountId: playerId,
+        universeId: this.state.universeId,
+        region,
+        template,
+        config: current?.source === 'invite' ? current.config : virtual?.config,
+        inviteId: result.record.inviteId,
+        anchor: {
+          universeId: this.state.universeId,
+          region,
+          galaxy: BigInt(result.record.galaxyId),
+          system: BigInt(result.record.systemId)
+        },
+        registered: registry.listSystems().map(entry => entry.record),
+        isPlanetOccupied: (record, planetIndex) =>
+          registry.isPlanetOccupied(record.universeId, record.region, record.galaxy, record.system, planetIndex),
+        isUsed: (galaxy, system) => registry.isSystemUsed(this.state.universeId, region, galaxy, system),
+        refresh: Boolean(options.refresh)
+      })
+      if (!nearby.ok || !nearby.batch) {
+        return { ok: false, error: nearby.error ?? 'CANDIDATE_INVALID', ...(nearby.retryAfterMs ? { retryAfterMs: nearby.retryAfterMs } : {}) }
+      }
+      return {
+        ok: true,
+        scope: 'invite',
+        invite: this.inviteSummary(result.record),
+        batch: this.candidateBatchView(nearby.batch)
+      }
+    } catch (error) {
+      if (error instanceof TemplateError || error instanceof CandidateError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  /** 邀请落位：只认当前邀请批次的 candidateId；成功后才消耗邀请次数。 */
+  claimInvite(
+    playerId: string,
+    universeId: string,
+    request: { code: string; candidateId: string; planetIndex: number; requestId: number; claimId?: string; name?: string }
+  ): { ok: true; spawn: PlayerSpawn } | { ok: false; error: string } {
+    if (universeId !== this.state.universeId) return { ok: false, error: 'CROSS_UNIVERSE_UNAVAILABLE' }
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'ACCOUNT_NOT_FOUND' }
+    const claimId = request.claimId || String(request.requestId)
+    const existing = account.profile?.spawns?.[universeId]
+    if (existing?.claimId === `claim_${claimId}`) return { ok: true, spawn: existing }
+    if (existing) return { ok: false, error: 'SPAWN_ALREADY_CLAIMED' }
+    const regionCode = account.regionBinding?.regionCode
+    if (!regionCode) return { ok: false, error: 'REGION_REQUIRED' }
+    const resolved = resolveInvite(this.state.invites ?? [], { code: request.code, universeId, regionCode })
+    if (!resolved.ok) return { ok: false, error: resolved.error }
+    if (resolved.scope !== 'invite') return { ok: false, error: resolved.reason }
+    const record = resolved.record
+    const batch = this.candidates.current(playerId)
+    const candidate = this.candidates.find(playerId, request.candidateId)
+    if (!batch || batch.source !== 'invite' || batch.inviteId !== record.inviteId || !candidate) {
+      return { ok: false, error: 'CANDIDATE_INVALID' }
+    }
+    try {
+      const spawn = claimHomeworld({
+        state: this.state,
+        account,
+        universeId,
+        candidate,
+        template: candidate.template,
+        config: candidate.config,
+        planetIndex: request.planetIndex,
+        requestId: request.requestId,
+        claimId,
+        name: request.name
+      })
+      consumeInvite(record)
+      this.audit?.({ type: 'invite.redeemed', accountId: playerId, detail: sha256Hex(record.code).slice(0, 16) })
+      this.candidates.clear(playerId)
+      return { ok: true, spawn }
+    } catch (error) {
+      if (error instanceof HomeworldClaimError) return { ok: false, error: error.code }
+      if (error instanceof TemplateError || error instanceof CandidateError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  private inviteSummary(record: InviteRecord): InviteSummaryView {
+    return {
+      code: record.code,
+      universeId: record.universeId,
+      regionCode: record.regionCode,
+      galaxy: record.galaxyId,
+      system: record.systemId,
+      createdAt: record.createdAt,
+      expiresAt: record.expiresAt,
+      maxUses: record.maxUses,
+      usedCount: record.usedCount,
+      status: inviteStatusOf(record),
+      ...(record.note ? { note: record.note } : {})
+    }
+  }
+
+  private inviteAnchor(record: InviteRecord): InviteAnchorView | undefined {
+    const region = Number.parseInt(record.regionCode, 16)
+    if (!Number.isInteger(region)) return undefined
+    const galaxy = BigInt(record.galaxyId)
+    const system = BigInt(record.systemId)
+    const entry = this.state.coordinateRegistry?.findSystem(record.universeId, region, galaxy, system)
+    if (!entry) return undefined
+    return {
+      regionCode: record.regionCode,
+      galaxy: record.galaxyId,
+      system: record.systemId,
+      starClass: entry.record.starClass,
+      starCount: entry.record.starCount,
+      planetCount: entry.record.planetCount
+    }
+  }
+
+  /** 账号 + IP 双键限流；只用于高成本或敏感查询入口。 */
+  checkAccess(action: AccessAction, playerId: string, ip?: string) {
+    const decision = this.access.check(action, playerId, ip)
+    if (!decision.ok) {
+      this.auditAccess(action, playerId, ip, 'RATE_LIMITED')
+    }
+    return decision
+  }
+
+  /** 成功清零连续失败；普通业务结果传 neutral，不奖励也不惩罚。 */
+  recordAccessResult(
+    action: AccessAction,
+    playerId: string,
+    ip: string | undefined,
+    outcome: 'success' | 'failure' | 'neutral',
+    resultCode: string,
+    target?: string
+  ) {
+    if (outcome === 'neutral') return { ok: true as const }
+    if (outcome === 'success') {
+      this.access.succeed(action, playerId, ip)
+      return { ok: true as const }
+    }
+    this.auditAccess(action, playerId, ip, resultCode, target)
+    const decision = this.access.fail(action, playerId, ip)
+    if (!decision.ok) this.auditAccess(action, playerId, ip, 'RATE_LIMITED')
+    return decision
+  }
+
+  private auditAccess(action: AccessAction, playerId: string, ip: string | undefined, resultCode: string, target?: string): void {
+    const salt = this.state.addressPrefix || 'factory-vue-access-audit'
+    const ipHash = createHmac('sha256', salt).update(ip || 'unknown').digest('hex').slice(0, 16)
+    const fields = [
+      `action=${action}`,
+      `universe=${this.state.universeId}`,
+      `result=${resultCode}`,
+      `ip=${ipHash}`,
+      ...(target ? [`target=${sha256Hex(target).slice(0, 16)}`] : [])
+    ]
+    this.audit?.({
+      type: resultCode === 'RATE_LIMITED' ? 'rate.limited' : `${action}.failed`,
+      accountId: playerId,
+      detail: fields.join(';')
+    })
+  }
+
+  templateList(playerId: string, scope: TemplateScope): TemplateSummaryView[] {
+    const account = this.state.accounts[playerId]
+    return account ? listTemplatesFor(account, scope) : []
+  }
+
+  /** 模板示例预览；固定种子，不写注册表，也不代表真实坐标。 */
+  templatePreview(
+    playerId: string,
+    templateId: string,
+    config?: GenerationConfig,
+    templateVersion?: number
+  ): { ok: true; preview: TemplatePreviewView } | { ok: false; error: string } {
+    const account = this.state.accounts[playerId]
+    const resolved = account ? resolveTemplate(account, templateId) : undefined
+    if (!resolved) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    if (templateVersion !== undefined && templateVersion !== resolved.version) {
+      return { ok: false, error: 'TEMPLATE_VERSION_UNSUPPORTED' }
+    }
+    try {
+      const preview = previewTemplate(resolved.template, {
+        ...resolved.config,
+        ...config
+      })
+      return {
+        ok: true,
+        preview: {
+          templateId: preview.templateId,
+          templateVersion: preview.templateVersion,
+          configHash: preview.configHash,
+          starClass: preview.starClass,
+          starCount: preview.starCount,
+          planetCount: preview.planetCount,
+          planets: preview.planets,
+          summary: preview.summary
+        }
+      }
+    } catch (error) {
+      if (error instanceof TemplateError || error instanceof CandidateError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  /** 保存自制模板；同一名称生成新版本，不覆盖旧版本。 */
+  saveTemplate(
+    playerId: string,
+    input: { name: string; baseTemplateId: string; config?: Partial<GenerationConfig> }
+  ): { ok: true; template: TemplateSummaryView } | { ok: false; error: string } {
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    try {
+      return { ok: true, template: saveCustomTemplate(account, input) as TemplateSummaryView }
+    } catch (error) {
+      if (error instanceof TemplateError || error instanceof CandidateError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  deleteTemplate(playerId: string, templateId: string): { ok: true } | { ok: false; error: string } {
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    try {
+      deleteCustomTemplate(account, templateId)
+      return { ok: true }
+    } catch (error) {
+      if (error instanceof TemplateError || error instanceof CandidateError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  shareTemplate(
+    playerId: string,
+    templateId: string
+  ): { ok: true; code: string; expiresAt: number } | { ok: false; error: string } {
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    try {
+      const shared = shareCustomTemplate(account, templateId, Object.values(this.state.accounts))
+      return { ok: true, ...shared }
+    } catch (error) {
+      if (error instanceof TemplateError || error instanceof CandidateError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  revokeTemplateShare(playerId: string, templateId: string): { ok: true } | { ok: false; error: string } {
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    try {
+      revokeCustomTemplateShare(account, templateId)
+      return { ok: true }
+    } catch (error) {
+      if (error instanceof TemplateError || error instanceof CandidateError) return { ok: false, error: error.code }
+      throw error
+    }
+  }
+
+  importTemplate(
+    playerId: string,
+    code: string,
+    name?: string
+  ): { ok: true; template: TemplateSummaryView } | { ok: false; error: string } {
+    const account = this.state.accounts[playerId]
+    if (!account) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+    try {
+      const template = importSharedTemplate(account, code, Object.values(this.state.accounts), name)
+      return { ok: true, template: template as TemplateSummaryView }
+    } catch (error) {
+      if (error instanceof TemplateError || error instanceof CandidateError) return { ok: false, error: error.code }
+      throw error
+    }
   }
 
   snapshotFor(playerId: string): WorldSnapshot | null {

@@ -126,9 +126,9 @@ describe('配置预演与版本历史', () => {
 
   it('提交值被服务端收敛时给出 clamped', () => {
     const before: OnlineConfig = { ...ONLINE_CONFIG_DEFAULTS }
-    const after: OnlineConfig = { ...ONLINE_CONFIG_DEFAULTS, maxDevicesPerAccount: 32 }
-    const rows = diffConfig(before, after, { maxDevicesPerAccount: 99 })
-    expect(rows[0]!.clamped).toBe(32)
+    const after: OnlineConfig = { ...ONLINE_CONFIG_DEFAULTS, maxAccounts: 100000 }
+    const rows = diffConfig(before, after, { maxAccounts: 200000 })
+    expect(rows[0]!.clamped).toBe(100000)
   })
 
   it('版本历史可追加、倒序读取、按 ID 取快照', () => {

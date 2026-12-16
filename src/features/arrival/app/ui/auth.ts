@@ -3,7 +3,15 @@
    ============================================================ */
 
 import { FACTIONS } from '../data'
-import { accountsList, createAccount, escapeHTML, factionById, loginAccount, randomAvatar } from '../state'
+import {
+  accountsList,
+  createAccount,
+  escapeHTML,
+  factionById,
+  loginAccount,
+  previewRegistrationRegion,
+  randomAvatar
+} from '../state'
 import { avatarSlot, hydrateAvatars, hydratePlanets, icon, orbitMark, toast } from './components'
 
 const STEPS = [
@@ -123,6 +131,7 @@ export function createAuth(ctx: any, opts: any = {}) {
   let resetSentTo = ''
   let resetCooldownUntil = 0
   let cooldownTimer: any = 0
+  let regionPreviewToken = 0
 
   const el: any = document.createElement('section')
   el.className = 'view auth-view'
@@ -241,7 +250,7 @@ export function createAuth(ctx: any, opts: any = {}) {
         <button class="text-btn auth-back" type="button" data-brand>${icon('back', 12)} 返回首屏</button>
         <div class="eyebrow">ARRIVAL / 03</div>
         <h1>建立你的<em>抵达档案</em></h1>
-        <p class="auth-rail-desc">身份与档案是本机的唯一凭证。母星坐标不在这里填写，而是在你选择单机或宇宙之后、正式出生之前确定。</p>
+        <p class="auth-rail-desc">身份凭证保存在游戏服务器，本机只缓存登录档案与单机存档。母星坐标不在这里填写，而是在你选择单机或宇宙之后、正式出生之前确定。</p>
         <div class="step-rail">
           ${STEPS.map(
             (s: any, i: any) => `
@@ -344,7 +353,7 @@ export function createAuth(ctx: any, opts: any = {}) {
           <label class="check span-2" data-check="terms" style="margin-top:6px">
             <input type="checkbox" name="terms" ${draft.terms ? 'checked' : ''} />
             <span class="check-box"></span>
-            <span class="check-text">我已阅读并同意 <a href="#" data-open-terms>《抵达协议与本地数据条款》</a>。档案默认保存在本机，首次联机时才会与所选宇宙服务器同步。</span>
+            <span class="check-text">我已阅读并同意 <a href="#" data-open-terms>《抵达协议与本地数据条款》</a>。账号在注册时创建于游戏服务器，本地只保存登录档案与单机存档。</span>
           </label>
           <div class="form-note span-2">
             ${icon('info', 14)}
@@ -355,7 +364,7 @@ export function createAuth(ctx: any, opts: any = {}) {
         <div class="identity-strip">
           <div><span>MAIL</span><b>邮箱验证后建立档案</b></div>
           <div><span>RECOVERY</span><b>邮箱可用于找回密钥</b></div>
-          <div><span>SYNC</span><b>首次联机时同步档案</b></div>
+          <div><span>SYNC</span><b>注册时创建服务器账号</b></div>
         </div>
       </div>
     `
@@ -442,7 +451,7 @@ export function createAuth(ctx: any, opts: any = {}) {
           <div>
             <span class="idx">STEP 03 / CONFIRM</span>
             <h2>核对指挥档案</h2>
-            <p>确认无误后写入本地档案并进入指挥甲板。母星坐标不在这里填写，而是在你选择单机或宇宙之后确定。</p>
+            <p>确认无误后在游戏服务器创建账号并写入本地档案。母星坐标不在这里填写，而是在你选择单机或宇宙之后确定。</p>
           </div>
           <span class="pill is-on">${icon('check', 10)} READY</span>
         </div>
@@ -474,19 +483,20 @@ export function createAuth(ctx: any, opts: any = {}) {
             </div>
             <dl class="review-list">
               <div class="review-row"><dt>阵营</dt><dd>${faction.name} / ${faction.en}</dd></div>
+              <div class="review-row"><dt>服务器发行区</dt><dd data-region-preview>解析中…</dd></div>
               <div class="review-row"><dt>母星坐标</dt><dd>抵达前选择</dd></div>
               <div class="review-row"><dt>出生规则</dt><dd>严格按所选轨道</dd></div>
               <div class="review-row"><dt>身份核验</dt><dd>PBKDF2 · LOCAL</dd></div>
             </dl>
             <div class="review-note">
               ${icon('info', 13)}
-              <span>注册阶段不上传母星坐标；单机新档或联机入驻时才写入，联机坐标会先做占用校验。</span>
+              <span>注册阶段不上传母星坐标；单机新档或联机入驻时才写入，联机坐标会先做占用校验。发行区按真实出口 IP 永久绑定，注册后不可更改。</span>
             </div>
           </div>
         </div>
 
         <div class="review-ready">
-          <div><span>01</span><b>本地档案写入</b><em>PBKDF2</em></div>
+          <div><span>01</span><b>服务器账号创建</b><em>MAIL + PBKDF2</em></div>
           <div><span>02</span><b>出生坐标待选</b><em>ON ARRIVAL</em></div>
           <div><span>03</span><b>甲板权限授予</b><em>GRANTED</em></div>
         </div>
@@ -634,6 +644,21 @@ export function createAuth(ctx: any, opts: any = {}) {
 
   /* ---------- render ---------- */
 
+  async function loadRegionPreview() {
+    const token = ++regionPreviewToken
+    const target: any = body.querySelector('[data-region-preview]')
+    if (!target) return
+    const result: any = await previewRegistrationRegion()
+    if (token !== regionPreviewToken || !target.isConnected) return
+    if (!result?.ok) {
+      target.textContent = '服务器不可达 · 注册时再解析'
+      return
+    }
+    const region = result.region
+    target.textContent = `${region.code} · ${region.name}${region.needsReview ? '（待复核）' : ''}`
+    target.title = '发行区在注册时按真实出口 IP 永久绑定，注册后不可更改'
+  }
+
   function render() {
     el.classList.toggle('is-login', mode === 'login')
     el.querySelector('.auth-console').classList.toggle('is-tall', mode === 'register' && step === 1)
@@ -651,6 +676,7 @@ export function createAuth(ctx: any, opts: any = {}) {
     hydrateAvatars(body)
     hydratePlanets(body)
     bindBody()
+    if (mode === 'register' && step === 2) void loadRegionPreview()
     if (mode === 'login') {
       if (resetMode) bindReset()
       else bindLogin()
@@ -1225,7 +1251,7 @@ export function createAuth(ctx: any, opts: any = {}) {
     line.className = 'console-loading'
     const steps = demo
       ? ['载入演示档案', '恢复 3 份本地存档', '建立光链路']
-      : ['校验身份签名', '写入本地档案', '建立光链路']
+      : ['校验身份签名', '创建服务器账号', '建立光链路']
     line.innerHTML = `
       <div class="console-loading-inner">
         <h3>${demo ? '正在恢复演示档案' : mode === 'login' ? '正在恢复指挥链路' : '正在建立抵达档案'}</h3>

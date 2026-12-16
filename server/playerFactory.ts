@@ -4,14 +4,19 @@
  * 自 v10 起不再自动挑选「起始太阳系」：母星必须落在账号档案里的真实坐标，
  * 被占用时返回明确错误，由入口页改选后重试。
  */
-import type { Planet, Player, Position } from '@/types/game'
+import type { Planet, Player, PlayerSpawn, Position } from '@/types/game'
 import type { World } from '@/core/types'
 import { getWorldLayout } from '@/core/galaxyContext'
+import { systemIdAt } from '@/core/galaxyContext'
 import { positionKey, replaceArray } from '@/core/world'
 import { cycleOfGalaxy, regionOfGalaxy } from '@/config/galaxyConfig'
 import { getPlanetProfile } from '@/logic/galaxyGen'
 import { BIOME_LABEL, HOMEWORLD_ORBIT_COUNT, ORBIT_ROMAN } from '@/logic/homeworld'
 import { visualForHomeworldBiome } from '@/core/arrivalHomeworld'
+import { deserializeSiteCoordinate } from '@/core/coordinates'
+import type { ArrivalPlanetType } from '@/core/protocol'
+import type { Biome as WorldgenBiome } from '@/logic/worldgen'
+import { allocateViewPosition } from './viewSlots'
 import * as playerBootstrap from '@/logic/playerBootstrap'
 import * as planetLogic from '@/logic/planetLogic'
 import type { Account, ServerState } from './state'
@@ -112,6 +117,65 @@ export const syncWorldPlayers = (state: ServerState, world: World): void => {
   }
 }
 
+const WORLDGEN_BIOME_TO_ARRIVAL: Record<WorldgenBiome, ArrivalPlanetType> = {
+  lush: 'lush',
+  rocky: 'rocky',
+  ocean: 'ocean',
+  desert: 'desert',
+  frozen: 'frozen',
+  toxic: 'toxic',
+  lava: 'lava',
+  gas: 'gas',
+  barren: 'barren',
+  superEarth: 'lush',
+  crystal: 'desert',
+  radioactive: 'toxic'
+}
+
+/**
+ * 按 `spawn` 创建首档：权威地点来自注册表，`position` 只是旧星图渲染槽位。
+ * 同一 `spawn` 重试会得到同一颗行星，不会重新选址。
+ */
+const createPlayerFromSpawn = (
+  state: ServerState,
+  world: World,
+  account: Account,
+  spawn: PlayerSpawn
+): Player => {
+  const registry = state.coordinateRegistry
+  const coordinate = deserializeSiteCoordinate(spawn.coordinate)
+  if (coordinate.universeId !== state.universeId) throw new HomeworldInvalid()
+  const entry = registry?.findSystem(coordinate.universeId, coordinate.region, coordinate.galaxy, coordinate.system)
+  if (!entry || entry.status !== 'active') throw new HomeworldInvalid()
+  const profile = entry.record.planets.find(item => item.index === coordinate.planet)
+  if (!profile || !profile.homeworldEligible) throw new HomeworldInvalid()
+
+  const displayName = account.profile?.displayName?.trim() || account.name
+  const player = playerBootstrap.initializePlayer(account.id, displayName)
+  player.profile = { ...(account.profile ?? { bio: '', avatarUrl: '' }) }
+  player.lastSeenAt = Date.now()
+  player.spawn = spawn
+
+  const planetId = `planet_${account.id}_1`
+  const home = planetLogic.createInitialPlanet(account.id, spawn.name?.trim() || `母星 ${coordinate.planet}`, {
+    position: allocateViewPosition(state, coordinate),
+    visualId: visualForHomeworldBiome(WORLDGEN_BIOME_TO_ARRIVAL[profile.biome] ?? 'rocky')
+  })
+  home.id = planetId
+  home.coordinate = spawn.coordinate
+  home.templateId = spawn.templateId
+  home.templateVersion = spawn.templateVersion
+  home.baseId = `base_${planetId}`
+  player.planets = [home]
+  player.homeworldPlanetId = home.id
+  player.discoveredSystems = {
+    [systemIdAt(world, home.position)]: { at: Date.now(), scans: 1 }
+  }
+  player.points = 0
+  state.players[player.id] = player
+  return player
+}
+
 /** 创建并写入一份新的玩家存档；返回同一个 Player 引用 */
 export const createPlayerForAccount = (
   state: ServerState,
@@ -119,6 +183,14 @@ export const createPlayerForAccount = (
   account: Account,
   onCreated?: (player: Player) => void
 ): Player => {
+  const spawn = account.profile?.spawns?.[state.universeId]
+  const player = spawn ? createPlayerFromSpawn(state, world, account, spawn) : createLegacyPlayer(state, world, account)
+  onCreated?.(player)
+  return player
+}
+
+/** 旧账号没有 `spawn` 时的存储边界迁移：按抵达档案里的母星坐标建首档。 */
+const createLegacyPlayer = (state: ServerState, world: World, account: Account): Player => {
   // 游戏内展示名与入口档案保持一致；账号 id 仍是权威标识。
   const displayName = account.profile?.displayName?.trim() || account.name
   const player: Player = playerBootstrap.initializePlayer(account.id, displayName)
@@ -128,8 +200,8 @@ export const createPlayerForAccount = (
   const home = createHomePlanet(state, world, account)
   home.id = `planet_${account.id}_1`
   player.planets = [home]
+  player.homeworldPlanetId = home.id
   player.points = 0
   state.players[player.id] = player
-  onCreated?.(player)
   return player
 }

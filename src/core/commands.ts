@@ -12,11 +12,10 @@
  * - 成功返回 `{ ok: true }`（需要时带产物）；
  * - 失败返回 `{ ok: false, reason? }`，reason 是 i18n key，缺省时由调用方给出兜底文案。
  */
-import type { ChatMessage, Planet, Player } from '@/types/game'
+import type { ChatMessage, Player } from '@/types/game'
 import type { EngineContext, World } from './types'
 import { allPlayers, findPlayerById } from './world'
-import { getWorldLayout, systemIdAt } from './galaxyContext'
-import { laneHops } from '@/logic/hyperlaneLogic'
+import { getWorldLayout } from './galaxyContext'
 import { signalOf, tradeBucketOf } from '@/logic/signalLogic'
 import * as messageLogic from '@/logic/messageLogic'
 import type { MessageCollection } from '@/logic/messageLogic'
@@ -36,14 +35,8 @@ import type {
 import type { OrderSide } from '@/logic/factory/market'
 import type { FreeFleetEventType } from '@/logic/factory/factions'
 import * as factoryActions from '@/logic/factory/actions'
-import { spyScanCooldownMultiplier } from '@/logic/factory/ships'
 import * as globalMarket from '@/logic/factory/globalMarket'
 import { pluginsOf } from './context'
-
-/** 星图扫描：同一恒星系的冷却时间 */
-export const GALAXY_SCAN_COOLDOWN_MS = 10 * 60 * 1000
-/** 星图扫描：基础射程（跳），再叠加天体物理等级 */
-export const GALAXY_SCAN_RANGE_BASE = 2
 
 /** 单条聊天消息最大长度 */
 export const MAX_CHAT_LENGTH = 160
@@ -56,11 +49,7 @@ export const MAX_CHAT_HISTORY = 100
 export type GameCommand =
   // 聊天（联机模式）
   | { type: 'chat.send'; text: string; toPlayerId?: string }
-  // 星图（扫描 / 命名）
-  | { type: 'galaxy.scan'; planetId: string; targetSystemId: string }
-  | { type: 'galaxy.rename'; systemId: string; name: string }
-  | { type: 'signal.collect'; systemId: string }
-  | { type: 'signal.warp'; systemId: string }
+  // 信号 / 行星
   | { type: 'signal.trade'; systemId: string; goodIndex: number }
   | { type: 'signal.lair'; systemId: string }
   | { type: 'planet.rename'; planetId: string; name: string }
@@ -152,8 +141,6 @@ export type GameCommand =
 /** 命令成功 */
 export interface CommandSuccess {
   ok: true
-  /** 星图扫描结果（只在 galaxy.scan 时返回） */
-  galaxyScan?: { systemId: string; scans: number; tier: 1 | 2 }
   /** 工厂蓝图价格等返回数据 */
   price?: number
   /** 批量配置统计 */
@@ -177,10 +164,6 @@ export type CommandResult = CommandSuccess | CommandFailure
 
 const succeed = (payload: Omit<CommandSuccess, 'ok'> = {}): CommandSuccess => ({ ok: true, ...payload })
 const fail = (reason?: string): CommandFailure => ({ ok: false, reason })
-
-/** 在当前玩家的星球中查找目标星球（服务端同样适用：只有自己的星球能被操作） */
-const findOwnPlanet = (world: World, planetId: string): Planet | undefined =>
-  world.player.planets.find(planet => planet.id === planetId)
 
 /**
  * 执行一条命令
@@ -232,34 +215,6 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       return succeed()
     }
 
-    /* ----------------------------------- 星图 ---------------------------------- */
-    case 'galaxy.scan': {
-      const planet = findOwnPlanet(world, command.planetId)
-      if (!planet) return fail('errors.planetNotFound')
-
-      const layout = getWorldLayout(world)
-      const target = layout.systemIndex.get(command.targetSystemId)
-      if (!target || target.cycle !== (world.cycle ?? 1)) return fail('errors.scanOutOfRange')
-
-      // 射程：基础 2 跳 + 每 5 项工厂科技 +1 跳
-      const maxHops = GALAXY_SCAN_RANGE_BASE + Math.floor((player.factory.factory.techs.length ?? 0) / 5)
-      const fromSystemId = systemIdAt(world, planet.position)
-      const hops = laneHops(layout.adjacency, fromSystemId, target.id, maxHops)
-      if (!Number.isFinite(hops)) return fail('errors.scanOutOfRange')
-
-      const existing = player.discoveredSystems?.[target.id]
-      const scanCooldown = GALAXY_SCAN_COOLDOWN_MS * spyScanCooldownMultiplier(player.factory.ships)
-      if (existing && now - existing.at < scanCooldown) return fail('errors.scanCooldown')
-
-      const scans = (existing?.scans ?? 0) + 1
-      player.discoveredSystems = {
-        ...(player.discoveredSystems ?? {}),
-        [target.id]: { at: now, scans, named: existing?.named }
-      }
-
-      return succeed({ galaxyScan: { systemId: target.id, scans, tier: scans >= 2 ? 2 : 1 } })
-    }
-
     case 'messages.clear': {
       if (!Array.isArray(command.collections)) return fail()
       if (command.collections.some(collection => !messageLogic.isMessageCollection(collection))) return fail()
@@ -292,62 +247,6 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       if (taken) return { ok: false, reason: 'errors.nameTaken' }
 
       target.name = name.slice(0, 20)
-      return { ok: true }
-    }
-    case 'signal.warp': {
-      const record = player.discoveredSystems?.[command.systemId]
-      if (!record) return { ok: false, reason: 'errors.requiresDiscovery' }
-      if (record.wormholeUsed) return { ok: false, reason: 'errors.alreadyClaimed' }
-
-      const signal = signalOf(world.layoutSeed ?? 20261018, command.systemId, [
-        ...getWorldLayout(world).systemIndex.keys()
-      ])
-      if (!signal || signal.kind !== 'wormhole' || !signal.targetSystemId) {
-        return { ok: false, reason: 'errors.noSignal' }
-      }
-
-      const WORMHOLE_COST = 100
-      if (player.factory.darkMatter < WORMHOLE_COST) {
-        return { ok: false, reason: 'errors.insufficientResources' }
-      }
-
-      player.factory.darkMatter -= WORMHOLE_COST
-      record.wormholeUsed = true
-      player.discoveredSystems ??= {}
-      player.discoveredSystems[signal.targetSystemId] = { at: now, scans: 1 }
-      return { ok: true }
-    }
-    case 'signal.collect': {
-      const record = player.discoveredSystems?.[command.systemId]
-      if (!record) return { ok: false, reason: 'errors.requiresDiscovery' }
-      if (record.signalClaimed) return { ok: false, reason: 'errors.alreadyClaimed' }
-
-      const signal = signalOf(
-        world.layoutSeed ?? 20261018,
-        command.systemId,
-        [...getWorldLayout(world).systemIndex.keys()],
-        now,
-        player.cycle ?? 1
-      )
-      if (!signal || (signal.kind !== 'derelict' && signal.kind !== 'ruin')) {
-        return { ok: false, reason: 'errors.noSignal' }
-      }
-
-      const materials = { ...signal.reward }
-      if (signal.kind === 'ruin') {
-        const rand = ctx.random ?? Math.random
-        materials.rustAlloy = (materials.rustAlloy ?? 0) + 3 + Math.floor(rand() * 6)
-      }
-      factoryActions.grantMaterialsAccount(player.factory, materials)
-      record.signalClaimed = true
-      ctx.emit(
-        {
-          kind: 'factoryMaterials',
-          materials,
-          source: signal.kind === 'ruin' ? 'ruin' : 'other'
-        },
-        player.id
-      )
       return { ok: true }
     }
     case 'signal.trade': {
@@ -414,44 +313,6 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       record.lairCleared = true
       ctx.emit({ kind: 'factoryMaterials', materials, source: 'lair' }, player.id)
       return { ok: true }
-    }
-    case 'galaxy.rename': {
-      const record = player.discoveredSystems?.[command.systemId]
-      if (!record) return fail('errors.scanOutOfRange')
-
-      const name = command.name.trim().replace(/\s+/g, ' ').slice(0, 24)
-      if (name.length < 2) return fail('errors.renameTooShort')
-
-      // 恒星系名不可重名：布局默认名 + 其他玩家的自定义名
-      const layout = getWorldLayout(world)
-      const takenBySystem = [...layout.systemIndex.values()].some(
-        system => system.id !== command.systemId && system.name.toLowerCase() === name.toLowerCase()
-      )
-      const takenByCustom = allPlayers(world).some(other =>
-        Object.entries(other.discoveredSystems ?? {}).some(
-          ([id, record]) => id !== command.systemId && record.named && record.name?.toLowerCase() === name.toLowerCase()
-        )
-      )
-      if (takenBySystem || takenByCustom) return fail('errors.nameTaken')
-
-      // 命名权归首个命名者；已命名后其它人不能再改
-      const owner = allPlayers(world).find(other => other.discoveredSystems?.[command.systemId]?.namedBy)
-        ?.discoveredSystems?.[command.systemId]?.namedBy
-      if (owner && owner !== player.id) return fail('errors.renameAlreadyNamed')
-
-      // 名字随发现记录同步：所有"已发现该星系"的玩家都会看到新名字
-      for (const other of allPlayers(world)) {
-        const otherRecord = other.discoveredSystems?.[command.systemId]
-        if (!otherRecord) continue
-        other.discoveredSystems![command.systemId] = {
-          ...otherRecord,
-          named: true,
-          name,
-          namedBy: player.id
-        }
-      }
-
-      return succeed()
     }
     /* ---------------------------------- 工厂 ---------------------------------- */
     case 'factory.plugin.command': {

@@ -87,6 +87,10 @@ export function parseServerPluginPolicy(
 ): ServerPluginPolicy {
   const allowlist = parseAllowlist(env.FACTORY_PLUGIN_ALLOWLIST)
   const mode = (env.FACTORY_PLUGIN_TRUST ?? (allowlist.length ? 'required' : 'optional')) as PluginTrustMode
+  // 未配置时必须与客户端默认一致（allowUnsigned=true）：否则同一套插件在两端
+  // 算出的 simHash 不同，任何未签名插件都会让所有玩家握手失败。
+  // 要强制签名，显式设置 FACTORY_PLUGIN_TRUST=required 或 allowlist / FACTORY_ALLOW_UNSIGNED=0。
+  const unsignedFlag = env.FACTORY_ALLOW_UNSIGNED ?? env.FACTORY_PLUGIN_ALLOW_UNSIGNED
   return {
     allowlist,
     allowlistIds: [...new Set(allowlist.map(entry => entry.id))],
@@ -94,7 +98,7 @@ export function parseServerPluginPolicy(
       mode: mode === 'required' || mode === 'off' ? mode : 'optional',
       keys: parseKeys(env.FACTORY_PLUGIN_TRUST_KEYS),
       allowlist,
-      allowUnsigned: env.FACTORY_ALLOW_UNSIGNED === '1' || env.FACTORY_PLUGIN_ALLOW_UNSIGNED === '1',
+      allowUnsigned: unsignedFlag === undefined ? true : unsignedFlag === '1',
       revokedKeys: splitIds(env.FACTORY_PLUGIN_REVOKED_KEYS),
       revokedPublishers: splitIds(env.FACTORY_PLUGIN_REVOKED_PUBLISHERS)
     },

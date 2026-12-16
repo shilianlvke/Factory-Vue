@@ -11,10 +11,31 @@ import type {
   AccountResultMessage,
   ClientMessage,
   ServerMessage,
-  SiteLookupResultMessage
+  SiteSelfResultMessage,
+  HomeworldCandidatesResultMessage,
+  HomeworldClaimResultMessage,
+  InviteCreateResultMessage,
+  InviteListResultMessage,
+  InviteRevokeResultMessage,
+  InviteResolveResultMessage,
+  InviteClaimResultMessage,
+  StarmapGalaxyResultMessage,
+  StarmapRegionResultMessage,
+  StarmapSystemResultMessage,
+  TemplateListResultMessage,
+  TemplatePreviewResultMessage,
+  TemplateCustomSaveResultMessage,
+  TemplateCustomDeleteResultMessage,
+  TemplateShareCreateResultMessage,
+  TemplateShareRevokeResultMessage,
+  TemplateShareImportResultMessage,
+  VisitGrantResultMessage,
+  VisitResolveResultMessage,
+  VisitRevokeResultMessage
 } from '@/core/protocol'
 import type { CommandResult, GameCommand } from '@/core/commands'
 import type { Locale } from '@/locales'
+import type { GenerationConfig } from '@/logic/worldgen'
 import { contentMetaOf, getActiveContent } from '@/content/active'
 import { getActivePlugins } from '@/plugins/active'
 
@@ -33,10 +54,6 @@ export interface OnlineClientOptions {
   emailTicket?: string
   locale: Locale
   token?: string
-  /** 本机设备身份（v7 设备绑定账号） */
-  deviceId: string
-  deviceLabel?: string
-  deviceSecret?: string
   onWelcome: (message: Extract<ServerMessage, { t: 'welcome' }>) => void
   onProgressionCatalog?: (message: Extract<ServerMessage, { t: 'progression.catalog' }>) => void
   onPatch: (message: Extract<ServerMessage, { t: 'patch' }>) => void
@@ -66,9 +83,53 @@ export class OnlineClient {
   /** 当前打开的建筑；服务端只为它下发槽位 progress */
   private focusBuildingId: string | undefined
   private readonly commandWaiters = new Map<number, (result: CommandResult) => void>()
-  private siteLookup?: {
+  private selfSite?: {
     requestId: number
-    finish: (result: SiteLookupResultMessage | null) => void
+    finish: (result: SiteSelfResultMessage | null) => void
+  }
+  private visit?: {
+    requestId: number
+    finish: (
+      result: VisitGrantResultMessage | VisitResolveResultMessage | VisitRevokeResultMessage | null
+    ) => void
+  }
+  private candidates?: {
+    requestId: number
+    finish: (result: HomeworldCandidatesResultMessage | null) => void
+  }
+  private claim?: {
+    requestId: number
+    finish: (result: HomeworldClaimResultMessage | null) => void
+  }
+  private invite?: {
+    t: 'invite.create' | 'invite.list' | 'invite.revoke' | 'invite.resolve' | 'invite.claim'
+    requestId: number
+    finish: (result: InviteCreateResultMessage | InviteListResultMessage | InviteRevokeResultMessage | InviteResolveResultMessage | InviteClaimResultMessage | null) => void
+  }
+  private starmap?: {
+    requestId: number
+    finish: (result: StarmapRegionResultMessage | StarmapGalaxyResultMessage | StarmapSystemResultMessage | null) => void
+  }
+  private templateList?: {
+    requestId: number
+    finish: (result: TemplateListResultMessage | null) => void
+  }
+  private templatePreview?: {
+    requestId: number
+    finish: (result: TemplatePreviewResultMessage | null) => void
+  }
+  private templateMutation?: {
+    t: 'template.custom.save' | 'template.custom.delete' | 'template.share.create' | 'template.share.revoke' | 'template.share.import'
+    requestId: number
+    finish: (
+      result:
+        | TemplateCustomSaveResultMessage
+        | TemplateCustomDeleteResultMessage
+        | TemplateShareCreateResultMessage
+        | TemplateShareRevokeResultMessage
+        | TemplateShareImportResultMessage
+        | null
+    ) => void
   }
   private accountSeq = 0
   private readonly accountWaiters = new Map<
@@ -116,9 +177,6 @@ export class OnlineClient {
         emailTicket: this.options.emailTicket,
         locale: this.options.locale,
         token: this.token,
-        deviceId: this.options.deviceId,
-        deviceLabel: this.options.deviceLabel,
-        deviceSecret: this.options.deviceSecret,
         contentHash: meta.hash,
         hashAlgorithm: meta.hashAlgorithm,
         contentPacks: meta.packs,
@@ -141,7 +199,6 @@ export class OnlineClient {
       switch (message.t) {
         case 'welcome':
           this.token = message.token
-          if (message.device?.secret) this.options.deviceSecret = message.device.secret
           this.options.onStatus('online')
           this.options.onWelcome(message)
           // 如果重连发生在主菜单，握手完成后立刻恢复暂停状态
@@ -179,8 +236,48 @@ export class OnlineClient {
           this.options.onAccount?.(message)
           break
         }
-        case 'site.lookup':
-          if (this.siteLookup?.requestId === message.requestId) this.siteLookup.finish(message)
+        case 'site.self':
+          if (this.selfSite?.requestId === message.requestId) this.selfSite.finish(message)
+          break
+        case 'visit.grant':
+        case 'visit.resolve':
+        case 'visit.revoke':
+          if (this.visit?.requestId === message.requestId) this.visit.finish(message)
+          break
+        case 'homeworld.candidates':
+          if (this.candidates?.requestId === message.requestId) this.candidates.finish(message)
+          break
+        case 'homeworld.claim':
+          if (this.claim?.requestId === message.requestId) this.claim.finish(message)
+          break
+        case 'invite.create':
+        case 'invite.list':
+        case 'invite.revoke':
+        case 'invite.resolve':
+        case 'invite.claim':
+          if (this.invite?.requestId === message.requestId && this.invite.t === message.t) {
+            this.invite.finish(message)
+          }
+          break
+        case 'starmap.region':
+        case 'starmap.galaxy':
+        case 'starmap.system':
+          if (this.starmap?.requestId === message.requestId) this.starmap.finish(message)
+          break
+        case 'template.list':
+          if (this.templateList?.requestId === message.requestId) this.templateList.finish(message)
+          break
+        case 'template.preview':
+          if (this.templatePreview?.requestId === message.requestId) this.templatePreview.finish(message)
+          break
+        case 'template.custom.save':
+        case 'template.custom.delete':
+        case 'template.share.create':
+        case 'template.share.revoke':
+        case 'template.share.import':
+          if (this.templateMutation?.requestId === message.requestId && this.templateMutation.t === message.t) {
+            this.templateMutation.finish(message)
+          }
           break
         case 'error':
           this.options.onError(message.message)
@@ -208,7 +305,14 @@ export class OnlineClient {
       for (const finish of this.commandWaiters.values()) finish({ ok: false, reason: 'connection_lost' })
       this.stopPing()
       this.ws = null
-      this.siteLookup?.finish(null)
+      this.selfSite?.finish(null)
+      this.visit?.finish(null)
+      this.candidates?.finish(null)
+      this.claim?.finish(null)
+      this.starmap?.finish(null)
+      this.templateList?.finish(null)
+      this.templatePreview?.finish(null)
+      this.templateMutation?.finish(null)
       this.rejectAccountWaiters('connection_closed')
       if (this.manuallyClosed) {
         this.options.onStatus('idle')
@@ -217,8 +321,6 @@ export class OnlineClient {
       // 以下关闭原因代表账号状态已变化，不能自动重连
       const stopReasons = new Set([
         'replaced',
-        'device_replaced',
-        'device_unbound',
         'account_closed',
         'account_disabled',
         'password_reset',
@@ -250,7 +352,14 @@ export class OnlineClient {
     this.manuallyClosed = true
     this.clearReconnect()
     this.stopPing()
-    this.siteLookup?.finish(null)
+    this.selfSite?.finish(null)
+    this.visit?.finish(null)
+    this.candidates?.finish(null)
+      this.claim?.finish(null)
+      this.starmap?.finish(null)
+      this.templateList?.finish(null)
+      this.templatePreview?.finish(null)
+      this.templateMutation?.finish(null)
     this.rejectAccountWaiters('client_closed')
     if (this.ws) {
       try {
@@ -286,20 +395,287 @@ export class OnlineClient {
     })
   }
 
-  /** 查询地址对应的已知地点。空响应表示断线或超时。 */
-  locateSite(address: string): Promise<SiteLookupResultMessage | null> {
-    this.siteLookup?.finish(null)
+  /** 查询当前账号自己的母星位置；空响应表示断线或超时。 */
+  locateSelf(): Promise<SiteSelfResultMessage | null> {
+    this.selfSite?.finish(null)
     const requestId = ++this.seq
     return new Promise(resolve => {
-      const finish = (result: SiteLookupResultMessage | null): void => {
+      const finish = (result: SiteSelfResultMessage | null): void => {
         clearTimeout(timer)
-        if (this.siteLookup?.requestId === requestId) this.siteLookup = undefined
+        if (this.selfSite?.requestId === requestId) this.selfSite = undefined
         resolve(result)
       }
       const timer = setTimeout(() => finish(null), 8000)
-      this.siteLookup = { requestId, finish }
-      if (!this.send({ t: 'site.lookup', requestId, address })) finish(null)
+      this.selfSite = { requestId, finish }
+      if (!this.send({ t: 'site.self', requestId })) finish(null)
     })
+  }
+
+  private requestVisit<T extends VisitGrantResultMessage | VisitResolveResultMessage | VisitRevokeResultMessage>(
+    send: (requestId: number) => boolean
+  ): Promise<T | null> {
+    this.visit?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: T | null): void => {
+        clearTimeout(timer)
+        if (this.visit?.requestId === requestId) this.visit = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.visit = { requestId, finish: result => finish(result as T | null) }
+      if (!send(requestId)) finish(null)
+    })
+  }
+
+  grantVisit(): Promise<VisitGrantResultMessage | null> {
+    return this.requestVisit<VisitGrantResultMessage>(requestId =>
+      this.send({ t: 'visit.grant', requestId })
+    )
+  }
+
+  resolveVisit(token: string): Promise<VisitResolveResultMessage | null> {
+    return this.requestVisit<VisitResolveResultMessage>(requestId =>
+      this.send({ t: 'visit.resolve', requestId, token })
+    )
+  }
+
+  revokeVisit(token: string): Promise<VisitRevokeResultMessage | null> {
+    return this.requestVisit<VisitRevokeResultMessage>(requestId =>
+      this.send({ t: 'visit.revoke', requestId, token })
+    )
+  }
+
+  requestCandidates(input: {
+    universeId: string
+    templateId: string
+    templateVersion?: number
+    config?: GenerationConfig
+    refresh?: boolean
+    candidateId?: string
+  }): Promise<HomeworldCandidatesResultMessage | null> {
+    this.candidates?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: HomeworldCandidatesResultMessage | null): void => {
+        clearTimeout(timer)
+        if (this.candidates?.requestId === requestId) this.candidates = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.candidates = { requestId, finish }
+      if (!this.send({ t: 'homeworld.candidates', requestId, ...input })) finish(null)
+    })
+  }
+
+  claimHomeworld(input: {
+    universeId: string
+    candidateId: string
+    planetIndex: number
+    /** 跨重试保持不变的幂等键 */
+    claimId?: string
+    name?: string
+  }): Promise<HomeworldClaimResultMessage | null> {
+    this.claim?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: HomeworldClaimResultMessage | null): void => {
+        clearTimeout(timer)
+        if (this.claim?.requestId === requestId) this.claim = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 10000)
+      this.claim = { requestId, finish }
+      if (!this.send({ t: 'homeworld.claim', requestId, ...input })) finish(null)
+    })
+  }
+
+  createInvite(input: {
+    universeId: string
+    ttlDays?: 7 | 30
+    maxUses?: 1 | 3 | 5
+    note?: string
+  }): Promise<InviteCreateResultMessage | null> {
+    return this.requestInvite<InviteCreateResultMessage>('invite.create', input)
+  }
+
+  listInvites(universeId: string): Promise<InviteListResultMessage | null> {
+    return this.requestInvite<InviteListResultMessage>('invite.list', { universeId })
+  }
+
+  revokeInvite(code: string): Promise<InviteRevokeResultMessage | null> {
+    return this.requestInvite<InviteRevokeResultMessage>('invite.revoke', { code })
+  }
+
+  resolveInvite(
+    code: string,
+    options: { refresh?: boolean; candidateId?: string; config?: Partial<GenerationConfig> } = {}
+  ): Promise<InviteResolveResultMessage | null> {
+    return this.requestInvite<InviteResolveResultMessage>('invite.resolve', { code, ...options })
+  }
+
+  claimInvite(input: {
+    universeId: string
+    code: string
+    candidateId: string
+    planetIndex: number
+    claimId?: string
+    name?: string
+  }): Promise<InviteClaimResultMessage | null> {
+    return this.requestInvite<InviteClaimResultMessage>('invite.claim', input, 10000)
+  }
+
+  private requestInvite<T extends ServerMessage>(
+    t: 'invite.create' | 'invite.list' | 'invite.revoke' | 'invite.resolve' | 'invite.claim',
+    payload: Record<string, unknown>,
+    timeoutMs = 8000
+  ): Promise<T | null> {
+    this.invite?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: ServerMessage | null): void => {
+        clearTimeout(timer)
+        if (this.invite?.requestId === requestId) this.invite = undefined
+        resolve(result as T | null)
+      }
+      const timer = setTimeout(() => finish(null), timeoutMs)
+      this.invite = { t, requestId, finish }
+      if (!this.send({ t, requestId, ...payload } as ClientMessage)) finish(null)
+    })
+  }
+
+  requestStarmapRegion(universeId: string, region: number): Promise<StarmapRegionResultMessage | null> {
+    return this.requestStarmap({ t: 'starmap.region', universeId, region }) as Promise<StarmapRegionResultMessage | null>
+  }
+    requestStarmapGalaxy(universeId: string, region: number, galaxy: string): Promise<StarmapGalaxyResultMessage | null> {
+    return this.requestStarmap({ t: 'starmap.galaxy', universeId, region, galaxy }) as Promise<StarmapGalaxyResultMessage | null>
+  }
+
+  requestStarmapSystem(
+    universeId: string,
+    region: number,
+    galaxy: string,
+    system: string
+  ): Promise<StarmapSystemResultMessage | null> {
+    return this.requestStarmap({ t: 'starmap.system', universeId, region, galaxy, system }) as Promise<
+      StarmapSystemResultMessage | null
+    >
+  }
+
+  private requestStarmap(
+    message:
+      | { t: 'starmap.region'; universeId: string; region: number }
+      | { t: 'starmap.galaxy'; universeId: string; region: number; galaxy: string }
+      | { t: 'starmap.system'; universeId: string; region: number; galaxy: string; system: string }
+  ): Promise<StarmapRegionResultMessage | StarmapGalaxyResultMessage | StarmapSystemResultMessage | null> {
+    this.starmap?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (
+        result: StarmapRegionResultMessage | StarmapGalaxyResultMessage | StarmapSystemResultMessage | null
+      ): void => {
+        clearTimeout(timer)
+        if (this.starmap?.requestId === requestId) this.starmap = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.starmap = { requestId, finish }
+      if (!this.send({ ...message, requestId } as ClientMessage)) finish(null)
+    })
+  }
+
+  requestTemplates(scope: 'homeworld' | 'library' = 'homeworld'): Promise<TemplateListResultMessage | null> {
+    this.templateList?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: TemplateListResultMessage | null): void => {
+        clearTimeout(timer)
+        if (this.templateList?.requestId === requestId) this.templateList = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.templateList = { requestId, finish }
+      if (!this.send({ t: 'template.list', requestId, scope })) finish(null)
+    })
+  }
+
+  previewTemplate(
+    templateId: string,
+    config?: GenerationConfig,
+    templateVersion?: number
+  ): Promise<TemplatePreviewResultMessage | null> {
+    this.templatePreview?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: TemplatePreviewResultMessage | null): void => {
+        clearTimeout(timer)
+        if (this.templatePreview?.requestId === requestId) this.templatePreview = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.templatePreview = { requestId, finish }
+      if (!this.send({ t: 'template.preview', requestId, templateId, templateVersion, config })) finish(null)
+    })
+  }
+
+  private requestTemplateMutation<T>(
+    t: 'template.custom.save' | 'template.custom.delete' | 'template.share.create' | 'template.share.revoke' | 'template.share.import',
+    send: (requestId: number) => boolean
+  ): Promise<T | null> {
+    this.templateMutation?.finish(null)
+    const requestId = ++this.seq
+    return new Promise<T | null>(resolve => {
+      const finish = (
+        result:
+          | TemplateCustomSaveResultMessage
+          | TemplateCustomDeleteResultMessage
+          | TemplateShareCreateResultMessage
+          | TemplateShareRevokeResultMessage
+          | TemplateShareImportResultMessage
+          | null
+      ): void => {
+        clearTimeout(timer)
+        if (this.templateMutation?.requestId === requestId) this.templateMutation = undefined
+        resolve(result as T | null)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.templateMutation = { t, requestId, finish }
+      if (!send(requestId)) finish(null)
+    })
+  }
+
+  saveTemplate(input: {
+    name: string
+    baseTemplateId: string
+    config?: Partial<GenerationConfig>
+  }): Promise<TemplateCustomSaveResultMessage | null> {
+    return this.requestTemplateMutation<TemplateCustomSaveResultMessage>('template.custom.save', requestId =>
+      this.send({ t: 'template.custom.save', requestId, ...input })
+    )
+  }
+
+  deleteTemplate(templateId: string): Promise<TemplateCustomDeleteResultMessage | null> {
+    return this.requestTemplateMutation<TemplateCustomDeleteResultMessage>('template.custom.delete', requestId =>
+      this.send({ t: 'template.custom.delete', requestId, templateId })
+    )
+  }
+
+  shareTemplate(templateId: string): Promise<TemplateShareCreateResultMessage | null> {
+    return this.requestTemplateMutation<TemplateShareCreateResultMessage>('template.share.create', requestId =>
+      this.send({ t: 'template.share.create', requestId, templateId })
+    )
+  }
+
+  revokeTemplateShare(templateId: string): Promise<TemplateShareRevokeResultMessage | null> {
+    return this.requestTemplateMutation<TemplateShareRevokeResultMessage>('template.share.revoke', requestId =>
+      this.send({ t: 'template.share.revoke', requestId, templateId })
+    )
+  }
+
+  importTemplate(code: string, name?: string): Promise<TemplateShareImportResultMessage | null> {
+    return this.requestTemplateMutation<TemplateShareImportResultMessage>('template.share.import', requestId =>
+      this.send({ t: 'template.share.import', requestId, code, name })
+    )
   }
 
   private rejectAccountWaiters(reason: string): void {

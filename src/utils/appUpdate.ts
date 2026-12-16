@@ -10,7 +10,6 @@
  * 单机存档在 IndexedDB/localStorage，刷新不会丢档。
  */
 import { flushSaveStorage, saveStorage } from '@/services/saveStorage'
-import { clearAllDeviceSecrets } from '@/net/deviceIdentity'
 
 export interface BuildInfo {
   version: string
@@ -99,8 +98,6 @@ const clearLocalAccountInfo = async (): Promise<void> => {
   } catch (error) {
     console.warn('[update] 清理联机账号缓存失败', error)
   }
-
-  clearAllDeviceSecrets()
 }
 
 /** 刷新前落盘、清理旧 Service Worker / CacheStorage，再带版本参数重载 */

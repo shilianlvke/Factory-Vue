@@ -33,10 +33,10 @@ import type {
   ServerInfo,
   ServerPatch,
   SnapshotMessage,
-  WelcomeMessage
+  WelcomeMessage,
+  WorldSnapshot
 } from '@/core/protocol'
 import type { FleetMission, Player } from '@/types/game'
-import { clearDeviceSecret, getDeviceIdentity, getDeviceSecret, setDeviceSecret } from '@/net/deviceIdentity'
 import { applyModSync, collectLocalModState, fetchModManifest, planModSync, type ModSyncPlan } from '@/content/modSync'
 
 /** 联机配置的独立存储键（与单机存档完全分开） */
@@ -210,21 +210,20 @@ export const useNetStore = defineStore('net', {
       emailTicket: '',
       /** 本次连接提交的抵达档案（注册时） */
       pendingProfile: null as Partial<AccountProfile> | null,
-      /** 本机设备身份（不采集硬件指纹） */
-      deviceId: '',
-      deviceLabel: '',
       /** 当前联机账号（服务端权威资料） */
       accountId: '',
       account: null as AccountSummary | null,
       accountBusy: false,
       accountError: '',
-      /** 因设备上限被自动解绑的旧设备（welcome 下发） */
-      deviceReplaced: null as { id: string; label: string } | null,
       /** 登录页公开服务器信息 */
       serverInfo: null as ServerInfo | null,
       serverInfoError: '',
       status: 'idle' as NetStatus,
       playerId: '',
+      /** 到达会话：账号已登录但本宇宙未落户，没有玩家快照 */
+      arrivalPending: false,
+      /** 服务端宇宙标识（握手下发），候选/落位/星图都以它为准 */
+      universeId: '',
       error: '',
       players: [] as PlayerPublicProfile[],
       /** 最近一次收到补丁的时间 */
@@ -290,15 +289,12 @@ export const useNetStore = defineStore('net', {
      */
     init(): void {
       const settings = readSettings()
-      const identity = getDeviceIdentity()
       this.enabled = false
       this.status = 'idle'
       this.serverUrl = settings.serverUrl
       this.name = settings.name
       this.token = settings.token
       this.accountName = settings.accountName
-      this.deviceId = identity.id
-      this.deviceLabel = identity.label
       this.account = null
       this.accountId = ''
       this.accountError = ''
@@ -326,7 +322,6 @@ export const useNetStore = defineStore('net', {
 
       this.error = ''
       this.accountError = ''
-      this.deviceReplaced = null
       void this.preflightMods(url)
     },
 
@@ -394,13 +389,9 @@ export const useNetStore = defineStore('net', {
       this.enabled = true
       this.error = ''
       this.accountError = ''
-      this.deviceReplaced = null
       this.status = 'connecting'
+      this.arrivalPending = false
       this.persist()
-
-      const identity = getDeviceIdentity()
-      this.deviceId = identity.id
-      this.deviceLabel = identity.label
 
       const gameStore = useGameStore()
       const locale = gameStore.locale
@@ -420,9 +411,6 @@ export const useNetStore = defineStore('net', {
         emailTicket: this.emailTicket || undefined,
         locale,
         token: useToken,
-        deviceId: identity.id,
-        deviceLabel: identity.label,
-        deviceSecret: getDeviceSecret(url, typedName || this.accountName) || undefined,
         onStatus: (status, detail) => {
           this.status = status
           if (status === 'error' && detail) this.error = detail
@@ -537,16 +525,15 @@ export const useNetStore = defineStore('net', {
       this.status = 'idle'
       this.enabled = false
       this.playerId = ''
+      this.arrivalPending = false
       this.players = []
       this.error = ''
       this.kicked = false
       this.account = null
       this.accountId = ''
       this.accountError = ''
-      this.deviceReplaced = null
       // 退出登录：清除本机令牌与内存密码，下次必须重新输入密码。
-      // 保留 accountName，以便登录页提示「该昵称已在本设备登录过」；
-      // 设备绑定（deviceId + deviceSecret）保留，重新登录同账号时自动校验。
+      // 保留 accountName，以便登录页提示「该账号已在本机登录过」。
       this.token = ''
       this.password = ''
       this.persist()
@@ -561,6 +548,25 @@ export const useNetStore = defineStore('net', {
         console.info(restored ? '[net] 已恢复单机存档，正在刷新' : '[net] 未找到单机存档备份，直接刷新')
         location.reload()
       }
+    },
+
+    /**
+     * 母星落位后重新握手：丢弃到达会话的旧连接，但保留本机凭据（令牌/密码）。
+     *
+     * 和 `disconnect()` 的区别只在于不退出登录——落位成功仍属同一次登录，
+     * 清掉凭据会让紧随其后的重连变成“需要密码才能登录”。
+     */
+    restartForArrival(): void {
+      client?.disconnect()
+      client = null
+      setOnlineTransport(null)
+      this.status = 'idle'
+      this.enabled = false
+      this.arrivalPending = false
+      this.players = []
+      this.error = ''
+      this.kicked = false
+      this.persist()
     },
 
     persist(): void {
@@ -649,22 +655,152 @@ export const useNetStore = defineStore('net', {
       return Boolean(result?.ok)
     },
 
-    /** 让其他设备全部下线（保留当前设备令牌） */
-    async logoutOtherDevices(password: string): Promise<boolean> {
-      const result = await this.performAccountRequest({ action: 'logout_all', password })
+    /** 退出当前账号会话；服务端确认后关闭连接。 */
+    async logoutAccount(password: string): Promise<boolean> {
+      const result = await this.performAccountRequest({ action: 'logout', password })
+      if (result?.ok) this.closeAccountSession()
       return Boolean(result?.ok)
     },
 
-    async unbindAccountDevice(deviceId: string, password: string): Promise<boolean> {
-      const isCurrent = !deviceId || deviceId === this.deviceId
-      const result = await this.performAccountRequest({ action: 'unbind', deviceId, password })
-      if (result?.ok && isCurrent) this.closeAccountSession()
-      return Boolean(result?.ok)
-    },
-
-    async locateSite(address: string) {
+    async locateSelf() {
       if (!client || !this.isOnline) return null
-      return client.locateSite(address)
+      return client.locateSelf()
+    },
+
+    async grantVisit() {
+      if (!client || !this.isOnline) return null
+      return client.grantVisit()
+    },
+
+    async resolveVisit(token: string) {
+      if (!client || !this.isOnline) return null
+      return client.resolveVisit(token)
+    },
+
+    async revokeVisit(token: string) {
+      if (!client || !this.isOnline) return null
+      return client.revokeVisit(token)
+    },
+
+    async requestCandidates(input: {
+      universeId: string
+      templateId: string
+      templateVersion?: number
+      config?: import('@/logic/worldgen').GenerationConfig
+      refresh?: boolean
+      candidateId?: string
+    }) {
+      if (!client || !this.isOnline) return null
+      return client.requestCandidates(input)
+    },
+
+    async claimHomeworld(input: {
+      universeId: string
+      candidateId: string
+      planetIndex: number
+      claimId?: string
+      name?: string
+    }) {
+      if (!client || !this.isOnline) return null
+      return client.claimHomeworld(input)
+    },
+
+    async createInvite(input: {
+      universeId: string
+      ttlDays?: 7 | 30
+      maxUses?: 1 | 3 | 5
+      note?: string
+    }) {
+      if (!client || !this.isOnline) return null
+      return client.createInvite(input)
+    },
+
+    async listInvites(universeId: string) {
+      if (!client || !this.isOnline) return null
+      return client.listInvites(universeId)
+    },
+
+    async revokeInvite(code: string) {
+      if (!client || !this.isOnline) return null
+      return client.revokeInvite(code)
+    },
+
+    async resolveInvite(
+      code: string,
+      options: { refresh?: boolean; candidateId?: string; config?: Partial<import('@/logic/worldgen').GenerationConfig> } = {}
+    ) {
+      if (!client || !this.isOnline) return null
+      return client.resolveInvite(code, options)
+    },
+
+    async claimInvite(input: {
+      universeId: string
+      code: string
+      candidateId: string
+      planetIndex: number
+      claimId?: string
+      name?: string
+    }) {
+      if (!client || !this.isOnline) return null
+      return client.claimInvite(input)
+    },
+
+    async requestTemplates(scope: 'homeworld' | 'library' = 'homeworld') {
+      if (!client || !this.isOnline) return null
+      return client.requestTemplates(scope)
+    },
+
+    async requestStarmapRegion(universeId: string, region: number) {
+      if (!client || !this.isOnline) return null
+      return client.requestStarmapRegion(universeId, region)
+    },
+
+    async requestStarmapGalaxy(universeId: string, region: number, galaxy: string) {
+      if (!client || !this.isOnline) return null
+      return client.requestStarmapGalaxy(universeId, region, galaxy)
+    },
+
+    async requestStarmapSystem(universeId: string, region: number, galaxy: string, system: string) {
+      if (!client || !this.isOnline) return null
+      return client.requestStarmapSystem(universeId, region, galaxy, system)
+    },
+
+    async previewTemplate(
+      templateId: string,
+      config?: import('@/logic/worldgen').GenerationConfig,
+      templateVersion?: number
+    ) {
+      if (!client || !this.isOnline) return null
+      return client.previewTemplate(templateId, config, templateVersion)
+    },
+
+    async saveTemplate(input: {
+      name: string
+      baseTemplateId: string
+      config?: Partial<import('@/logic/worldgen').GenerationConfig>
+    }) {
+      if (!client || !this.isOnline) return null
+      return client.saveTemplate(input)
+    },
+
+    async deleteTemplate(templateId: string) {
+      if (!client || !this.isOnline) return null
+      return client.deleteTemplate(templateId)
+    },
+
+    async shareTemplate(templateId: string) {
+      if (!client || !this.isOnline) return null
+      return client.shareTemplate(templateId)
+    },
+
+    async revokeTemplateShare(templateId: string) {
+      if (!client || !this.isOnline) return null
+      return client.revokeTemplateShare(templateId)
+    },
+
+    async importTemplate(code: string, name?: string) {
+      if (!client || !this.isOnline) return null
+      return client.importTemplate(code, name)
     },
 
     async deleteAccount(password: string): Promise<boolean> {
@@ -714,7 +850,7 @@ export const useNetStore = defineStore('net', {
       }
     },
 
-    /** 解绑当前设备 / 注销账号后，主动清理本地联机状态 */
+    /** 退出登录 / 注销账号后，主动清理本地联机状态 */
     closeAccountSession(): void {
       client?.disconnect()
       client = null
@@ -722,16 +858,14 @@ export const useNetStore = defineStore('net', {
       this.enabled = false
       this.status = 'idle'
       this.playerId = ''
+      this.arrivalPending = false
       this.players = []
       this.account = null
       this.accountId = ''
-      const accountName = this.accountName || this.name
       this.accountName = ''
       this.token = ''
       this.password = ''
       this.error = ''
-      this.deviceReplaced = null
-      clearDeviceSecret(this.serverUrl.trim(), accountName)
       this.persist()
       resetActiveProgressionCatalog()
       leaveGameSession()
@@ -742,6 +876,28 @@ export const useNetStore = defineStore('net', {
     handleWelcome(message: WelcomeMessage): void {
       const gameStore = useGameStore()
       const universeStore = useUniverseStore()
+
+      if (message.pending) {
+        // 到达会话：只拿到账号与令牌，没有玩家与星球，不进入游戏世界
+        this.playerId = message.playerId
+        this.token = message.token
+        this.account = message.account ?? null
+        this.accountId = message.account?.id ?? message.playerId
+        this.accountName = message.account?.name ?? ''
+        this.name = this.accountName
+        // 落位后要立刻重新握手；保留内存里的登录密钥，令牌失效时才不会卡在“需要密码”
+        this.arrivalPending = true
+        this.universeId = message.universeId || ''
+        this.players = []
+        this.accountError = ''
+        this.persist()
+        return
+      }
+      this.arrivalPending = false
+      this.universeId = message.universeId || ''
+      const snapshot: WorldSnapshot | undefined = message.snapshot
+      // 既不是到达会话又没有快照：协议异常，保持断开状态而不是进入半个世界
+      if (!snapshot) return
 
       // 保留本机偏好字段（隐私协议、引导、主题等）
       const carryOver: Partial<Player> = {}
@@ -759,12 +915,12 @@ export const useNetStore = defineStore('net', {
         debrisFields: universeStore.debrisFields
       }
 
-      const { currentPlanetId } = applySnapshot(target, message.snapshot)
+      const { currentPlanetId } = applySnapshot(target, snapshot)
       Object.assign(gameStore.player, carryOver)
       const account = markFactoryRaw(gameStore)
       resetOnlinePowerHistory(account)
       if (account.factory.powerStats)
-        recordOnlinePower(account, message.snapshot.serverTime / 1000, account.factory.powerStats)
+        recordOnlinePower(account, snapshot.serverTime / 1000, account.factory.powerStats)
       bumpFactoryRevision()
 
       gameStore.currentPlanetId = currentPlanetId
@@ -775,14 +931,12 @@ export const useNetStore = defineStore('net', {
       this.accountId = message.account?.id ?? message.playerId
       if (message.progression) setActiveProgressionCatalog(message.progression.catalog)
       else resetActiveProgressionCatalog()
-      this.deviceReplaced = message.device?.replaced ?? null
-      if (message.device?.secret) setDeviceSecret(this.serverUrl.trim(), message.device.secret, message.account?.name ?? this.name)
       this.accountError = ''
       // 记录令牌归属的账号名：服务端返回的玩家名就是账号名
-      this.accountName = message.account?.name ?? message.snapshot.self.name
+      this.accountName = message.account?.name ?? snapshot.self.name
       this.name = this.accountName
       this.password = ''
-      this.players = message.snapshot.players
+      this.players = snapshot.players
       this.lastPatchAt = Date.now()
       this.persist()
 

@@ -121,7 +121,7 @@ const connectAndJoin = async (
   protocolVersion: number = PROTOCOL_VERSION,
   locale?: 'zh-CN',
   password?: string,
-  deviceId: string = `smoke-device-${name.toLowerCase()}`,
+  _deviceId: string = `smoke-device-${name.toLowerCase()}`,
   profile?: Extract<ClientMessage, { t: 'hello' }>['profile']
 ): Promise<{ client: TestClient; playerId: string; token: string; snapshot: WorldSnapshot }> => {
   const client = new TestClient(`ws://127.0.0.1:${port}/ws`)
@@ -131,8 +131,6 @@ const connectAndJoin = async (
     t: 'hello',
     protocolVersion,
     name,
-    deviceId,
-    deviceLabel: `Smoke ${name}`,
     profile,
     // 有令牌时默认不带密码；显式传入密码时总是带上（用于「令牌与昵称不匹配」场景）
     password: password ?? (token ? undefined : DEFAULT_PASSWORD),
@@ -145,6 +143,7 @@ const connectAndJoin = async (
     ServerMessage,
     { t: 'welcome' }
   >
+  if (!welcome.snapshot) throw new Error(`${name} 的 welcome 没有玩家快照（到达会话不应出现在冒烟用例里）`)
   return { client, playerId: welcome.playerId, token: welcome.token, snapshot: welcome.snapshot }
 }
 
@@ -173,20 +172,7 @@ const main = async () => {
   assert(info.protocolVersion === PROTOCOL_VERSION, '/api/info 协议版本不正确')
   assert(info.visibility === 'public', '/api/info 可见性模式不正确')
 
-  // 1.1) 出生坐标预检：空世界应返回可入驻且未占用
-  {
-    const url = new URL('/api/world/homeworld', base)
-    url.searchParams.set('galaxy', '3')
-    url.searchParams.set('system', '7')
-    url.searchParams.set('orbit', '4')
-    const check = (await (await fetch(url)).json()) as { ok: boolean; valid: boolean; occupied: boolean }
-    assert(check.ok === true && check.valid === true && check.occupied === false, '空世界出生坐标预检不正确')
-    url.searchParams.set('galaxy', '999')
-    const invalid = (await (await fetch(url)).json()) as { ok: boolean; valid: boolean; occupied: boolean }
-    assert(invalid.ok === true && invalid.valid === false && invalid.occupied === false, '越界出生坐标未被判无效')
-  }
-
-  // 1.2) 入驻状态接口：无令牌拒绝、CORS 预检放行
+  // 1.1) 入驻状态接口：无令牌拒绝、CORS 预检放行
   {
     const unauthorized = await fetch(`${base}/api/world/arrival-state`)
     assert(unauthorized.status === 401, '无令牌查询入驻状态未被拒绝')
@@ -254,16 +240,7 @@ const main = async () => {
   assert(aliceHome.visualId === visualForHomeworldBiome(expectedA.planetType), '母星外观应使用所选轨道的真实地貌')
   console.log('[spawn] 母星已精确落在所选星区/恒星系/轨道')
 
-  {
-    const url = new URL('/api/world/homeworld', base)
-    url.searchParams.set('galaxy', String(homeA.galaxy))
-    url.searchParams.set('system', String(homeA.system))
-    url.searchParams.set('orbit', String(homeA.orbit))
-    const check = (await (await fetch(url)).json()) as { ok: boolean; valid: boolean; occupied: boolean }
-    assert(check.ok === true && check.valid === true && check.occupied === true, '已入驻轨道未被预检标记为占用')
-  }
-
-  {
+    {
     const occupied = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
     await occupied.ready()
     const content = contentMetaOf(getActiveContent())
@@ -271,8 +248,6 @@ const main = async () => {
       t: 'hello',
       protocolVersion: PROTOCOL_VERSION,
       name: 'Bob',
-      deviceId: 'smoke-device-bob',
-      deviceLabel: 'Smoke Bob',
       password: DEFAULT_PASSWORD,
       profile: aliceProfile,
       contentHash: content.hash,
@@ -328,8 +303,6 @@ const main = async () => {
       t: 'hello',
       protocolVersion: PROTOCOL_VERSION,
       name: 'Carol',
-      deviceId: 'smoke-device-carol',
-      deviceLabel: 'Smoke Carol',
       password: 'bad-password',
       contentHash: content.hash,
       contentPacks: content.packs
@@ -348,8 +321,6 @@ const main = async () => {
       t: 'hello',
       protocolVersion: PROTOCOL_VERSION,
       name: 'Carol',
-      deviceId: 'smoke-device-carol',
-      deviceLabel: 'Smoke Carol',
       contentHash: content.hash,
       contentPacks: content.packs
     })
@@ -393,15 +364,21 @@ const main = async () => {
     console.log('[players] 在线状态快照与会话列表一致')
   }
 
-  // Bob 的初始快照里已经能看到 Alice 的星球
-  const aliceHomeKey = Object.keys(bob.snapshot.planets).find(
-    key => bob.snapshot.planets[key].ownerId === alice.playerId
+  // 已扫描同系的 Bob 能看到 Alice 的公开行星投影，但不能获得归属 ID 或基地数据
+  const bobProfile = server.room.profileOf(bob.playerId)!
+  bobProfile.discoveredSystems = {
+    ...(bobProfile.discoveredSystems ?? {}),
+    [`${bobProfile.cycle ?? 1}:${homeA.galaxy}:${homeA.system}`]: { at: Date.now(), scans: 1 }
+  }
+  const bobVisibleSnapshot = server.room.snapshotFor(bob.playerId)!
+  const visibleAlice = Object.values(bobVisibleSnapshot.planets).find(planet =>
+    planet.position.galaxy === homeA.galaxy &&
+    planet.position.system === homeA.system &&
+    planet.position.position === homeA.orbit
   )
-  assert(!!aliceHomeKey, 'Bob 看不到 Alice 的星球')
-
-  // —— 可见性：公开视图只有身份与坐标 ——
-  const visibleAlice = bob.snapshot.planets[aliceHomeKey!]
-  assert(visibleAlice.name.length > 0 && visibleAlice.position.galaxy > 0, '公开视图缺少基础信息')
+  if (!visibleAlice) fail('已扫描同系的 Bob 看不到 Alice 的公开行星投影')
+  assert(visibleAlice!.name.length > 0, '公开视图缺少基础信息')
+  assert(!('ownerId' in visibleAlice!), '公开视图泄露了 ownerId')
 
   // 5.0) 工厂命令：服务端权威状态 + 补丁同步
   {
@@ -432,9 +409,9 @@ const main = async () => {
     5000,
     'Bob 的补丁'
   )) as Extract<ServerMessage, { t: 'patch' }>
-  const bobSeesAlice = Object.values(bobPatch.planets ?? {}).find(p => p.ownerId === alice.playerId)
-  assert(!!bobSeesAlice, 'Bob 的补丁没有包含 Alice 的星球变化')
-  assert(bobSeesAlice?.name === 'Alice Prime', 'Bob 没看到星球改名')
+  const bobSeesAlice = Object.values(bobPatch.planets ?? {}).find(planet => planet.name === 'Alice Prime')
+  if (!bobSeesAlice) fail('Bob 的补丁没有包含同系公开行星变化')
+  assert(!('ownerId' in bobSeesAlice!), '公开行星补丁泄露了 ownerId')
 
   // 6) 服务端 tick 会推进工厂生产
   {
@@ -638,27 +615,18 @@ const main = async () => {
     const closed = await eva1.client.closed
     assert(closed.reason === 'replaced', `旧连接未被顶号（reason=${closed.reason}）`)
 
-    // 同令牌 + 不同名 → 当作新账号，不会顶掉 Eva
-    const frank = await connectAndJoin(
-      server.port,
-      'Frank',
-      eva2.token,
-      PROTOCOL_VERSION,
-      undefined,
-      'frank-pass-1234',
-      undefined,
-      homeProfile(6, 14, 4)
-    )
-    assert(frank.playerId !== eva2.playerId, '令牌与昵称不匹配时仍然复用了原账号')
+    // 令牌是账号凭证：昵称不用于切换账号，同令牌的新会话替换旧会话
+    const sameAccount = await connectAndJoin(server.port, 'Frank', eva2.token)
+    assert(sameAccount.playerId === eva2.playerId, '有效令牌没有回到原账号')
+    const replaced = await eva2.client.closed
+    assert(replaced.reason === 'replaced', `同令牌旧会话未被替换（reason=${replaced.reason}）`)
 
-    // Eva 依然在线：还能发命令并收到 ack
-    eva2.client.send({ t: 'cmd', seq: 90, command: { type: 'chat.send', text: 'still here' } })
-    await eva2.client.next(m => m.t === 'ack' && m.seq === 90, 3000, 'Eva 仍在线')
+    sameAccount.client.send({ t: 'cmd', seq: 90, command: { type: 'chat.send', text: 'still here' } })
+    await sameAccount.client.next(m => m.t === 'ack' && m.seq === 90, 3000, '新会话仍在线')
 
-    frank.client.close()
-    eva2.client.close()
+    sameAccount.client.close()
     await new Promise(resolveSleep => setTimeout(resolveSleep, 50))
-    console.log('[auth] 顶号断开与令牌错配处理正常')
+    console.log('[auth] 单会话替换与令牌账号归属正常')
   }
 
   resumed.client.close()
@@ -706,7 +674,8 @@ const runClientStoreScenario = async (port: number, room: Room): Promise<void> =
   await waitFor(() => gameStore.player.planets.length > 0, 5000, '快照写入 Pinia')
 
   assert(netStore.playerId === gameStore.player.id, '客户端玩家 ID 与服务端不一致')
-  assert(Object.keys(universeStore.planets).length > 0, '客户端没有收到可见星球')
+  assert(gameStore.player.planets[0]?.id, '客户端没有写入自己的母星')
+  assert(Object.values(universeStore.planets).every(planet => !('ownerId' in planet)), '公共行星集合泄露 ownerId')
 
   // 工厂命令：客户端 → 服务端 → 补丁回写
   const serverPlayer = room.profileOf(netStore.playerId)!

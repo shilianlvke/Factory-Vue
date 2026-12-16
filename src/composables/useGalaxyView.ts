@@ -1,51 +1,99 @@
 /**
- * useGalaxyView：从视图抽出的状态与交互逻辑。
+ * 星图视图状态：只读取服务端 `starmap.*` 或单机本地投影。
  *
- * 视图只保留模板与薄绑定；本文件可被单独导入测试。
+ * 层级：发行区（星系列表）→ 星系（恒星系列表）→ 恒星系（行星槽位）。
+ * 客户端不推算、不拼装未下发的恒星系，也不把坐标写入旧布局缓存。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { useGameStore } from '@/stores/gameStore'
-import { useUniverseStore } from '@/stores/universeStore'
-import { useNetStore } from '@/stores/netStore'
-import { useUiStore } from '@/stores/uiStore'
-import { useI18n } from '@/composables/useI18n'
-import Galaxy25DMap from '@/components/galaxy/Galaxy25DMap.vue'
-import type { GalaxyMapSlot, GalaxyMapView } from '@/components/galaxy/types'
-import {
-  getVisualById,
-  RESOURCE_META,
-  RESOURCE_ORDER,
-  primaryTrait,
-  sortedTraits,
-  visualForPlanet,
-  visualForRegion,
-  visualForSystem
-} from '@/config/planetVisuals'
-import type { PlanetResourceKey, PlanetVisual } from '@/config/planetVisuals'
-import { DEFAULT_LAYOUT_SEED, GALAXY_CONFIG, regionOfGalaxy } from '@/config/galaxyConfig'
-import { buildCycleLayout, getPlanetProfile } from '@/logic/galaxyGen'
-import { solarBodyAt } from '@/config/solarSystem'
-import { generateRegionName, generateStellarName } from '@/logic/nameGenerator'
-import { buildGateInfos } from '@/logic/gateLogic'
-import { signalOf } from '@/logic/signalLogic'
-import * as playerBootstrap from '@/logic/playerBootstrap'
-import type { Planet } from '@/types/game'
-import type { StarSystem } from '@/types/galaxy'
-import { dispatchCommand } from '@/core/runtime'
+import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { Globe, Navigation, Orbit } from 'lucide-vue-next'
+import { useGameStore } from '@/stores/gameStore'
+import { useNetStore } from '@/stores/netStore'
+import { useStarMapStore } from '@/stores/starMapStore'
+import { useUiStore } from '@/stores/uiStore'
+import { useI18n } from '@/composables/useI18n'
+import { createStarMapClient } from '@/net/starMapClient'
+import { createLocalStarMapProvider, localRegionOf, type LocalHomeSite } from '@/net/localStarMapProvider'
+import type { CandidatePlanetView, StarmapRegionSummaryView, StarmapSystemDetailView, StarmapSystemSummaryView } from '@/core/protocol'
+import type { GalaxyMapView } from '@/components/galaxy/types'
+import type { SerializedSiteCoordinate } from '@/core/coordinates'
+import { getVisualById, visualForKey } from '@/config/planetVisuals'
+import type { PlanetVisual } from '@/config/planetVisuals'
+import type { Planet } from '@/types/game'
+
+const BIOME_LABEL: Record<string, string> = {
+  lush: '乐土',
+  rocky: '岩质',
+  ocean: '海洋',
+  desert: '荒漠',
+  frozen: '冰封',
+  toxic: '毒气',
+  lava: '熔岩',
+  gas: '气态',
+  barren: '荒芜',
+  superEarth: '超地球',
+  crystal: '晶体',
+  radioactive: '辐射'
+}
+
+export interface StarMapNode {
+  id: string
+  label: string
+  sub: string
+  scanned: boolean
+}
+
+export interface StarMapPlanetSlot {
+  position: number
+  planet: CandidatePlanetView | null
+  neighbor?: { position: number; name: string; visualId: string; occupied: true }
+  own: boolean
+  occupied: boolean
+  visual: PlanetVisual | null
+  name: string
+  meta: string
+}
+
+const hexOf = (decimal: string): string => {
+  try {
+    return BigInt(decimal).toString(16)
+  } catch {
+    return '0'
+  }
+}
+
+export const shortCoordinate = (decimal: string, width = 4): string =>
+  hexOf(decimal).padStart(width, '0').slice(-width)
+
+const regionHex = (region: number): string => region.toString(16).padStart(4, '0')
+
+const coordinateOf = (coordinate: SerializedSiteCoordinate): { galaxy: string; system: string; region: number } => ({
+  galaxy: BigInt(`0x${coordinate.galaxy}`).toString(),
+  system: BigInt(`0x${coordinate.system}`).toString(),
+  region: Number.parseInt(coordinate.region, 16)
+})
+
+const syntheticCoordinate = (planet: Planet | undefined): SerializedSiteCoordinate | null => {
+  if (!planet) return null
+  return {
+    universeId: 'local',
+    region: '2e00',
+    galaxy: planet.position.galaxy.toString(16).padStart(12, '0'),
+    system: planet.position.system.toString(16).padStart(14, '0'),
+    planet: Math.max(1, planet.position.position),
+    satellite: 0
+  }
+}
 
 export function useGalaxyView() {
   const gameStore = useGameStore()
-  const universeStore = useUniverseStore()
   const netStore = useNetStore()
+  const starMap = useStarMapStore()
   const ui = useUiStore()
   const router = useRouter()
-  const route = useRoute()
   const { t } = useI18n()
 
-  const mapRef = ref<InstanceType<typeof Galaxy25DMap> | null>(null)
   const mapView = ref<GalaxyMapView>(ui.galaxyView)
   watch(
     () => ui.galaxyView,
@@ -54,240 +102,204 @@ export function useGalaxyView() {
     }
   )
   watch(mapView, value => ui.setGalaxyView(value))
-  const currentGalaxy = ref(1)
-  const currentSystem = ref(1)
-  const selectedSlotPosition = ref<number | null>(null)
-  const selectedSystemId = ref<string | null>(null)
-  const selectedRegion = ref<number | null>(null)
-  const focusKind = ref<'planet' | 'system' | 'region' | null>(null)
-  const renameDraft = ref('')
-  const renameOpen = ref(false)
-  const scanInFlight = ref(false)
-  let scanInFlightTimer: number | undefined
 
-  watch(selectedSystemId, () => {
-    renameOpen.value = false
+  const currentRegion = ref(0)
+  const currentGalaxy = ref('')
+  const currentSystem = ref('')
+  const selectedGalaxyId = ref('')
+  const selectedSystemId = ref('')
+  const selectedPlanetIndex = ref<number | null>(null)
+  const focusKind = ref<'planet' | 'system' | 'galaxy' | null>(null)
+  const loading = ref(false)
+  const error = ref('')
+  const regionGalaxies = ref<StarmapRegionSummaryView[]>([])
+  const galaxySystems = ref<StarmapSystemSummaryView[]>([])
+  const systemDetail = ref<StarmapSystemDetailView | null>(null)
+
+  const homePlanet = computed<Planet | undefined>(() => {
+    const player = gameStore.player
+    return player.planets.find(planet => planet.id === player.homeworldPlanetId) ?? player.planets[0]
   })
 
-  const contextOpen = computed(() => focusKind.value !== null)
-  const currentCycle = computed(() => gameStore.player.cycle ?? 1)
-  const homePlanetId = computed(() => gameStore.player.planets[0]?.id ?? null)
-  const layout = computed(() => buildCycleLayout(DEFAULT_LAYOUT_SEED, currentCycle.value))
-  const currentRegion = computed(() => regionOfGalaxy(currentGalaxy.value))
-  const currentRegionLayout = computed(() => layout.value.regions.find(region => region.region === currentRegion.value))
-  const currentSystemId = computed(() => `${currentCycle.value}:${currentRegion.value}:${currentSystem.value}`)
-  const homeSystemId = computed(() => {
-    const home = gameStore.player.planets[0]
-    return home ? `${currentCycle.value}:${regionOfGalaxy(home.position.galaxy)}:${home.position.system}` : null
-  })
-  const currentStar = computed(() =>
-    currentRegionLayout.value?.systems.find(system => system.index === currentSystem.value)
-  )
-  const currentRegionName = computed(() => (currentRegionLayout.value ? regionName(currentRegionLayout.value) : ''))
-
-  const systemSlots = computed<GalaxyMapSlot[]>(() => getSystemPlanets(currentGalaxy.value, currentSystem.value))
-  const selectedSlot = computed(
-    () => systemSlots.value.find(slot => slot.position === selectedSlotPosition.value) ?? null
-  )
-  const slotIsUnknown = computed(
-    () => !!selectedSlot.value?.planet && !isOwnPlanet(selectedSlot.value.planet) && !systemScan.value
-  )
-  const slotDisplayName = computed(() => {
-    if (selectedSlot.value?.solarBody) return t(selectedSlot.value.solarBody.nameKey)
-    if (!selectedSlot.value?.planet) return t('galaxyMap.unknownOrbit')
-    if (isOwnPlanet(selectedSlot.value.planet) || systemScan.value) return selectedSlot.value.planet.name
-    return `${t('galaxyMap.orbit')} ${selectedSlot.value.position} · ${t('galaxyMap.unscanned')}`
-  })
-  const slotOwnerLabel = computed(() => {
-    if (!selectedSlot.value?.planet) return t('galaxyView.emptySlot')
-    if (isOwnPlanet(selectedSlot.value.planet)) return t('galaxyView.mine')
-    if (slotIsUnknown.value) return t('galaxyMap.unscanned')
-    return t('galaxyMap.other')
-  })
-  const systemScan = computed(() => gameStore.player.discoveredSystems?.[currentSystemId.value])
-
-  const selectedSystem = computed<StarSystem | null>(() => {
-    if (selectedSystemId.value) return layout.value.systemIndex.get(selectedSystemId.value) ?? null
-    return currentStar.value ?? null
-  })
-  const selectedSystemName = computed(() => {
-    if (mapView.value === 'system' && systemSlots.value.some(slot => slot.solarBody)) return t('solarSystem.name')
-    return selectedSystem.value ? systemName(selectedSystem.value) : ''
-  })
-  const selectedSystemScan = computed(() =>
-    selectedSystem.value ? gameStore.player.discoveredSystems?.[selectedSystem.value.id] : undefined
-  )
-  const selectedSystemKnown = computed(() => {
-    const system = selectedSystem.value
-    if (!system) return false
-    return !!selectedSystemScan.value || system.id === currentSystemId.value || system.id === homeSystemId.value
-  })
-  const selectedGate = computed(() =>
-    selectedSystem.value ? buildGateInfos(layout.value)[selectedSystem.value.id] : undefined
-  )
-  const allSystemIds = computed(() => layout.value.regions.flatMap(region => region.systems.map(system => system.id)))
-  /** 用于贸易站 6 小时批次与倒计时的轻量时钟 */
-  const nowTs = ref(Date.now())
-  const selectedSignal = computed(() =>
-    selectedSystem.value
-      ? signalOf(layout.value.seed, selectedSystem.value.id, allSystemIds.value, nowTs.value, currentCycle.value)
-      : undefined
-  )
-  const selectedSignalRecord = computed(() =>
-    selectedSystem.value ? gameStore.player.discoveredSystems?.[selectedSystem.value.id] : undefined
-  )
-  const signalClaimed = computed(() => Boolean(selectedSignalRecord.value?.signalClaimed))
-  const lairCleared = computed(() => Boolean(selectedSignalRecord.value?.lairCleared))
-  const isTradeSold = (index: number): boolean => {
-    const record = selectedSignalRecord.value
-    if (!record || !selectedSignal.value?.goods) return false
-    if (record.tradeBucket !== selectedSignal.value.tradeBucket) return false
-    return record.tradePurchased?.includes(index) ?? false
+  const homeSite = (): LocalHomeSite | null => {
+    const coordinate = gameStore.player.spawn?.coordinate ?? homePlanet.value?.coordinate ?? syntheticCoordinate(homePlanet.value)
+    if (!coordinate) return null
+    return { coordinate, ...(homePlanet.value ? { planet: homePlanet.value } : {}) }
   }
-  const signalKindLabel = (kind: string): string => {
-    const key = `galaxyMap.signalKinds.${kind}`
-    const translated = t(key)
-    return translated === key ? kind : translated
+
+  const homeCoordinate = computed(() => homeSite()?.coordinate)
+  const universeId = computed(() => homeCoordinate.value?.universeId || (netStore.isOnline ? gameStore.player.spawn?.universeId || '' : 'local'))
+  const region = computed(() => currentRegion.value || (homeCoordinate.value ? localRegionOf(homeCoordinate.value) : 0))
+  const currentGalaxyId = computed(() => currentGalaxy.value)
+  const currentSystemId = computed(() => currentSystem.value)
+  const currentRegionHex = computed(() => regionHex(region.value))
+
+  const configureProvider = (): void => {
+    if (netStore.isOnline) starMap.setProvider(createStarMapClient(netStore))
+    else starMap.setProvider(createLocalStarMapProvider(homeSite))
   }
-  const selectedRegionInfo = computed(() => {
-    const regionNumber = selectedRegion.value ?? currentRegion.value
-    return layout.value.regions.find(region => region.region === regionNumber) ?? null
+
+  const loadRegion = async (target = region.value): Promise<void> => {
+    if (!universeId.value || !target) return
+    loading.value = true
+    error.value = ''
+    try {
+      regionGalaxies.value = await starMap.loadRegion(universeId.value, target)
+    } catch (cause) {
+      error.value = String((cause as Error)?.message || 'STARMAP_UNAVAILABLE')
+    } finally {
+      loading.value = false
+    }
+  }
+
+  const loadGalaxy = async (galaxy = currentGalaxy.value): Promise<void> => {
+    if (!universeId.value || !region.value || !galaxy) return
+    loading.value = true
+    error.value = ''
+    try {
+      galaxySystems.value = await starMap.loadGalaxy(universeId.value, region.value, galaxy)
+    } catch (cause) {
+      error.value = String((cause as Error)?.message || 'STARMAP_UNAVAILABLE')
+    } finally {
+      loading.value = false
+    }
+  }
+
+  const loadSystem = async (system = currentSystem.value): Promise<void> => {
+    if (!universeId.value || !region.value || !currentGalaxy.value || !system) return
+    loading.value = true
+    error.value = ''
+    try {
+      systemDetail.value = await starMap.loadSystem(universeId.value, region.value, currentGalaxy.value, system)
+    } catch (cause) {
+      error.value = String((cause as Error)?.message || 'STARMAP_UNAVAILABLE')
+    } finally {
+      loading.value = false
+    }
+  }
+
+  const ownPlanetPosition = computed(() => {
+    const coordinate = homeCoordinate.value
+    if (!coordinate) return null
+    if (coordinate.galaxy !== hexOf(currentGalaxy.value).padStart(12, '0')) return null
+    if (coordinate.system !== hexOf(currentSystem.value).padStart(14, '0')) return null
+    return coordinate.planet
   })
-  const selectedRegionScanned = computed(() =>
-    selectedRegionInfo.value
-      ? selectedRegionInfo.value.systems.filter(system => !!gameStore.player.discoveredSystems?.[system.id]).length
-      : 0
-  )
 
-  const resourceLegend = RESOURCE_ORDER.map(key => RESOURCE_META[key])
+  const neighborAt = (position: number) =>
+    systemDetail.value?.neighbors?.find(neighbor => neighbor.position === position)
 
-  const resourceColor = (key: PlanetResourceKey): string => RESOURCE_META[key].color
-
-  const resourceLabel = (key: PlanetResourceKey, rich = false): string =>
-    t(rich ? `galaxyResources.${key}Rich` : `galaxyResources.${key}`)
-
-  const selectedPlanetVisual = computed<PlanetVisual | null>(() => {
-    const slot = selectedSlot.value
-    if (slot?.solarBody) return getVisualById(slot.solarBody.visualId)
-    if (!slot?.planet || slotIsUnknown.value) return null
-    return visualForPlanet(slot.planet, homePlanetId.value)
-  })
-
-  const selectedPlanetTraits = computed(() => sortedTraits(selectedPlanetVisual.value))
-
-  const selectedSystemVisual = computed(() =>
-    selectedSystemKnown.value ? visualForSystem(selectedSystem.value) : null
-  )
-
-  const selectedRegionVisual = computed(() => visualForRegion(selectedRegionInfo.value))
-
-  const selectedPlanetProfile = computed(() => {
-    const slot = selectedSlot.value
-    if (slot?.solarBody) return slot.solarBody.profile
-    if (!slot?.planet || !selectedPlanetVisual.value) return null
-    const position = slot.planet.position
-    return getPlanetProfile(
-      DEFAULT_LAYOUT_SEED,
-      currentCycle.value,
-      regionOf(position.galaxy),
-      position.system,
-      position.position
-    )
-  })
-
-  const occupiedSlots = computed(() => systemSlots.value.filter(slot => !!slot.planet).length)
-
-  const rosterEntries = computed(() =>
-    systemSlots.value.map(slot => {
-      const planet = slot.planet
-      const revealed = !!planet && (planet.ownerId === gameStore.player.id || !!systemScan.value)
-      const visual = slot.solarBody ? getVisualById(slot.solarBody.visualId) : revealed && planet ? visualForPlanet(planet, homePlanetId.value) : null
-      const primary = primaryTrait(visual)
+  const systemSlots = computed<StarMapPlanetSlot[]>(() => {
+    const detail = systemDetail.value
+    if (!detail) return []
+    const count = Math.max(detail.planetCount, ...(detail.planets ?? []).map(planet => planet.index), 1)
+    return Array.from({ length: count }, (_, offset) => {
+      const position = offset + 1
+      const planet = detail.planets?.find(item => item.index === position) ?? null
+      const neighbor = neighborAt(position)
+      const own = ownPlanetPosition.value === position
+      const visual = neighbor?.visualId
+        ? getVisualById(neighbor.visualId)
+        : planet
+          ? visualForKey(`${planet.biome}:${planet.index}`)
+          : null
+      const name = own
+        ? homePlanet.value?.name || '我的母星'
+        : neighbor
+          ? neighbor.name
+          : planet
+            ? `${BIOME_LABEL[planet.biome] ?? planet.biome} ${position}`
+            : '未知轨道'
       return {
-        slot,
+        position,
+        planet,
+        ...(neighbor ? { neighbor } : {}),
+        own,
+        occupied: own || Boolean(neighbor),
         visual,
-        name: slot.solarBody ? t(slot.solarBody.nameKey) : !planet ? t('galaxyResources.emptyOrbit') : revealed ? planet.name : t('galaxyResources.unknownPlanet'),
-        meta: `${t('galaxyMap.orbit')} ${String(slot.position).padStart(2, '0')}`,
-        traitLabel: primary ? resourceLabel(primary.key, true) : planet ? t('galaxyResources.encrypted') : '—',
-        traitColor: primary ? resourceColor(primary.key) : 'var(--text-3)'
+        name,
+        meta: `轨道 ${String(position).padStart(2, '0')}`
       }
     })
+  })
+
+  const selectedSlot = computed<StarMapPlanetSlot | null>(
+    () => systemSlots.value.find(slot => slot.position === selectedPlanetIndex.value) ?? null
   )
 
+  const selectedSystem = computed<StarmapSystemDetailView | null>(() => systemDetail.value)
+
+  const selectedSystemName = computed(() =>
+    selectedSystem.value ? `恒星系 ${shortCoordinate(selectedSystem.value.system)}` : ''
+  )
+
+  const selectedGalaxy = computed(() =>
+    regionGalaxies.value.find(galaxy => galaxy.galaxy === (selectedGalaxyId.value || currentGalaxy.value)) ?? null
+  )
+
+  const selectedPlanetVisual = computed(() => selectedSlot.value?.visual ?? null)
+
+  const slotOwnerLabel = computed(() => {
+    if (!selectedSlot.value) return ''
+    if (selectedSlot.value.own) return t('galaxyView.mine')
+    if (selectedSlot.value.neighbor) return t('galaxyMap.other')
+    return t('galaxyView.emptySlot')
+  })
+
+  const occupiedSlots = computed(() => systemSlots.value.filter(slot => slot.occupied).length)
+
+  const rosterEntries = computed(() =>
+    systemSlots.value.map(slot => ({
+      slot,
+      visual: slot.visual,
+      name: slot.name,
+      meta: slot.meta,
+      traitLabel: slot.planet ? `${Math.round(slot.planet.habitability * 100)}%` : '—'
+    }))
+  )
+
+  const regionNodes = computed<StarMapNode[]>(() =>
+    regionGalaxies.value.map(galaxy => ({
+      id: galaxy.galaxy,
+      label: `星系 ${shortCoordinate(galaxy.galaxy, 6)}`,
+      sub: `${galaxy.systemCount} 恒星系 · ${galaxy.planetCount} 行星`,
+      scanned: false
+    }))
+  )
+
+  const galaxyNodes = computed<StarMapNode[]>(() =>
+    galaxySystems.value.map(system => ({
+      id: system.system,
+      label: `恒星系 ${shortCoordinate(system.system, 6)}`,
+      sub: `${system.planetCount} 行星 · ${system.satelliteCount} 卫星`,
+      scanned: system.scanned
+    }))
+  )
+
+  const viewTabs: Array<{ key: GalaxyMapView; labelKey: string; icon: typeof Orbit }> = [
+    { key: 'system', labelKey: 'galaxyMap.system', icon: Orbit },
+    { key: 'galaxy', labelKey: 'galaxyMap.galaxyLevel', icon: Globe },
+    { key: 'region', labelKey: 'galaxyMap.regionLevel', icon: Navigation }
+  ]
+
   const panelTitle = computed(() => {
-    if (mapView.value === 'system') {
-      return selectedSlot.value ? slotDisplayName.value : t('galaxyMap.unknownOrbit')
-    }
-    if (mapView.value === 'region') {
-      return selectedSystemName.value || t('galaxyMap.selectSystemHint')
-    }
-    return selectedRegionInfo.value ? regionName(selectedRegionInfo.value) : t('galaxyMap.region')
+    if (mapView.value === 'system') return selectedSlot.value?.name || selectedSystemName.value || '恒星系'
+    if (mapView.value === 'galaxy') return selectedGalaxy.value ? `星系 ${shortCoordinate(selectedGalaxy.value.galaxy, 6)}` : '星系'
+    return `发行区 ${currentRegionHex.value}`
   })
 
   const panelSubtitle = computed(() => {
     if (mapView.value === 'system' && selectedSlot.value) {
-      return `${t('galaxyMap.orbit')} ${selectedSlot.value.position} · ${formatCoords({
-        galaxy: currentGalaxy.value,
-        system: currentSystem.value,
-        position: selectedSlot.value.position
-      })}`
+      return `${currentRegionHex.value}:${shortCoordinate(currentGalaxy.value, 6)}:${shortCoordinate(currentSystem.value, 6)}:${selectedSlot.value.position}`
     }
-    if (mapView.value === 'region' && selectedSystem.value) {
-      return `[${selectedSystem.value.galaxy}:${selectedSystem.value.index}] · ${t(`galaxy.economy.${selectedSystem.value.economy}`)}`
+    if (mapView.value === 'galaxy' && selectedGalaxy.value) {
+      return `${selectedGalaxy.value.systemCount} 恒星系 · ${selectedGalaxy.value.planetCount} 行星`
     }
-    if (mapView.value === 'galaxy' && selectedRegionInfo.value) {
-      return `${t('galaxyMap.region')} ${selectedRegionInfo.value.region} / ${GALAXY_CONFIG.REGIONS_PER_CYCLE}`
-    }
-    return ''
+    return `${regionGalaxies.value.length} 星系`
   })
-
-  const homePlanet = computed(() => gameStore.player.planets[0])
-
-  const viewTabs: Array<{ key: GalaxyMapView; labelKey: string; icon: typeof Orbit }> = [
-    { key: 'system', labelKey: 'galaxyMap.system', icon: Orbit },
-    { key: 'region', labelKey: 'galaxyMap.region', icon: Globe },
-    { key: 'galaxy', labelKey: 'galaxyMap.galaxyLabel', icon: Navigation }
-  ]
-
-  const regionOf = (galaxy: number): number => regionOfGalaxy(galaxy)
-
-  const systemName = (system: StarSystem): string => {
-    const custom = gameStore.player.discoveredSystems?.[system.id]?.name
-    return custom ?? system.name ?? generateStellarName(system.galaxy, system.index)
-  }
-
-  const regionName = (region: { region: number }): string => generateRegionName(region.region)
-
-  const getSystemPlanets = (galaxy: number, system: number): GalaxyMapSlot[] => {
-    const positions = playerBootstrap.systemSlotPositions(galaxy, system)
-    const slots = positions.map(pos => {
-      const key = playerBootstrap.positionKeyOf(galaxy, system, pos.position)
-      const planet =
-        gameStore.player.planets.find(
-          item =>
-            item.position.galaxy === galaxy &&
-            item.position.system === system &&
-            item.position.position === pos.position
-        ) ||
-        universeStore.planets[key] ||
-        null
-      return { position: pos.position, planet, moon: null }
-    })
-    if (!slots.some(slot => slot.planet?.systemTemplate === 'solar')) return slots
-    return slots.flatMap(slot => {
-      const solarBody = solarBodyAt(slot.position)
-      return solarBody ? [{ ...slot, solarBody }] : slot.planet ? [slot] : []
-    })
-  }
-
-  const isOwnPlanet = (planet: Planet | null): boolean => !!planet && planet.ownerId === gameStore.player.id
-
-  const formatCoords = (position: { galaxy: number; system: number; position: number }): string =>
-    `[${position.galaxy}:${position.system}:${position.position}]`
 
   const closeFocus = (): void => {
     focusKind.value = null
-    renameOpen.value = false
   }
 
   const exitGalaxy = (): void => {
@@ -298,268 +310,178 @@ export function useGalaxyView() {
 
   const setView = (view: GalaxyMapView): void => {
     focusKind.value = null
-    if (view === 'galaxy') {
-      selectedRegion.value = currentRegion.value
-    }
-    if (view === 'region') {
-      selectedSystemId.value = currentSystemId.value
-    }
-    if (view === 'system') {
-      selectedSystemId.value = currentSystemId.value
-      if (selectedSlotPosition.value === null) {
-        selectedSlotPosition.value = systemSlots.value.find(slot => slot.planet)?.position ?? 1
-      }
-    }
     mapView.value = view
+    if (view === 'region') void loadRegion()
+    else if (view === 'galaxy') void loadGalaxy(selectedGalaxyId.value || currentGalaxy.value)
+    else void loadSystem()
   }
 
-  const onSelectSlot = (slot: GalaxyMapSlot): void => {
-    selectedSlotPosition.value = slot.position
-    selectedSystemId.value = currentSystemId.value
+  const onSelectGalaxy = (node: StarMapNode): void => {
+    selectedGalaxyId.value = node.id
+    currentGalaxy.value = node.id
+    selectedSystemId.value = ''
+    systemDetail.value = null
+    focusKind.value = 'galaxy'
+    void loadGalaxy(node.id)
+  }
+
+  const onSelectSystem = (node: StarMapNode): void => {
+    selectedSystemId.value = node.id
+    currentSystem.value = node.id
+    selectedPlanetIndex.value = null
+    mapView.value = 'system'
+    focusKind.value = 'system'
+    void loadSystem(node.id)
+  }
+
+  const onSelectPlanet = (slot: StarMapPlanetSlot): void => {
+    selectedPlanetIndex.value = slot.position
     focusKind.value = 'planet'
   }
 
-  const onSelectSystem = (system: StarSystem): void => {
-    selectedSystemId.value = system.id
-    focusKind.value = 'system'
-  }
-
-  const onSelectRegion = (region: { region: number }): void => {
-    selectedRegion.value = region.region
-    focusKind.value = 'region'
+  const enterSelectedGalaxy = (): void => {
+    if (!selectedGalaxy.value) return
+    currentGalaxy.value = selectedGalaxy.value.galaxy
+    void loadGalaxy(currentGalaxy.value)
+    mapView.value = 'galaxy'
+    focusKind.value = null
   }
 
   const enterSelectedSystem = (): void => {
-    const system = selectedSystem.value
-    if (!system) return
-    currentGalaxy.value = system.galaxy
-    currentSystem.value = system.index
-    selectedSystemId.value = system.id
-    selectedSlotPosition.value = systemSlots.value.find(slot => slot.planet)?.position ?? 1
-    focusKind.value = null
+    if (!selectedSystemId.value) return
+    currentSystem.value = selectedSystemId.value
+    void loadSystem(currentSystem.value)
     mapView.value = 'system'
-  }
-
-  const enterSelectedRegion = (): void => {
-    if (!selectedRegionInfo.value) return
-    const regionLayout = selectedRegionInfo.value
-    selectedRegion.value = regionLayout.region
-    currentGalaxy.value = (currentCycle.value - 1) * GALAXY_CONFIG.REGIONS_PER_CYCLE + regionLayout.region
-    const nextSystem = regionLayout.systems[0]?.index ?? 1
-    currentSystem.value = nextSystem
-    selectedSystemId.value = regionLayout.systems[0]?.id ?? null
-    selectedSlotPosition.value = null
     focusKind.value = null
-    mapView.value = 'region'
   }
 
-  const switchToPlanet = (planetId: string): void => {
-    gameStore.currentPlanetId = planetId
-    router.push('/overview')
+  const focusCoordinate = async (coordinate: SerializedSiteCoordinate): Promise<void> => {
+    const parsed = coordinateOf(coordinate)
+    currentRegion.value = parsed.region
+    currentGalaxy.value = parsed.galaxy
+    currentSystem.value = parsed.system
+    selectedGalaxyId.value = parsed.galaxy
+    selectedSystemId.value = parsed.system
+    selectedPlanetIndex.value = coordinate.planet
+    focusKind.value = 'planet'
+    mapView.value = 'system'
+    await Promise.all([loadRegion(), loadGalaxy(), loadSystem()])
   }
 
-  const goToSlotPlanet = (): void => {
-    const planet = selectedSlot.value?.planet
-    if (planet) switchToPlanet(planet.id)
-  }
-
-  const goToSlotMoon = (): void => {
-    const moon = selectedSlot.value?.moon
-    if (moon) switchToPlanet(moon.id)
-  }
-
-  const scanSelectedSystem = (): void => {
-    const system = selectedSystem.value
-    const planet = homePlanet.value
-    if (!system || !planet || scanInFlight.value) return
-    scanInFlight.value = true
-    if (scanInFlightTimer) window.clearTimeout(scanInFlightTimer)
-    scanInFlightTimer = window.setTimeout(() => (scanInFlight.value = false), 800)
-    const result = dispatchCommand({ type: 'galaxy.scan', planetId: planet.id, targetSystemId: system.id })
-    if (!result.ok) toast.error(t(result.reason ?? 'errors.unknown'))
-    else if (!netStore.isOnline) toast.success(t('galaxyMap.scanSuccess'))
-  }
-
-  const renameSelectedSystem = (): void => {
-    const system = selectedSystem.value
-    const name = renameDraft.value.trim()
-    if (!system) return
-    if (name.length < 2) {
-      toast.error(t('errors.renameTooShort'))
+  const locateSelf = async (): Promise<void> => {
+    if (netStore.isOnline) {
+      const result = await netStore.locateSelf()
+      if (result?.coordinate) {
+        await focusCoordinate(result.coordinate)
+        return
+      }
+    }
+    const site = homeSite()
+    if (!site) {
+      toast.error(t('galaxyMap.selfSiteUnavailable'))
       return
     }
-    const result = dispatchCommand({ type: 'galaxy.rename', systemId: system.id, name })
-    if (!result.ok) toast.error(t(result.reason ?? 'errors.unknown'))
-    else {
-      toast.success(t('galaxyMap.renameSuccess', { name }))
-      renameDraft.value = ''
-      renameOpen.value = false
+    await focusCoordinate(site.coordinate)
+  }
+
+  const resolveVisit = async (token: string): Promise<boolean> => {
+    const result = await netStore.resolveVisit(token)
+    if (!result?.coordinate) return false
+    await focusCoordinate(result.coordinate)
+    return true
+  }
+
+  const goToPlanet = (): void => {
+    if (selectedSlot.value?.own && homePlanet.value) {
+      gameStore.currentPlanetId = homePlanet.value.id
+      void router.push('/overview')
     }
   }
 
-  const handleSignal = (): void => {
-    const signal = selectedSignal.value
-    if (!signal || !selectedSystem.value) return
-    const result = dispatchCommand({
-      type: signal.kind === 'wormhole' ? 'signal.warp' : 'signal.collect',
-      systemId: selectedSystem.value.id
-    })
-    if (!result.ok) toast.error(t(result.reason ?? 'errors.unknown'))
-    else toast.success(t('galaxyMap.signalSuccess'))
-  }
-
-  const handleTrade = (goodIndex: number): void => {
-    if (!selectedSystem.value) return
-    const result = dispatchCommand({ type: 'signal.trade', systemId: selectedSystem.value.id, goodIndex })
-    if (!result.ok) toast.error(t(result.reason ?? 'errors.unknown'))
-    else toast.success(t('galaxyMap.tradeSuccess'))
-  }
-
-  const handleLair = (): void => {
-    if (!selectedSystem.value) return
-    const result = dispatchCommand({ type: 'signal.lair', systemId: selectedSystem.value.id })
-    if (!result.ok) toast.error(t(result.reason ?? 'errors.unknown'))
-    else toast.success(t('galaxyMap.lairCleared'))
-  }
-
-  const loadQueryOrHome = (): void => {
-    const queryGalaxy = Number(route.query.galaxy)
-    const querySystem = Number(route.query.system)
-    if (Number.isFinite(queryGalaxy) && queryGalaxy > 0 && Number.isFinite(querySystem) && querySystem > 0) {
-      currentGalaxy.value = queryGalaxy
-      currentSystem.value = querySystem
-    } else if (gameStore.currentPlanet) {
-      currentGalaxy.value = gameStore.currentPlanet.position.galaxy
-      currentSystem.value = gameStore.currentPlanet.position.system
+  const initialize = async (): Promise<void> => {
+    configureProvider()
+    const site = homeSite()
+    if (!site) {
+      error.value = 'NO_HOME_COORDINATE'
+      return
     }
-    if (route.query.highlightNpc) {
-      // 旧链接可能带 highlightNpc；NPC 已下线，忽略即可
-    }
-    selectedRegion.value = regionOf(currentGalaxy.value)
-    selectedSystemId.value = `${currentCycle.value}:${regionOf(currentGalaxy.value)}:${currentSystem.value}`
-    selectedSlotPosition.value = gameStore.currentPlanet?.position.position ?? 1
+    const parsed = coordinateOf(site.coordinate)
+    currentRegion.value = parsed.region
+    currentGalaxy.value = parsed.galaxy
+    currentSystem.value = parsed.system
+    selectedGalaxyId.value = parsed.galaxy
+    selectedSystemId.value = parsed.system
+    selectedPlanetIndex.value = site.coordinate.planet
+    mapView.value = 'system'
+    await Promise.all([loadRegion(parsed.region), loadGalaxy(parsed.galaxy), loadSystem(parsed.system)])
   }
 
-  const handleKeydown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape' && focusKind.value) {
-      closeFocus()
+  watch(
+    () => netStore.isOnline,
+    () => {
+      configureProvider()
+      void initialize()
     }
-  }
-
-  let signalClock: number | undefined
+  )
 
   onMounted(() => {
-    window.addEventListener('keydown', handleKeydown)
-    signalClock = window.setInterval(() => (nowTs.value = Date.now()), 30_000)
-    loadQueryOrHome()
-    const first = systemSlots.value.find(slot => slot.planet)
-    if (!selectedSlotPosition.value) selectedSlotPosition.value = first?.position ?? 1
-  })
-
-  watch([currentGalaxy, currentSystem], () => {
-    selectedSystemId.value = `${currentCycle.value}:${regionOf(currentGalaxy.value)}:${currentSystem.value}`
-    selectedRegion.value = regionOf(currentGalaxy.value)
-    if (mapView.value === 'system') {
-      selectedSlotPosition.value =
-        systemSlots.value.find(slot => slot.planet)?.position ?? selectedSlotPosition.value ?? 1
-    }
+    void initialize()
   })
 
   onBeforeUnmount(() => {
-    if (scanInFlightTimer) window.clearTimeout(scanInFlightTimer)
-    if (signalClock) window.clearInterval(signalClock)
-    window.removeEventListener('keydown', handleKeydown)
+    // 保留缓存供返回星图时复用；切宇宙时由外部调用 clearUniverse。
   })
 
   return {
     gameStore,
-    universeStore,
     netStore,
     ui,
     router,
-    route,
     t,
-    mapRef,
     mapView,
+    currentRegion,
+    currentRegionHex,
+    universeId,
     currentGalaxy,
     currentSystem,
-    selectedSlotPosition,
-    selectedSystemId,
-    selectedRegion,
-    focusKind,
-    renameDraft,
-    renameOpen,
-    scanInFlight,
-    scanInFlightTimer,
-    contextOpen,
-    currentCycle,
-    homePlanetId,
-    layout,
-    currentRegion,
-    currentRegionLayout,
+    currentGalaxyId,
     currentSystemId,
-    homeSystemId,
-    currentStar,
-    currentRegionName,
-    systemSlots,
-    selectedSlot,
-    slotIsUnknown,
-    slotDisplayName,
-    slotOwnerLabel,
-    systemScan,
+    selectedGalaxyId,
+    selectedSystemId,
+    selectedPlanetIndex,
+    focusKind,
+    loading,
+    error,
+    regionGalaxies,
+    galaxySystems,
+    systemDetail,
+    homePlanet,
+    homeCoordinate,
+    selectedGalaxy,
     selectedSystem,
     selectedSystemName,
-    selectedSystemScan,
-    selectedSystemKnown,
-    selectedGate,
-    allSystemIds,
-    nowTs,
-    selectedSignal,
-    selectedSignalRecord,
-    signalClaimed,
-    lairCleared,
-    isTradeSold,
-    signalKindLabel,
-    selectedRegionInfo,
-    selectedRegionScanned,
-    resourceLegend,
-    resourceColor,
-    resourceLabel,
+    selectedSlot,
     selectedPlanetVisual,
-    selectedPlanetTraits,
-    selectedSystemVisual,
-    selectedRegionVisual,
-    selectedPlanetProfile,
+    slotOwnerLabel,
     occupiedSlots,
+    systemSlots,
     rosterEntries,
+    regionNodes,
+    galaxyNodes,
+    viewTabs,
     panelTitle,
     panelSubtitle,
-    homePlanet,
-    viewTabs,
-    regionOf,
-    systemName,
-    regionName,
-    getSystemPlanets,
-    isOwnPlanet,
-    formatCoords,
     closeFocus,
     exitGalaxy,
     setView,
-    onSelectSlot,
+    onSelectGalaxy,
     onSelectSystem,
-    onSelectRegion,
+    onSelectPlanet,
+    enterSelectedGalaxy,
     enterSelectedSystem,
-    enterSelectedRegion,
-    switchToPlanet,
-    goToSlotPlanet,
-    goToSlotMoon,
-    scanSelectedSystem,
-    renameSelectedSystem,
-    handleSignal,
-    handleTrade,
-    handleLair,
-    loadQueryOrHome,
-    handleKeydown,
-    signalClock
+    focusCoordinate,
+    locateSelf,
+    resolveVisit,
+    goToPlanet
   }
 }

@@ -13,10 +13,6 @@ export interface OnlineConfig {
   registrationMode: 'open' | 'closed'
   /** 账号总数上限，0 = 不限 */
   maxAccounts: number
-  /** 每个账号最多绑定设备数（>=1）；超过时自动解绑最早设备 */
-  maxDevicesPerAccount: number
-  /** 是否允许玩家自行解绑设备（需要密码） */
-  allowDeviceSelfUnbind: boolean
   /** 新账号注册必须验证邮箱（默认开启）；关闭后回到昵称+密码直接注册 */
   requireEmailVerification: boolean
   gameSpeed: number
@@ -37,8 +33,6 @@ export interface OnlineConfig {
 export const ONLINE_CONFIG_DEFAULTS: OnlineConfig = {
   registrationMode: 'open',
   maxAccounts: 0,
-  maxDevicesPerAccount: 1,
-  allowDeviceSelfUnbind: true,
   requireEmailVerification: true,
   gameSpeed: 1,
   visibility: 'public',
@@ -56,8 +50,6 @@ export const ONLINE_CONFIG_DEFAULTS: OnlineConfig = {
 export const HOT_CONFIG_KEYS = [
   'registrationMode',
   'maxAccounts',
-  'maxDevicesPerAccount',
-  'allowDeviceSelfUnbind',
   'requireEmailVerification',
   'gameSpeed',
   'visibility',
@@ -150,10 +142,6 @@ export const normalizeConfig = (raw: Partial<OnlineConfig>, base: OnlineConfig):
   if (typeof raw.maxAccounts === 'number' && Number.isFinite(raw.maxAccounts)) {
     config.maxAccounts = Math.max(0, Math.floor(raw.maxAccounts))
   }
-  if (typeof raw.maxDevicesPerAccount === 'number' && Number.isFinite(raw.maxDevicesPerAccount)) {
-    config.maxDevicesPerAccount = clamp(Math.floor(raw.maxDevicesPerAccount), 1, 32)
-  }
-  if (typeof raw.allowDeviceSelfUnbind === 'boolean') config.allowDeviceSelfUnbind = raw.allowDeviceSelfUnbind
   if (typeof raw.requireEmailVerification === 'boolean') {
     config.requireEmailVerification = raw.requireEmailVerification
   }

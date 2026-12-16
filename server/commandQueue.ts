@@ -105,16 +105,6 @@ export class CommandQueue {
     this.host.world.locale = item.session.locale
     const result = applyCommand(this.host.world, this.host.ctxFor(player, item.session.locale), item.command)
 
-    const handledCommand = item.command
-    if (handledCommand.type === 'galaxy.rename') {
-      const discoverers = (this.host.world.players ?? []).filter(
-        other => other.discoveredSystems?.[handledCommand.systemId]
-      ).length
-      console.log(
-        `[room] 星系改名 ${player.id} ${handledCommand.systemId} → ${handledCommand.name} ok=${result.ok} 发现者=${discoverers}`
-      )
-    }
-
     // 诊断：确认改名命令是否真的到达服务端
     if (item.command.type === 'planet.rename') {
       console.log(

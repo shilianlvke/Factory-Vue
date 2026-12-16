@@ -9,6 +9,7 @@ const router = createRouter({
     { path: '/overview', name: 'overview', component: () => import('@/views/OverviewView.vue') },
     { path: '/base', name: 'base', component: () => import('@/views/BaseView.vue') },
     { path: '/galaxy', name: 'galaxy', component: () => import('@/views/GalaxyView.vue') },
+    { path: '/templates', name: 'templates', component: () => import('@/views/TemplateLibraryView.vue') },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue') }
   ]
 })

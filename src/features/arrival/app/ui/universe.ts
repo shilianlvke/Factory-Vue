@@ -46,11 +46,10 @@ export function createUniverse(ctx: any) {
   function openPicker(universe: any, onConfirm?: (account: any) => Promise<boolean | void>) {
     if (!ctx.account) return
     ctx.audio.click()
-    ctx.go('sector', {
+    ctx.go('candidates', {
       mode: 'universe',
       universe,
       destination: `${universe.code} · ${universe.name}`,
-      initial: ctx.account.homeworld,
       returnTo: 'universe',
       onConfirm:
         onConfirm ||

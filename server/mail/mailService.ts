@@ -333,8 +333,8 @@ export class MailService {
     }
   }
 
-  consumeRegisterTicket(email: string, deviceId: string, ticket: string): TicketResult {
-    return this.verification.consumeRegisterTicket({ email, deviceId, ticket })
+  consumeRegisterTicket(email: string, ticket: string): TicketResult {
+    return this.verification.consumeRegisterTicket({ email, ticket })
   }
 
   consumeResetTicket(email: string, ticket: string): TicketResult {

@@ -29,11 +29,7 @@ export interface JoinInput {
   password?: string
   token?: string
   locale?: Locale
-  /** 设备绑定信息（v7 起必填） */
-  deviceId?: string
-  deviceLabel?: string
-  deviceSecret?: string
-  /** 连接地址，用于设备审计与登录限流 */
+  /** 连接地址，用于登录限流与审计 */
   address?: string
   /** 注册时解析出的可信客户端地址；仅新账号写入发行区 */
   registrationIp?: RegistrationIpInput
@@ -54,9 +50,7 @@ export type JoinFailure =
   | 'invalid_credentials'
   | 'too_many_attempts'
   | 'password_required'
-  | 'device_required'
-  | 'device_bound'
-  | 'device_verification_failed'
+  | 'session_replaced'
   | 'registration_closed'
   | 'server_full'
   | 'homeworld_invalid'
@@ -69,13 +63,20 @@ export type JoinFailure =
 export type JoinResult =
   | {
       ok: true
+      /** 账号已登录但本宇宙还没有落位：只开到达会话，不创建玩家 */
+      pending: true
+      account: Account
+      token: string
+      accountSummary: AccountSummary
+    }
+  | {
+      ok: true
       account: Account
       player: Player
       snapshot: WorldSnapshot
       isNew: boolean
       token: string
       accountSummary: AccountSummary
-      device: { id: string; secret: string; replaced?: { id: string; label: string } }
     }
   | { ok: false; error: JoinFailure }
 
@@ -164,9 +165,6 @@ export class JoinService {
       password: input.password,
       token: input.token,
       locale,
-      deviceId: input.deviceId,
-      deviceLabel: input.deviceLabel,
-      deviceSecret: input.deviceSecret,
       address: input.address,
       registrationIp: input.registrationIp
     })
@@ -177,23 +175,44 @@ export class JoinService {
 
     let player = state.players[resolvedAccount.id]
     if (!player) {
-      // 首次入驻前，客户端提交的坐标是权威来源：允许“占用→改选→重试”，
-      // 但一旦已有玩家，母星位置只认存档，避免用重连改坐标。
-      const spawnHomeworld = homeworld ?? resolvedAccount.profile?.homeworld
-      if (!spawnHomeworld) return { ok: false, error: 'homeworld_required' }
-      const accountForSpawn = {
-        ...resolvedAccount,
-        profile: { bio: '', avatarUrl: '', ...resolvedAccount.profile, homeworld: spawnHomeworld }
+      const spawn = resolvedAccount.profile?.spawns?.[state.universeId]
+      if (spawn) {
+        try {
+          player = this.host.createPlayer(resolvedAccount)
+        } catch (error) {
+          if (error instanceof HomeworldOccupied) return { ok: false, error: 'homeworld_occupied' }
+          if (error instanceof HomeworldRequired) return { ok: false, error: 'homeworld_required' }
+          if (error instanceof HomeworldInvalid) return { ok: false, error: 'homeworld_invalid' }
+          throw error
+        }
+      } else {
+        // 账号还没有本宇宙的落位：进入 unspawned 到达会话，只允许选模板/看候选/落位。
+        // 客户端显式提交的坐标只用于旧账号迁移后的首次入驻。
+        const spawnHomeworld = homeworld ?? resolvedAccount.profile?.homeworld
+        if (!spawnHomeworld) {
+          if (auth.isNew) this.host.persistNow()
+          return {
+            ok: true,
+            pending: true,
+            account: resolvedAccount,
+            token: auth.token,
+            accountSummary: auth.summary
+          }
+        }
+        const accountForSpawn = {
+          ...resolvedAccount,
+          profile: { bio: '', avatarUrl: '', ...resolvedAccount.profile, homeworld: spawnHomeworld }
+        }
+        try {
+          player = this.host.createPlayer(accountForSpawn)
+        } catch (error) {
+          if (error instanceof HomeworldOccupied) return { ok: false, error: 'homeworld_occupied' }
+          if (error instanceof HomeworldRequired) return { ok: false, error: 'homeworld_required' }
+          if (error instanceof HomeworldInvalid) return { ok: false, error: 'homeworld_invalid' }
+          throw error
+        }
+        resolvedAccount.profile = accountForSpawn.profile
       }
-      try {
-        player = this.host.createPlayer(accountForSpawn)
-      } catch (error) {
-        if (error instanceof HomeworldOccupied) return { ok: false, error: 'homeworld_occupied' }
-        if (error instanceof HomeworldRequired) return { ok: false, error: 'homeworld_required' }
-        if (error instanceof HomeworldInvalid) return { ok: false, error: 'homeworld_invalid' }
-        throw error
-      }
-      resolvedAccount.profile = accountForSpawn.profile
     } else {
       // 账号资料是昵称/头像/简介的权威来源；旧玩家分片登录时补齐
       player.name = resolvedAccount.profile?.displayName?.trim() || resolvedAccount.name
@@ -202,15 +221,11 @@ export class JoinService {
     // 旧存档登录时按当前战役版本迁移，新增章节不会被旧进度跳过
     this.host.syncPlayers()
 
-    // 同一玩家重连：先摘掉旧会话再关闭，避免 close 同步触发 leave 把 lastSeenAt 刷新成现在
+    // 同一账号重连：先摘掉旧会话再关闭，避免 close 同步触发 leave 把 lastSeenAt 刷新成现在
     const existing = sessions.get(player.id)
     if (existing) {
       sessions.delete(player.id)
-      existing.connection.close(auth.device.replaced?.id === existing.deviceId ? 'device_replaced' : 'replaced')
-    }
-    // 设备超过上限被替换时，只断开该账号在旧设备上的会话；同设备上的其它账号不受影响
-    if (auth.device.replaced) {
-      sessions.closeByDevice(auth.device.replaced.id, 'device_replaced', resolvedAccount.id)
+      existing.connection.close('replaced')
     }
 
     // 冻结期间没有跑 tick，重连时按 180 秒上限一次性补算（最多一次加入耗时）
@@ -220,7 +235,6 @@ export class JoinService {
       playerId: player.id,
       locale: resolvedAccount.locale,
       connection,
-      deviceId: auth.device.id,
       patchState: createPatchState(),
       events: [],
       commandBudget: this.host.commandRateLimit(),
@@ -244,8 +258,8 @@ export class JoinService {
     this.host.markDirty()
     // 让其他在线玩家尽快看到“某人上线”；若正在 tick，交给本轮末尾的 broadcast
     this.scheduleBroadcast()
-    // 新账号 / 新设备绑定立即落盘，避免刚注册就宕机导致账号丢失
-    if (auth.isNew || auth.device.replaced) this.host.persistNow()
+    // 新账号立即落盘，避免刚注册就宕机导致账号丢失
+    if (auth.isNew) this.host.persistNow()
 
     return {
       ok: true,
@@ -254,8 +268,7 @@ export class JoinService {
       snapshot,
       isNew: auth.isNew,
       token: auth.token,
-      accountSummary: auth.summary,
-      device: auth.device
+      accountSummary: auth.summary
     }
   }
 

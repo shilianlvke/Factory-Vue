@@ -8,6 +8,7 @@
  * - 世界 tick 与自动存档
  */
 import http from 'node:http'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { WebSocketServer } from 'ws'
 import type { WebSocket } from 'ws'
@@ -25,15 +26,16 @@ import { logEvent, metrics, renderMetrics } from './observability'
 import { loadWorld, saveWorld } from './persist'
 import { acquireServerLock } from './lock'
 import { buildModManifest, normalizeModDownload } from './modDistribution'
-import { createState, normalizeHomeworld } from './state'
-import { checkHomeworldAvailability } from './playerFactory'
+import { createState } from './state'
+import { CoordinateRegistry, ephemeralCoordinateKeyRing, ensureCoordinateKeyRing, prepareWorldReset } from './registry'
 import type { ServerState } from './state'
 import { ServerConfigStore } from './config'
 import type { OnlineConfig } from './config'
 import type { AccountAuditEvent } from './accounts'
-import { normalizeEmail, sanitizeDeviceId, sanitizeName } from './accounts'
+import { normalizeEmail, sanitizeName } from './accounts'
 import { MailService } from './mail/mailService'
 import { RegionBinder } from './regions/binder'
+import { regionDisplayName } from './regions/types'
 import { resolveClientAddresses } from './regions/clientIp'
 import { openGeoIp } from './regions/geoip'
 
@@ -44,6 +46,8 @@ export interface StartOptions {
   staticDir: string
   /** 存档目录；不传则只在内存中运行（测试用） */
   dataDir?: string
+  /** 当前世界所属宇宙；用于注册表与重建备份命名 */
+  universeId?: string
   visibility?: VisibilityMode
   gameSpeed?: number
   locale?: Locale
@@ -88,6 +92,23 @@ export interface RunningServer {
   broadcastProgression: () => void
 }
 
+/** 到达会话允许的消息：模板、候选、落位、邀请码、账号与心跳 */
+const ARRIVAL_SESSION_MESSAGES = new Set<ClientMessage['t']>([
+  'ping',
+  'account',
+  'template.list',
+  'template.preview',
+  'template.custom.save',
+  'template.custom.delete',
+  'template.share.create',
+  'template.share.revoke',
+  'template.share.import',
+  'homeworld.candidates',
+  'homeworld.claim',
+  'invite.resolve',
+  'invite.claim'
+])
+
 const readJsonBody = async (req: http.IncomingMessage, limit: number): Promise<unknown> => {
   const chunks: Buffer[] = []
   let size = 0
@@ -108,6 +129,9 @@ const readJsonBody = async (req: http.IncomingMessage, limit: number): Promise<u
 export const startServer = async (options: StartOptions): Promise<RunningServer> => {
   const stateFile = options.dataDir ? join(options.dataDir, 'world.json') : null
   const context = options.context ?? defaultGameContext()
+  const coordinateKeys = options.dataDir
+    ? ensureCoordinateKeyRing(process.env, join(options.dataDir, 'keys', 'coordinates.json'))
+    : ephemeralCoordinateKeyRing(process.env)
 
   const config =
     options.config ??
@@ -124,12 +148,31 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     })
   const initialConfig: OnlineConfig = { ...config.get() }
 
-  let state: ServerState | null = stateFile ? loadWorld(stateFile, context) : null
+  const universeId = options.universeId ?? process.env.UNIVERSE_ID ?? 'default'
+  let state: ServerState | null = stateFile ? loadWorld(stateFile, context, coordinateKeys) : null
+  // 宇宙隔离：一个 data 目录只属于一个宇宙，避免把 A 宇宙的星图与落户记录挂到 B 宇宙。
+  if (state && state.universeId && state.universeId !== universeId) {
+    throw new Error(
+      `[server] 存档属于宇宙 ${state.universeId}，当前 UNIVERSE_ID=${universeId}；拒绝在错误的宇宙目录启动`
+    )
+  }
+  if (!state && stateFile && existsSync(stateFile)) {
+    const backup = prepareWorldReset({
+      dataDir: options.dataDir!,
+      universeId,
+      env: process.env
+    })
+    console.warn(
+      `[server] 旧世界与当前坐标体系不兼容，已重建；旧档备份在 ${backup?.backupDir ?? stateFile}`
+    )
+  }
   if (!state) {
     state = createState({
+      universeId,
       gameSpeed: initialConfig.gameSpeed,
       locale: initialConfig.locale,
-      context
+      context,
+      coordinateKeys
     })
     console.log('[server] 创建新世界：NPC 已按工厂版 §14.2 下线，星图地点由信号系统生成')
   } else {
@@ -142,7 +185,9 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     }
     state.content = activeContent
     state.gameSpeed = initialConfig.gameSpeed
+    if (!state.coordinateRegistry) state.coordinateRegistry = new CoordinateRegistry(coordinateKeys)
   }
+  state.universeId = universeId
 
   const geoIpDbPath =
     options.geoIpDbPath ?? (options.dataDir ? join(options.dataDir, 'GeoLite2-Country.mmdb') : undefined)
@@ -157,6 +202,21 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       forwardedFor: req.headers['x-forwarded-for'],
       trustedProxies
     })
+
+  // 注册前发行区预检：按连接地址限流，避免被用于批量探测/耗尽动态区段
+  const regionPreviewHits = new Map<string, { count: number; resetAt: number }>()
+  const allowRegionPreview = (address?: string): boolean => {
+    const key = address || 'unknown'
+    const now = Date.now()
+    const hit = regionPreviewHits.get(key)
+    if (!hit || hit.resetAt <= now) {
+      regionPreviewHits.set(key, { count: 1, resetAt: now + 60_000 })
+      return true
+    }
+    if (hit.count >= 30) return false
+    hit.count += 1
+    return true
+  }
 
   // 同一数据目录只允许一个进程；陈旧锁会在 acquireServerLock 内自动接管。
   const lock = options.dataDir ? acquireServerLock(options.dataDir) : null
@@ -225,8 +285,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         motd: cfg.motd,
         registrationMode: cfg.registrationMode,
         maxAccounts: cfg.maxAccounts,
-        maxDevicesPerAccount: cfg.maxDevicesPerAccount,
-        allowDeviceSelfUnbind: cfg.allowDeviceSelfUnbind,
         emailVerification: {
           required: cfg.requireEmailVerification,
           available: mail.ready(),
@@ -265,8 +323,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         const body = (await readJsonBody(req, 8 * 1024)) as {
           identifier?: unknown
           password?: unknown
-          deviceId?: unknown
-          deviceLabel?: unknown
         } | null
         const identifier = typeof body?.identifier === 'string' ? body.identifier.trim() : ''
         const password = typeof body?.password === 'string' ? body.password : ''
@@ -274,46 +330,27 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           sendJson(res, 400, { ok: false, error: 'invalid_request' })
           return
         }
-        const deviceId = sanitizeDeviceId(typeof body?.deviceId === 'string' ? body.deviceId : '')
-        if (deviceId) {
-          // 登录页同时签发当前设备的令牌，后续只读查询无需再次提交密码。
-          const byEmail = identifier.includes('@') ? room.accounts.findByEmail(identifier) : undefined
-          const existing = byEmail ?? room.accounts.findByName(identifier)
-          if (!existing) {
-            sendJson(res, 401, { ok: false, error: 'invalid_credentials' })
-            return
-          }
-          const result = await room.accounts.authenticate({
-            name: existing.name,
-            email: existing.email,
-            password,
-            deviceId,
-            deviceLabel: typeof body?.deviceLabel === 'string' ? body.deviceLabel : undefined,
-            address: req.socket.remoteAddress
-          })
-          if (!result.ok || result.isNew) {
-            sendJson(res, !result.ok && result.error === 'too_many_attempts' ? 429 : 401, {
-              ok: false,
-              error: result.ok ? 'invalid_credentials' : result.error
-            })
-            return
-          }
-          sendJson(res, 200, { ok: true, account: result.summary, token: result.token, device: result.device })
+        // 登录页同时签发当前会话令牌，后续只读查询无需再次提交密码。
+        const byEmail = identifier.includes('@') ? room.accounts.findByEmail(identifier) : undefined
+        const existing = byEmail ?? room.accounts.findByName(identifier)
+        if (!existing) {
+          sendJson(res, 401, { ok: false, error: 'invalid_credentials' })
           return
         }
-        const result = await room.accounts.verifyCredentials({
-          identifier,
+        const result = await room.accounts.authenticate({
+          name: existing.name,
+          email: existing.email,
           password,
           address: req.socket.remoteAddress
         })
-        if (!result.ok) {
-          sendJson(res, result.error === 'too_many_attempts' ? 429 : 401, {
+        if (!result.ok || result.isNew) {
+          sendJson(res, !result.ok && result.error === 'too_many_attempts' ? 429 : 401, {
             ok: false,
-            error: result.error
+            error: result.ok ? 'invalid_credentials' : result.error
           })
           return
         }
-        sendJson(res, 200, { ok: true, account: result.account })
+        sendJson(res, 200, { ok: true, account: result.summary, token: result.token })
       } catch (error) {
         const status = (error as { status?: number } | null)?.status
         if (status === 413) {
@@ -322,6 +359,39 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           sendJson(res, 400, { ok: false, error: 'invalid_request' })
         }
       }
+      return
+    }
+
+    if (pathname === '/api/account/region/preview') {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+      res.setHeader('Cache-Control', 'no-store')
+      if (req.method === 'OPTIONS') {
+        res.statusCode = 204
+        res.end()
+        return
+      }
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { ok: false, error: 'method_not_allowed' })
+        return
+      }
+      if (!allowRegionPreview(req.socket.remoteAddress)) {
+        sendJson(res, 429, { ok: false, error: 'RATE_LIMITED' })
+        return
+      }
+      const binding = regionBinder.preview(resolveRegistrationIp(req))
+      sendJson(res, 200, {
+        ok: true,
+        region: {
+          code: binding.regionCode,
+          name: regionDisplayName(binding.regionCode, binding.registrationCountry),
+          ...(binding.registrationCountry ? { country: binding.registrationCountry } : {}),
+          confidence: binding.geoConfidence,
+          needsReview: Boolean(binding.needsReview),
+          fallbackReason: binding.fallbackReason
+        }
+      })
       return
     }
 
@@ -346,8 +416,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           password?: unknown
           emailTicket?: unknown
           locale?: unknown
-          deviceId?: unknown
-          deviceLabel?: unknown
           profile?: unknown
         } | null
         const rawName = typeof body?.name === 'string' ? body.name.trim() : ''
@@ -355,8 +423,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         const email = normalizeEmail(typeof body?.email === 'string' ? body.email : '')
         const password = typeof body?.password === 'string' ? body.password : ''
         const emailTicket = typeof body?.emailTicket === 'string' ? body.emailTicket : ''
-        const deviceId = sanitizeDeviceId(typeof body?.deviceId === 'string' ? body.deviceId : '')
-        if (!rawName || !email || !password || !deviceId) {
+        if (!rawName || !email || !password) {
           sendJson(res, 400, { ok: false, error: 'invalid_request' })
           return
         }
@@ -375,8 +442,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           emailTicket,
           password,
           locale: isLocale(body?.locale) ? body.locale : config.get().locale,
-          deviceId,
-          deviceLabel: typeof body?.deviceLabel === 'string' ? body.deviceLabel : undefined,
           profile:
             body?.profile && typeof body.profile === 'object' ? (body.profile as Partial<AccountProfile>) : undefined,
           address: req.socket.remoteAddress,
@@ -405,8 +470,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         sendJson(res, 200, {
           ok: true,
           account: result.summary,
-          token: result.token,
-          device: result.device
+          token: result.token
         })
       } catch (error) {
         const status = (error as { status?: number } | null)?.status
@@ -513,8 +577,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         if (pathname === '/api/account/email/verify') {
           const purpose = body?.purpose === 'reset' ? 'reset' : body?.purpose === 'register' ? 'register' : ''
           const code = typeof body?.code === 'string' ? body.code.trim() : ''
-          const deviceId = sanitizeDeviceId(typeof body?.deviceId === 'string' ? body.deviceId : '')
-          if (!purpose || !/^\d{6}$/.test(code) || !deviceId) {
+          if (!purpose || !/^\d{6}$/.test(code)) {
             sendJson(res, 400, { ok: false, error: 'invalid_request' })
             return
           }
@@ -522,7 +585,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             sendJson(res, 503, { ok: false, error: 'mail_disabled' })
             return
           }
-          const issued = mail.verification.verifyCode({ email, purpose, code, deviceId })
+          const issued = mail.verification.verifyCode({ email, purpose, code })
           if (!issued.ok) {
             sendJson(res, 400, { ok: false, error: issued.error })
             return
@@ -557,30 +620,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         }
         return
       }
-    }
-
-    if (pathname === '/api/world/homeworld' && req.method === 'GET') {
-      const url = new URL(req.url ?? '/', 'http://localhost')
-      const selection = normalizeHomeworld({
-        galaxy: Number(url.searchParams.get('galaxy')),
-        system: Number(url.searchParams.get('system')),
-        orbit: Number(url.searchParams.get('orbit')),
-        planetType: 'lush'
-      })
-      if (!selection) {
-        res.setHeader('Access-Control-Allow-Origin', '*')
-        res.setHeader('Cache-Control', 'no-store')
-        sendJson(res, 200, { ok: true, valid: false, occupied: false, reason: 'invalid', cycle: room.world.cycle ?? 1 })
-        return
-      }
-      res.setHeader('Access-Control-Allow-Origin', '*')
-      res.setHeader('Cache-Control', 'no-store')
-      sendJson(res, 200, {
-        ok: true,
-        ...checkHomeworldAvailability(state, room.world, selection),
-        cycle: room.world.cycle ?? 1
-      })
-      return
     }
 
     if (
@@ -630,11 +669,13 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         return
       }
       const player = state.players[account.id]
+      const spawn = account.profile?.spawns?.[universeId]
       sendJson(res, 200, {
         ok: true,
         accountId: account.id,
         callsign: account.name,
-        joined: Boolean(player && Object.keys(player.planets ?? {}).length > 0),
+        // 已有 spawn 但玩家尚未建号时，仍视为已落户：再次接入会由 join 按 spawn 建首档。
+        joined: Boolean((player && Object.keys(player.planets ?? {}).length > 0) || spawn),
         homeworld: account.profile?.homeworld ?? null
       })
       return
@@ -711,7 +752,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         locale: cfg.locale,
         registrationMode: cfg.registrationMode,
         maxAccounts: cfg.maxAccounts,
-        maxDevicesPerAccount: cfg.maxDevicesPerAccount,
         motd: cfg.motd,
         players: room.playerCount,
         online: room.onlineCount
@@ -753,6 +793,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       console.log(`[ws] connected url=${request.url ?? ''} remote=${request.socket.remoteAddress ?? ''}`)
     }
     let playerId: string | null = null
+    /** 到达会话：账号存在但本宇宙未落户，游戏域消息一律拒绝 */
+    let pendingArrival = false
 
     const connection: ClientConnection = {
       send: (message: ServerMessage) => {
@@ -850,9 +892,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
               password: message.password,
               token: message.token,
               locale: message.locale,
-              deviceId: message.deviceId,
-              deviceLabel: message.deviceLabel,
-              deviceSecret: message.deviceSecret,
               address: request.socket.remoteAddress,
               registrationIp: resolveRegistrationIp(request)
             },
@@ -861,6 +900,26 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           if (!result.ok) {
             // auth:* 供客户端本地化提示
             sendError(`auth:${result.error}`)
+            return
+          }
+          if ('pending' in result) {
+            // 到达会话：账号已确认，但本宇宙还没有落位，只允许选模板/看候选/落位。
+            playerId = result.account.id
+            pendingArrival = true
+            connection.send({
+              t: 'welcome',
+              protocolVersion: PROTOCOL_VERSION,
+              playerId: result.account.id,
+              token: result.token,
+              tick: room.tickCount,
+              serverTime: Date.now(),
+              pending: true,
+              universeId,
+              account: result.accountSummary,
+              motd: config.get().motd,
+              content: serverContent
+            })
+            console.log(`[server] ${result.account.name}(${result.account.id}) 进入到达会话，等待落位`)
             return
           }
           playerId = result.player.id
@@ -872,8 +931,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             tick: room.tickCount,
             serverTime: Date.now(),
             snapshot: result.snapshot,
+            universeId,
             account: result.accountSummary,
-            device: result.device,
             motd: config.get().motd,
             content: serverContent,
             progression: {
@@ -899,14 +958,571 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       }
 
       // 已登录：命令 / 心跳 / 菜单暂停 / 账号管理
+      if (pendingArrival && !ARRIVAL_SESSION_MESSAGES.has(message.t)) {
+        // 还没落户：没有玩家、没有基地，游戏域指令一律不执行
+        connection.send({ t: 'error', message: 'arrival pending: 请先完成母星落位' })
+        return
+      }
       if (message.t === 'cmd') {
         room.enqueueCommandFor(playerId, message.seq, message.command)
-      } else if (message.t === 'site.lookup') {
+      } else if (message.t === 'template.list') {
         if (!Number.isSafeInteger(message.requestId)) return
         connection.send({
-          t: 'site.lookup',
+          t: 'template.list',
           requestId: message.requestId,
-          position: room.locateSite(playerId, message.address)
+          ok: true,
+          templates: room.templateList(playerId, message.scope === 'library' ? 'library' : 'homeworld')
+        })
+      } else if (message.t === 'template.preview') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.templateId !== 'string' || !message.templateId) {
+          connection.send({
+            t: 'template.preview',
+            requestId: message.requestId,
+            ok: false,
+            error: 'TEMPLATE_NOT_FOUND'
+          })
+          return
+        }
+        const access = room.checkAccess('template.preview', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'template.preview',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const result = room.templatePreview(playerId, message.templateId, message.config, message.templateVersion)
+        connection.send({
+          t: 'template.preview',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'template.custom.save') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (
+          typeof message.name !== 'string' ||
+          !message.name.trim() ||
+          typeof message.baseTemplateId !== 'string' ||
+          !message.baseTemplateId
+        ) {
+          connection.send({
+            t: 'template.custom.save',
+            requestId: message.requestId,
+            ok: false,
+            error: 'CUSTOM_TEMPLATE_INVALID'
+          })
+          return
+        }
+        const access = room.checkAccess('template.custom.save', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'template.custom.save',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const result = room.saveTemplate(playerId, {
+          name: message.name,
+          baseTemplateId: message.baseTemplateId,
+          config: message.config
+        })
+        connection.send({
+          t: 'template.custom.save',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'template.custom.delete') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const result = room.deleteTemplate(playerId, message.templateId)
+        connection.send({
+          t: 'template.custom.delete',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'template.share.create') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const access = room.checkAccess('template.share.create', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'template.share.create',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const result = room.shareTemplate(playerId, message.templateId)
+        connection.send({
+          t: 'template.share.create',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'template.share.revoke') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const result = room.revokeTemplateShare(playerId, message.templateId)
+        connection.send({
+          t: 'template.share.revoke',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'template.share.import') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const access = room.checkAccess('template.share.import', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'template.share.import',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const result = room.importTemplate(playerId, message.code, message.name)
+        connection.send({
+          t: 'template.share.import',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'homeworld.candidates') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.universeId !== 'string' || message.universeId !== universeId) {
+          connection.send({
+            t: 'homeworld.candidates',
+            requestId: message.requestId,
+            ok: false,
+            error: 'CROSS_UNIVERSE_UNAVAILABLE'
+          })
+          return
+        }
+        if (typeof message.templateId !== 'string' || !message.templateId) {
+          connection.send({
+            t: 'homeworld.candidates',
+            requestId: message.requestId,
+            ok: false,
+            error: 'TEMPLATE_NOT_FOUND'
+          })
+          return
+        }
+        const access = room.checkAccess('homeworld.candidates', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'homeworld.candidates',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const result = room.requestCandidates(playerId, universeId, {
+          templateId: message.templateId,
+          templateVersion: message.templateVersion,
+          config: message.config,
+          refresh: message.refresh,
+          candidateId: message.candidateId
+        })
+        connection.send({
+          t: 'homeworld.candidates',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'homeworld.claim') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.universeId !== 'string' || message.universeId !== universeId) {
+          connection.send({
+            t: 'homeworld.claim',
+            requestId: message.requestId,
+            ok: false,
+            error: 'CROSS_UNIVERSE_UNAVAILABLE'
+          })
+          return
+        }
+        const access = room.checkAccess('homeworld.claim', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'homeworld.claim',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        if (
+          typeof message.candidateId !== 'string' ||
+          !message.candidateId ||
+          !Number.isSafeInteger(message.planetIndex)
+        ) {
+          const failure = room.recordAccessResult(
+            'homeworld.claim', playerId, request.socket.remoteAddress, 'failure', 'CANDIDATE_INVALID',
+            typeof message.candidateId === 'string' ? message.candidateId : ''
+          )
+          connection.send({
+            t: 'homeworld.claim', requestId: message.requestId, ok: false,
+            error: failure.ok ? 'CANDIDATE_INVALID' : 'RATE_LIMITED',
+            ...(failure.ok ? {} : { retryAfterMs: failure.retryAfterMs })
+          })
+          return
+        }
+        const result = room.claimHomeworld(playerId, universeId, {
+          candidateId: message.candidateId,
+          planetIndex: message.planetIndex,
+          requestId: message.requestId,
+          claimId: typeof message.claimId === 'string' && message.claimId.trim() ? message.claimId.trim() : undefined,
+          name: message.name
+        })
+        const claimFailure = !result.ok && ['CANDIDATE_INVALID', 'PLANET_NOT_FOUND', 'SATELLITE_NOT_SETTLEABLE'].includes(result.error)
+        const accessResult = room.recordAccessResult(
+          'homeworld.claim', playerId, request.socket.remoteAddress,
+          result.ok ? 'success' : claimFailure ? 'failure' : 'neutral',
+          result.ok ? 'OK' : result.error,
+          message.candidateId
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'homeworld.claim', requestId: message.requestId, ok: false,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
+        connection.send({
+          t: 'homeworld.claim',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'invite.create') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.universeId !== 'string' || message.universeId !== universeId) {
+          connection.send({
+            t: 'invite.create',
+            requestId: message.requestId,
+            ok: false,
+            error: 'CROSS_UNIVERSE_UNAVAILABLE'
+          })
+          return
+        }
+        const access = room.checkAccess('invite.create', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'invite.create',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const result = room.createInvite(playerId, universeId, {
+          ttlDays: message.ttlDays === 30 ? 30 : 7,
+          maxUses: message.maxUses === 3 || message.maxUses === 5 ? message.maxUses : 1,
+          note: typeof message.note === 'string' ? message.note : undefined
+        })
+        const accessResult = room.recordAccessResult(
+          'invite.create', playerId, request.socket.remoteAddress,
+          result.ok ? 'success' : 'failure', result.ok ? 'OK' : result.error
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'invite.create', requestId: message.requestId, ok: false,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
+        connection.send({
+          t: 'invite.create',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'invite.list') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.universeId !== 'string' || message.universeId !== universeId) {
+          connection.send({
+            t: 'invite.list',
+            requestId: message.requestId,
+            ok: false,
+            error: 'CROSS_UNIVERSE_UNAVAILABLE'
+          })
+          return
+        }
+        connection.send({
+          t: 'invite.list',
+          requestId: message.requestId,
+          ok: true,
+          invites: room.listInvites(playerId, universeId)
+        })
+      } else if (message.t === 'invite.revoke') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.code !== 'string' || !message.code) {
+          connection.send({ t: 'invite.revoke', requestId: message.requestId, ok: false, error: 'INVITE_INVALID' })
+          return
+        }
+        const result = room.revokeInvite(playerId, message.code)
+        connection.send({
+          t: 'invite.revoke',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'invite.resolve') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const code = typeof message.code === 'string' ? message.code : ''
+        const access = room.checkAccess('invite.resolve', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'invite.resolve',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const result = room.resolveInvite(playerId, code, {
+          refresh: message.refresh,
+          candidateId: message.candidateId,
+          config: message.config
+        })
+        const securityFailure = !result.ok && [
+          'INVITE_INVALID', 'CANDIDATE_INVALID', 'CANDIDATE_NOT_FOUND', 'CANDIDATE_EXPIRED'
+        ].includes(result.error)
+        const accessResult = room.recordAccessResult(
+          'invite.resolve', playerId, request.socket.remoteAddress,
+          result.ok ? 'success' : securityFailure ? 'failure' : 'neutral',
+          result.ok ? 'OK' : result.error,
+          code
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'invite.resolve', requestId: message.requestId, ok: false,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
+        connection.send({
+          t: 'invite.resolve',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'invite.claim') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        if (typeof message.universeId !== 'string' || message.universeId !== universeId) {
+          connection.send({
+            t: 'invite.claim',
+            requestId: message.requestId,
+            ok: false,
+            error: 'CROSS_UNIVERSE_UNAVAILABLE'
+          })
+          return
+        }
+        const access = room.checkAccess('invite.claim', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'invite.claim',
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        if (
+          typeof message.code !== 'string' ||
+          !message.code ||
+          typeof message.candidateId !== 'string' ||
+          !message.candidateId ||
+          !Number.isSafeInteger(message.planetIndex)
+        ) {
+          const code = typeof message.code === 'string' ? message.code : ''
+          const failure = room.recordAccessResult(
+            'invite.claim', playerId, request.socket.remoteAddress, 'failure', 'INVITE_INVALID', code
+          )
+          connection.send({
+            t: 'invite.claim', requestId: message.requestId, ok: false,
+            error: failure.ok ? 'INVITE_INVALID' : 'RATE_LIMITED',
+            ...(failure.ok ? {} : { retryAfterMs: failure.retryAfterMs })
+          })
+          return
+        }
+        const result = room.claimInvite(playerId, universeId, {
+          code: message.code,
+          candidateId: message.candidateId,
+          planetIndex: message.planetIndex,
+          requestId: message.requestId,
+          claimId: typeof message.claimId === 'string' && message.claimId.trim() ? message.claimId.trim() : undefined,
+          name: typeof message.name === 'string' ? message.name : undefined
+        })
+        const securityFailure = !result.ok && [
+          'INVITE_INVALID', 'CANDIDATE_INVALID', 'CANDIDATE_NOT_FOUND', 'CANDIDATE_EXPIRED',
+          'PLANET_NOT_FOUND', 'SATELLITE_NOT_SETTLEABLE'
+        ].includes(result.error)
+        const accessResult = room.recordAccessResult(
+          'invite.claim', playerId, request.socket.remoteAddress,
+          result.ok ? 'success' : securityFailure ? 'failure' : 'neutral',
+          result.ok ? 'OK' : result.error,
+          message.code
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'invite.claim', requestId: message.requestId, ok: false,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
+        connection.send({
+          t: 'invite.claim',
+          requestId: message.requestId,
+          ...result
+        })
+      } else if (message.t === 'starmap.region' || message.t === 'starmap.galaxy' || message.t === 'starmap.system') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const access = room.checkAccess('starmap', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: message.t,
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        if (message.universeId !== universeId || !Number.isInteger(message.region) || message.region < 0 || message.region > 0xffff) {
+          connection.send({ t: message.t, requestId: message.requestId, ok: false, error: 'CROSS_UNIVERSE_UNAVAILABLE' })
+          return
+        }
+        const parseId = (value: unknown): bigint | null => {
+          if (typeof value !== 'string' || !/^[0-9]{1,32}$/.test(value)) return null
+          try {
+            const id = BigInt(value)
+            return id > 0n ? id : null
+          } catch {
+            return null
+          }
+        }
+        if (message.t === 'starmap.region') {
+          const result = room.starmapRegion(playerId, universeId, message.region)
+          connection.send({ ...(result ?? { ok: false, error: 'PLAYER_REQUIRED' }), t: 'starmap.region', requestId: message.requestId })
+          return
+        }
+        const galaxy = parseId(message.galaxy)
+        if (!galaxy) {
+          connection.send({ t: message.t, requestId: message.requestId, ok: false, error: 'INVALID_COORDINATE' })
+          return
+        }
+        if (message.t === 'starmap.galaxy') {
+          const result = room.starmapGalaxy(playerId, universeId, message.region, galaxy)
+          connection.send({ ...(result ?? { ok: false, error: 'PLAYER_REQUIRED' }), t: 'starmap.galaxy', requestId: message.requestId })
+          return
+        }
+        const system = parseId(message.system)
+        if (!system) {
+          connection.send({ t: 'starmap.system', requestId: message.requestId, ok: false, error: 'INVALID_COORDINATE' })
+          return
+        }
+        const result = room.starmapSystem(playerId, universeId, message.region, galaxy, system)
+        connection.send({ ...(result ?? { ok: false, error: 'PLAYER_REQUIRED' }), t: 'starmap.system', requestId: message.requestId })
+      } else if (message.t === 'site.self') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const access = room.checkAccess('site.self', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'site.self', requestId: message.requestId, position: null,
+            error: 'RATE_LIMITED', retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const site = room.selfSiteDetails(playerId)
+        const accessResult = room.recordAccessResult(
+          'site.self', playerId, request.socket.remoteAddress,
+          site ? 'success' : 'failure', site ? 'OK' : 'SITE_UNAVAILABLE'
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'site.self', requestId: message.requestId, position: null,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
+        connection.send({
+          t: 'site.self',
+          requestId: message.requestId,
+          position: site?.position ?? null,
+          ...(site ? {} : { error: 'SITE_UNAVAILABLE' as const }),
+          ...(site?.coordinate ? { coordinate: site.coordinate } : {})
+        })
+      } else if (message.t === 'visit.grant') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const access = room.checkAccess('visit.grant', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'visit.grant', requestId: message.requestId, ok: false,
+            error: 'RATE_LIMITED', retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const grant = room.grantVisit(playerId)
+        const accessResult = room.recordAccessResult(
+          'visit.grant', playerId, request.socket.remoteAddress,
+          grant ? 'success' : 'failure', grant ? 'OK' : 'SITE_UNAVAILABLE'
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'visit.grant', requestId: message.requestId, ok: false,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
+        connection.send({
+          t: 'visit.grant',
+          requestId: message.requestId,
+          ok: Boolean(grant),
+          ...(grant ? { token: grant.token, expiresAt: grant.expiresAt } : { error: 'SITE_UNAVAILABLE' as const })
+        })
+      } else if (message.t === 'visit.resolve') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const access = room.checkAccess('visit.resolve', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: 'visit.resolve', requestId: message.requestId, position: null,
+            error: 'RATE_LIMITED', retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        const token = typeof message.token === 'string' ? message.token.trim() : ''
+        const site = token && token.length <= 128 ? room.resolveVisit(playerId, token) : null
+        const accessResult = room.recordAccessResult(
+          'visit.resolve', playerId, request.socket.remoteAddress,
+          site ? 'success' : 'failure', site ? 'OK' : 'SITE_UNAVAILABLE', token
+        )
+        if (!accessResult.ok) {
+          connection.send({
+            t: 'visit.resolve', requestId: message.requestId, position: null,
+            error: 'RATE_LIMITED', retryAfterMs: accessResult.retryAfterMs
+          })
+          return
+        }
+        connection.send({
+          t: 'visit.resolve',
+          requestId: message.requestId,
+          position: site?.position ?? null,
+          ...(site ? {} : { error: 'SITE_UNAVAILABLE' as const }),
+          ...(site?.coordinate ? { coordinate: site.coordinate } : {})
+        })
+      } else if (message.t === 'visit.revoke') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const token = typeof message.token === 'string' ? message.token.trim() : ''
+        connection.send({
+          t: 'visit.revoke',
+          requestId: message.requestId,
+          ok: Boolean(token) && room.revokeVisit(playerId, token)
         })
       } else if (message.t === 'ping') {
         connection.send({ t: 'pong', time: message.time })

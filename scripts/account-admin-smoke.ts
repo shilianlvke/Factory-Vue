@@ -1,5 +1,5 @@
 /**
- * 账号 / 设备绑定 / 后台管理冒烟
+ * 账号 / 单会话 / 后台管理冒烟
  *
  * 覆盖：
  * - 每台设备只能绑定一个账号；同名密码登录可换设备并替换旧设备
@@ -24,7 +24,6 @@ import type { RunningAdminServer } from '../server/admin/adminServer'
 import { AdminDomainService } from '../server/admin/adminDomain'
 import { AdminAuth } from '../server/admin/adminAuth'
 import { sanitizeName } from '../server/accounts'
-import { parseState, STATE_VERSION } from '../server/state'
 import { playerShardPath, saveWorld } from '../server/persist'
 
 class TestClient {
@@ -90,7 +89,7 @@ class TestClient {
 
 let spawnSlot = 0
 
-const hello = (name: string, deviceId: string, password?: string, token?: string): ClientMessage => {
+const hello = (name: string, _deviceId: string, password?: string, token?: string): ClientMessage => {
   const content = contentMetaOf(getActiveContent())
   const slot = spawnSlot++
   return {
@@ -99,8 +98,6 @@ const hello = (name: string, deviceId: string, password?: string, token?: string
     name,
     password,
     token,
-    deviceId,
-    deviceLabel: '账号冒烟设备',
     profile: {
       bio: '',
       avatarUrl: '',
@@ -158,35 +155,7 @@ const main = async (): Promise<void> => {
       rmSync(defaultAdminDir, { recursive: true, force: true })
     }
   }
-  // v2 存档迁移：账号没有 tokens/profile/devices，读入后必须补全
-  {
-    const legacy = {
-      version: 2,
-      createdAt: 1,
-      gameSpeed: 1,
-      locale: 'zh-CN',
-      accounts: {
-        p_legacy: {
-          id: 'p_legacy',
-          name: 'Legacy',
-          token: 'legacy-token',
-          locale: 'zh-CN',
-          createdAt: 1,
-          lastSeenAt: 2
-        }
-      },
-      players: {},
-      planets: {},
-      debrisFields: {}
-    }
-    const migrated = parseState(JSON.stringify(legacy))
-    assert.ok(migrated, 'v2 存档迁移失败')
-    assert.equal(migrated!.version, STATE_VERSION, `v2 存档版本未升级到 ${STATE_VERSION}`)
-    assert.ok(migrated!.accounts.p_legacy!.profile, '旧账号没有补齐资料')
-    assert.equal(migrated!.accounts.p_legacy!.profile!.bio, '')
-    assert.deepEqual(migrated!.devices, {}, 'v4 旧全局设备表应为空')
-    assert.ok(migrated!.accounts.p_legacy!.tokens, '旧账号没有补齐设备令牌表')
-  }
+  // v2 存档不再迁移：读档边界直接拒绝旧版本，由运维执行世界重建备份。
 
   let server: RunningServer | null = null
   let admin: RunningAdminServer | null = null
@@ -287,26 +256,14 @@ const main = async (): Promise<void> => {
       return { status: response.status, body: (await response.json()) as Record<string, unknown> }
     }
 
-    // 同一台设备可以注册多个账号；设备替换只影响当前账号
+    // 单会话：同一账号再次登录会替换旧连接；不同账号互不影响
     const alice = await connectPlayer(server.port, 'Alice', 'device-alpha-0001', { password: 'alice-pass' })
     clients.push(alice.client)
-    assert.equal(alice.welcome.device?.id, 'device-alpha-0001')
-    assert.ok(alice.welcome.device?.secret, '登录没有下发设备密钥')
     assert.equal(alice.welcome.account?.name, 'Alice')
 
-    // 新设备登录只校验账号密码，不应绑定设备或踢掉现有连接
-    const aliceBindingsBefore = Object.keys(
-      server.room.state.accounts[alice.welcome.playerId]?.deviceBindings ?? {}
-    ).length
     const loginOk = await accountLogin('Alice', 'alice-pass')
     assert.equal(loginOk.status, 200, '账号恢复接口拒绝了正确密码')
     assert.equal((loginOk.body.account as { name: string }).name, 'Alice')
-    assert.deepEqual((loginOk.body.account as { devices: unknown[] }).devices, [], '账号恢复接口泄露了设备列表')
-    assert.equal(
-      Object.keys(server.room.state.accounts[alice.welcome.playerId]?.deviceBindings ?? {}).length,
-      aliceBindingsBefore,
-      '账号恢复接口不应绑定新设备'
-    )
     const loginBad = await accountLogin('Alice', 'wrong-pass')
     assert.equal(loginBad.status, 401, '账号恢复接口没有拒绝错误密码')
     assert.equal(loginBad.body.error, 'invalid_credentials')
@@ -315,27 +272,21 @@ const main = async (): Promise<void> => {
 
     const bobShared = await connectPlayer(server.port, 'Bob', 'device-alpha-0001', { password: 'bob-pass' })
     clients.push(bobShared.client)
-    assert.notEqual(bobShared.welcome.playerId, alice.welcome.playerId, '同一设备注册第二个账号没有创建独立玩家')
+    assert.notEqual(bobShared.welcome.playerId, alice.welcome.playerId, '第二个账号没有创建独立玩家')
     assert.equal(bobShared.welcome.account?.name, 'Bob')
-    assert.equal(
-      server.room.state.accounts[bobShared.welcome.playerId]?.deviceBindings?.['device-alpha-0001']?.accountId,
-      bobShared.welcome.playerId,
-      '第二个账号没有拿到独立设备绑定'
-    )
 
-    // 同名密码换设备：默认设备上限 1，只替换 Alice 在旧设备上的绑定
+    // 同名密码换连接：单会话替换旧连接，同账号不会产生第二个玩家
     const aliceSecond = await connectPlayer(server.port, 'Alice', 'device-alpha-0002', { password: 'alice-pass' })
     clients.push(aliceSecond.client)
-    assert.equal(aliceSecond.welcome.playerId, alice.welcome.playerId, '换设备登录没有回到同一玩家')
-    assert.equal(aliceSecond.welcome.device?.replaced?.id, 'device-alpha-0001', '未自动解绑旧设备')
+    assert.equal(aliceSecond.welcome.playerId, alice.welcome.playerId, '再次登录没有回到同一玩家')
     const oldClosed = await alice.client.closed
-    assert.equal(oldClosed.reason, 'device_replaced', '旧设备连接未被断开')
-    // 同一设备上的 Bob 不应被 Alice 的设备替换误踢
+    assert.equal(oldClosed.reason, 'replaced', '旧会话未被替换')
+    // 其它账号的会话不应被误踢
     const bobClosed = await Promise.race([
       bobShared.client.closed.then(() => true),
       new Promise<boolean>(resolve => setTimeout(() => resolve(false), 200))
     ])
-    assert.equal(bobClosed, false, '同设备其它账号被设备替换误踢')
+    assert.equal(bobClosed, false, '其它账号被会话替换误踢')
 
     // 账号资料：昵称 + 简介 + 头像同步到玩家档案
     aliceSecond.client.send({
@@ -359,32 +310,18 @@ const main = async (): Promise<void> => {
 
     // 后台账号列表
     const accounts = await adminJson('/api/accounts')
-    const listed = (accounts.body.accounts as Array<{ id: string; name: string; devices: unknown[] }>).find(
+    const listed = (accounts.body.accounts as Array<{ id: string; name: string }>).find(
       item => item.id === alice.welcome.playerId
     )
     assert.ok(listed, '后台账号列表缺少 Alice')
     assert.equal(listed!.name, 'Alice Prime')
-    assert.equal(listed!.devices.length, 1, '账号设备数不正确')
 
-    // 设备上限热更新：放宽后允许第二台设备，收紧后立即解绑最早设备
-    const widen = await adminJson('/api/config', { method: 'PUT', body: { maxDevicesPerAccount: 2 } })
-    assert.equal(widen.status, 200, '放宽设备上限失败')
+    // 单会话热路径：再次登录替换旧连接，不产生第二份玩家数据
     const aliceThird = await connectPlayer(server.port, 'Alice Prime', 'device-alpha-0003', { password: 'alice-pass' })
     clients.push(aliceThird.client)
-    let devicesNow = (await adminJson('/api/accounts')).body.accounts as Array<{ id: string; devices: unknown[] }>
-    assert.equal(
-      devicesNow.find(item => item.id === alice.welcome.playerId)!.devices.length,
-      2,
-      '放宽设备上限后没有保留两台设备'
-    )
-    const tighten = await adminJson('/api/config', { method: 'PUT', body: { maxDevicesPerAccount: 1 } })
-    assert.equal(tighten.status, 200, '收紧设备上限失败')
-    devicesNow = (await adminJson('/api/accounts')).body.accounts as Array<{ id: string; devices: unknown[] }>
-    assert.equal(
-      devicesNow.find(item => item.id === alice.welcome.playerId)!.devices.length,
-      1,
-      '收紧设备上限后没有立即解绑多余设备'
-    )
+    assert.equal(aliceThird.welcome.playerId, alice.welcome.playerId, '再次登录没有回到同一玩家')
+    const secondClosed = await aliceSecond.client.closed
+    assert.equal(secondClosed.reason, 'replaced', '旧会话没有被替换')
 
     // 在线存档：列表 / 备份 / 重置 / 恢复
     const saves = await adminJson('/api/saves')
@@ -477,8 +414,7 @@ const main = async (): Promise<void> => {
     server.room.state.accounts['p_legacy_space'] = {
       ...bobAccount,
       id: 'p_legacy_space',
-      name: 'Ssss\u200b ',
-      tokens: {}
+      name: 'Ssss\u200b '
     }
     try {
       assert.equal(server.room.accounts.findByName('Ssss')?.id, 'p_legacy_space', '历史昵称的不可见字符绕过了查重')
@@ -487,8 +423,7 @@ const main = async (): Promise<void> => {
     }
     server.room.state.accounts['p_dupe_bob'] = {
       ...bobAccount,
-      id: 'p_dupe_bob',
-      tokens: {}
+      id: 'p_dupe_bob'
     }
     try {
       const savesWithDupe = await adminJson('/api/saves')
@@ -535,23 +470,12 @@ const main = async (): Promise<void> => {
     })
     assert.equal(mergeResult.status, 200, `合并账号失败：${JSON.stringify(mergeResult.body)}`)
     assert.equal(mergeResult.body.ok, true, '合并账号未成功')
-    assert.equal(mergeResult.body.devicesMoved, 1, '合并后转移的设备数不正确')
     assert.equal(server.room.state.accounts[frank.welcome.playerId], undefined, '被合并账号仍然存在')
     assert.equal(server.room.state.players[frank.welcome.playerId], undefined, '被合并账号的存档仍然存在')
     assert.equal(server.room.state.players[erin.welcome.playerId]!.points, 321, '合并后保留账号没有接管被合并存档')
     assert.equal(server.room.state.players[erin.welcome.playerId]!.name, 'Erin', '合并后保留账号昵称被覆盖')
-    assert.equal(
-      server.room.state.accounts[erin.welcome.playerId]?.deviceBindings?.['device-frank-0001']?.accountId,
-      erin.welcome.playerId,
-      '被合并账号的设备没有转移'
-    )
-    assert.equal(
-      server.room.state.accounts[erin.welcome.playerId]?.deviceBindings?.['device-erin-0001']?.accountId,
-      erin.welcome.playerId,
-      '保留账号的原设备丢失'
-    )
 
-    // 合并时保留当前账号存档：被合并账号的进度丢弃，但设备仍转移
+    // 合并时保留当前账号存档：被合并账号的进度丢弃
     const gina = await connectPlayer(server.port, 'Gina', 'device-gina-0001', { password: 'gina-pass' })
     clients.push(gina.client)
     const hank = await connectPlayer(server.port, 'Hank', 'device-hank-0001', { password: 'hank-pass' })
@@ -565,11 +489,6 @@ const main = async (): Promise<void> => {
     assert.equal(keepMerge.status, 200, `保留存档合并失败：${JSON.stringify(keepMerge.body)}`)
     assert.equal(server.room.state.players[gina.welcome.playerId]!.points, 111, '保留存档模式不应覆盖当前进度')
     assert.equal(server.room.state.players[hank.welcome.playerId], undefined, '保留存档模式没有删除被合并存档')
-    assert.equal(
-      server.room.state.accounts[gina.welcome.playerId]?.deviceBindings?.['device-hank-0001']?.accountId,
-      gina.welcome.playerId,
-      '保留存档模式没有转移设备'
-    )
 
     // 联机配置：关闭注册后新账号被拒绝
     const configUpdate = await adminJson('/api/config', {

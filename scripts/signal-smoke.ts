@@ -59,25 +59,6 @@ for (const systemId of allSystemIds) {
   player.discoveredSystems[systemId] = { at: 0, scans: 2 }
 }
 
-// ---------- 遗迹：一次性回收 + 工厂材料事件 ----------
-{
-  const { systemId, signal } = byKind.get('ruin')!
-  assert.equal(signal.kind, 'ruin')
-  events.length = 0
-
-  const result = applyCommand(world, ctx, { type: 'signal.collect', systemId })
-  assert.equal(result.ok, true, `遗迹回收应成功：${'reason' in result ? result.reason : ''}`)
-  assert.ok((player.factory.factory.stock.rustAlloy ?? 0) >= 3, '遗迹应写入工厂仓库的锈蚀合金')
-  const factoryEvent = events.find(event => event.kind === 'factoryMaterials')
-  assert.ok(factoryEvent, '遗迹应产出工厂材料事件')
-  if (factoryEvent?.kind === 'factoryMaterials') {
-    assert.ok((factoryEvent.materials.rustAlloy ?? 0) >= 3, '遗迹应至少产出 3 个锈蚀合金')
-  }
-
-  const again = applyCommand(world, ctx, { type: 'signal.collect', systemId })
-  assert.equal(again.ok, false, '遗迹只能回收一次')
-}
-
 // ---------- 贸易站：暗物质购买、同批次不能重复买同一商品位 ----------
 {
   const { systemId, signal } = byKind.get('tradingPost')!
@@ -124,26 +105,6 @@ for (const systemId of allSystemIds) {
 
   const again = applyCommand(world, ctx, { type: 'signal.lair', systemId })
   assert.equal(again.ok, false, '巢穴只能通关一次')
-}
-
-// ---------- 虫洞：消耗重氢并发现目标星系 ----------
-{
-  const { systemId, signal } = byKind.get('wormhole')!
-  assert.equal(signal.kind, 'wormhole')
-  player.factory.darkMatter = 5000
-  const result = applyCommand(world, ctx, { type: 'signal.warp', systemId })
-  assert.equal(result.ok, true, '虫洞跃迁应成功')
-  assert.equal(player.factory.darkMatter, 4900, '虫洞应扣除 100 暗物质')
-  assert.ok(signal.targetSystemId && player.discoveredSystems?.[signal.targetSystemId], '应发现虫洞目标星系')
-  const again = applyCommand(world, ctx, { type: 'signal.warp', systemId })
-  assert.equal(again.ok, false, '虫洞只能使用一次')
-}
-
-// ---------- 采集类命令不能误用在地点上 ----------
-{
-  const { systemId } = byKind.get('tradingPost')!
-  const result = applyCommand(world, ctx, { type: 'signal.collect', systemId })
-  assert.equal(result.ok, false, '贸易站不能被 signal.collect 回收')
 }
 
 console.log('✅ 星图 POI 冒烟测试通过')

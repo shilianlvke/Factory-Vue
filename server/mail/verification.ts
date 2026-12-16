@@ -51,7 +51,6 @@ interface CodeRecord {
 interface TicketRecord {
   email: string
   purpose: EmailPurpose
-  deviceHash: string
   exp: number
   uses: number
   maxUses: number
@@ -203,8 +202,8 @@ export class EmailVerification {
     this.codes.delete(this.codeKey(email, purpose))
   }
 
-  /** 校验验证码并签发票据（绑定邮箱 + 用途 + 设备） */
-  verifyCode(input: { email: string; purpose: EmailPurpose; code: string; deviceId: string }): TicketIssue {
+  /** 校验验证码并签发票据（绑定邮箱 + 用途） */
+  verifyCode(input: { email: string; purpose: EmailPurpose; code: string }): TicketIssue {
     const now = this.clock()
     const key = this.codeKey(input.email, input.purpose)
     const record = this.codes.get(key)
@@ -227,7 +226,6 @@ export class EmailVerification {
     return this.issueTicket({
       email: input.email,
       purpose: input.purpose,
-      deviceId: input.deviceId,
       ttlMs: ttl,
       maxUses: input.purpose === 'register' ? 3 : 1
     })
@@ -236,7 +234,6 @@ export class EmailVerification {
   private issueTicket(input: {
     email: string
     purpose: EmailPurpose
-    deviceId: string
     ttlMs: number
     maxUses: number
   }): TicketIssue {
@@ -244,7 +241,6 @@ export class EmailVerification {
     const payload = {
       e: input.email,
       p: input.purpose,
-      d: createHash('sha256').update(input.deviceId).digest('hex').slice(0, 24),
       exp: now + input.ttlMs,
       j: randomBytes(9).toString('hex')
     }
@@ -253,7 +249,6 @@ export class EmailVerification {
     this.tickets.set(payload.j, {
       email: input.email,
       purpose: input.purpose,
-      deviceHash: payload.d,
       exp: payload.exp,
       uses: 0,
       maxUses: input.maxUses
@@ -261,7 +256,7 @@ export class EmailVerification {
     return { ok: true, ticket: `${body}.${signature}`, expiresAt: payload.exp }
   }
 
-  private readTicket(ticket: string): { payload: { e: string; p: EmailPurpose; d: string; exp: number; j: string }; record: TicketRecord } | null {
+  private readTicket(ticket: string): { payload: { e: string; p: EmailPurpose; exp: number; j: string }; record: TicketRecord } | null {
     const dot = ticket.indexOf('.')
     if (dot <= 0 || dot >= ticket.length - 1) return null
     const body = ticket.slice(0, dot)
@@ -274,14 +269,12 @@ export class EmailVerification {
       const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as {
         e?: unknown
         p?: unknown
-        d?: unknown
         exp?: unknown
         j?: unknown
       }
       if (
         typeof payload.e !== 'string' ||
         (payload.p !== 'register' && payload.p !== 'reset') ||
-        typeof payload.d !== 'string' ||
         typeof payload.exp !== 'number' ||
         typeof payload.j !== 'string'
       ) {
@@ -290,7 +283,7 @@ export class EmailVerification {
       const record = this.tickets.get(payload.j)
       if (!record) return null
       return {
-        payload: { e: payload.e, p: payload.p, d: payload.d, exp: payload.exp, j: payload.j },
+        payload: { e: payload.e, p: payload.p, exp: payload.exp, j: payload.j },
         record
       }
     } catch {
@@ -298,7 +291,7 @@ export class EmailVerification {
     }
   }
 
-  consumeRegisterTicket(input: { email: string; deviceId: string; ticket: string }): TicketResult {
+  consumeRegisterTicket(input: { email: string; ticket: string }): TicketResult {
     return this.consumeTicket('register', input)
   }
 
@@ -308,7 +301,7 @@ export class EmailVerification {
 
   private consumeTicket(
     purpose: EmailPurpose,
-    input: { email: string; ticket: string; deviceId?: string }
+    input: { email: string; ticket: string }
   ): TicketResult {
     const now = this.clock()
     const parsed = this.readTicket(input.ticket)
@@ -319,10 +312,6 @@ export class EmailVerification {
     if (now >= payload.exp || now >= record.exp) {
       this.tickets.delete(payload.j)
       return 'expired'
-    }
-    if (purpose === 'register') {
-      const deviceHash = createHash('sha256').update(input.deviceId ?? '').digest('hex').slice(0, 24)
-      if (deviceHash !== record.deviceHash) return 'invalid'
     }
     if (record.uses >= record.maxUses) {
       this.tickets.delete(payload.j)

@@ -37,6 +37,10 @@
  *                         只有这些来源的 X-Forwarded-For 会用于发行区解析
  *   GEOIP_DB_PATH=data/GeoLite2-Country.mmdb  可选：MaxMind GeoLite2-Country 数据库；
  *                         缺失时注册发行区回退 2e00（geo_db_miss）
+ *   GEOIP_AUTO_UPDATE=1   可选：数据库缺失/损坏时启动期自动从镜像拉取（默认 1；0 关闭）
+ *   GEOIP_MIRROR_URL=https://cdn.jsdelivr.net/npm/geolite2-country@1.0.6/GeoLite2-Country.mmdb.gz
+ *                         可选：覆盖自动拉取的镜像地址（gzip mmdb）
+ *   GEOIP_FETCH_TIMEOUT_MS=15000  可选：自动拉取超时，超出后降级 2e00 继续启动
  */
 import { networkInterfaces } from 'node:os'
 import { resolve } from 'node:path'
@@ -256,6 +260,9 @@ const running = await startServer({
   accountTokenTtlMs: Math.max(1, num(env.ACCOUNT_TOKEN_TTL_DAYS, 30)) * 24 * 60 * 60_000,
   trustedProxies: splitList(env.TRUSTED_PROXIES),
   geoIpDbPath: env.GEOIP_DB_PATH ? resolve(env.GEOIP_DB_PATH) : undefined,
+  geoIpAutoFetch: env.GEOIP_AUTO_UPDATE !== '0',
+  geoIpSourceUrl: env.GEOIP_MIRROR_URL?.trim() || undefined,
+  geoIpFetchTimeoutMs: num(env.GEOIP_FETCH_TIMEOUT_MS, 15_000),
   audit: event => {
     appendAudit(dataDir, 'system', event)
   }
@@ -346,7 +353,13 @@ console.log(`可见性模式: ${running.config.get().visibility}`)
 console.log(
   `注册模式:   ${running.config.get().registrationMode}（账号上限 ${running.config.get().maxAccounts || '不限'}）`
 )
-console.log(`GeoIP:      ${running.geoIp.ready ? running.geoIp.version : '未加载（发行区回退 2e00）'}`)
+console.log(
+  `GeoIP:      ${
+    running.geoIp.ready
+      ? `${running.geoIp.version}（${running.geoIp.source === 'downloaded' ? '启动时自动拉取' : '本地已有'}）`
+      : '未加载（发行区回退 2e00）'
+  }`
+)
 if ((env.HOST ?? '').includes(':') && env.HOST !== '::') {
   console.warn('[server] HOST 仅监听 IPv6，注册入口要求 IPv4；请改用 0.0.0.0 或双栈 ::')
 }

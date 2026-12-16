@@ -38,6 +38,7 @@ import { RegionBinder } from './regions/binder'
 import { regionDisplayName } from './regions/types'
 import { resolveClientAddresses } from './regions/clientIp'
 import { openGeoIp } from './regions/geoip'
+import type { GeoIpSource } from './regions/geoip'
 
 export interface StartOptions {
   port?: number
@@ -77,6 +78,12 @@ export interface StartOptions {
   trustedProxies?: string[]
   /** GeoLite2-Country.mmdb 路径；默认使用 dataDir/GeoLite2-Country.mmdb */
   geoIpDbPath?: string
+  /** 数据库缺失时是否从镜像自动拉取；默认关闭，由服务入口按 GEOIP_AUTO_UPDATE 开启 */
+  geoIpAutoFetch?: boolean
+  /** 覆盖镜像地址（gzip mmdb） */
+  geoIpSourceUrl?: string
+  /** 自动拉取超时（毫秒） */
+  geoIpFetchTimeoutMs?: number
 }
 
 export interface RunningServer {
@@ -86,7 +93,7 @@ export interface RunningServer {
   /** 官方发件邮箱与验证码服务（后台接口共用同一个实例） */
   mail: MailService
   /** 发行区 GeoIP 状态（诊断用） */
-  geoIp: { ready: boolean; version: string }
+  geoIp: { ready: boolean; version: string; source: GeoIpSource }
   close: () => Promise<void>
   /** 维护窗口发布后向所有在线连接广播新 Catalog */
   broadcastProgression: () => void
@@ -191,9 +198,14 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
 
   const geoIpDbPath =
     options.geoIpDbPath ?? (options.dataDir ? join(options.dataDir, 'GeoLite2-Country.mmdb') : undefined)
-  const geoIpResult = await openGeoIp({ dbPath: geoIpDbPath })
+  const geoIpResult = await openGeoIp({
+    dbPath: geoIpDbPath,
+    autoFetch: options.geoIpAutoFetch ?? false,
+    sourceUrl: options.geoIpSourceUrl,
+    timeoutMs: options.geoIpFetchTimeoutMs
+  })
   if (geoIpResult.warning) console.warn(`[geoip] ${geoIpResult.warning}`)
-  else console.log(`[geoip] 已加载 ${geoIpResult.provider.version}`)
+  else console.log(`[geoip] 已加载 ${geoIpResult.provider.version}（${geoIpResult.source}）`)
   const regionBinder = new RegionBinder(state, geoIpResult.provider)
   const trustedProxies = options.trustedProxies ?? []
   const resolveRegistrationIp = (req: http.IncomingMessage) =>
@@ -1758,7 +1770,11 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     room,
     config,
     mail,
-    geoIp: { ready: geoIpResult.provider.ready, version: geoIpResult.provider.version },
+    geoIp: {
+      ready: geoIpResult.provider.ready,
+      version: geoIpResult.provider.version,
+      source: geoIpResult.source
+    },
     close,
     broadcastProgression
   }

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { createState } from '../../server/state'
 import { AccountService } from '../../server/accounts'
 import { RegionBinder } from '../../server/regions/binder'
@@ -9,9 +11,13 @@ import {
   type RegistrationIpInput
 } from '../../server/regions/clientIp'
 import { openGeoIp, type GeoIpProvider } from '../../server/regions/geoip'
+import { fetchGeoIpDatabase } from '../../server/regions/geoipDb'
 import { normalizeRegionBinding, normalizeRegionRegistry, regionDisplayName } from '../../server/regions/types'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { existsSync } from 'node:fs'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { gzipSync } from 'node:zlib'
 
 const fakeGeoIp = (countries: Record<string, string>): GeoIpProvider => ({
   ready: true,
@@ -241,11 +247,82 @@ describe('GeoIP 加载降级', () => {
     const missing = await openGeoIp({ dbPath: join(tmpdir(), 'factory-vue-missing.mmdb') })
     expect(missing.provider.ready).toBe(false)
     expect(missing.provider.version).toBe('none')
+    expect(missing.source).toBe('none')
     expect(missing.warning).toContain('不存在')
 
     const unset = await openGeoIp({})
     expect(unset.provider.ready).toBe(false)
     expect(unset.warning).toContain('未配置')
+  })
+})
+
+describe('GeoIP 自动拉取', () => {
+  const fixture = join(process.cwd(), 'data', 'GeoLite2-Country.mmdb')
+
+  const serve = async (payload: Uint8Array): Promise<{ url: string; close: () => Promise<void> }> => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/gzip' })
+      res.end(payload)
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+    return {
+      url: `http://127.0.0.1:${port}/GeoLite2-Country.mmdb.gz`,
+      close: () => new Promise<void>(resolve => server.close(() => resolve()))
+    }
+  }
+
+  it('拉取失败时降级且不留下半成品', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'factory-vue-geoip-'))
+    const out = join(dir, 'GeoLite2-Country.mmdb')
+    const result = await openGeoIp({
+      dbPath: out,
+      autoFetch: true,
+      sourceUrl: 'http://127.0.0.1:1/GeoLite2-Country.mmdb.gz',
+      timeoutMs: 1_000,
+      log: () => {}
+    })
+    expect(result.provider.ready).toBe(false)
+    expect(result.source).toBe('none')
+    expect(result.warning).toContain('自动拉取失败')
+    expect(existsSync(out)).toBe(false)
+    expect(existsSync(`${out}.download`)).toBe(false)
+  })
+
+  it.skipIf(!existsSync(fixture))('从镜像拉取后立即可用', async () => {
+    const mirror = await serve(gzipSync(await readFile(fixture)))
+    const dir = await mkdtemp(join(tmpdir(), 'factory-vue-geoip-'))
+    const out = join(dir, 'GeoLite2-Country.mmdb')
+    try {
+      const result = await openGeoIp({
+        dbPath: out,
+        autoFetch: true,
+        sourceUrl: mirror.url,
+        timeoutMs: 5_000,
+        log: () => {}
+      })
+      expect(result.source).toBe('downloaded')
+      expect(result.provider.ready).toBe(true)
+      expect(result.provider.version).toContain('GeoLite2-Country')
+      expect(result.provider.lookup('114.114.114.114')).toBe('CN')
+      expect(existsSync(out)).toBe(true)
+    } finally {
+      await mirror.close()
+    }
+  })
+
+  it('下载内容不可用时保留原文件', async () => {
+    const mirror = await serve(gzipSync(Buffer.from('not a mmdb')))
+    const dir = await mkdtemp(join(tmpdir(), 'factory-vue-geoip-'))
+    const out = join(dir, 'GeoLite2-Country.mmdb')
+    await writeFile(out, 'previous-db')
+    try {
+      await expect(fetchGeoIpDatabase({ out, url: mirror.url, timeoutMs: 5_000 })).rejects.toThrow()
+      expect(await readFile(out, 'utf8')).toBe('previous-db')
+      expect(existsSync(`${out}.download`)).toBe(false)
+    } finally {
+      await mirror.close()
+    }
   })
 })
 

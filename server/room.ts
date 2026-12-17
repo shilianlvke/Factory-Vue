@@ -41,8 +41,10 @@ import type { ServerConfigStore } from './config'
 import { ExploreService } from './explore/service'
 import { claimHomeworld, HomeworldClaimError } from './homeworld/service'
 import {
+  applyInviteReward,
   consumeInvite,
   createInvite as createInviteRecord,
+  INVITE_REWARD_CREDIT,
   type InviteRecord,
   inviteStatusOf,
   resolveInvite,
@@ -928,7 +930,8 @@ export class Room {
         claimId,
         name: request.name
       })
-      consumeInvite(record)
+      const consumed = consumeInvite(record)
+      if (consumed) this.grantInviteReward(record, playerId)
       this.audit?.({ type: 'invite.redeemed', accountId: playerId, detail: sha256Hex(record.code).slice(0, 16) })
       this.candidates.clear(playerId)
       return { ok: true, spawn }
@@ -936,6 +939,40 @@ export class Room {
       if (error instanceof HomeworldClaimError) return { ok: false, error: error.code }
       if (error instanceof TemplateError || error instanceof CandidateError) return { ok: false, error: error.code }
       throw error
+    }
+  }
+
+  /**
+   * 邀请落位成功后把交易币发给邀请人。
+   * 邀请人离线时直接改已加载存档；尚无存档则按 spawn 建一份，避免奖励丢失。
+   */
+  private grantInviteReward(record: InviteRecord, inviteeId: string): void {
+    const inviterAccount = this.state.accounts[record.inviterId]
+    if (!inviterAccount) {
+      this.audit?.({ type: 'invite.reward_skipped', accountId: record.inviterId, detail: 'ACCOUNT_NOT_FOUND' })
+      return
+    }
+    try {
+      let inviter = this.state.players[record.inviterId]
+      if (!inviter) {
+        inviter = createPlayerForAccount(this.state, inviterAccount, player => this.dirtyPlayers.add(player.id))
+        syncWorldPlayers(this.state, this.world)
+      }
+      const market = inviter.factory.market
+      if (!market) {
+        this.audit?.({ type: 'invite.reward_skipped', accountId: inviter.id, detail: 'MARKET_MISSING' })
+        return
+      }
+      market.credit = applyInviteReward(Number.isFinite(market.credit) ? market.credit : 0)
+      this.dirtyPlayers.add(inviter.id)
+      this.dirty = true
+      this.audit?.({
+        type: 'invite.rewarded',
+        accountId: inviter.id,
+        detail: `credit=${INVITE_REWARD_CREDIT};invitee=${inviteeId};code=${sha256Hex(record.code).slice(0, 16)}`
+      })
+    } catch {
+      this.audit?.({ type: 'invite.reward_skipped', accountId: record.inviterId, detail: 'REWARD_FAILED' })
     }
   }
 

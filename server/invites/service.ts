@@ -10,6 +10,12 @@ export type InviteStatus = 'active' | 'expired' | 'revoked' | 'exhausted'
 export const INVITE_DEFAULT_TTL_MS = 7 * 24 * 60 * 60 * 1000
 export const INVITE_LONG_TTL_MS = 30 * 24 * 60 * 60 * 1000
 export const INVITE_MAX_USES = [1, 3, 5] as const
+/** 每次邀请落位成功后发给邀请人的星际市场交易币；当前暂定 200 万。 */
+export const INVITE_REWARD_CREDIT = 2_000_000
+
+/** 把一次邀请奖励计入交易币余额，保持与市场金额一致的两位小数。 */
+export const applyInviteReward = (credit: number): number =>
+  Math.round((credit + INVITE_REWARD_CREDIT) * 100) / 100
 
 export interface InviteRecord {
   /** 11 位短码数据段；全局唯一。 */

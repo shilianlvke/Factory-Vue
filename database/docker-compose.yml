@@ -1,0 +1,24 @@
+name: factory-postgres
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing POSTGRES_PASSWORD}
+      TEST_OWNER_PASSWORD: ${TEST_OWNER_PASSWORD:?missing TEST_OWNER_PASSWORD}
+      TEST_APP_PASSWORD: ${TEST_APP_PASSWORD:?missing TEST_APP_PASSWORD}
+      PROD_OWNER_PASSWORD: ${PROD_OWNER_PASSWORD:?missing PROD_OWNER_PASSWORD}
+      PROD_APP_PASSWORD: ${PROD_APP_PASSWORD:?missing PROD_APP_PASSWORD}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    ports:
+      - "${DB_BIND:-127.0.0.1}:${DB_PORT:-15432}:5432"
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+volumes:
+  data:

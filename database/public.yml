@@ -1,0 +1,14 @@
+services:
+  db:
+    volumes:
+      - ${FACTORY_CONFIG}/server.crt:/run/server.crt:ro
+      - ${FACTORY_CONFIG}/server.key:/run/server.key:ro
+      - ${FACTORY_CONFIG}/pg_hba.conf:/run/pg_hba.conf:ro
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        install -o postgres -g postgres -m 600 /run/server.key /tmp/server.key
+        install -o postgres -g postgres -m 600 /run/server.crt /tmp/server.crt
+        install -o postgres -g postgres -m 600 /run/pg_hba.conf /tmp/pg_hba.conf
+        exec docker-entrypoint.sh postgres -c ssl=on -c ssl_key_file=/tmp/server.key -c ssl_cert_file=/tmp/server.crt -c hba_file=/tmp/pg_hba.conf

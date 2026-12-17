@@ -47,7 +47,7 @@ const row = (label: string, value: Stats, withFiles: boolean): string =>
     ? `${label}\t${value.files}\t${value.codeFiles}\t${value.lines}`
     : `${label}\t${value.codeFiles}\t${value.lines}`
 
-const TOP_LEVEL = ['src', 'server', 'tests', 'scripts', 'mods', 'plugins-src', 'public']
+const TOP_LEVEL = ['src', 'server', 'tests', 'scripts', 'mods', 'plugins-src', 'public', 'database']
 
 console.log('顶层目录\t文件数\t代码文件数\t代码行数')
 for (const dir of TOP_LEVEL) console.log(row(dir, stats(dir), true))

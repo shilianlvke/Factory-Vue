@@ -48,6 +48,7 @@
           :title="t(view.labelKey)"
           :aria-label="t(view.labelKey)"
           :aria-selected="mapView === view.key"
+          :disabled="view.key === 'system' && selectedStar !== null && !selectedStar.registered"
           class="galaxy-tab"
           :class="{ 'is-active': mapView === view.key }"
           @click="setView(view.key)"

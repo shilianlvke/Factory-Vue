@@ -304,6 +304,7 @@ export function useGalaxyView() {
   }
 
   const setView = (view: GalaxyMapView): void => {
+    if (view === 'system' && selectedStar.value && !selectedStar.value.registered) return
     focusKind.value = null
     mapView.value = view
     if (view === 'local') void loadLocal()

@@ -2,7 +2,8 @@
  * 128 位注册坐标字段。
  *
  * 位序（从高到低）：发行区 16、星系 48、恒星系 56、行星 4、卫星 4。
- * 48/56 位编号一律使用 bigint；不要转成 number。
+ * 每个发行区只有一个星系，48 位星系字段固定为 `aaaaaaaaaaaa`；
+ * 恒星系 56 位字段的高 24 位固定为 `aaaaaa`，低 32 位才是有效编号。
  */
 
 export const REGION_BITS = 16
@@ -15,8 +16,41 @@ export const REGION_MAX = (1n << BigInt(REGION_BITS)) - 1n
 export const GALAXY_MAX = (1n << BigInt(GALAXY_BITS)) - 1n
 export const SYSTEM_MAX = (1n << BigInt(SYSTEM_BITS)) - 1n
 
-export const GALAXY_RESERVED = GALAXY_MAX
-export const SYSTEM_RESERVED = SYSTEM_MAX
+/** 发行区内唯一星系的 48 位固定值（`aaaaaaaaaaaa`）。 */
+export const FIXED_GALAXY = 0xaaaaaaaaaaaan
+
+/** 恒星系 56 位字段的高 24 位固定值（`aaaaaa`）。 */
+export const SYSTEM_PREFIX = 0xaaaaaan
+
+/** 低 32 位编号上限；`00000000` 与 `ffffffff` 保留。 */
+export const SYSTEM_ORDINAL_MAX = 0xffffffffn
+
+/** 有效恒星系编号数量：2^32 − 2。 */
+export const VALID_SYSTEM_ORDINAL_COUNT = 0xfffffffen
+
+export const isFixedGalaxy = (galaxy: bigint): boolean => galaxy === FIXED_GALAXY
+
+export const isValidSystemOrdinal = (ordinal: number): boolean =>
+  Number.isInteger(ordinal) && ordinal > 0 && ordinal < Number(SYSTEM_ORDINAL_MAX)
+
+export const assertSystemOrdinal = (ordinal: number): void => {
+  if (!isValidSystemOrdinal(ordinal)) throw new RangeError('恒星系编号保留或越界')
+}
+
+/** 低 32 位编号 → 完整 56 位恒星系字段。 */
+export const systemFromOrdinal = (ordinal: number): bigint => {
+  assertSystemOrdinal(ordinal)
+  return (SYSTEM_PREFIX << 32n) | BigInt(ordinal)
+}
+
+/** 完整 56 位恒星系字段 → 低 32 位编号。 */
+export const systemOrdinal = (system: bigint): number => {
+  if (system < 0n || system >= 1n << 56n) throw new RangeError('恒星系字段超出 56 位')
+  if (system >> 32n !== SYSTEM_PREFIX) throw new RangeError('恒星系字段前缀不是固定星系')
+  const ordinal = Number(system & 0xffffffffn)
+  assertSystemOrdinal(ordinal)
+  return ordinal
+}
 
 export type CoordinateErrorCode =
   | 'ADDRESS_FIELD_COUNT'
@@ -77,14 +111,20 @@ export const assertRegion = (region: number): void => {
 }
 
 export const assertGalaxy = (galaxy: bigint): void => {
-  if (typeof galaxy !== 'bigint' || galaxy <= 0n || galaxy >= GALAXY_RESERVED) {
-    throw new CoordinateError('ADDRESS_RESERVED', '星系必须是 1..2^48-2')
+  if (!isFixedGalaxy(galaxy)) {
+    throw new CoordinateError('ADDRESS_RESERVED', '星系字段必须是固定值 aaaaaaaaaaaa')
   }
 }
 
 export const assertSystem = (system: bigint): void => {
-  if (typeof system !== 'bigint' || system <= 0n || system >= SYSTEM_RESERVED) {
-    throw new CoordinateError('ADDRESS_RESERVED', '恒星系必须是 1..2^56-2')
+  if (typeof system !== 'bigint' || system < 0n || system >= 1n << 56n) {
+    throw new CoordinateError('ADDRESS_OVERFLOW', '恒星系字段必须是 56 位')
+  }
+  if (system >> 32n !== SYSTEM_PREFIX) {
+    throw new CoordinateError('ADDRESS_RESERVED', '恒星系字段前缀必须是固定值 aaaaaa')
+  }
+  if (!isValidSystemOrdinal(Number(system & 0xffffffffn))) {
+    throw new CoordinateError('ADDRESS_RESERVED', '恒星系编号必须是 1..2^32-2')
   }
 }
 
@@ -135,7 +175,7 @@ export const unpackCoordinate = (
   packed: bigint,
   options: CoordinateOptions = {}
 ): SiteCoordinate => {
-  if (typeof packed !== 'bigint' || packed < 0n || packed >= (1n << 128n)) {
+  if (typeof packed !== 'bigint' || packed < 0n || packed >= 1n << 128n) {
     throw new CoordinateError('ADDRESS_OVERFLOW', '坐标必须在 128 位范围内')
   }
   const coordinate: SiteCoordinate = {
@@ -151,10 +191,7 @@ export const unpackCoordinate = (
 }
 
 export const sameSystem = (a: SystemCoordinate, b: SystemCoordinate): boolean =>
-  a.universeId === b.universeId &&
-  a.region === b.region &&
-  a.galaxy === b.galaxy &&
-  a.system === b.system
+  a.universeId === b.universeId && a.region === b.region && a.galaxy === b.galaxy && a.system === b.system
 
 export const sameSite = (a: SiteCoordinate, b: SiteCoordinate): boolean =>
   sameSystem(a, b) && a.planet === b.planet && a.satellite === b.satellite

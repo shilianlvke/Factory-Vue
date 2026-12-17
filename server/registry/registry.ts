@@ -9,21 +9,24 @@ import {
   assertGalaxy,
   assertRegion,
   assertSystem,
-  formatFixed,
-  siteKey,
   systemKey as coordinateSystemKey,
-  type SiteCoordinate
+  FIXED_GALAXY,
+  formatFixed,
+  type SiteCoordinate,
+  SYSTEM_ORDINAL_MAX,
+  siteKey,
+  systemFromOrdinal
 } from '@/core/coordinates'
 import { generateSystem, type SystemRecord } from '@/logic/worldgen'
-import { CoordinateAllocator, type AllocationAudit } from './allocator'
+import { type AllocationAudit, CoordinateAllocator } from './allocator'
 import type { CoordinateKeyRing } from './keys'
 import {
-  RegistryError,
   type BodyEntry,
   type GalaxyRecord,
   type RegisterGalaxyInput,
   type RegisterSystemInput,
   type RegistryClaim,
+  RegistryError,
   type RegistrySnapshot,
   type SystemEntry,
   type Tombstone
@@ -34,7 +37,9 @@ const hex = (value: number | bigint, width: number): string => value.toString(16
 const galaxyKeyOf = (universeId: string, region: number, galaxy: bigint): string =>
   `${universeId}:${hex(region, 4)}:${hex(galaxy, 12)}`
 
-const tombstoneKey = (tombstone: Pick<Tombstone, 'universeId' | 'region' | 'galaxy' | 'system' | 'planet' | 'satellite'>): string =>
+const tombstoneKey = (
+  tombstone: Pick<Tombstone, 'universeId' | 'region' | 'galaxy' | 'system' | 'planet' | 'satellite'>
+): string =>
   [
     tombstone.universeId,
     hex(tombstone.region, 4),
@@ -45,6 +50,7 @@ const tombstoneKey = (tombstone: Pick<Tombstone, 'universeId' | 'region' | 'gala
   ].join(':')
 
 export class CoordinateRegistry {
+  private readonly keys: CoordinateKeyRing
   private readonly allocator: CoordinateAllocator
   private readonly galaxies = new Map<string, GalaxyRecord>()
   private readonly systems = new Map<string, SystemEntry>()
@@ -53,55 +59,46 @@ export class CoordinateRegistry {
   private readonly claims = new Map<string, RegistryClaim>()
 
   constructor(keys: CoordinateKeyRing, audit?: (event: AllocationAudit) => void) {
-    this.allocator = new CoordinateAllocator(keys, new Map(), audit)
+    this.keys = keys
+    this.allocator = new CoordinateAllocator(new Map(), audit)
   }
 
+  /** 当前星表密钥；候选生成与距离计算必须与服务端分配使用同一把。 */
+  catalogKey(keyId = this.keys.activeKeyId): Buffer {
+    return this.keys.get(keyId).catalogKey
+  }
+
+  /**
+   * 注册发行区的唯一固定星系。
+   *
+   * 同一 `universeId + region` 只有一个星系；重复注册返回已有记录，
+   * 已退休时拒绝，不再允许显式指定其他星系。
+   */
   registerGalaxy(input: RegisterGalaxyInput): GalaxyRecord {
     assertRegion(input.region)
     if (!input.universeId || input.universeId.includes(':')) {
       throw new RegistryError('UNIVERSE_CONTEXT_REQUIRED', 'universeId 非法')
     }
-    const scope = `${input.universeId}:${hex(input.region, 4)}`
-    let galaxyValue: bigint
-    let keyId: string
-    if (input.galaxy !== undefined) {
-      assertGalaxy(input.galaxy)
-      const key = galaxyKeyOf(input.universeId, input.region, input.galaxy)
-      if (
-        this.galaxies.has(key) ||
-        this.isTombstoned({ universeId: input.universeId, region: input.region, galaxy: input.galaxy })
-      ) {
-        throw new RegistryError('COORDINATE_TAKEN', '星系坐标已被占用或退役')
-      }
-      galaxyValue = input.galaxy
-      keyId = input.keyId ?? 'explicit'
-    } else {
-      const allocation = this.allocator.allocate({
-        scope,
-        bits: 48,
-        domain: 'galaxy',
-        keyId: input.keyId,
-        isUsed: value => {
-          const key = galaxyKeyOf(input.universeId, input.region, value)
-          return (
-            this.galaxies.has(key) ||
-            this.isTombstoned({ universeId: input.universeId, region: input.region, galaxy: value })
-          )
-        }
-      })
-      galaxyValue = allocation.value
-      keyId = allocation.keyId
+    if (input.galaxy !== undefined) assertGalaxy(input.galaxy)
+    const key = galaxyKeyOf(input.universeId, input.region, FIXED_GALAXY)
+    const existing = this.galaxies.get(key)
+    if (existing) {
+      if (existing.status === 'retired') throw new RegistryError('COORDINATE_TAKEN', '该发行区星系已退役')
+      return existing
+    }
+    if (this.isTombstoned({ universeId: input.universeId, region: input.region, galaxy: FIXED_GALAXY })) {
+      throw new RegistryError('COORDINATE_TAKEN', '该发行区星系已退役')
     }
     const record: GalaxyRecord = {
       universeId: input.universeId,
       region: input.region,
-      galaxy: galaxyValue,
-      keyId,
+      galaxy: FIXED_GALAXY,
+      keyId: input.keyId ?? this.keys.activeKeyId,
       seed: input.seed ?? randomBytes(8).toString('hex'),
       status: 'active',
       createdAt: Date.now()
     }
-    this.galaxies.set(galaxyKeyOf(record.universeId, record.region, record.galaxy), record)
+    this.galaxies.set(key, record)
     return record
   }
 
@@ -114,7 +111,7 @@ export class CoordinateRegistry {
     if (galaxy?.status !== 'active') {
       throw new RegistryError('PARENT_NOT_REGISTERED', '恒星系必须先注册所属星系')
     }
-    const scope = `${input.universeId}:${hex(input.region, 4)}:${hex(input.galaxy, 12)}`
+    const scope = `${input.universeId}:${hex(input.region, 4)}`
     let systemValue: bigint
     let keyId: string
     if (input.system !== undefined) {
@@ -137,19 +134,18 @@ export class CoordinateRegistry {
         throw new RegistryError('COORDINATE_TAKEN', '恒星系坐标已被占用或退役')
       }
       systemValue = input.system
-      keyId = input.keyId ?? 'explicit'
+      keyId = input.keyId ?? this.keys.activeKeyId
     } else {
       const allocation = this.allocator.allocate({
         scope,
-        bits: 56,
-        domain: 'system',
-        keyId: input.keyId,
+        limit: SYSTEM_ORDINAL_MAX,
         isUsed: value => {
+          const system = systemFromOrdinal(Number(value))
           const key = coordinateSystemKey({
             universeId: input.universeId,
             region: input.region,
             galaxy: input.galaxy,
-            system: value
+            system
           })
           return (
             this.systems.has(key) ||
@@ -157,13 +153,13 @@ export class CoordinateRegistry {
               universeId: input.universeId,
               region: input.region,
               galaxy: input.galaxy,
-              system: value
+              system
             })
           )
         }
       })
-      systemValue = allocation.value
-      keyId = allocation.keyId
+      systemValue = systemFromOrdinal(Number(allocation.value))
+      keyId = input.keyId ?? this.keys.activeKeyId
     }
     const record = generateSystem(
       {
@@ -248,14 +244,16 @@ export class CoordinateRegistry {
       }
       return existing
     }
-    if (this.isTombstoned({
-      universeId: input.universeId,
-      region: input.region,
-      galaxy: input.galaxy,
-      system: input.system,
-      planet: input.planet,
-      satellite: 0
-    })) {
+    if (
+      this.isTombstoned({
+        universeId: input.universeId,
+        region: input.region,
+        galaxy: input.galaxy,
+        system: input.system,
+        planet: input.planet,
+        satellite: 0
+      })
+    ) {
       throw new RegistryError('BODY_NOT_FOUND', '该行星已退休')
     }
 
@@ -318,7 +316,12 @@ export class CoordinateRegistry {
   /** 一个账号在同一宇宙只能有一个母星/基地行星。 */
   findOwnedPlanet(universeId: string, ownerId: string): BodyEntry | undefined {
     for (const body of this.bodies.values()) {
-      if (body.status === 'active' && body.kind === 'planet' && body.ownerId === ownerId && body.coordinate.universeId === universeId) {
+      if (
+        body.status === 'active' &&
+        body.kind === 'planet' &&
+        body.ownerId === ownerId &&
+        body.coordinate.universeId === universeId
+      ) {
         return body
       }
     }
@@ -420,7 +423,14 @@ export class CoordinateRegistry {
       if (system) system.record.settlerCount = Math.max(0, system.record.settlerCount - 1)
     }
     this.tombstones.set(
-      tombstoneKey({ universeId: coordinate.universeId, region: coordinate.region, galaxy: coordinate.galaxy, system: coordinate.system, planet: coordinate.planet, satellite: coordinate.satellite }),
+      tombstoneKey({
+        universeId: coordinate.universeId,
+        region: coordinate.region,
+        galaxy: coordinate.galaxy,
+        system: coordinate.system,
+        planet: coordinate.planet,
+        satellite: coordinate.satellite
+      }),
       {
         scope: 'body',
         universeId: coordinate.universeId,
@@ -456,10 +466,15 @@ export class CoordinateRegistry {
       }
     }
     entry.record.settlerCount = Math.max(0, entry.record.settlerCount - activePlanets)
-    this.tombstones.set(
-      tombstoneKey({ universeId, region, galaxy, system }),
-      { scope: 'system', universeId, region, galaxy, system, retiredAt: entry.retiredAt, reason }
-    )
+    this.tombstones.set(tombstoneKey({ universeId, region, galaxy, system }), {
+      scope: 'system',
+      universeId,
+      region,
+      galaxy,
+      system,
+      retiredAt: entry.retiredAt,
+      reason
+    })
   }
 
   retireGalaxy(universeId: string, region: number, galaxy: bigint, reason = 'manual'): void {
@@ -472,10 +487,14 @@ export class CoordinateRegistry {
     }
     record.status = 'retired'
     record.retiredAt = Date.now()
-    this.tombstones.set(
-      tombstoneKey({ universeId, region, galaxy }),
-      { scope: 'galaxy', universeId, region, galaxy, retiredAt: record.retiredAt, reason }
-    )
+    this.tombstones.set(tombstoneKey({ universeId, region, galaxy }), {
+      scope: 'galaxy',
+      universeId,
+      region,
+      galaxy,
+      retiredAt: record.retiredAt,
+      reason
+    })
   }
 
   private isTombstoned(input: {
@@ -591,7 +610,11 @@ export class CoordinateRegistry {
       }
       const body: BodyEntry = {
         ...item,
-        coordinate: { ...item.coordinate, galaxy: BigInt(item.coordinate.galaxy), system: BigInt(item.coordinate.system) }
+        coordinate: {
+          ...item.coordinate,
+          galaxy: BigInt(item.coordinate.galaxy),
+          system: BigInt(item.coordinate.system)
+        }
       }
       registry.bodies.set(siteKey(body.coordinate), body)
     }
@@ -616,7 +639,11 @@ export class CoordinateRegistry {
       }
       const claim: RegistryClaim = {
         ...item,
-        coordinate: { ...item.coordinate, galaxy: BigInt(item.coordinate.galaxy), system: BigInt(item.coordinate.system) }
+        coordinate: {
+          ...item.coordinate,
+          galaxy: BigInt(item.coordinate.galaxy),
+          system: BigInt(item.coordinate.system)
+        }
       }
       registry.claims.set(`${claim.universeId}:${claim.requestId}`, claim)
     }

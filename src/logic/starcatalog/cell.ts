@@ -8,19 +8,20 @@
  *
  * 本模块是纯函数：浏览器与服务端对同一编号必须得到同一位置。
  */
+import { assertSystemOrdinal, systemOrdinal } from '@/core/coordinates/fields'
 import { sha256Bytes, sha256Hex } from '@/core/sha256'
 
-/** 发行区内唯一星系的 48 位固定值（`aaaaaaaaaaaa`）。 */
-export const FIXED_GALAXY = 0xaaaaaaaaaaaan
-
-/** 恒星系 56 位字段的高 24 位固定值（`aaaaaa`）。 */
-export const SYSTEM_PREFIX = 0xaaaaaan
-
-/** 低 32 位编号上限；`00000000` 与 `ffffffff` 保留。 */
-export const SYSTEM_ORDINAL_MAX = 0xffffffff
-
-/** 有效恒星系编号数量：2^32 − 2。 */
-export const VALID_SYSTEM_ORDINAL_COUNT = 0xfffffffe
+export {
+  assertSystemOrdinal,
+  FIXED_GALAXY,
+  isFixedGalaxy,
+  isValidSystemOrdinal,
+  SYSTEM_ORDINAL_MAX,
+  SYSTEM_PREFIX,
+  systemFromOrdinal,
+  systemOrdinal,
+  VALID_SYSTEM_ORDINAL_COUNT
+} from '@/core/coordinates/fields'
 
 /** 单元边长（光年）。 */
 export const STAR_CELL_LY = 1.5
@@ -123,33 +124,6 @@ export const unpermuteSystemOrdinal = (value: number, key: CellKey): number => {
 }
 
 /** 有效编号：1…0xfffffffe；0 与 0xffffffff 保留。 */
-export const isValidSystemOrdinal = (value: number): boolean =>
-  Number.isInteger(value) && value > 0 && value < SYSTEM_ORDINAL_MAX
-
-export const assertSystemOrdinal = (value: number): void => {
-  if (!isValidSystemOrdinal(value)) throw new RangeError('恒星系编号保留或越界')
-}
-
-/** 低 32 位编号 → 完整 56 位恒星系字段。 */
-export const systemFromOrdinal = (ordinal: number): bigint => {
-  assertSystemOrdinal(ordinal)
-  return (SYSTEM_PREFIX << 32n) | BigInt(ordinal)
-}
-
-/** 完整 56 位恒星系字段 → 低 32 位编号。 */
-export const systemOrdinal = (system: bigint): number => {
-  if (system < 0n || system >= 1n << 56n) throw new RangeError('恒星系字段超出 56 位')
-  if (system >> 32n !== SYSTEM_PREFIX) throw new RangeError('恒星系字段前缀不是固定星系')
-  const ordinal = Number(system & 0xffffffffn)
-  assertSystemOrdinal(ordinal)
-  return ordinal
-}
-
-export const isFixedGalaxy = (galaxy: bigint): boolean => galaxy === FIXED_GALAXY
-
-export const assertFixedGalaxy = (galaxy: bigint): void => {
-  if (!isFixedGalaxy(galaxy)) throw new RangeError('发行区内星系字段必须为 aaaaaaaaaaaa')
-}
 
 export const isValidStarCell = (cell: StarCell): boolean =>
   Number.isInteger(cell.cx) &&

@@ -1,4 +1,5 @@
 /** 模板目录投影：列表只给摘要，预览复用正式生成但不写注册表。 */
+import { FIXED_GALAXY, systemFromOrdinal } from '@/core/coordinates'
 import { previewSystem } from './preview'
 import { BUILTIN_TEMPLATES, listHomeworldTemplates } from './templates'
 import type { CustomTemplate, GenerationConfig, PlanetCount, SystemTemplate } from './types'
@@ -41,10 +42,7 @@ export const summarizeTemplate = (template: SystemTemplate): TemplateSummary => 
 }
 
 /** 自制模板摘要复用基础模板的族、范围与可母星标记。 */
-export const summarizeCustomTemplate = (
-  custom: CustomTemplate,
-  base: SystemTemplate
-): TemplateSummary => ({
+export const summarizeCustomTemplate = (custom: CustomTemplate, base: SystemTemplate): TemplateSummary => ({
   ...summarizeTemplate(base),
   id: custom.id,
   version: custom.version,
@@ -62,7 +60,7 @@ export const listTemplateSummaries = (scope: TemplateScope = 'homeworld'): Templ
 /** 示例预览固定坐标；同模板同参数结果稳定，不代表任何真实恒星系。 */
 export const previewTemplate = (template: SystemTemplate, config: Partial<GenerationConfig> = {}) =>
   previewSystem(
-    { universeId: 'preview', region: 0, galaxy: 1n, system: 1n },
+    { universeId: 'preview', region: 0x240e, galaxy: FIXED_GALAXY, system: systemFromOrdinal(1) },
     template,
     { ...config, seed: config.seed ?? '0000000000000000' }
   )

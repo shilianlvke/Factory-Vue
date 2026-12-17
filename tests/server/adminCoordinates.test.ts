@@ -7,10 +7,10 @@
  * - 后台脚本拼接后仍是合法 ES5，避免控制台整页白屏。
  */
 import { describe, expect, it } from 'vitest'
-import { ADMIN_SCRIPT } from '../../server/admin/adminScript'
-import { formatSystemAddress } from '../../src/core/coordinates'
-import { CoordinateRegistry, createCoordinateKeyRing } from '../../server/registry'
 import { getTemplate } from '@/logic/worldgen'
+import { ADMIN_SCRIPT } from '../../server/admin/adminScript'
+import { CoordinateRegistry, createCoordinateKeyRing } from '../../server/registry'
+import { formatSystemAddress } from '../../src/core/coordinates'
 
 const keys = createCoordinateKeyRing({ test: 'admin-coordinates-secret' }, 'test', 1)
 
@@ -119,7 +119,9 @@ describe('坐标注册表运营接口', () => {
     const registry = new CoordinateRegistry(keys)
     const { body } = settle(registry, 'acc-a')
     expect(formatSystemAddress(body.coordinate)).toBe(
-      [body.coordinate.region, body.coordinate.galaxy, body.coordinate.system].map(value => value.toString(16)).join(':')
+      [body.coordinate.region, body.coordinate.galaxy, body.coordinate.system]
+        .map(value => value.toString(16))
+        .join(':')
     )
   })
 })
@@ -156,7 +158,7 @@ describe('后台坐标查询', () => {
     expect(byAccount.ok).toBe(true)
     expect('account' in byAccount && byAccount.account.name).toBe('玩家甲')
 
-    const missing = domain.coordinateLookup({ address: '1:2:3:1:0' })
+    const missing = domain.coordinateLookup({ address: '240e:aaaaaaaaaaaa:aaaaaa00ffffff:1:0' })
     expect(missing).toEqual({ ok: false, error: 'coordinate_not_found' })
   })
 })

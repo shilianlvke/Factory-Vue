@@ -1,7 +1,7 @@
 /**
  * 星图视图状态：只读取服务端 `starmap.local` / `starmap.system` 或单机本地投影。
  *
- * 层级：局部星图（传感器视野内的恒星点）→ 恒星系（行星槽位）。
+ * 层级：恒星系（当前系统轨道）→ 局部星图（5 跳最近邻网络）。
  * 客户端不推算、不拼装未下发的恒星，也不持有整个星系。
  */
 
@@ -110,12 +110,6 @@ export function useGalaxyView() {
   const { t } = useI18n()
 
   const mapView = ref<GalaxyMapView>(ui.galaxyView)
-  watch(
-    () => ui.galaxyView,
-    value => {
-      if (mapView.value !== value) mapView.value = value
-    }
-  )
   watch(mapView, value => ui.setGalaxyView(value))
 
   const currentRegion = ref(0)
@@ -165,8 +159,11 @@ export function useGalaxyView() {
   const currentSystemId = computed(() => currentSystem.value)
   const playerSystem = computed(() => gameStore.player.currentSystem?.system ?? '')
   const localSystems = computed<StarmapLocalSystemView[]>(() => localView.value?.systems ?? [])
+  const localLinks = computed(() => localView.value?.links ?? [])
+  const localFrontier = computed(() => localView.value?.frontier ?? [])
+  const localMaxHops = computed(() => localView.value?.maxHops ?? 5)
+  const localExtentLy = computed(() => localView.value?.extentLy ?? 8)
   const anchor = computed(() => localView.value?.anchor ?? null)
-  const sensorRadiusLy = computed(() => localView.value?.radiusLy ?? 10)
   const warpRangeLy = computed(() => localView.value?.warpRangeLy ?? 4)
 
   const configureProvider = (): void => {
@@ -204,6 +201,16 @@ export function useGalaxyView() {
       loading.value = false
     }
   }
+
+  watch(
+    () => ui.galaxyView,
+    value => {
+      if (mapView.value === value) return
+      mapView.value = value
+      if (value === 'system') void loadSystem()
+      else void loadLocal()
+    }
+  )
 
   const planSelectedWarp = async (): Promise<void> => {
     if (!netStore.isOnline || !selectedSystemId.value || warpPlanning.value) return
@@ -344,8 +351,8 @@ export function useGalaxyView() {
   )
 
   const viewTabs: Array<{ key: GalaxyMapView; labelKey: string; icon: typeof Orbit }> = [
-    { key: 'local', labelKey: 'galaxyMap.localLevel', icon: Globe },
-    { key: 'system', labelKey: 'galaxyMap.system', icon: Orbit }
+    { key: 'system', labelKey: 'galaxyMap.system', icon: Orbit },
+    { key: 'local', labelKey: 'galaxyMap.localLevel', icon: Globe }
   ]
 
   const panelTitle = computed(() => {
@@ -360,7 +367,7 @@ export function useGalaxyView() {
     if (mapView.value === 'local' && selectedStar.value) {
       return `${selectedStar.value.distanceLy.toFixed(1)} ly · ${STAR_CLASS_LABEL[selectedStar.value.starClass] ?? selectedStar.value.starClass}`
     }
-    return `${localSystems.value.length} 颗恒星 · 视野 ${sensorRadiusLy.value} ly`
+    return `${localSystems.value.length} 个恒星系 · ${localMaxHops.value} 跳网络`
   })
 
   const closeFocus = (): void => {
@@ -461,8 +468,12 @@ export function useGalaxyView() {
     selectedPlanetIndex.value = system === parsed.system ? site.coordinate.planet : null
     warpPlan.value = null
     warpError.value = ''
-    mapView.value = 'local'
+    mapView.value = ui.galaxyView
     await loadLocal()
+    if (mapView.value === 'system') {
+      await loadSystem(system)
+      if (!systemDetail.value) mapView.value = 'local'
+    }
   }
 
   watch(
@@ -502,8 +513,11 @@ export function useGalaxyView() {
     error,
     localView,
     localSystems,
+    localLinks,
+    localFrontier,
+    localMaxHops,
+    localExtentLy,
     anchor,
-    sensorRadiusLy,
     warpRangeLy,
     warpPlan,
     warpError,

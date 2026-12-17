@@ -33,7 +33,7 @@ const noRoute = (): WarpPlan => ({
 /**
  * Dijkstra：节点是局部星图内的恒星，边是射程内任意两星。
  *
- * 不做空间索引；局部星图服务端上限 3000，后续如成为瓶颈再加网格桶。
+ * 不做空间索引；节点来自 5 跳最近邻网络（最多 180 个），后续如成为瓶颈再加网格桶。
  */
 export const planWarpRoute = (
   startKey: string,

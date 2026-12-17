@@ -372,8 +372,6 @@ export interface Player {
   cycle?: number
   /** 曲速引擎等级 1–4；旧档按 1 级。 */
   warpDriveTier?: 1 | 2 | 3 | 4
-  /** 传感器阵列等级 1–4，决定局部星图视野。 */
-  sensorTier?: 1 | 2 | 3 | 4
   /**
    * 已发现/已到访的恒星系，key 为坐标地址 `region:galaxy:system`。
    * `at` 是最近一次到达时间。

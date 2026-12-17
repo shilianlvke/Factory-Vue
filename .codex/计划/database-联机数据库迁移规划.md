@@ -6,9 +6,9 @@
 
 ## 当前进度
 
-第一阶段 1.1～1.5 已完成。1.1～1.3 已按主线 v8 复核，1.5 的五份模拟档均已读回。游戏仍用文件保存。双库迁移到新目录后，服务器端权限检查已通过，开发端连接和业务表清单留到 2.1 复验。
+第一阶段 1.1～1.5 已完成。1.1～1.3 已按主线 v8 复核，1.5 的五份模拟档均已读回。游戏仍用文件保存。第二阶段 2.1～2.4 已完成。远程 test（PostgreSQL 17.12）已从空库升级至 002，十张业务表已建，四个附加索引已生效。原生类型往返、约束、重复执行和运行账号权限均已验证。未导入存档，未操作 prod。
 
-**下一步** 从 2.1 复验 test 连接、版本、权限和业务表清单。游戏服与存档数据在压测和迁移空间评估前补齐。
+**下一步** 3.1 开始前核对分支、工作区与远端 main，再统一服务端加载和保存入口。游戏服与存档数据在压测和迁移空间评估前补齐。
 
 ## 实施约定
 
@@ -43,6 +43,11 @@ git diff --stat 15f0a27 origin/main -- server src/core src/types src/logic scrip
 | 2026-12-17 1.5 完成 | 15f0a27 · v8 | 五组离线样例、预期值和摘要 | 原版读回、重复生成和解压校验通过 | 4.3 从原包另取副本，另验真实数据 |
 | 2026-12-17 1.4 补录 | 数据库主机迁移后 | 依据 nproc、free、df、du 现场输出补齐主机数据 | 2 个逻辑 CPU，内存可用 5,111 MiB，磁盘可用约 25 GiB | 游戏服是否同机待确认，未完成容量验收 |
 | 2026-12-17 1.4 完成 | 负责人确认按内测范围收口 | 已记录数据库主机实测值和内测人数估计 | 游戏服位置、负载峰值、存档规模未实测，尚无容量达标结论 | 进入 2.1，压测和迁移前补测 |
+| 2026-12-17 2.1 完成 | mzgrxi/database-design · 6bb85a9 · 远端 main 15f0a27 | 新增 database/TestDatabase.java，复核建表权限及空库 | 负责人在 DataGrip 实测 test / factory_test_owner / factory，PostgreSQL 17.12，CREATE=true，非系统表 0。Java 17 分别缺 PGHOST、PGPASSWORD_FILE 时均在连接前报错退出 | 2.2 独立 JDBC 连接仍需本机密码，写入前再次检查空库 |
+| 2026-12-17 2.2 完成 | mzgrxi/database-design · 6bb85a9 · main 15f0a27 | 附录 A 补齐十表字典，沿用关系图 | Java 17 + JDBC 42.7.13 复查 test、建表角色、factory、17.12、CREATE=true、非系统表 0。事务内写入并比对 13 项，回滚后 to_regclass 为空 | TEMP=false，附录 E 反例的隔离方式待确认 |
+| 2026-12-17 2.3 完成 | mzgrxi/database-design · 6bb85a9 · main 15f0a27 | database/migrations 下 001 建十表，002 加四个索引，TestDatabase.java 按版本执行 | 远程 test 执行 initial、migrate、migrate，重复 SQL 两遍结构摘要一致。跨宇宙两角色成功，重复角色、无归属订单、残缺会话、重复成交依次返回 23505、23503、23514、23505。修订号 0→1→回滚至 0，十表均空 | 2.4 验证运行账号。E4～E7 未实施 |
+| 2026-12-17 2.4 进行中 | mzgrxi/database-design · 6bb85a9 · main 15f0a27 | grant-test.sql、TestDatabase.java、check-test-app.sh 和数据库说明 | 远程 test 执行 grant 和独立 permissions，建表角色核对运行角色的模式权限、80 项表权限和授权选项均通过。运行角色独立 JDBC 认证失败，未执行运行身份写入 | 容器内复用 TEST_APP_PASSWORD 实测并回滚后再勾选 |
+| 2026-12-17 2.4 完成 | mzgrxi/database-design · 6bb85a9 · main 15f0a27 | 负责人在远程容器内复用运行凭据，以 factory_test_app 通过 TCP 登录 test | psql 核对库名和角色，模拟账号新增、修订、读取、删除成功，建表触发 insufficient_privilege。输出 BEGIN、权限通过提示、DO、ROLLBACK，事务已回滚 | 第二阶段结束。后续运行身份复验可用 database/check-test-app.sh，无需传递口令。3.1 尚未开始 |
 
 ### 1.1 决策单
 
@@ -128,13 +133,13 @@ git diff --stat 15f0a27 origin/main -- server src/core src/types src/logic scrip
 
 ### 2. 测试库准备与数据约定
 
-- [ ] **2.1 开发** 复验运维准备的 `test`，记录 PostgreSQL 版本。确认空库可连接，缺配置时明确报错，不自动连接任何环境。
+- [x] **2.1 开发** 复验运维准备的 `test`，记录 PostgreSQL 版本。确认空库可连接，缺配置时明确报错，不自动连接任何环境。
   - 按附录 D 建库，先查询库名、用户和版本。库名不符或已有业务数据立刻停止，另建空库，不清空重试。
-- [ ] **2.2 开发** 为 10 张表写字段字典和关系图。核对账号与角色 ID、坐标大整数、毫秒与秒、星币两位小数和小数库存。用实际边界值做读写对比。
+- [x] **2.2 开发** 为 10 张表写字段字典和关系图。核对账号与角色 ID、坐标大整数、毫秒与秒、星币两位小数和小数库存。用实际边界值做读写对比。
   - 从附录 A、C 生成项目数据字典，验证 128 位地址、0.025 煤耗、星币两位小数和毫秒时间能往返。实际字段冲突先更新映射。
-- [ ] **2.3 开发** 编写按版本执行的建表脚本、唯一约束和索引。验证空库初始化成功，重复运行无重复数据，跨宇宙同账号可用，同宇宙重复角色被拒绝。
+- [x] **2.3 开发** 编写按版本执行的建表脚本、唯一约束和索引。验证空库初始化成功，重复运行无重复数据，跨宇宙同账号可用，同宇宙重复角色被拒绝。
   - 将附录 C 落为版本脚本，按附录 E 做反例验证。失败先回滚并检查约束，不能关闭外键或用冲突忽略掩盖坏数据。
-- [ ] **2.4 开发** 区分建表账号与游戏运行账号，提供配置示例和连接检查命令。运行账号只具备所需读写权限，示例不含真实凭据。
+- [x] **2.4 开发** 区分建表账号与游戏运行账号，提供配置示例和连接检查命令。运行账号只具备所需读写权限，示例不含真实凭据。
   - 按附录 D 以运行账号检查读写及禁止建表。权限不符由运维修正，不能把管理员连接串交给服务进程。
 
 ### 3. 接入游戏服务端
@@ -257,6 +262,27 @@ erDiagram
 
 **v8 复验**。按 1.5 场景顺序，七组数据经 JSON 往返、按序还原订单并重建市场镜像后，逐项比对 32、42、21,973、805、820 个键和数组下标及对应值，再写入独立副本并读回，结果一致。04 另验当前会话、前次哈希和三处未知字段。未执行 SQL，未验证生产密钥、插件或历史档。2.2 核对列类型，4.3 对真实脱敏副本独立对账。
 
+### 2.2 字段字典与关系图
+
+关系图见本附录开头。实线对应外键，虚线仅用于追溯。下表按列分组，未标类型的列均为 text，? 表示可空。时间列 ms 是墙钟毫秒，s 是游戏秒，审计时间用 timestamptz。字段来源、对象拆分和镜像还原沿用上方 v8 核对表。
+
+| 表 | 字段、类型与含义 | 关系与约束 |
+| --- | --- | --- |
+| account | id 账号，name 名称，email? 规范化邮箱，password_hash?、password_salt? 凭据，region_binding?、profile?、templates?、extra 均为 jsonb，分别保存发行区绑定、资料、模板和其余属性，revision bigint 修订号 | id 主键，邮箱唯一，哈希与盐同时有值或同时为空 |
+| account_session | account_id 账号，token_hash? 当前哈希，previous_hash? 上次哈希，issued_ms?、last_used_ms?、expires_ms? 为 bigint 签发、使用、过期时间 | 账号主外键，随账号删除。当前哈希唯一，与三个时间同时存在或同时为空，过期不得早于签发 |
+| universe | id 宇宙，created_ms bigint 创建时间，game_speed double precision 倍速，locale 语言，address_prefix? 地址前缀 | id 主键，倍速大于零 |
+| player | universe_id 宇宙，account_id 账号，player_id 角色，spawn? jsonb 落户坐标，homeworld_planet_id? 母星 | 宇宙和角色组成主键，宇宙和账号唯一。分别引用宇宙、账号，当前角色 ID 沿用账号键 |
+| player_save | universe_id、player_id 定位角色，state_version integer 存档版本，revision bigint 修订号，saved_at timestamptz 保存时间，payload jsonb 玩家快照 | 宇宙和角色组成主外键，快照必须是对象 |
+| world_save | universe_id 宇宙，state_version integer 存档版本，revision bigint 修订号，last_tick_ms? bigint 上次推进，next_match_s? double precision 下次撮合，saved_at timestamptz 保存时间，payload jsonb 世界快照 | 宇宙主外键，快照必须是对象 |
+| market_order | universe_id、order_id 定位订单，owner_id 角色，side 买卖方向，material 物料，price、amount 为 numeric 单价和数量，created_s、expires_s 为 double precision 创建和到期时间，escrow boolean 是否预扣，queue_no bigint 原数组下标 | 宇宙和订单组成主键，同宇宙序号唯一且非负，归属引用本宇宙角色。方向 buy 或 sell，价格和数量为正 |
+| market_trade | universe_id、trade_id 定位成交，request_key 请求，fill_no integer 成交序号，kind 类型，buyer_id?、seller_id? 双方角色，buy_order_id?、sell_order_id? 原订单，material 物料，amount、unit_price、gross、fee 为 numeric 数量、单价、总额和手续费，traded_s double precision 成交时间，receipt jsonb 回执 | 宇宙外键，宇宙和成交组成主键，同宇宙请求及非负序号唯一。player 双方齐全，guild 仅一方。量价为正，总额和费用非负 |
+| save_backup | id 备份，universe_id 宇宙，player_id? 单人备份角色，state_version integer 版本，object_path 相对路径，sha256 摘要，created_at、verified_at? 为 timestamptz 创建和校验时间 | id 主键，摘要为 64 位小写十六进制，独立保留 |
+| admin_log | id 事件，universe_id? 宇宙，actor_id 操作者，action 操作，target_id? 目标，reason 原因，result 结果，details jsonb 详情，created_at timestamptz 记录时间 | id 主键，历史标识不级联删除 |
+
+星币余额在玩家快照中，沿用 globalMarket.ts 的 round2。订单数量和库存允许小数，不能统一按两位小数截断。地址上限按 2^128−1 的十进制字符串检查，出生坐标另验十六进制前导零。数据库 numeric 和 bigint 读回先核对精度和范围，再交给游戏层。
+
+原生往返实测（test，17.12）：账号与角色文本 0007、128 位上限字符串及其 JSON 类型、出生坐标 0001 / 00000000000a / 0000000000000b、jsonb 和 numeric 各自的 0.025 与 20.05、bigint 毫秒 1797480000123、double precision 游戏秒 1234.125 全部与输入一致。探测表随事务回滚，未写入业务表。
+
 ## 附录 B · 代码实施路线（1.3、3.1～3.7）
 
 下列命令从仓库根目录执行。读写入口清单记录当前代码，后面的修改计划列出待实现的接口和文件。
@@ -331,148 +357,9 @@ git grep -nE 'world\.json|save\.txn|coordinates\.json|DATA_DIR|UNIVERSE_ID' -- s
 4. 公会交易由客户端生成稳定请求 ID，服务端按宇宙、玩家、操作和请求 ID 限定范围，回执含参数摘要与结果。撮合采用持久的撮合轮次和订单编号，按成交顺序分配 fill_no。重复请求先查记录，相同参数返回已存结果，参数不同拒绝。未产生成交的挂单、撤单等用 player_save.payload 中保留的请求回执，约定有效期并拒绝过期标识，不制造虚假成交。重试必须沿用原编号，seq 仅作通信配对。
 5. 单个玩家从交易前的备份恢复可能复制物资。记录备份时的交易边界，若之后有相关成交，首期拒绝自动恢复，由负责人选择整库一致恢复或审核补偿。单人备份不能用于整库灾备。
 
-## 附录 C · 首期建表 SQL 草案（2.2～2.4）
+## 附录 C · 首期建表 SQL（2.2～2.4）
 
-在专用空库以迁移角色执行。主键、外键、唯一条件、索引与空值约束见下。字段后缀 ms 表示毫秒，s 表示游戏秒。numeric 从驱动读取时先校验范围再转换，星币沿用现有 round2。数据库时间仅用于审计。首次执行和重复执行后都要比对实际结构，if not exists 不会修正旧表。迁移执行记录单独保存在部署清单，包含脚本名、SHA-256、执行人、时间与结果。
-
-```sql
-begin;
-create schema if not exists factory;
-set local search_path = factory, pg_catalog;
-
-create table if not exists account (
-  id text primary key,
-  name text not null,
-  email text unique,
-  password_hash text,
-  password_salt text,
-  region_binding jsonb,
-  profile jsonb,
-  templates jsonb,
-  extra jsonb not null default '{}',
-  revision bigint not null default 0,
-  check ((password_hash is null) = (password_salt is null))
-);
-
-create table if not exists account_session (
-  account_id text primary key references account(id) on delete cascade,
-  token_hash text unique,
-  previous_hash text,
-  issued_ms bigint,
-  last_used_ms bigint,
-  expires_ms bigint,
-  check ((token_hash is null and issued_ms is null and last_used_ms is null and expires_ms is null)
-      or (token_hash is not null and issued_ms is not null and last_used_ms is not null
-          and expires_ms is not null and expires_ms >= issued_ms))
-);
-
-create table if not exists universe (
-  id text primary key,
-  created_ms bigint not null,
-  game_speed double precision not null check (game_speed > 0),
-  locale text not null,
-  address_prefix text
-);
-
-create table if not exists player (
-  universe_id text not null references universe(id),
-  account_id text not null references account(id),
-  player_id text not null,
-  spawn jsonb,
-  homeworld_planet_id text,
-  primary key (universe_id, player_id),
-  unique (account_id, universe_id)
-);
-
-create table if not exists player_save (
-  universe_id text not null,
-  player_id text not null,
-  state_version integer not null,
-  revision bigint not null default 0,
-  saved_at timestamptz not null default now(),
-  payload jsonb not null check (jsonb_typeof(payload) = 'object'),
-  primary key (universe_id, player_id),
-  foreign key (universe_id, player_id) references player(universe_id, player_id)
-);
-
-create table if not exists world_save (
-  universe_id text primary key references universe(id),
-  state_version integer not null,
-  revision bigint not null default 0,
-  last_tick_ms bigint,
-  next_match_s double precision,
-  saved_at timestamptz not null default now(),
-  payload jsonb not null check (jsonb_typeof(payload) = 'object')
-);
-
-create table if not exists market_order (
-  universe_id text not null,
-  order_id text not null,
-  owner_id text not null,
-  side text not null check (side in ('buy','sell')),
-  material text not null,
-  price numeric not null check (price > 0),
-  amount numeric not null check (amount > 0),
-  created_s double precision not null,
-  expires_s double precision not null,
-  escrow boolean not null default false,
-  queue_no bigint not null check (queue_no >= 0),
-  primary key (universe_id, order_id),
-  unique (universe_id, queue_no),
-  foreign key (universe_id, owner_id) references player(universe_id, player_id)
-);
-create index if not exists idx_order_owner on market_order(universe_id, owner_id);
-
-create table if not exists market_trade (
-  universe_id text not null references universe(id),
-  trade_id text not null,
-  request_key text not null,
-  fill_no integer not null check (fill_no >= 0),
-  kind text not null check (kind in ('guild','player')),
-  buyer_id text,
-  seller_id text,
-  buy_order_id text,
-  sell_order_id text,
-  material text not null,
-  amount numeric not null check (amount > 0),
-  unit_price numeric not null check (unit_price > 0),
-  gross numeric not null check (gross >= 0),
-  fee numeric not null check (fee >= 0),
-  traded_s double precision not null,
-  receipt jsonb not null,
-  primary key (universe_id, trade_id),
-  unique (universe_id, request_key, fill_no),
-  check ((kind = 'player' and buyer_id is not null and seller_id is not null)
-      or (kind = 'guild' and ((buyer_id is null) <> (seller_id is null))))
-);
-create index if not exists idx_trade_time on market_trade(universe_id, traded_s);
-
-create table if not exists save_backup (
-  id text primary key,
-  universe_id text not null,
-  player_id text,
-  state_version integer not null,
-  object_path text not null,
-  sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
-  created_at timestamptz not null default now(),
-  verified_at timestamptz
-);
-create index if not exists idx_backup_lookup on save_backup(universe_id, player_id, created_at desc);
-
-create table if not exists admin_log (
-  id text primary key,
-  universe_id text,
-  actor_id text not null,
-  action text not null,
-  target_id text,
-  reason text not null,
-  result text not null,
-  details jsonb not null default '{}',
-  created_at timestamptz not null default now()
-);
-create index if not exists idx_admin_time on admin_log(universe_id, created_at desc);
-commit;
-```
+唯一执行来源为 [001 建表](../../database/migrations/001_initial.sql)、[002 索引](../../database/migrations/002_indexes.sql)及[运行授权](../../database/grant-test.sql)。完整初始化、增量、重复执行和清单校验见[结构变更](../../database/migrations/README.md)。字段语义见附录 A。数据库时间仅用于审计，游戏内时间沿用原单位。
 
 ## 附录 D · 双库准备、授权与迁移命令（2、4、5）
 
@@ -482,32 +369,7 @@ commit;
 
 由服务器负责人按[数据库部署说明](../../database/README.md)准备 PostgreSQL 17。本实例仅绑定服务器回环端口 15432，开发经 DataGrip 内置 SSH 隧道进入 test。Mac 侧动态端口随连接变化，JDBC 另需密码，不能依赖固定端口或复用已登录会话。无需重复部署。开发只接收 test 的建表凭据。禁止提交凭据或把连接口令放进命令行。两库共用一个集群，重启、资源耗尽和物理恢复会同时影响两库。破坏性演练使用隔离副本。
 
-以下为后续有 psql 时的示例，当前 Mac 未采用。由运维在本机私有 libpq 服务配置中设置 factory_test_owner 和 factory_test_app 两个服务名，分别指向同一开发库的不同角色。下列命令依赖 2.3 已生成 SQL 文件。迁移脚本使用 owner，部署运行只使用 app；测试环境同样逐项替换角色和库名。不要直接把示例用于正式服。
-
-```sh
-set -eu
-export PGSERVICE=factory_test_owner
-test "$(psql -XAtc 'select current_database()')" = test
-test "$(psql -XAtc 'select current_user')" = factory_test_owner
-psql -X -v ON_ERROR_STOP=1 -f database/migrations/001_initial.sql
-psql -X -v ON_ERROR_STOP=1 <<'SQL'
-revoke all on schema factory from public;
-grant usage on schema factory to factory_test_app;
-grant select,insert,update,delete on factory.account, factory.account_session,
-  factory.universe, factory.player, factory.player_save, factory.world_save,
-  factory.market_order to factory_test_app;
-grant select,insert on factory.market_trade, factory.admin_log to factory_test_app;
-grant select,insert,update,delete on factory.save_backup to factory_test_app;
-SQL
-PGSERVICE=factory_test_app psql -X -v ON_ERROR_STOP=1 <<'SQL'
-select current_database(),current_user,
-  has_schema_privilege(current_user,'factory','CREATE') as can_create,
-  has_table_privilege(current_user,'factory.player_save','UPDATE') as can_save,
-  has_table_privilege(current_user,'factory.market_trade','DELETE') as can_delete_trade;
-SQL
-```
-
-期望权限依次为 false、true、false。运行端 SQL 显式使用 factory 前缀。迁移和游戏进程使用独立的 pg 连接参数 PGHOST、PGPORT、PGDATABASE、PGUSER 和受保护的密码注入；不要假设 Node 驱动会读取 psql 的 PGSERVICE。远程连接按环境校验证书，容器内的 localhost 指向容器本身。
+实际执行见[数据库维护说明](../../database/README.md#远程-test-结构和权限)与[版本清单](../../database/migrations/README.md)。通过 Java 17 和 JDBC 执行 empty、migrate、grant、permissions。迁移按版本执行，不能单独运行 001 代替完整初始化。运行角色实测见[服务器检查脚本](../../database/check-test-app.sh)。运行端 SQL 显式使用 factory 前缀，不能借用建表身份。远程直连须校验证书，容器内的 localhost 指向容器本身。
 
 ### D2. 开发需要交付的命令
 
@@ -552,7 +414,7 @@ select universe_id, count(*) from factory.player_save group by universe_id;
 select universe_id, count(*), sum(amount) from factory.market_order group by universe_id;
 ```
 
-仅在一次性本地库中按以下用例验证约束。每个反例单独开启事务，捕获预期错误后 rollback，不能在同一已失败事务里继续。失败场景不要在真实测试服注入。
+2026-12-17 负责人确认仅使用远程 test。E1～E3 在无业务数据、未接入游戏的 test 中逐项验证并回滚。E4～E7 属于后续业务演练，另行隔离。每个反例单独开启事务，捕获预期错误后 rollback，不能在同一已失败事务里继续。失败场景不要在真实测试服注入。
 
 | 编号 | 操作 | 预期 |
 | --- | --- | --- |

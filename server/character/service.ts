@@ -63,13 +63,5 @@ export function clearCharacterTraces(
     invites = before - state.invites.length
   }
 
-  // 星门归属按玩家 id 记录：角色删除后回到中立，避免出现没有主人的占领状态
-  for (const gate of Object.values(state.gates ?? {})) {
-    if (gate.owner !== accountId) continue
-    gate.owner = 'neutral'
-    gate.control = 0
-    gate.blockaded = false
-  }
-
   return { releasedPlanets, orders, invites }
 }

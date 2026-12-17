@@ -622,8 +622,6 @@ export interface WorldSnapshot {
   planets: Record<string, Planet>
   debrisFields: Record<string, DebrisField>
   players: PlayerPublicProfile[]
-  /** 中立商队（P5）：星图上画移动光点用 */
-  caravans?: Array<{ id: string; fromSystemId: string; toSystemId: string; departAt: number; arriveAt: number }>
 }
 
 /** 增量补丁 */
@@ -1091,13 +1089,6 @@ export const buildSnapshot = (world: World, viewer: Player, options: SnapshotOpt
     self,
     planets,
     debrisFields: world.debrisFields,
-    caravans: world.caravans?.map(caravan => ({
-      id: caravan.id,
-      fromSystemId: caravan.laneA,
-      toSystemId: caravan.laneB,
-      departAt: caravan.departAt,
-      arriveAt: caravan.arriveAt
-    })),
     players: collectPlayerProfiles(world, options.onlinePlayerIds, options.factoryScores)
   }
 }

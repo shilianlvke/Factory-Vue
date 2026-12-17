@@ -30,7 +30,7 @@ const player = (id: string, discoveredSystems: Record<string, unknown> = {}): Pl
   }) as unknown as Player
 
 const worldWith = (viewer: Player, other: Player = player('other')): World =>
-  ({ cycle: 1, player: viewer, players: [viewer, other], planets: {}, debrisFields: {}, caravans: [] }) as unknown as World
+  ({ cycle: 1, player: viewer, players: [viewer, other], planets: {}, debrisFields: {} }) as unknown as World
 
 describe('联机快照隐私', () => {
   it('公共行星不携带 ownerId，只保留占用标记', () => {

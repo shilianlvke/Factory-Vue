@@ -1,12 +1,11 @@
 /**
- * Tick 编排：玩家阶段 → 市场撮合 → 星门/世界状态 → 报告裁剪 → 广播。
+ * Tick 编排：玩家阶段 → 市场撮合 → 报告裁剪 → 广播。
  *
  * 通过 TickHost 读取世界与会话，不直接持有 Room；插件模拟哈希变化也在这里检测。
  */
 import type { Locale } from '@/locales'
 import type { EngineContext, World } from '@/core/types'
 import { tickPlayerPhase, tickPlayerPostPhase } from '@/core/engine'
-import { tickGatePhase } from '@/core/gatePhase'
 import { tickGlobalMarket } from '@/logic/factory/globalMarket'
 import { DISCONNECT_FREEZE_SECONDS } from '@/config/factory/balance'
 import type { PluginSupervisor } from '@/plugins/supervisor'
@@ -64,28 +63,6 @@ export class TickLoop {
   private localeOf(playerId: string): Locale {
     const account = this.host.state.accounts[playerId]
     return account?.locale ?? this.host.defaultLocale()
-  }
-
-  /** 星门换手：全服公告（走聊天频道） */
-  private announceCaptures(captures: Array<{ systemId: string; capturedBy: string }>): void {
-    if (captures.length === 0) return
-    const now = Date.now()
-    for (const capture of captures) {
-      const player = this.host.state.players[capture.capturedBy]
-      const text = `${player?.name ?? capture.capturedBy} 占领了星门 ${capture.systemId}`
-      console.log(`[gate] ${text}`)
-      for (const target of Object.values(this.host.state.players)) {
-        const messages = (target.chatMessages ??= [])
-        messages.push({
-          id: `gate_${capture.systemId}_${now}`,
-          timestamp: now,
-          fromId: 'system',
-          fromName: '系统',
-          text
-        })
-        if (messages.length > 100) messages.splice(0, messages.length - 100)
-      }
-    }
   }
 
   /**
@@ -159,12 +136,6 @@ export class TickLoop {
         metrics.observeMarket(Date.now() - marketStartedAt)
         if (marketFills > 0) this.host.markAllDirty()
         this.host.state.globalMarket = this.host.world.globalMarket
-
-        // 阶段 3：星门等世界级状态（NPC 已按工厂版 §14.2 下线）
-        if (!this.host.world.gates && this.host.state.gates) this.host.world.gates = this.host.state.gates
-        const captures = tickGatePhase(this.host.world, delta)
-        if (this.host.world.gates) this.host.state.gates = this.host.world.gates
-        this.announceCaptures(captures)
 
         // 阶段 3：报告裁剪
         for (const player of cyclePlayers) {

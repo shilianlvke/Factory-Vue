@@ -7,7 +7,6 @@
 import { regionOfGalaxy } from '@/config/galaxyConfig'
 import { DEFAULT_LAYOUT_SEED } from '@/config/galaxyConfig'
 import { buildCycleLayout, getPlanetProfile } from '@/logic/galaxyGen'
-import { laneHops } from '@/logic/hyperlaneLogic'
 import { oreModifiers } from '@/logic/galaxyEconomyLogic'
 import type { CycleLayout, PlanetProfile, StarSystem } from '@/types/galaxy'
 import type { Planet, Position } from '@/types/game'
@@ -55,10 +54,6 @@ export const oreModifiersAt = (
   position: Position
 ): { metal: number; crystal: number; deuterium: number } =>
   oreModifiers(getSystemAt(world, position), getProfileAt(world, position))
-
-/** 两个坐标之间的航道跳数（用于传感器阵列射程） */
-export const hopsBetween = (world: World, from: Position, to: Position, maxHops: number): number =>
-  laneHops(getWorldLayout(world).adjacency, systemIdAt(world, from), systemIdAt(world, to), maxHops)
 
 /** 星球所在的恒星系 */
 export const systemOfPlanet = (world: World, planet: Planet): StarSystem | undefined =>

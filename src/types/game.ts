@@ -54,7 +54,6 @@ export const BuildingType = {
   // 月球专属建筑
   LunarBase: 'lunarBase', // 月球基地
   SensorPhalanx: 'sensorPhalanx', // 传感器阵列
-  JumpGate: 'jumpGate', // 跳跃门
   // 特殊建筑
   PlanetDestroyerFactory: 'planetDestroyerFactory', // 行星毁灭者工厂
   GeoResearchStation: 'geoResearchStation', // 地质研究站（影响矿脉恢复速度）

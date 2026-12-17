@@ -227,7 +227,6 @@ const enUS = {
     selectHint: 'Select a planet or empty orbit in the star map',
     selectSystemHint: 'Select a system in the star map',
     regionHint: 'Click a system for details or enter system view',
-    gate: 'Gate',
     neutral: 'Neutral',
     signal: 'Unknown signal',
     registeredOnly: 'Only registered systems appear on the map. Unscanned systems do not reveal planet profiles.',
@@ -308,7 +307,7 @@ const enUS = {
       level2: 'Scanned · planet details',
       cooldown: 'Scan cooling down'
     },
-    route: { legs: 'legs', fuel: 'Fuel', toll: 'Toll', noPath: 'No route' },
+    route: { legs: 'legs', fuel: 'Fuel', noPath: 'No route' },
     discovery: { unknownSignal: 'Unknown signal', explorePercent: 'Explored' }
   },
   cycle: {

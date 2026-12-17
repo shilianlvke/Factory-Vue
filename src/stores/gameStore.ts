@@ -20,7 +20,6 @@ export const useGameStore = defineStore('game', {
     autoWaveIntervalMinutes: 30,
     /** 上次自动锈群攻击时间（毫秒时间戳） */
     lastAutoWaveAt: 0,
-    caravans: [] as Array<{ id: string; fromSystemId: string; toSystemId: string; departAt: number; arriveAt: number }>,
     player: {
       id: 'player1',
       name: '',

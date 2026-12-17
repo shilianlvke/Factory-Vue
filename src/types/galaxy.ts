@@ -50,17 +50,6 @@ export interface PlanetProfile {
   orbitDistance: number
 }
 
-/** 航道 */
-export interface Hyperlane {
-  /** 端点系统 id（字典序小者在前，用于去重） */
-  a: string
-  b: string
-  length: number
-  kind: 'local' | 'gate'
-  /** 危险度：取两端系统的较大值 */
-  danger: number
-}
-
 /** 一个星区的布局结果 */
 export interface RegionLayout {
   region: number
@@ -73,9 +62,5 @@ export interface CycleLayout {
   cycle: number
   seed: number
   regions: RegionLayout[]
-  lanes: Hyperlane[]
-  gates: Hyperlane[]
-  /** 邻接表：systemId -> 相邻航道 */
-  adjacency: Map<string, Hyperlane[]>
   systemIndex: Map<string, StarSystem>
 }

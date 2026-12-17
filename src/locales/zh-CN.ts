@@ -202,7 +202,6 @@ export default {
     selectHint: '在左侧星图中选择一个星球或空闲轨道',
     selectSystemHint: '在星图中选择一个恒星系',
     regionHint: '点击恒星系查看详情，或进入恒星系视图',
-    gate: '星门',
     neutral: '中立',
     signal: '未知信号',
     enterSystem: '进入恒星系',
@@ -602,7 +601,6 @@ export default {
     route: {
       legs: '段',
       fuel: '燃料',
-      toll: '过路费',
       noPath: '无法抵达'
     },
     discovery: {

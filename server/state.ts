@@ -30,8 +30,8 @@ import {
   type RegionRegistry
 } from './regions/types'
 
-/** 存档格式版本（v7：账号会话化、世界坐标注册表） */
-export const STATE_VERSION = 7
+/** 存档格式版本（v8：删除星门/商队/航道旧模型） */
+export const STATE_VERSION = 8
 
 /** 账号当前登录会话；服务端只保存令牌哈希，不保存设备标识 */
 export interface AccountSession {
@@ -93,8 +93,6 @@ export interface ServerState {
   /** 星球（key = galaxy:system:position），NPC 已下线后主要承载玩家前哨/星图记录 */
   planets: Record<string, Planet>
   debrisFields: Record<string, DebrisField>
-  /** 星门状态（玩家占领结果需要落盘） */
-  gates?: Record<string, import('@/logic/gateCaptureLogic').GateState>
   /** 全局异步市场订单簿 */
   globalMarket?: GlobalMarketState
   /** 世界创建/最近一次加载时使用的内容包快照 */

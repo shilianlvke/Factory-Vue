@@ -1,49 +1,27 @@
 /**
- * 星图生成器冒烟测试（P0）
+ * 星图生成器冒烟测试（P8）
  *
- * 验证：确定性、布局质量、连通性、路径规划、性能。
+ * 验证：确定性、布局质量、属性分布、行星档案、性能、未知信号，
+ * 以及 32 位星表与曲速内核的端到端一致性。
  */
 import './node-shims'
 import assert from 'node:assert/strict'
 
 import { GALAXY_CONFIG, LAYOUT_CONFIG } from '@/config/galaxyConfig'
 import { buildCycleLayout, clearLayoutCache, cycleLayoutSeed, getPlanetProfile } from '@/logic/galaxyGen'
-import { distance, laneHops, planRoute } from '@/logic/hyperlaneLogic'
-import { buildGateInfos, gatewaySystemOf } from '@/logic/gateLogic'
-import { advanceGateControl, controlRateOf, createGateState } from '@/logic/gateCaptureLogic'
-import { tickGatePhase } from '@/core/gatePhase'
 import { SIGNAL_CHANCE, signalOf } from '@/logic/signalLogic'
-import { buildSnapshot } from '@/core/protocol'
-import { MissionType } from '@/types/game'
-import { createWorld } from '@/core/world'
-import * as playerBootstrap from '@/logic/playerBootstrap'
-import * as planetLogic from '@/logic/planetLogic'
-import { ShipType } from '@/types/game'
+import { cellOfOrdinal, GALAXY_BOX_LY, systemFromOrdinal, systemPosition } from '@/logic/starcatalog/cell'
+import { warpDriveOf } from '@/config/warpConfig'
+import { canWarp, distanceBetweenPositions, planWarpRoute, type WarpPoint } from '@/logic/warp'
 import type { CycleLayout } from '@/types/galaxy'
 
 const SEED = 20261018
+const KEY = 'galaxy-smoke-key'
 
 const allSystems = (layout: CycleLayout) => layout.regions.flatMap(region => region.systems)
 
-const connectivity = (layout: CycleLayout): number => {
-  const ids = allSystems(layout).map(system => system.id)
-  const parent = new Map(ids.map(id => [id, id]))
-  const find = (id: string): string => {
-    let current = id
-    while (parent.get(current) !== current) {
-      parent.set(current, parent.get(parent.get(current)!)!)
-      current = parent.get(current)!
-    }
-    return current
-  }
-  const union = (a: string, b: string) => {
-    const ra = find(a)
-    const rb = find(b)
-    if (ra !== rb) parent.set(ra, rb)
-  }
-  for (const lane of [...layout.lanes, ...layout.gates]) union(lane.a, lane.b)
-  return new Set(ids.map(find)).size
-}
+const distance = (left: { x: number; y: number }, right: { x: number; y: number }): number =>
+  Math.hypot(left.x - right.x, left.y - right.y)
 
 const main = async () => {
   clearLayoutCache()
@@ -55,7 +33,7 @@ const main = async () => {
     assert.equal(region.systems.length, GALAXY_CONFIG.SYSTEMS_PER_REGION, `星区 ${region.region} 恒星系数量不正确`)
   }
   assert.equal(allSystems(layout).length, 1024)
-  console.log(`[galaxy] 16 星区 × 64 恒星系 = 1024`)
+  console.log('[galaxy] 16 星区 × 64 恒星系 = 1024')
 
   // 2) 确定性：同一 seed 两次构建完全一致
   const again = buildCycleLayout(cycleLayoutSeed(SEED, 1), 1, { noCache: true })
@@ -95,13 +73,7 @@ const main = async () => {
     `[galaxy] 布局：最小间距 ${minSpacing.toFixed(0)}（下限 ${LAYOUT_CONFIG.SYSTEM_MIN_SPACING}）/ 星区最小中心距 ${minCenterGap.toFixed(0)}`
   )
 
-  // 4) 连通性：全图一个连通分量
-  assert.equal(connectivity(layout), 1, '星图存在不连通的孤岛')
-  assert.ok(layout.lanes.length > 1024, `区内航道过少：${layout.lanes.length}`)
-  assert.ok(layout.gates.length >= 15, `跨区星门过少：${layout.gates.length}`)
-  console.log(`[galaxy] 连通：区内航道 ${layout.lanes.length} 条 / 星门 ${layout.gates.length} 座，连通分量 1`)
-
-  // 5) 属性分布：经济与恒星类型都要覆盖全
+  // 4) 属性分布：经济与恒星类型都要覆盖全
   const economies = new Set(allSystems(layout).map(system => system.economy))
   const starClasses = new Set(allSystems(layout).map(system => system.starClass))
   assert.equal(economies.size, 6, '经济类型没有覆盖全')
@@ -109,27 +81,14 @@ const main = async () => {
   const withStation = allSystems(layout).filter(system => system.hasStation).length
   console.log(`[galaxy] 属性：经济 ${economies.size}/6 · 恒星 ${starClasses.size}/5 · 有空间站 ${withStation}/1024`)
 
-  // 6) 路径规划：跨图可达 + 射程限制生效
-  const start = layout.regions[0]!.systems[0]!
-  const goal = layout.regions[15]!.systems[0]!
-  const route = planRoute(layout.adjacency, start.id, goal.id)
-  assert.ok(route && route.length > 0, '跨图路径规划失败')
-  const totalLength = route!.reduce((sum, lane) => sum + lane.length, 0)
-  const constrained = planRoute(layout.adjacency, start.id, goal.id, 1500)
-  assert.ok(constrained === null || constrained.length >= route!.length, '射程限制没有生效')
-  console.log(
-    `[galaxy] 路径：${start.id} → ${goal.id} 共 ${route!.length} 段 / ${(totalLength / 1024).toFixed(1)} 光年` +
-      (constrained ? `，限射程后 ${constrained.length} 段` : '，限射程后不可达')
-  )
-
-  // 7) 行星档案：确定性 + 取值合法
+  // 5) 行星档案：确定性 + 取值合法
   const profile = getPlanetProfile(layout.seed, 1, 3, 7, 2)
   const profileAgain = getPlanetProfile(layout.seed, 1, 3, 7, 2)
   assert.deepEqual(profile, profileAgain, '行星档案不确定')
   assert.ok(profile.orbitDistance > 0, '轨道距离不合法')
   console.log(`[galaxy] 行星档案示例：${profile.biome} / ${profile.resourceBias} / ${profile.hazard}`)
 
-  // 8) 性能：4 个周目全量构建
+  // 6) 性能：4 个周目全量构建
   clearLayoutCache()
   const startedAt = performance.now()
   for (let cycle = 1; cycle <= 4; cycle += 1) {
@@ -139,104 +98,34 @@ const main = async () => {
   assert.ok(elapsed < 400, `构建 4 个周目耗时过长：${elapsed.toFixed(1)}ms`)
   console.log(`[galaxy] 性能：4 个周目 × 1024 恒星系 = ${elapsed.toFixed(1)}ms`)
 
-  // 10) 航道跳数（传感器阵列射程）
-  const sampleLane = layout.lanes[0]!
-  assert.equal(laneHops(layout.adjacency, sampleLane.a, sampleLane.b, 1), 1, '相邻恒星系跳数应为 1')
-  assert.equal(laneHops(layout.adjacency, sampleLane.a, sampleLane.a, 0), 0)
-  const farHops = laneHops(layout.adjacency, sampleLane.a, goal.id, 2)
-  assert.ok(farHops === Infinity || farHops <= 2, '跳数上限没有生效')
-  console.log(`[galaxy] 跳数：相邻=1，跨图限 2 跳 → ${farHops === Infinity ? '不可达' : `${farHops} 跳`}`)
+  // 7) 32 位星表：固定字段、位置稳定、落在星系盒内
+  const system = systemFromOrdinal(0x00d34f56)
+  const position = systemPosition(system, KEY, 'origin', 0x240e)
+  assert.deepEqual(position, systemPosition(system, KEY, 'origin', 0x240e), '同一地址位置不稳定')
+  assert.ok(Math.abs(position.x) < GALAXY_BOX_LY.x / 2, '恒星系越出星系盒 X')
+  assert.ok(Math.abs(position.y) < GALAXY_BOX_LY.y / 2, '恒星系越出星系盒 Y')
+  assert.ok(Math.abs(position.z) < GALAXY_BOX_LY.z / 2, '恒星系越出星系盒 Z')
+  assert.deepEqual(cellOfOrdinal(0x00d34f56, KEY), cellOfOrdinal(0x00d34f56, KEY), '单元不稳定')
+  console.log(`[starcatalog] 位置 ${position.x.toFixed(2)}, ${position.y.toFixed(2)}, ${position.z.toFixed(2)} ly`)
 
-  // 11) 后续星门与快照测试使用的玩家
-  const player = playerBootstrap.initializePlayer('p_scan', 'Scanner')
-  const home = planetLogic.createInitialPlanet('p_scan', 'Test Home')
-  home.position = { galaxy: 1, system: 1, position: 1 }
-  player.planets = [home]
+  // 8) 曲速：射程、绕行与不可达
+  const point = (key: string, x: number): WarpPoint => ({ key, position: { x, y: 0, z: 0 }, starClass: 'yellow' })
+  const mk2 = warpDriveOf(2)
+  const mk1 = warpDriveOf(1)
+  const nodes = new Map([
+    ['a', point('a', 0)],
+    ['b', point('b', 2)],
+    ['c', point('c', 9)]
+  ])
+  assert.ok(canWarp(mk2, nodes.get('a')!, nodes.get('b')!).ok, '2 光年应在 Mk II 射程内')
+  assert.equal(canWarp(mk1, nodes.get('b')!, nodes.get('c')!).ok, false, '7 光年应超出 Mk I 射程')
+  const plan = planWarpRoute('a', 'c', nodes, mk2)
+  assert.equal(plan.feasible, true, 'Mk II 应能经 b 抵达 c')
+  assert.deepEqual(plan.legs.map(leg => leg.to), ['b', 'c'])
+  assert.equal(planWarpRoute('a', 'c', nodes, mk1).feasible, false, 'Mk I 不应抵达 c')
+  console.log(`[warp] A→C 两段 / ${plan.totalDistanceLy} ly / ${plan.totalFuel} 燃料`)
 
-  // 12) 星门归属（P5 只读模型）
-  const gateInfos = buildGateInfos(layout)
-  const gatewayIds = new Set(layout.gates.map(lane => gatewaySystemOf(lane)))
-  assert.equal(Object.keys(gateInfos).length, gatewayIds.size, '星门归属表数量应等于星门恒星系数')
-  for (const info of Object.values(gateInfos)) {
-    assert.ok(gatewayIds.has(info.systemId), '星门归属表包含非星门恒星系')
-    assert.ok(['neutral', 'miners_guild', 'deep_council', 'free_fleet', 'swarm'].includes(info.owner), '归属非法')
-  }
-  const neutral = Object.values(gateInfos).filter(info => info.owner === 'neutral').length
-  const owned = Object.values(gateInfos).length - neutral
-  assert.ok(neutral > 0 && owned > 0, '星门归属应有中立也有派系')
-  assert.deepEqual(buildGateInfos(layout), gateInfos, '星门归属应确定性')
-  console.log(`[gate] ${Object.keys(gateInfos).length} 座星门：中立 ${neutral} / 派系 ${owned}`)
-
-  // 16) 星门占领：控制点推进与换手
-  assert.equal(controlRateOf(10000), 1, '1 万战力应为 1 点/分钟')
-  assert.equal(controlRateOf(0), 0)
-  assert.equal(controlRateOf(999999), 6, '速率应封顶 6')
-
-  const contested = createGateState('1:1:1')
-  const attacker = [{ ownerId: 'p_attacker', power: 60000 }]
-  let capturedBy: string | undefined
-  for (let minute = 0; minute < 20 && !capturedBy; minute += 1) {
-    capturedBy = advanceGateControl(contested, attacker, 60).capturedBy
-  }
-  assert.equal(capturedBy, 'p_attacker', '持续驻守应完成占领')
-  assert.equal(contested.owner, 'p_attacker')
-  assert.equal(contested.control, 0, '占领后控制点应清零')
-
-  // 防守方更强时不会被推进
-  const defended = createGateState('1:1:2', 'p_defender')
-  const weak = [
-    { ownerId: 'p_weak', power: 5000 },
-    { ownerId: 'p_defender', power: 80000 }
-  ]
-  for (let i = 0; i < 10; i += 1) advanceGateControl(defended, weak, 60)
-  assert.equal(defended.owner, 'p_defender', '防守方优势时不应丢门')
-
-  // 无人驻守衰减
-  const idle = createGateState('1:1:3')
-  idle.control = 20
-  advanceGateControl(idle, [], 600)
-  assert.ok(idle.control < 20, '无人驻守应衰减')
-  console.log('[gate] 占领：6 点/分钟 → 约 17 分钟拿下；防守方优势时不丢门；闲置衰减正常')
-
-  // 17) 星门相位：驻守舰队推进控制点并换手（接入 tick）
-  const gateWorld = createWorld({
-    player,
-    players: [player],
-    planets: {},
-    debrisFields: {},
-    locale: 'zh-CN',
-    cycle: 1,
-    layoutSeed: layout.seed
-  })
-  const gateLane = layout.gates[0]!
-  const gateSystemId = gatewaySystemOf(gateLane)
-  const [gateCycle, gateRegion, gateIndex] = gateSystemId.split(':').map(Number)
-
-  player.fleetMissions.push({
-    id: 'mission_garrison',
-    playerId: player.id,
-    originPlanetId: home.id,
-    targetPosition: { galaxy: gateRegion!, system: gateIndex!, position: 1 },
-    targetPlanetId: 'gate_target',
-    missionType: MissionType.Station,
-    fleet: { [ShipType.Cruiser]: 80000 } as never,
-    cargo: { metal: 0, crystal: 0, deuterium: 0, darkMatter: 0, energy: 0 },
-    departureTime: Date.now(),
-    arrivalTime: Date.now(),
-    status: 'outbound'
-  } as never)
-
-  let captured: { systemId: string; capturedBy: string } | undefined
-  for (let minute = 0; minute < 25 && !captured; minute += 1) {
-    captured = tickGatePhase(gateWorld, 60).find(item => item.systemId === gateSystemId)
-  }
-  assert.ok(captured, '驻守 25 分钟应完成占领')
-  assert.equal(captured!.capturedBy, player.id)
-  assert.equal(gateWorld.gates![gateSystemId]!.owner, player.id, '星门归属应切换给玩家')
-  assert.equal((gateCycle ?? 1) >= 1, true)
-  console.log(`[gate] 相位：驻守 ${gateSystemId} 约 25 分钟内完成占领`)
-
-  // 23) 未知信号：确定性、稀有度、奖励与虫洞目标
+  // 9) 未知信号：确定性、稀有度、奖励与虫洞目标
   const allSystemIds = layout.regions.flatMap(region => region.systems.map(system => system.id))
   const signals = allSystemIds
     .map(systemId => signalOf(layout.seed, systemId, allSystemIds))
@@ -266,26 +155,9 @@ const main = async () => {
     }
   }
   console.log(`[signal] ${signals.length}/${allSystemIds.length} 个恒星系存在未知信号`)
+  assert.ok(distanceBetweenPositions(position, position) === 0)
 
-  // 27) 商队快照：协议层暴露给客户端
-  const snapWorld = createWorld({
-    player,
-    players: [player],
-    planets: {},
-    debrisFields: {},
-    locale: 'zh-CN',
-    cycle: 1,
-    layoutSeed: layout.seed
-  })
-  snapWorld.caravans = [{ id: 'c_snap', laneA: '1:1:1', laneB: '1:1:2', departAt: 1, arriveAt: 2 }]
-  const snapshot = buildSnapshot(snapWorld, player)
-  assert.equal(snapshot.caravans?.[0]?.fromSystemId, '1:1:1', '快照应包含商队起点')
-  assert.equal(snapshot.caravans?.[0]?.toSystemId, '1:1:2', '快照应包含商队终点')
-  console.log('[gate] 快照：商队已暴露给客户端')
-
-  console.log(
-    '✅ 星图冒烟通过：规模 / 确定性 / 布局 / 连通 / 属性 / 路径 / 性能 / 跳数 / 星门 / 信号生成 全部正常'
-  )
+  console.log('✅ 星图冒烟通过：规模 / 确定性 / 布局 / 属性 / 行星档案 / 性能 / 32 位星表 / 曲速 / 信号 全部正常')
 }
 
 void main()

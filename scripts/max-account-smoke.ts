@@ -1,33 +1,21 @@
 /**
  * 满级账号集成测试
  *
- * 直接把工厂账户拉满，然后验证坐标查找与星门占领。
+ * 直接把工厂账户拉满，然后验证旧 2D 星图坐标与新 3D 星表地址的查表一致性。
  */
 import assert from 'node:assert/strict'
-import { createWorld } from '@/core/world'
-import { tickGatePhase } from '@/core/gatePhase'
 import { buildCycleLayout } from '@/logic/galaxyGen'
 import { DEFAULT_LAYOUT_SEED, regionOfGalaxy } from '@/config/galaxyConfig'
 import * as playerBootstrap from '@/logic/playerBootstrap'
 import * as planetLogic from '@/logic/planetLogic'
-import { MissionType } from '@/types/game'
 import { MATERIAL_IDS } from '@/config/factory/materials'
+import { systemFromOrdinal, systemPosition } from '@/logic/starcatalog/cell'
 
 const main = async () => {
   const player = playerBootstrap.initializePlayer('p_max', 'MaxTester')
   const planet = planetLogic.createInitialPlanet('p_max', 'Max Home')
   planet.position = { galaxy: 1, system: 1, position: 1 }
   player.planets = [planet]
-
-  const world = createWorld({
-    player,
-    players: [player],
-    planets: {},
-    debrisFields: {},
-    locale: 'zh-CN',
-    cycle: 1,
-    layoutSeed: DEFAULT_LAYOUT_SEED
-  })
 
   // 1) 满级工厂
   for (const material of MATERIAL_IDS) player.factory.factory.stock[material] = 1_000_000
@@ -44,32 +32,14 @@ const main = async () => {
   assert.equal(twoDId, target.id, '2D 查表 id 应与 3D 一致')
   console.log(`[max] 坐标查找：${twoDId}`)
 
-  // 3) 星门占领
-  const gateId = layout.gates[0]!.a < layout.gates[0]!.b ? layout.gates[0]!.a : layout.gates[0]!.b
-  const [, gateRegion, gateIndex] = gateId.split(':').map(Number)
-  player.fleetMissions.push({
-    id: 'm_garrison',
-    playerId: player.id,
-    originPlanetId: planet.id,
-    targetPosition: { galaxy: gateRegion!, system: gateIndex!, position: 1 },
-    targetPlanetId: 'gate_target',
-    missionType: MissionType.Station,
-    fleet: { cruiser: 200000 } as never,
-    cargo: { metal: 0, crystal: 0, deuterium: 0, darkMatter: 0, energy: 0 },
-    departureTime: Date.now(),
-    arrivalTime: Date.now(),
-    status: 'outbound'
-  } as never)
+  // 3) 32 位恒星系地址稳定落在星系盒内
+  const system = systemFromOrdinal(0x00d34f56)
+  const position = systemPosition(system, 'max-smoke-key', 'origin', 0x240e)
+  assert.deepEqual(position, systemPosition(system, 'max-smoke-key', 'origin', 0x240e), '同一地址位置应稳定')
+  assert.ok(Number.isFinite(position.x) && Number.isFinite(position.y) && Number.isFinite(position.z), '位置应为有限数')
+  console.log(`[max] 32 位星表：${position.x.toFixed(2)}, ${position.y.toFixed(2)}, ${position.z.toFixed(2)} ly`)
 
-  let captured: { systemId: string; capturedBy: string } | undefined
-  for (let minute = 0; minute < 25 && !captured; minute += 1) {
-    captured = tickGatePhase(world, 60).find(item => item.systemId === gateId)
-  }
-  assert.ok(captured, '驻守应完成占领')
-  assert.equal(world.gates?.[gateId]?.owner, player.id, '星门归属应切换')
-  console.log(`[max] 星门：${gateId} 已占领`)
-
-  console.log('✅ 满级账号集成测试通过：满级 / 坐标查找 / 星门 全部正常')
+  console.log('✅ 满级账号集成测试通过：满级 / 坐标查找 / 32 位星表 全部正常')
 }
 
 void main()

@@ -1,14 +1,14 @@
 # 联机数据库迁移规划
 
-更新于 2026-12-17 · 分支 `mzgrxi/database-design` · main 基线 `b1eccac` · 联机存档 v7
+更新于 2026-12-17 · 分支 `mzgrxi/database-design` · main 基线 `15f0a27` · 联机存档 v8
 
 首期将联机存档迁入 PostgreSQL 17。游戏仍在内存中结算，玩家的浏览器单机存档和现有玩法保持不变。
 
 ## 当前进度
 
-已确认迁移范围，并完成字段去向和读写入口盘点。现有游戏仍在读写文件。测试库和正式库已部署，开发端已通过 SSH 连通测试库。服务端实际版本和业务表清单留到 2.1 核实。
+第一阶段 1.1～1.5 已完成。1.1～1.3 已按主线 v8 复核，1.5 的五份模拟档均已读回。游戏仍用文件保存。双库迁移到新目录后，服务器端权限检查已通过，开发端连接和业务表清单留到 2.1 复验。
 
-**接下来**，运维收集 1.4 的容量数据，开发可并行准备 1.5 的模拟存档。容量数据未齐前，不下压测和备份空间是否达标的结论。
+**下一步** 从 2.1 复验 test 连接、版本、权限和业务表清单。游戏服与存档数据在压测和迁移空间评估前补齐。
 
 ## 实施约定
 
@@ -22,8 +22,8 @@ git status -sb
 git branch -vv
 git fetch origin main
 git rev-parse HEAD origin/main
-git log --oneline b1eccac..origin/main
-git diff --stat b1eccac origin/main -- server src/core src/types src/logic scripts package.json Dockerfile docker-compose.yml
+git log --oneline 15f0a27..origin/main
+git diff --stat 15f0a27 origin/main -- server src/core src/types src/logic scripts package.json Dockerfile docker-compose.yml
 ```
 
 ### 实施与交接记录
@@ -36,6 +36,13 @@ git diff --stat b1eccac origin/main -- server src/core src/types src/logic scrip
 | 2026-12-17 环境补录 | b1eccac · mzgrxi/database-design | postgres:17 单容器、持久卷、test/prod 双库已部署 | deploy.sh 返回 0，容器 healthy，四个角色通过本库连接、建表权限及跨库拒绝检查。DataGrip SSH 和 Java 17 + JDBC 42.7.13 均确认 test / factory_test_owner / factory，CREATE 为真 | 依据现场部署日志和连接结果。未核实服务端小版本、空库或断线保护，不勾选 2.1、2.4、5.1 |
 | 2026-12-17 1.2 完成 | b1eccac · mzgrxi/database-design | 本文附录 A 字段核对表和模拟档往返 | GitHub API main 与 HEAD 同为 b1eccac1a14b8d4193ec27af0c28744fc296c43e。430 条路径和值一致，二次加载一致，未知字段探针保留 | 下一项 1.3，未接入真实库 |
 | 2026-12-17 1.3 完成 | b1eccac · mzgrxi/database-design | 附录 B 补充文件读写入口和切库要求 | 核对远端 main，逐项追踪保存、后台和部署调用。静态盘点范围内无未分类写入口 | 1.4 收集容量，1.5 准备样例。自动保存、失败响应与删除顺序在阶段 3 复验 |
+| 2026-12-17 1.1 复核 | 15f0a27 · v8 | 确认内测旧档处理范围、数据库目录变更 | 现场迁移备份和逐文件检查通过，新容器健康，四个角色检查通过 | 不启动旧容器，2.1 复验隧道 |
+| 2026-12-17 1.2 复核 | 15f0a27 · v8 | 更新附录 A，重做五组字段往返 | 共核对 23,672 个键及数组下标，二次加载一致 | 2.2 验证原生列类型 |
+| 2026-12-17 1.3 复核 | 15f0a27 · v8 | 更新附录 B 的探索、曲速、邀请及后台操作 | 静态核查完成，未改游戏逻辑 | 阶段 3 验证提交失败和重试 |
+| 2026-12-17 1.4 进行中 | 负责人反馈及部署记录 | 内测不到 5 人，实际游戏服位置未知 | 数据库主机只有迁移前磁盘读数 | 待补主机资源、在线峰值和存档规模 |
+| 2026-12-17 1.5 完成 | 15f0a27 · v8 | 五组离线样例、预期值和摘要 | 原版读回、重复生成和解压校验通过 | 4.3 从原包另取副本，另验真实数据 |
+| 2026-12-17 1.4 补录 | 数据库主机迁移后 | 依据 nproc、free、df、du 现场输出补齐主机数据 | 2 个逻辑 CPU，内存可用 5,111 MiB，磁盘可用约 25 GiB | 游戏服是否同机待确认，未完成容量验收 |
+| 2026-12-17 1.4 完成 | 负责人确认按内测范围收口 | 已记录数据库主机实测值和内测人数估计 | 游戏服位置、负载峰值、存档规模未实测，尚无容量达标结论 | 进入 2.1，压测和迁移前补测 |
 
 ### 1.1 决策单
 
@@ -45,7 +52,7 @@ git diff --stat b1eccac origin/main -- server src/core src/types src/logic scrip
 | --- | --- | --- |
 | 数据库和依赖 | PostgreSQL 17，服务端使用 pg 及开发类型 @types/pg，参数化原生 SQL | 2026-12-16 确认 |
 | 环境与身份 | 沿用当前账号 ID，禁止跨环境导入 | 2026-12-16 确认身份规则。单容器 test、prod 分库，由运维部署，开发仅取得 test 建表账号。2026-12-17 实际采用 SSH 隧道，不开放数据库公网端口 |
-| 存档范围 | 保留所有可读 v7 存档和历史备份。版本不符单独评估，不重建 | 2026-12-16 确认，开发基线 b1eccac，部署前复核版本 |
+| 存档范围 | 以 v8 为准。内测更新不兼容时允许舍弃旧进度，预检先列明版本和范围，留存备份，不自动删档 | 2026-12-17 负责人确认内测策略。正式服不适用，读取异常不能当作空世界 |
 | 容灾 | 已确认交易、账号与落户不丢失。普通生产暂按 30 秒目标测量，保存失败时另行告警 | 2026-12-16 确认为验收目标，尚未验证 |
 | 性能与维护 | 运维填写峰值人数、最大存档、允许的停服分钟数、恢复时限、备份保留天数和延迟上限 | 待填写 |
 | 上线条件 | 指定部署提交、备份负责人、验收人、回滚决策人和维护时段 | 测试服与正式服分别填写 |
@@ -65,7 +72,7 @@ git diff --stat b1eccac origin/main -- server src/core src/types src/logic scrip
 | `universe` | 宇宙 ID、倍率、语言、创建时间 | 各宇宙的角色、市场和坐标隔离 |
 | `player` | 账号与宇宙的关系、出生记录、母星指针 | 账号与宇宙组合唯一，兼容已建角色但尚未落户的状态 |
 | `player_save` | 工厂、建筑、模块、仓库、星币、科技、前哨、插件状态 | 每个角色一份当前快照，带存档版本、修订号和结算时间 |
-| `world_save` | 坐标注册器、发行区分配、天体、星门、残骸、邀请码、显示映射、内容包和下次撮合时间 | 每个宇宙一份，保留坐标计数器精度和世界时间 |
+| `world_save` | 坐标注册器、发行区分配、天体、残骸、邀请码、内容包和下次撮合时间 | 每个宇宙一份，保留坐标计数器精度和世界时间 |
 | `market_order` | 挂单人、材料、买卖方向、单价、剩余量、有效期 | 按宇宙隔离，保留撮合先后顺序。玩家订单列表从这里生成 |
 | `market_trade` | 成交编号、交易双方、订单、材料、数量、金额、手续费与时间 | 一笔成交只记一次，区分公会与玩家交易 |
 | `save_backup` | 备份范围、位置、版本、校验值及恢复记录 | 另存实际备份文件，只有记录不能恢复 |
@@ -80,16 +87,44 @@ git diff --stat b1eccac origin/main -- server src/core src/types src/logic scrip
 ### 1. 确认范围和现状
 
 - [x] **1.1 项目负责人** 确定数据库、迁移范围、存档版本和容灾目标，列明待定事项。
-  - 2026-12-16 已记录决策。停服窗口和性能指标待运维提供，尚未授权上线。业务规则沿用计划 01～06，不能借迁移改变出生、收费、离线生产或账号策略。
+  - 2026-12-16 已记录决策。停服窗口和性能指标待运维提供，尚未授权上线。业务规则沿用主线 v8 和已归档的玩法计划，不能借迁移改变出生、收费、离线生产或账号策略。
 - [x] **1.2 开发** 对照 [世界状态](../../server/state.ts)、[存档读写](../../server/persist.ts)、[玩家类型](../../src/types/game.ts) 列出字段去向。每个字段标明入表、保留在快照或由其他数据重建。
   - 按附录 A 将一份模拟档拆分再还原，对比原始键集合。遇到未知字段要记录路径，不能静默丢弃或复用同名字段。
   - 2026-12-17 已验证，结果见附录 A 的 1.2 字段核对表。
 - [x] **1.3 开发** 盘点自动保存、退出、停服、后台备份、恢复、迁移、删角色及世界重建入口。列出所有直接读写存档文件的调用方，避免切库后后台仍修改旧文件。
   - 2026-12-17 已按立即事务、定期快照、只读、非游戏文件分类，见[附录 B 的入口清单](#13-存档读写入口清单)。切库前若发现新增写入口，须先补齐分类和验收。
-- [ ] **1.4 运维** 提供测试服 CPU、内存、可用磁盘、玩家数、峰值在线、存档总量及最大单档大小。只需汇总数字，用来确定压测规模和备份空间。
-  - 提供脱敏的容量表，分别写当前值、峰值和采样区间。备份空间须覆盖原件、迁移副本、数据库备份及一次隔离恢复，空间不足先扩容。
-- [ ] **1.5 开发** 准备空世界、未落户账号、已落户大工厂、双人挂单、含模板与邀请的样例。先确认原版能载入，并记录预期库存、星币、坐标和订单。
+- [x] **1.4 运维** 按负责人确认的内测范围，记录数据库主机资源、内测玩家估计和待补测项，见下方容量记录。
+  - 压测和迁移前确认游戏服位置、CPU、内存、可用磁盘、实际玩家数、在线峰值与采样区间、存档总量及最大单档。备份空间须覆盖原件、迁移副本、数据库备份及一次隔离恢复。
+- [x] **1.5 开发** 准备空世界、未落户账号、已落户大工厂、双人挂单、含模板与邀请的样例。先确认原版能载入，并记录预期库存、星币、坐标和订单。
   - 样例固定世界时间和内容包，至少两名玩家 A、B，一个未落户账号和一个挂单。保存原始副本校验值，后续每轮从副本重新开始。
+
+#### 1.4 容量记录（2026-12-17）
+
+| 对象 | 已知值与采样时间 | 仍需补齐 |
+| --- | --- | --- |
+| 内测玩家 | 负责人估计目前不足 5 人，未必同时在线，预期规模为几十人 | 游戏服位置、账号与角色实数、在线峰值和起止时间 |
+| 游戏服 | 未确认是否与数据库同机 | CPU、内存、可用磁盘，活动存档总字节数和最大玩家分片字节数，历史备份另计 |
+| 数据库主机 | 迁移后可用逻辑 CPU 2 个。内存共 5,663 MiB，已用 552 MiB，可用 5,111 MiB。交换空间 3,279 MiB，未使用。根分区共 28 GiB，已用 3.0 GiB（11%），可用约 25 GiB。数据库 data 占 70 MiB，backups 占 20 KiB | 单次采样，未测负载峰值。目录占用不代表游戏存档大小或备份可恢复性 |
+
+游戏服可从 /health 查角色数和在线数，/metrics 的 factory_players 和 factory_online_players 也是瞬时值。无历史监控时从首次采样开始记录区间和最大观测值。未确认存档目录前不扫描整机。若旧档已舍弃，记录实际情况，不能把未知填为零。
+
+建议用 5、20、50 人分档试跑，分别记录延迟和磁盘峰值。按文件系统分别列出原件、迁移副本、数据库备份与一次隔离恢复的同时占用量。和当前可用空间比较时扣除已计入已用空间的原件，另留运行增长空间。
+
+#### 1.5 离线样例（2026-12-17）
+
+仓库外保管 `Factory-Vue-v8-模拟存档-15f0a27.zip`。解压后执行 `shasum -a 256 -c SHA256SUMS`，清单本身的 SHA-256 为 `d1b7e8ddda480302072526713e00df954afd8ed386823a06947a9cccdcf6b6df`。每轮使用新的场景副本，模拟密钥不得替换服务器密钥。
+
+固定时钟 1797465600000 毫秒，默认内容包摘要见 expected.json。出生坐标为 origin / 240e / aaaaaaaaaaaa / aaaaaadba5224b，A、B 分别在行星 2、3，卫星位为 0。C 未落户。下表按推进时间前的状态核对，未列订单均为空。
+
+| 目录 | 账号 | 读回预期 |
+| --- | --- | --- |
+| 01-empty | 无 | 无角色、无订单 |
+| 02-unsettled | C | 无出生记录和角色分片 |
+| 03-factory | A、C | A 有 1,000 栋建筑，铁板 10,000,000、铁矿 20,000,000、煤 0.025、星币 0 |
+| 04-market | A、B、C | A 有 10 铁板、0 星币，B 有 0 铁板、100 星币。单价 1.2，先卖 10 再买 4，挂单时不预扣。成交和撤单分开验证，见 E4 |
+| 05-invite-warp | A、B、C | A 有 1 个自制模板、10 铁板、2,000,000 星币，邀请已用 1/3。B 有 0 铁板、100 星币。A 的四级曲速任务运行中，燃料从 500 降至 484。副本推进到站后星系由 48038396847006283 变为 48038394618416033 |
+
+用原版 saveWorld、loadWorld 保存并读回全部场景，两轮生成结果逐字节相同。邀请使用和奖励通过服务端函数验证，未覆盖完整客户端登录、邀请交互或数据库写入。
 
 ### 2. 测试库准备与数据约定
 
@@ -108,13 +143,13 @@ git diff --stat b1eccac origin/main -- server src/core src/types src/logic scrip
   - 按附录 B 新增存储接口，先通过隔离启动和故意错误连接测试。禁止把数据库异常传入 app.ts 旧世界自动重建分支。
 - [ ] **3.2 开发** 接入账号、登录会话、发行区和模板。验证老账号能登录，新登录替换旧会话，模板和发行区保持原值。
   - 覆盖 authenticate、revokeSession、changePassword、rebindRegion、updateProfile、mergeAccounts 等入口。提交失败不颁发新令牌，旧会话按提交前状态有效。
-- [ ] **3.3 开发** 接入宇宙、角色和世界存档。落户时在同一事务中保存坐标占用、母星、出生记录及邀请使用次数。重复请求不重复占位，失败后无残留。
+- [ ] **3.3 开发** 接入宇宙、角色和世界存档。落户时在同一事务中保存坐标占用、母星、出生记录、邀请使用次数和邀请人奖励。重复请求不重复占位，失败后无残留。
   - 用两名玩家争用同一行星，再以相同 claimId 重试。只能一个归属，重试返回原结果。失败核对邀请码计数、注册器和账号 spawns 均未改变。
-- [ ] **3.4 开发** 接入玩家快照。首期沿用当前默认 30 秒自动保存与脏玩家机制。保存期间的新改动保留到下一轮，失败可重试，旧修订不得覆盖新状态。
+- [ ] **3.4 开发** 接入玩家快照，覆盖曲速任务、当前位置、燃料及离线到站。首期沿用当前默认 30 秒自动保存与脏玩家机制。保存期间的新改动保留到下一轮，失败可重试，旧修订不得覆盖新状态。
   - 房间保存成功后不再发玩家指令，仅让工厂生产或市场撮合，跨两个保存周期后断线重载，核对库存、成交和时间。
   - 在保存请求发出后立刻改第二次库存，模拟第一次写入延迟。最终重登必须看到第二次变更。冲突时保留脏标记并重新读版本，禁止盲目覆盖。
 - [ ] **3.5 开发** 对照[全局市场](../../src/logic/factory/globalMarket.ts)接入挂单、撤单、公会交易和玩家撮合。沿用挂单不预扣规则，同一事务更新相关玩家资产、订单和成交记录。提交失败时不发布成功结果，内存与数据库保持一致。
-  - 按附录 B 让 A 卖、B 买，先部分成交再撤单。逐笔核对库存、双方星币、手续费及剩余量。失败冻结相关交易并核对提交状态。
+  - 按附录 E 的 E4 让 A 卖、B 买，分别用两份副本验证部分成交和撮合前撤单。逐笔核对库存、双方星币、手续费及剩余量。失败冻结相关交易并核对提交状态。
 - [ ] **3.6 开发** 为交易使用稳定请求标识和成交编号。模拟断线重连、重复请求及提交后回执丢失，确认不会重复扣款或发货，不能仅依赖连接内的 seq。
   - 同一个请求发两次，再用相同编号改数量。第二次原请求返回原回执，改参数的请求拒绝。掉线后客户端先查询结果，不自动补发。
 - [ ] **3.7 开发** 接入后台备份、恢复、迁移和删除。验证删除角色不删账号，恢复前检查关联交易。无法对账的单人恢复应中止，避免复制已售物资。
@@ -126,7 +161,7 @@ git diff --stat b1eccac origin/main -- server src/core src/types src/logic scrip
   - 按附录 D 先执行 plan。故意加入坏 JSON、重复 ID 和缺失注册器密钥，三种情况都应非零退出且目标库不变。
 - [ ] **4.2 开发** 从一致的存档副本导入空库，复用现有存档解析规则。保留原 ID、坐标密钥版本、内容包标识及结算时间。全局订单簿只导一次，不把玩家订单镜像再次入库。
   - 仅向已核实的空库执行 apply。首期在同一事务写入并核对，源目录只读。大档超过维护窗口先重新设计，不把半成品交给服务。
-- [ ] **4.3 开发** 核对账号数、角色数、母星、建筑、库存、星币、科技、模板、邀请、订单以及插件状态。按玩家和物品输出差异。历史成交只保留可核实记录，不能用有限日志推算完整流水。
+- [ ] **4.3 开发** 核对账号数、角色数、母星、建筑、库存、星币、科技、模板、邀请奖励、探索占用、曲速进度、订单以及插件状态。按玩家和物品输出差异。历史成交只保留可核实记录，不能用有限日志推算完整流水。
   - 执行 verify 和附录 E 的核验。保存脱敏差异文件，任何未解释差异均阻断启动，先定位字段映射或版本问题。
 - [ ] **4.4 开发** 重跑导入并模拟中途失败，确认不会重复写入或覆盖已运行的世界。旧 JSON 仅作为迁移输入和备份，运行期间不双写。
   - 相同源清单重跑应只读校验并报告已导入，不同源遇非空库拒绝。模拟写入中途终止后确认无半套账号或订单。
@@ -137,7 +172,7 @@ git diff --stat b1eccac origin/main -- server src/core src/types src/logic scrip
 
 ### 5. 测试服部署与演练
 
-- [ ] **5.1 运维** 复核 `test` 和专用账号，测试服接入前关闭开发公网入口并配置游戏服务端访问。运行开发提供的连接检查，确认目标库、权限和备份空间。
+- [ ] **5.1 运维** 复核 `test` 和专用账号，测试服接入前复核 SSH 隧道和回环端口并配置游戏服务端访问。运行开发提供的连接检查，确认目标库、权限和备份空间。
   - 先执行附录 D 的环境检查。测试服与正式服共用一个 PostgreSQL 数据卷，分库、分账号，游戏工作目录独立，目标不明立即停止。
 - [ ] **5.2 开发** 重新对照准备部署的 main，检查阶段 1 之后新增的字段、存档版本和玩法。补完映射后重新跑阶段 4，交付版本号、脚本和验收清单。
   - 比较实施基线和部署提交，重新构建前后端及迁移工具，核对镜像标识。未包含新字段或部署镜像缺依赖时回到 1.2。
@@ -192,22 +227,22 @@ erDiagram
 | globalMarket.orders[] | market_order，id → order_id，ownerId → owner_id，createdAt、expiresAt 为秒，数组序号 → queue_no | escrow 缺省 false，旧预扣订单保留 true 以支持原退款逻辑。按 queue_no 回读，新增序号由同宇宙写队列分配 |
 | globalMarket.nextMatchAt、lastTickAt | world_save.next_match_s、last_tick_ms | 保存世界秒与墙钟毫秒。没有全局市场时按原版本初始化规则处理，不擅自把本地挂单变成全局挂单 |
 | 玩家 market.orders、book、nextMatchAt、global | 联机全局市场存在时排除镜像 | 加载后调用 syncGlobalMarketMirror，保留玩家声望、日志和通知。历史日志有长度限制，不反推完整成交表 |
-| planets、debrisFields、gates、regions、coordinateRegistry、viewSystems、invites、content、其他未拆全局字段 | world_save.payload | 按 serializeState 输出保存注册器的 galaxies、systems、bodies、tombstones、claims、counters。整数用原十进制字符串，加载走 parseState 和 CoordinateRegistry.fromJSON，禁止直接 JSON 序列化 JS bigint |
+| planets、debrisFields、regions、coordinateRegistry、invites、content、其他未拆全局字段 | world_save.payload | 按 serializeState 输出保存注册器的 galaxies、systems、bodies、tombstones、claims、counters。整数用原十进制字符串，加载走 parseState 和 CoordinateRegistry.fromJSON，禁止直接 JSON 序列化 JS bigint |
 | backups/ 和后台操作 | save_backup、admin_log | 原件只读保留，目录逐份校验后登记版本和散列。未识别文件生成清单。原安全审计、进度目录、配置与坐标密钥不随世界 JSON 导入 |
 
-**对账方法**：在服务未推进时间前，把拆表结果重建为 v7 结构，先对原始键和值做比较，再用相同内容包、插件与时钟比较规范化结果。对象键排序，数组保序。允许差异仅限已登记的镜像重建、邮箱规范化、缺省值和保存时间。对账报告按对象列出键路径、数量及脱敏摘要，禁止输出会话、密码和密钥。未知非空字段必须有去向，缺失值和数值 0 不可混用。
+**对账方法**：在服务未推进时间前，把拆表结果重建为 v8 结构，先对原始键和值做比较，再用相同内容包、插件与时钟比较规范化结果。对象键排序，数组保序。允许差异仅限已登记的镜像重建、邮箱规范化、缺省值和保存时间。对账报告按对象列出键路径、数量及脱敏摘要，禁止输出会话、密码和密钥。未知非空字段必须有去向，缺失值和数值 0 不可混用。
 
-### 1.2 字段核对表（2026-12-17，b1eccac）
+### 1.2 字段核对表（2026-12-17，15f0a27）
 
 逐个读取 TypeScript 接口的直接成员。下表列出的 JSON 子树包含其全部后代，保持原层级、数组顺序和可选键是否存在。仅拆出明确列出的字段。数据库生成的 revision、saved_at 不回填到游戏对象。
 
 | 位置 | 拆列或重建 | 原样保留 |
 | --- | --- | --- |
-| [ServerState](../../server/state.ts) · 18 键 | universeId、createdAt、addressPrefix、gameSpeed、locale → universe.id、created_ms、address_prefix、game_speed、locale。version、lastTickAt → world_save.state_version、last_tick_ms。accounts、players、globalMarket 按下表拆分 | world_save.payload 收 planets、debrisFields、gates、content、regions、coordinateRegistry、viewSystems、invites |
+| [ServerState](../../server/state.ts) · 16 键 | universeId、createdAt、addressPrefix、gameSpeed、locale → universe.id、created_ms、address_prefix、game_speed、locale。version、lastTickAt → world_save.state_version、last_tick_ms。accounts、players、globalMarket 按下表拆分 | world_save.payload 收 planets、debrisFields、content、regions、coordinateRegistry、invites |
 | Account · 19 键 | id、name、email、passwordHash、passwordSalt、regionBinding、profile、templates → account 同义列，session 和 previousSessionHash 单独拆出 | account.extra 收 emailVerifiedAt、locale、createdAt、lastSeenAt、status、role、failedAttempts、lockedUntil、passwordWeak。账号模板不随角色删除 |
 | AccountSession · 4 键 | hash、issuedAt、lastUsedAt、expiresAt → token_hash、issued_ms、last_used_ms、expires_ms。账号上的 previousSessionHash → previous_hash | 只有历史哈希也建行，不能据此恢复登录。会话缺字段或多出未知键先记录路径并阻断 |
 | [AccountProfile](../../src/core/protocol.ts) · 6 键 | spawns[universeId] 与角色 spawn 核对一致后，由 player.spawn 还原 | bio、avatarUrl、displayName、faction、homeworld 及其他宇宙的 spawns 留在 account.profile。不要混用旧 homeworld 选择与母星 ID |
-| [Player](../../src/types/game.ts) · 21 键 | id、spawn、homeworldPlanetId → player.player_id、spawn、homeworld_planet_id。按 [joinService](../../server/joinService.ts) 的账号 ID 关联，校验账号键、角色键和分片名 | player_save.payload 收 name、planets、factory、fleetMissions、points、isGMEnabled、tutorialProgress、privacyAgreed、dismissedHints、hintsEnabled、backgroundEnabled、lastSeenAt、lastSimulatedAt、profile、saveMeta、cycle、discoveredSystems、chatMessages |
+| [Player](../../src/types/game.ts) · 23 键 | id、spawn、homeworldPlanetId → player.player_id、spawn、homeworld_planet_id。按 [joinService](../../server/joinService.ts) 的账号 ID 关联，校验账号键、角色键和分片名 | player_save.payload 收 name、planets、factory、currentSystem、warpMission、warpDriveTier、points、isGMEnabled、tutorialProgress、privacyAgreed、dismissedHints、hintsEnabled、backgroundEnabled、lastSeenAt、lastSimulatedAt、profile、saveMeta、cycle、discoveredSystems、chatMessages |
 | 玩家 saveMeta | stateVersion 与世界版本核对，player_save.state_version 取已确认版本 | savedAt、stateVersion、gameVersion、contentHash、contentPacks、plugins 整体保留。还原对账前不调用 stampPlayerSaveMeta |
 | [FactoryAccount](../../src/types/factory.ts) · 27 键 | 仅 market 的四个镜像键按下文处理 | factory、preset、lastTickAt、running、wave、ships、outposts、market、cycle、campaignClaimed、campaignReady、campaignAnchorId、campaignAnchorChapter、campaignAnchorOrder、campaignSkipped、campaignReadyHash、productionRates、productionMaterialRates、progression、darkMatter、achievements、achStats、factionRep、blueprintsPurchased、freeFleetEvents、eventCooldownUntil、lastActiveAt |
 | PlanetFactory · 27 键 | 不拆列，不把插件内部字段当作数据库列 | stock、fluids、payloads、equipment、equipped、templates、zones、buildings、techs、infiniteResearch、oreReserve、oreReserveMax、oilExtracted、powerRatio、powerStats、powerPriority、lifetimeProduced、researchProgress、priority、suit、storedEnergy、rockets、unlockedRecipes、recipeBonus、moduleSlotBonus、orphaned、pluginData |
@@ -216,11 +251,11 @@ erDiagram
 
 **读取顺序**。先只读检查 world.json、players/ 和 save.txn。若发现事务标记，记录并在隔离副本上处理。[loadWorld](../../server/persist.ts) 会移除标记，parseState 会规范化账号、邀请码和内嵌玩家，不能用加载结果代替原件。分片后合并，不能假定内嵌玩家的母星回填也作用于分片。safeId 将非法字符替换为下划线，发现同名覆盖风险先停。对照 [Room](../../server/room.ts) 和 [tickLoop](../../server/tickLoop.ts)，在启动补算和推进市场前比较，区分墙钟毫秒和工厂世界秒。
 
-**坐标格式**。[注册表](../../server/registry/registry.ts) 中 bigint 为十进制字符串。[出生坐标](../../src/core/coordinates/serialize.ts) 中 region、galaxy、system 分别为 4、12、14 位十六进制字符串，保留前导零，planet 和 satellite 为数字。不能统一按十进制或 JS Number 转换。
+**坐标格式**。[注册表](../../server/registry/registry.ts) 中 bigint 为十进制字符串。[出生坐标](../../src/core/coordinates/serialize.ts) 中 region、galaxy、system 分别为 4、12、14 位十六进制字符串，保留前导零，planet 和 satellite 为数字。不能统一按十进制或 JS Number 转换。 currentSystem.region 是数字，system 是十进制字符串。discoveredSystems 的键按 universe:region:galaxy:system 核对。建档依赖 spawn，不能用旧 profile.homeworld 替代。解析可能修正内嵌玩家的异常 warpMission，先保留原值再对账。
 
-**本次实测**。用 Node 22.13.0 和项目 Vite 在临时目录运行一次性验证，固定时钟和内容包。createState、initializePlayer、saveWorld 生成 v7 世界及两个玩家分片。3 个账号含当前会话、仅前次哈希和无会话三种情况，2 个角色，2 笔反向排列后按序号还原的订单，覆盖 0.025 库存、20.05 星币、零值、false 和出生坐标。按上述职责拆成 7 组内存数据，经 JSON 往返、合并和市场镜像重建后，合并视图的 430 个键及数组下标路径和全部值一致。将结果写到另一临时目录，两份 loadWorld 结果深比较一致。另注入 futureWorld、accounts.C.futureAccount、players.B.futurePlayer，分别在世界快照、账号扩展、玩家快照保留，含子路径共 5 条新增路径。均为人为探针，不是生产字段。
+**v7 历史验证**。用 Node 22.13.0 和项目 Vite 在临时目录运行一次性验证，固定时钟和内容包。createState、initializePlayer、saveWorld 生成 v7 世界及两个玩家分片。3 个账号含当前会话、仅前次哈希和无会话三种情况，2 个角色，2 笔反向排列后按序号还原的订单，覆盖 0.025 库存、20.05 星币、零值、false 和出生坐标。按上述职责拆成 7 组内存数据，经 JSON 往返、合并和市场镜像重建后，合并视图的 430 个键及数组下标路径和全部值一致。将结果写到另一临时目录，两份 loadWorld 结果深比较一致。另注入 futureWorld、accounts.C.futureAccount、players.B.futurePlayer，分别在世界快照、账号扩展、玩家快照保留，含子路径共 5 条新增路径。均为人为探针，不是生产字段。
 
-仅验证字段拆分与还原，未执行 SQL，未覆盖真实注册表密钥、插件运行、完整落户流程或历史存档。后续 1.5 准备玩法样例，2.2 核对列类型，4.3 对真实脱敏副本独立对账。
+**v8 复验**。按 1.5 场景顺序，七组数据经 JSON 往返、按序还原订单并重建市场镜像后，逐项比对 32、42、21,973、805、820 个键和数组下标及对应值，再写入独立副本并读回，结果一致。04 另验当前会话、前次哈希和三处未知字段。未执行 SQL，未验证生产密钥、插件或历史档。2.2 核对列类型，4.3 对真实脱敏副本独立对账。
 
 ## 附录 B · 代码实施路线（1.3、3.1～3.7）
 
@@ -234,26 +269,29 @@ git grep -nE 'world\.json|save\.txn|coordinates\.json|DATA_DIR|UNIVERSE_ID' -- s
 
 ### 1.3 存档读写入口清单
 
-2026-12-17 对照 `b1eccac` 完成静态盘点。上面三组检索分别命中 107、45、29 行，含声明、注释和重复引用。另查文件系统调用、后台路由、部署脚本和测试目录。下表按业务动作归类，同一入口的读取和写入分别说明。分类指切库后的处理要求，当前实现仍然读写文件。
+2026-12-17 对照 `15f0a27` 完成静态盘点。上面三组检索分别命中 108、45、29 行，含声明、注释和重复引用。另查文件系统调用、后台路由、部署脚本和测试目录。下表按业务动作归类，同一入口的读取和写入分别说明。分类指切库后的处理要求，当前实现仍然读写文件。
 
 | 分类 | 当前入口 | 涉及的数据和切库要求 |
 | --- | --- | --- |
-| 只读 | [app.ts](../../server/app.ts) 137～165 → [persist.ts](../../server/persist.ts) 的 loadWorld、loadPlayerShards → parseState | 读取 world.json 和 players/*.json，按玩家 ID 合并，核对宇宙。读取源档用只读副本，清理事务标记单列如下 |
+| 只读 | [app.ts](../../server/app.ts) 138～166 → [persist.ts](../../server/persist.ts) 的 loadWorld、loadPlayerShards → parseState | 读取 world.json 和 players/*.json，按玩家 ID 合并，核对宇宙。读取源档用只读副本，清理事务标记单列如下 |
 | 立即事务 | persist.ts 95～122、149～190 的 save.txn 创建与清理 | 现有保存顺序为写事务标记、写分片、写世界、删标记。加载也可能删除标记。数据库事务接管一致性后，旧标记只用于迁移预检，不能在原目录调用 loadWorld |
-| 立即事务 | app.ts 166～180 → [registry/reset.ts](../../server/registry/reset.ts) 的 prepareWorldReset | 文件存在而加载返回空时，当前流程需 WORLD_RESET_CONFIRM 确认后才会移动世界和玩家目录。切库后只允许显式初始化，连接或解析出错就停服排查 |
-| 定期快照 | app.ts 1704～1717 → Room.isDirty、consumeDirtyPlayers → saveWorld | 定时写世界和变化玩家。saveWorld 捕获插件状态、写 saveMeta，writeAtomic 写临时文件、同步、改名。成功才 markClean，失败 restoreDirtyPlayers。切库后按保存代次清理 |
-| 定期快照 | [joinService.ts](../../server/joinService.ts) 的离线补算、leave，app.ts 1685 的断线回调，[tickLoop.ts](../../server/tickLoop.ts) 147～178 和 [commandQueue.ts](../../server/commandQueue.ts) 的普通指令 | 断线更新 lastSeenAt 并安排广播，不直接写盘。生产、星门、补算时间及热更新后的 gameSpeed、locale 随快照保存。退出登录涉及的会话变更单独提交 |
-| 立即事务 | [main.ts](../../server/main.ts) 385～401 → app.ts 1735～1753 的 close | SIGINT、SIGTERM 触发关闭，取消定时器后全量 saveWorld。切库后停止接收写入，等待队列清空，完成最后一次保存再关闭连接 |
-| 立即事务 | [saveAdminFacade.ts](../../server/saveAdminFacade.ts) 224～233 的 persistNow，由 Room、[roomServices.ts](../../server/roomServices.ts) 和 [adminDomain.ts](../../server/admin/adminDomain.ts) 转发 | 现有调用全量写世界和所有玩家。下列触发方改为等待相应事务结果，失败不能返回成功 |
-| 立即事务 | app.ts 471、605、747，joinService.ts 193、262，[accountGateway.ts](../../server/accountGateway.ts) 85、96、104、122、180 | 发行区纠偏、注册、邮件重置密码、新账号加入、资料、改密、退出登录、注销、邮箱变更。会话替换和失败计数也要跟随账号写入，不能仅迁移显式调用 persistNow 的分支 |
-| 立即事务 | [room.ts](../../server/room.ts) 的 claimHomeworld、claimInvite、createInvite、revokeInvite、模板变更及 [落户服务](../../server/homeworld/service.ts) | 目前先改内存。落户涉及注册表、账号出生记录、角色、母星和邀请次数，提交后再确认。模板按账号保存 |
-| 立即事务 | [commands.ts](../../src/core/commands.ts) → [globalMarket.ts](../../src/logic/factory/globalMarket.ts)，tickLoop.ts 157～161 | 挂单、撤单、公会交易、撮合和过期处理。订单、双方库存、星币、退款及成交记录一起提交。不能只看成交笔数 |
+| 立即事务 | app.ts 167～181 → [registry/reset.ts](../../server/registry/reset.ts) 的 prepareWorldReset | 文件存在而加载返回空时，当前流程需 WORLD_RESET_CONFIRM 确认后才会移动世界和玩家目录。切库后只允许显式初始化，连接或解析出错就停服排查 |
+| 定期快照 | app.ts 1860～1873 → Room.isDirty、consumeDirtyPlayers → saveWorld | 定时写世界和变化玩家。saveWorld 捕获插件状态、写 saveMeta，writeAtomic 写临时文件、同步、改名。成功才 markClean，失败 restoreDirtyPlayers。切库后按保存代次清理 |
+| 定期快照 | [joinService.ts](../../server/joinService.ts) 的离线补算、leave，app.ts 1841 的断线回调，[tickLoop.ts](../../server/tickLoop.ts) 109～161 和 [commandQueue.ts](../../server/commandQueue.ts) 的普通指令 | 断线更新 lastSeenAt 并安排广播，不直接写盘。生产、曲速到站、补算时间及热更新后的 gameSpeed、locale 随快照保存。退出登录涉及的会话变更单独提交 |
+| 立即事务 | [main.ts](../../server/main.ts) 385～401 → app.ts 1891～1909 的 close | SIGINT、SIGTERM 触发关闭，取消定时器后全量 saveWorld。切库后停止接收写入，等待队列清空，完成最后一次保存再关闭连接 |
+| 立即事务 | [saveAdminFacade.ts](../../server/saveAdminFacade.ts) 229～238 的 persistNow，由 Room、[roomServices.ts](../../server/roomServices.ts) 和 [adminDomain.ts](../../server/admin/adminDomain.ts) 转发 | 现有调用全量写世界和所有玩家。下列触发方改为等待相应事务结果，失败不能返回成功 |
+| 立即事务 | app.ts 470、605、747，joinService.ts 183、238，[accountGateway.ts](../../server/accountGateway.ts) 85、96、104、122、180 | 发行区纠偏、注册、邮件重置密码、新账号加入、资料、改密、退出登录、注销、邮箱变更。会话替换和失败计数也要跟随账号写入，不能仅迁移显式调用 persistNow 的分支 |
+| 立即事务 | [room.ts](../../server/room.ts) 的 claimHomeworld、claimInvite、createInvite、revokeInvite、模板变更及 [落户服务](../../server/homeworld/service.ts) | 目前先改内存。落户涉及注册表、账号出生记录、角色、母星和邀请次数及邀请人奖励（本次样例为 2,000,000 星币，重试不得重复发放），提交后再确认。模板按账号保存 |
+| 只读 | room.ts 的 warpPlan、exploreCandidates | 规划和候选不落为已执行任务或已占用坐标 |
+| 立即事务 | room.ts 的 warpExecute、exploreClaim 成功后调用 persistNow | 曲速燃料和任务一起提交，探索占用与角色记录一起提交。重试不得重复扣费或占位 |
+| 定期快照 | tickLoop.ts 的 advanceWarpMission | 离线角色也会推进。位置、航段和时间一起保存，到站不得二次结算 |
+| 立即事务 | [commands.ts](../../src/core/commands.ts) → [globalMarket.ts](../../src/logic/factory/globalMarket.ts)，tickLoop.ts 143～147 | 挂单、撤单、公会交易、撮合和过期处理。订单、双方库存、星币、退款及成交记录一起提交。不能只看成交笔数 |
 | 立即事务 | /api/account/character/delete → Room.deleteCharacter → [clearCharacterTraces](../../server/character/service.ts) → removePlayerData → persistNow | 角色自删清理世界引用和订单，保留账号。账号注销另经 roomServices 释放落户、撤销访问、清候选。removePlayerData 还会直接调用 removePlayerShard 删除分片 |
 | 只读 | [adminServer.ts](../../server/admin/adminServer.ts) 的 /api/saves、/api/saves/:id、download、backups、/api/saves/audit、批量预览和 /api/accounts | 列表和账号统计用 playerShardInfo，详情和下载用内存对象，备份列表用 listPlayerBackups。体检虽为 POST 也只读。切库后统一查询快照和备份元数据 |
 | 立即事务 | adminServer.ts 1227 的手工备份和各项操作前的安全备份 → persist.ts 252～319 | backupPlayerShard 优先取在线玩家，否则 readPlayerShard。写 backups/&lt;id&gt;/player.json 和 meta.json，prunePlayerBackups 按玩家保留最近 20 份。备份文件先校验再登记，清理失败可重试，不能把文件删除当作可回滚 SQL |
 | 立即事务 | adminServer.ts 1029～1090、1264～1347 的 import、restore、migrate | 恢复用 readPlayerBackup，导入和恢复走 replacePlayerSave。迁移走 migratePlayerSave，copy 保留源，move 经 removePlayerData 删除源。核对目标和源的安全副本、在线状态及交易边界 |
 | 立即事务 | adminServer.ts 1106～1190、1243～1263、1349～1373 的 batch、reset、DELETE | 单项重置、删除及批量操作走 resetPlayerSave 或 deletePlayerSave。单项重置、删除和批量删除另有直接 removePlayerShard 调用。批量纯备份不走 persistNow |
-| 立即事务 | adminServer.ts 1392～1423、1466～1612 的坐标释放、删账号、合并、状态、改密 | 释放归属经 adminDomain.releaseHomeworld 删除出生记录及玩家档。删账号、合并还直接删除分片。合并按模式丢弃或移动源档。禁用和改密涉及踢下线，提交失败须可追踪 |
+| 立即事务 | adminServer.ts 1392～1420、1464～1621 的坐标释放、删账号、合并、状态、改密 | 释放归属经 adminDomain.releaseHomeworld 删除出生记录及玩家档。删账号、合并还直接删除分片。合并按模式丢弃或移动源档。删除须核对 releaseOwnedPlanets，合并须移交或释放剩余归属，检查 releaseError。重置须清除曲速任务并恢复母星位置。禁用和改密涉及踢下线，提交失败须可追踪 |
 | 立即事务 | [deploy-fnos.sh](../../deploy-fnos.sh) 的 do_deploy → clear_data_dir（命令行 --clear 或部署任务） | 当前是整目录清理，有独立确认流程。切库时禁止把它映射成自动清库，不能删除迁移原件、密钥和备份。只盘点，未执行 |
 | 非游戏文件 | server/lock.ts、config.ts、audit.ts、registry/keys.ts、regions/geoipDb.ts、mail/、modAdmin.ts、progression/catalogPersistence.ts、admin/ 下的 adminAuth、adminAlerts、adminConfigHistory、adminDeploy | 进程锁、配置、安全审计、坐标密钥、地区库、邮件、模组、进度目录、后台认证和部署任务单独管理。进度目录也有 backups 子目录，不当作玩家备份导入 |
 
@@ -440,6 +478,8 @@ commit;
 
 ### D1. 运维准备
 
+现场已迁移至 factory-vue-storage 项目的 factory-vue-db-1，宿主机 /opt/factory-vue/database/data 绑定容器 /var/lib/postgresql/data。旧容器已停止，旧卷 factory-postgres_data 留存。不要在本机重跑原部署脚本或同时启动旧库。
+
 由服务器负责人按[数据库部署说明](../../database/README.md)准备 PostgreSQL 17。本实例仅绑定服务器回环端口 15432，开发经 DataGrip 内置 SSH 隧道进入 test。Mac 侧动态端口随连接变化，JDBC 另需密码，不能依赖固定端口或复用已登录会话。无需重复部署。开发只接收 test 的建表凭据。禁止提交凭据或把连接口令放进命令行。两库共用一个集群，重启、资源耗尽和物理恢复会同时影响两库。破坏性演练使用隔离副本。
 
 以下为后续有 psql 时的示例，当前 Mac 未采用。由运维在本机私有 libpq 服务配置中设置 factory_test_owner 和 factory_test_app 两个服务名，分别指向同一开发库的不同角色。下列命令依赖 2.3 已生成 SQL 文件。迁移脚本使用 owner，部署运行只使用 app；测试环境同样逐项替换角色和库名。不要直接把示例用于正式服。
@@ -519,7 +559,7 @@ select universe_id, count(*), sum(amount) from factory.market_order group by uni
 | E1 | 同账号在两个宇宙分别建角色，再在第一个宇宙新增不同角色 ID | 前两次成功，第三次唯一冲突 23505 |
 | E2 | 给不存在的本宇宙角色挂单；只填会话哈希不填时间 | 分别外键错误 23503、检查约束错误 23514 |
 | E3 | 改 trade_id 后重复写相同 universe_id、request_key、fill_no；另开事务更改修订号后回滚 | 重复成交 23505，回滚后修订号不变 |
-| E4 | 停掉样例生产，A 持 10 铁板、B 持 100 星币，合法价格 p 下 A 先挂卖 10，B 买 4。撮合后核对再撤剩余 6 | A 少 4 铁板，B 多 4，B 扣 4p，A 得 4p 减手续费，按现有 round2。撤单不额外返还未预扣物资 |
+| E4 | 04 副本按 1.2 撮合一次。另取原始副本，在撮合前撤销 A 的卖单 | 当前版本成交 4 后，A 剩 6 铁板、4.66 星币，B 有 4 铁板、95.2 星币，手续费 0.14，订单数为 0。独立撤单后 A 仍有 10 铁板，不额外返还。此处记录当前行为，余单规则是否调整另议 |
 | E5 | 分别在提交前和提交后回执前模拟断线；用相同请求编号重查 | 提交前无单边变动，提交后只有一份结果。重启后不重复成交 |
 | E6 | 同一坐标同时申请、同一 claimId 重试、删除角色后再次登录 | 最多一人成功，重试不重复消耗；删角色后可重新落户，模板和账号仍在 |
 | E7 | 备份后先完成另一笔交易，再尝试单人恢复；另在空库全量恢复 | 前者拒绝并记录原因，后者库存、订单和世界时钟与备份点一致 |

@@ -4,38 +4,40 @@
  * 同一 (坐标, 模板版本, configHash, generationVersion) 必须得到同一结果。
  * 生成器不读注册表、不写注册表、不分配地址。
  */
+
+import { systemOrdinal } from '@/core/coordinates/fields'
 import { sha256Hex } from '@/core/sha256'
 import {
-  BIOME_BASE,
-  HAZARD_PENALTY,
-  SIZE_FACTOR,
-  configHash,
-  isHomeworldEligible,
-  normalizeConfig,
-  validateTemplate
-} from './validate'
-import {
   BIOMES,
-  HAZARDS,
-  RESOURCE_BIASES,
-  SATELLITE_TYPES,
-  SIZES,
-  STAR_CLASSES,
-  TemplateError,
-  VARIANTS,
   type Biome,
   type GenerationConfig,
+  HAZARDS,
   type Hazard,
   type PlanetProfile,
+  RESOURCE_BIASES,
   type ResourceBias,
+  SATELLITE_TYPES,
   type SatelliteProfile,
   type SatelliteType,
+  SIZES,
   type SizeClass,
+  STAR_CLASSES,
   type StarClass,
   type SystemKeyParts,
   type SystemRecord,
-  type SystemTemplate
+  type SystemTemplate,
+  TemplateError,
+  VARIANTS
 } from './types'
+import {
+  BIOME_BASE,
+  configHash,
+  HAZARD_PENALTY,
+  isHomeworldEligible,
+  normalizeConfig,
+  SIZE_FACTOR,
+  validateTemplate
+} from './validate'
 
 export const GENERATION_VERSION = 1
 
@@ -80,7 +82,7 @@ export const buildGenerationKey = (
     parts.universeId,
     hex(parts.region, 4),
     hex(parts.galaxy, 12),
-    hex(parts.system, 14),
+    String(systemOrdinal(parts.system)),
     templateId,
     String(templateVersion),
     hash
@@ -143,9 +145,7 @@ const habitabilityFor = (
 ): number =>
   Number(
     clamp01(
-      BIOME_BASE[biome] * SIZE_FACTOR[size] -
-        HAZARD_PENALTY[hazard] -
-        starZonePenalty(starClass, orbitDistanceAu)
+      BIOME_BASE[biome] * SIZE_FACTOR[size] - HAZARD_PENALTY[hazard] - starZonePenalty(starClass, orbitDistanceAu)
     ).toFixed(4)
   )
 
@@ -155,20 +155,45 @@ const satelliteWeightsFor = (biome: Biome, template: SystemTemplate): Partial<Re
     base[type] = (base[type] ?? 0) + weight
   }
   if (biome === 'rocky' || biome === 'desert' || biome === 'barren') {
-    add('rocky', 35); add('metallic', 30); add('carbon', 15); add('icy', 12); add('ruin', 8)
+    add('rocky', 35)
+    add('metallic', 30)
+    add('carbon', 15)
+    add('icy', 12)
+    add('ruin', 8)
   } else if (biome === 'gas' || biome === 'frozen') {
-    add('icy', 40); add('ocean', 25); add('volcanic', 20); add('rocky', 10); add('ruin', 5)
+    add('icy', 40)
+    add('ocean', 25)
+    add('volcanic', 20)
+    add('rocky', 10)
+    add('ruin', 5)
   } else if (biome === 'lava') {
-    add('volcanic', 50); add('metallic', 25); add('rocky', 20); add('ruin', 5)
+    add('volcanic', 50)
+    add('metallic', 25)
+    add('rocky', 20)
+    add('ruin', 5)
   } else if (biome === 'ocean' || biome === 'lush') {
-    add('carbon', 28); add('icy', 24); add('rocky', 20); add('metallic', 14); add('ruin', 6)
+    add('carbon', 28)
+    add('icy', 24)
+    add('rocky', 20)
+    add('metallic', 14)
+    add('ruin', 6)
   } else if (biome === 'toxic') {
-    add('toxic', 45); add('rocky', 20); add('metallic', 15); add('carbon', 10); add('ruin', 5)
+    add('toxic', 45)
+    add('rocky', 20)
+    add('metallic', 15)
+    add('carbon', 10)
+    add('ruin', 5)
   } else {
-    add('rocky', 30); add('metallic', 20); add('icy', 18); add('carbon', 12); add('volcanic', 10); add('ruin', 5)
+    add('rocky', 30)
+    add('metallic', 20)
+    add('icy', 18)
+    add('carbon', 12)
+    add('volcanic', 10)
+    add('ruin', 5)
   }
   // 模板权重作为第二层加权，而不是硬覆盖；这样模板仍有偏向，地形仍有差异。
-  for (const type of SATELLITE_TYPES) base[type] = (base[type] ?? 0) * (1 + (template.satelliteTypeWeights[type] ?? 0) / 100)
+  for (const type of SATELLITE_TYPES)
+    base[type] = (base[type] ?? 0) * (1 + (template.satelliteTypeWeights[type] ?? 0) / 100)
   return base
 }
 
@@ -325,7 +350,8 @@ export const generateSystem = (
   const config = normalizeConfig(template, overrides)
   const hash = configHash(config)
   const key = buildGenerationKey(parts, config.templateId, template.version, hash)
-  const starClass = config.starClass ?? pickWeighted('star-class', key, undefined, STAR_CLASSES, template.starClassWeights)
+  const starClass =
+    config.starClass ?? pickWeighted('star-class', key, undefined, STAR_CLASSES, template.starClassWeights)
   const starCount = config.starCount
   const [lo, hi] = config.planetCount
   const planetCount = Math.max(5, Math.min(15, lo + (hashValue('planet-count', key) % (hi - lo + 1))))
@@ -379,7 +405,9 @@ export const generateSystem = (
 }
 
 /** 只给候选/预览用的轻量摘要，不写注册表。 */
-export const summarizeSystem = (record: SystemRecord): {
+export const summarizeSystem = (
+  record: SystemRecord
+): {
   habitability: number
   resourceDiversity: number
   danger: number

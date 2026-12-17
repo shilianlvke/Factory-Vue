@@ -17,6 +17,8 @@ export type AccessAction =
   | 'visit.grant'
   | 'visit.resolve'
   | 'starmap'
+  | 'warp'
+  | 'explore'
 
 interface TokenBucketState {
   tokens: number
@@ -55,7 +57,9 @@ const LIMITS: Record<AccessAction, AccessLimit> = {
   'site.self': enumerationLimit(),
   'visit.grant': enumerationLimit(),
   'visit.resolve': enumerationLimit(),
-  starmap: perMinute(120)
+  starmap: perMinute(120),
+  warp: perMinute(30),
+  explore: perMinute(120)
 }
 
 const FAILURE_THRESHOLD = 10
@@ -108,9 +112,7 @@ class FailureCooldown {
 
   check(key: string, now: number): AccessDecision {
     const blockedUntil = this.states.get(key)?.blockedUntil ?? 0
-    return blockedUntil > now
-      ? { ok: false, retryAfterMs: Math.max(1, blockedUntil - now) }
-      : { ok: true }
+    return blockedUntil > now ? { ok: false, retryAfterMs: Math.max(1, blockedUntil - now) } : { ok: true }
   }
 
   fail(key: string, now: number): AccessDecision {

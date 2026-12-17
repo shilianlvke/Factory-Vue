@@ -9,13 +9,6 @@
  */
 import { GALAXY_CONFIG, LAYOUT_CONFIG, galaxyOf } from '@/config/galaxyConfig'
 import { generateSystemName } from '@/logic/nameGenerator'
-import {
-  buildAdjacency,
-  buildGateLanes,
-  buildLocalLanes,
-  buildRegionAdjacency,
-  distance as pointDistance
-} from '@/logic/hyperlaneLogic'
 import { mixSeed, mulberry32, pickWeighted, randInt } from '@/utils/random'
 import type {
   Biome,
@@ -31,6 +24,8 @@ import type {
 } from '@/types/galaxy'
 
 const GOLDEN_ANGLE = 2.399963229728653
+
+const distance = (left: Point, right: Point): number => Math.hypot(left.x - right.x, left.y - right.y)
 
 const ECONOMY_WEIGHTS: Record<EconomyType, number> = {
   mining: 20,
@@ -112,7 +107,7 @@ const buildRegionCenters = (seed: number): Point[] => {
       for (let b = a + 1; b < centers.length; b += 1) {
         const ca = centers[a]!
         const cb = centers[b]!
-        const dist = pointDistance(ca, cb)
+        const dist = distance(ca, cb)
         if (dist >= minGap || dist < 1e-6) continue
         const push = (minGap - dist) / 2
         const ux = (cb.x - ca.x) / dist
@@ -157,8 +152,8 @@ const sampleSystemCoords = (rand: () => number, center: Point): Point[] => {
         x: baseX + (rand() - 0.5) * 0.9 * cell,
         y: baseY + (rand() - 0.5) * 0.9 * cell
       }
-      if (pointDistance(point, center) > REGION_RADIUS * 0.96) continue
-      if (points.some(existing => pointDistance(point, existing) < SYSTEM_MIN_SPACING)) continue
+      if (distance(point, center) > REGION_RADIUS * 0.96) continue
+      if (points.some(existing => distance(point, existing) < SYSTEM_MIN_SPACING)) continue
       points.push(point)
       break
     }
@@ -174,7 +169,7 @@ const sampleSystemCoords = (rand: () => number, center: Point): Point[] => {
       const angle = rand() * Math.PI * 2
       const radius = REGION_RADIUS * Math.sqrt(rand()) * 0.9
       const point = { x: center.x + Math.cos(angle) * radius, y: center.y + Math.sin(angle) * radius }
-      if (points.every(existing => pointDistance(point, existing) > SYSTEM_MIN_SPACING * factor)) {
+      if (points.every(existing => distance(point, existing) > SYSTEM_MIN_SPACING * factor)) {
         points.push(point)
       }
     }
@@ -273,15 +268,12 @@ export const buildCycleLayout = (
     return { region, center, systems }
   })
 
-  const lanes = regions.flatMap(item => buildLocalLanes(item.systems))
-  const gates = buildGateLanes(regions, buildRegionAdjacency(centers))
-  const adjacency = buildAdjacency([...lanes, ...gates])
   const systemIndex = new Map<string, StarSystem>()
   for (const region of regions) {
     for (const system of region.systems) systemIndex.set(system.id, system)
   }
 
-  const layout: CycleLayout = { cycle, seed: layoutSeed, regions, lanes, gates, adjacency, systemIndex }
+  const layout: CycleLayout = { cycle, seed: layoutSeed, regions, systemIndex }
   if (!options.noCache) layoutCache.set(cacheKey, layout)
   return layout
 }

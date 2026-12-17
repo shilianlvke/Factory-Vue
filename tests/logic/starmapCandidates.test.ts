@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest'
+import { distanceBetweenSystems, FIXED_GALAXY, systemFromOrdinal } from '@/core/coordinates'
 import { createCandidateBatch, createNearbyCandidateBatch } from '@/logic/starmap'
 import { getTemplate } from '@/logic/worldgen'
 import { createCoordinateKeyRing } from '../../server/registry/keys'
 import { CoordinateRegistry } from '../../server/registry/registry'
-import { distanceBetweenSystems } from '@/core/coordinates'
+
+const keyRing = createCoordinateKeyRing({ test: 'nearby-secret' }, 'test', 1)
+const catalogKey = keyRing.get().catalogKey
 
 const input = {
   accountId: 'account-a',
   universeId: 'origin',
   region: 0x240e,
   template: getTemplate('temperate')!,
+  catalogKey,
   nonce: 0,
   now: 1_700_000_000_000
 }
@@ -51,9 +55,7 @@ describe('开局候选恒星系', () => {
   })
 
   it('不可母星模板直接拒绝', () => {
-    expect(() =>
-      createCandidateBatch({ ...input, template: getTemplate('lava')! })
-    ).toThrow(/不允许作为母星/)
+    expect(() => createCandidateBatch({ ...input, template: getTemplate('lava')! })).toThrow(/不允许作为母星/)
   })
 
   it('资源拉满仍可生成候选', () => {
@@ -65,17 +67,16 @@ describe('开局候选恒星系', () => {
   })
 
   it('邀请附近候选保留同系未占行星、注册优先并用虚拟候选补位', () => {
-    const registry = new CoordinateRegistry(createCoordinateKeyRing({ test: 'nearby-secret' }, 'test', 1))
+    const registry = new CoordinateRegistry(keyRing)
     registry.registerGalaxy({
       universeId: input.universeId,
-      region: input.region,
-      galaxy: 0x19e2n
+      region: input.region
     })
     const anchor = registry.registerSystem({
       universeId: input.universeId,
       region: input.region,
-      galaxy: 0x19e2n,
-      system: 0xd34f56n,
+      galaxy: FIXED_GALAXY,
+      system: systemFromOrdinal(0xd34f56),
       template: input.template
     })
     const occupied = anchor.record.planets.find(planet => planet.homeworldEligible)!
@@ -89,15 +90,15 @@ describe('开局候选恒星系', () => {
       baseId: 'base-anchor'
     })
     const nearby = [anchor]
-    for (let system = 1n; nearby.length < 2 && system < 1000n; system += 1n) {
+    for (let ordinal = 1; nearby.length < 2 && ordinal < 5000; ordinal += 1) {
       const record = registry.registerSystem({
         universeId: input.universeId,
         region: input.region,
         galaxy: anchor.record.galaxy,
-        system,
+        system: systemFromOrdinal(ordinal),
         template: input.template
       })
-      const distance = distanceBetweenSystems(anchor.record, record.record).distance
+      const distance = distanceBetweenSystems(anchor.record, record.record, catalogKey).distance
       if (distance >= 30 && distance <= 500) nearby.push(record)
       else registry.retireSystem(input.universeId, input.region, record.record.galaxy, record.record.system, 'test')
     }
@@ -106,14 +107,20 @@ describe('开局候选恒星系', () => {
       ...input,
       inviteId: 'invite-nearby',
       anchor: anchor.record,
-      registered: registry.listSystems().filter(entry => entry.status === 'active').map(entry => entry.record),
-      isPlanetOccupied: (record, planetIndex) => registry.isPlanetOccupied(input.universeId, input.region, record.galaxy, record.system, planetIndex),
+      registered: registry
+        .listSystems()
+        .filter(entry => entry.status === 'active')
+        .map(entry => entry.record),
+      isPlanetOccupied: (record, planetIndex) =>
+        registry.isPlanetOccupied(input.universeId, input.region, record.galaxy, record.system, planetIndex),
       isUsed: (galaxy, system) => registry.isSystemUsed(input.universeId, input.region, galaxy, system)
     })
     expect(batch.source).toBe('invite')
     expect(batch.systems.length).toBeGreaterThanOrEqual(3)
     expect(batch.systems.length).toBeLessThanOrEqual(5)
-    const anchorCandidate = batch.systems.find(candidate => candidate.galaxy === anchor.record.galaxy && candidate.system === anchor.record.system)
+    const anchorCandidate = batch.systems.find(
+      candidate => candidate.galaxy === anchor.record.galaxy && candidate.system === anchor.record.system
+    )
     expect(anchorCandidate?.kind).toBe('registered')
     expect(anchorCandidate?.distanceLy).toBe(0)
     expect(anchorCandidate?.record.planets.map(planet => planet.index)).not.toContain(occupied.index)
@@ -122,10 +129,14 @@ describe('开局候选恒星系', () => {
     for (const candidate of batch.systems) {
       expect(candidate.galaxy).toBe(anchor.record.galaxy)
       expect(candidate.distanceLy === 0 || (candidate.distanceLy! >= 30 && candidate.distanceLy! <= 500)).toBe(true)
-      expect(candidate.kind === 'registered'
-        ? candidate.record.planets.every(planet => planet.homeworldEligible)
-        : candidate.record.planets.some(planet => planet.homeworldEligible)).toBe(true)
-      expect(registry.isSystemUsed(input.universeId, input.region, candidate.galaxy, candidate.system)).toBe(candidate.kind === 'registered')
+      expect(
+        candidate.kind === 'registered'
+          ? candidate.record.planets.every(planet => planet.homeworldEligible)
+          : candidate.record.planets.some(planet => planet.homeworldEligible)
+      ).toBe(true)
+      expect(registry.isSystemUsed(input.universeId, input.region, candidate.galaxy, candidate.system)).toBe(
+        candidate.kind === 'registered'
+      )
     }
   })
 })

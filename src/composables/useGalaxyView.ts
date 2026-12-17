@@ -1,25 +1,33 @@
 /**
- * 星图视图状态：只读取服务端 `starmap.*` 或单机本地投影。
+ * 星图视图状态：只读取服务端 `starmap.local` / `starmap.system` 或单机本地投影。
  *
- * 层级：发行区（星系列表）→ 星系（恒星系列表）→ 恒星系（行星槽位）。
- * 客户端不推算、不拼装未下发的恒星系，也不把坐标写入旧布局缓存。
+ * 层级：局部星图（传感器视野内的恒星点）→ 恒星系（行星槽位）。
+ * 客户端不推算、不拼装未下发的恒星，也不持有整个星系。
  */
+
+import { Globe, Orbit } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
-import { Globe, Navigation, Orbit } from 'lucide-vue-next'
+import type { GalaxyMapView } from '@/components/galaxy/types'
+import { useI18n } from '@/composables/useI18n'
+import type { PlanetVisual } from '@/config/planetVisuals'
+import { getVisualById, visualForKey } from '@/config/planetVisuals'
+import type { SerializedSiteCoordinate } from '@/core/coordinates'
+import type {
+  CandidatePlanetView,
+  StarmapLocalSystemView,
+  StarmapLocalView,
+  StarmapSystemDetailView,
+  WarpPlanView
+} from '@/core/protocol'
+import { createLocalStarMapProvider, type LocalHomeSite, localRegionOf } from '@/net/localStarMapProvider'
+import { createStarMapClient } from '@/net/starMapClient'
+import { createLocalWarpProvider, createWarpClient, type WarpProvider, WarpRequestError } from '@/net/warpClient'
 import { useGameStore } from '@/stores/gameStore'
 import { useNetStore } from '@/stores/netStore'
 import { useStarMapStore } from '@/stores/starMapStore'
 import { useUiStore } from '@/stores/uiStore'
-import { useI18n } from '@/composables/useI18n'
-import { createStarMapClient } from '@/net/starMapClient'
-import { createLocalStarMapProvider, localRegionOf, type LocalHomeSite } from '@/net/localStarMapProvider'
-import type { CandidatePlanetView, StarmapRegionSummaryView, StarmapSystemDetailView, StarmapSystemSummaryView } from '@/core/protocol'
-import type { GalaxyMapView } from '@/components/galaxy/types'
-import type { SerializedSiteCoordinate } from '@/core/coordinates'
-import { getVisualById, visualForKey } from '@/config/planetVisuals'
-import type { PlanetVisual } from '@/config/planetVisuals'
 import type { Planet } from '@/types/game'
 
 const BIOME_LABEL: Record<string, string> = {
@@ -35,6 +43,14 @@ const BIOME_LABEL: Record<string, string> = {
   superEarth: '超地球',
   crystal: '晶体',
   radioactive: '辐射'
+}
+
+const STAR_CLASS_LABEL: Record<string, string> = {
+  yellow: '黄矮星',
+  red: '红矮星',
+  green: '绿星',
+  white: '白矮星',
+  blue: '蓝巨星'
 }
 
 export interface StarMapNode {
@@ -63,8 +79,7 @@ const hexOf = (decimal: string): string => {
   }
 }
 
-export const shortCoordinate = (decimal: string, width = 4): string =>
-  hexOf(decimal).padStart(width, '0').slice(-width)
+export const shortCoordinate = (decimal: string, width = 4): string => hexOf(decimal).padStart(width, '0').slice(-width)
 
 const regionHex = (region: number): string => region.toString(16).padStart(4, '0')
 
@@ -104,17 +119,26 @@ export function useGalaxyView() {
   watch(mapView, value => ui.setGalaxyView(value))
 
   const currentRegion = ref(0)
-  const currentGalaxy = ref('')
   const currentSystem = ref('')
-  const selectedGalaxyId = ref('')
   const selectedSystemId = ref('')
   const selectedPlanetIndex = ref<number | null>(null)
-  const focusKind = ref<'planet' | 'system' | 'galaxy' | null>(null)
+  const focusKind = ref<'planet' | 'system' | null>(null)
   const loading = ref(false)
   const error = ref('')
-  const regionGalaxies = ref<StarmapRegionSummaryView[]>([])
-  const galaxySystems = ref<StarmapSystemSummaryView[]>([])
+  const localView = ref<StarmapLocalView | null>(null)
   const systemDetail = ref<StarmapSystemDetailView | null>(null)
+  const warpProvider = ref<WarpProvider>(createLocalWarpProvider())
+  const warpPlan = ref<WarpPlanView | null>(null)
+  const warpError = ref('')
+  const warpPlanning = ref(false)
+  const warpExecuting = ref(false)
+  const warpMission = computed(() => gameStore.player.warpMission ?? null)
+  const selectedWarpMission = computed(() => {
+    const mission = warpMission.value
+    if (!mission) return null
+    if (mission.status === 'running') return mission
+    return mission.destination === selectedSystemId.value ? mission : null
+  })
 
   const homePlanet = computed<Planet | undefined>(() => {
     const player = gameStore.player
@@ -122,42 +146,45 @@ export function useGalaxyView() {
   })
 
   const homeSite = (): LocalHomeSite | null => {
-    const coordinate = gameStore.player.spawn?.coordinate ?? homePlanet.value?.coordinate ?? syntheticCoordinate(homePlanet.value)
+    const coordinate =
+      gameStore.player.spawn?.coordinate ?? homePlanet.value?.coordinate ?? syntheticCoordinate(homePlanet.value)
     if (!coordinate) return null
     return { coordinate, ...(homePlanet.value ? { planet: homePlanet.value } : {}) }
   }
 
   const homeCoordinate = computed(() => homeSite()?.coordinate)
-  const universeId = computed(() => homeCoordinate.value?.universeId || (netStore.isOnline ? gameStore.player.spawn?.universeId || '' : 'local'))
+  const universeId = computed(
+    () => homeCoordinate.value?.universeId || (netStore.isOnline ? gameStore.player.spawn?.universeId || '' : 'local')
+  )
   const region = computed(() => currentRegion.value || (homeCoordinate.value ? localRegionOf(homeCoordinate.value) : 0))
-  const currentGalaxyId = computed(() => currentGalaxy.value)
-  const currentSystemId = computed(() => currentSystem.value)
   const currentRegionHex = computed(() => regionHex(region.value))
+  const currentGalaxy = computed(() => {
+    const coordinate = homeCoordinate.value
+    return coordinate ? BigInt(`0x${coordinate.galaxy}`).toString() : '0'
+  })
+  const currentSystemId = computed(() => currentSystem.value)
+  const playerSystem = computed(() => gameStore.player.currentSystem?.system ?? '')
+  const localSystems = computed<StarmapLocalSystemView[]>(() => localView.value?.systems ?? [])
+  const anchor = computed(() => localView.value?.anchor ?? null)
+  const sensorRadiusLy = computed(() => localView.value?.radiusLy ?? 10)
+  const warpRangeLy = computed(() => localView.value?.warpRangeLy ?? 4)
 
   const configureProvider = (): void => {
-    if (netStore.isOnline) starMap.setProvider(createStarMapClient(netStore))
-    else starMap.setProvider(createLocalStarMapProvider(homeSite))
-  }
-
-  const loadRegion = async (target = region.value): Promise<void> => {
-    if (!universeId.value || !target) return
-    loading.value = true
-    error.value = ''
-    try {
-      regionGalaxies.value = await starMap.loadRegion(universeId.value, target)
-    } catch (cause) {
-      error.value = String((cause as Error)?.message || 'STARMAP_UNAVAILABLE')
-    } finally {
-      loading.value = false
+    if (netStore.isOnline) {
+      starMap.setProvider(createStarMapClient(netStore))
+      warpProvider.value = createWarpClient(netStore)
+    } else {
+      starMap.setProvider(createLocalStarMapProvider(homeSite))
+      warpProvider.value = createLocalWarpProvider()
     }
   }
 
-  const loadGalaxy = async (galaxy = currentGalaxy.value): Promise<void> => {
-    if (!universeId.value || !region.value || !galaxy) return
+  const loadLocal = async (force = false): Promise<void> => {
+    if (!universeId.value || !region.value) return
     loading.value = true
     error.value = ''
     try {
-      galaxySystems.value = await starMap.loadGalaxy(universeId.value, region.value, galaxy)
+      localView.value = await starMap.loadLocal(universeId.value, region.value, force)
     } catch (cause) {
       error.value = String((cause as Error)?.message || 'STARMAP_UNAVAILABLE')
     } finally {
@@ -166,7 +193,7 @@ export function useGalaxyView() {
   }
 
   const loadSystem = async (system = currentSystem.value): Promise<void> => {
-    if (!universeId.value || !region.value || !currentGalaxy.value || !system) return
+    if (!universeId.value || !region.value || !system) return
     loading.value = true
     error.value = ''
     try {
@@ -177,6 +204,56 @@ export function useGalaxyView() {
       loading.value = false
     }
   }
+
+  const planSelectedWarp = async (): Promise<void> => {
+    if (!netStore.isOnline || !selectedSystemId.value || warpPlanning.value) return
+    warpPlanning.value = true
+    warpError.value = ''
+    try {
+      warpPlan.value = await warpProvider.value.plan(universeId.value, region.value, selectedSystemId.value)
+    } catch (cause) {
+      warpPlan.value = cause instanceof WarpRequestError ? (cause.plan ?? null) : null
+      warpError.value = String((cause as Error)?.message || 'WARP_UNAVAILABLE')
+    } finally {
+      warpPlanning.value = false
+    }
+  }
+
+  const executeSelectedWarp = async (): Promise<void> => {
+    if (!netStore.isOnline || !selectedSystemId.value || warpExecuting.value) return
+    warpExecuting.value = true
+    warpError.value = ''
+    try {
+      const result = await warpProvider.value.execute(universeId.value, region.value, selectedSystemId.value)
+      warpPlan.value = result.plan
+      toast.success(t('galaxyMap.warpStarted'))
+    } catch (cause) {
+      warpPlan.value = cause instanceof WarpRequestError ? (cause.plan ?? warpPlan.value) : warpPlan.value
+      warpError.value = String((cause as Error)?.message || 'WARP_UNAVAILABLE')
+    } finally {
+      warpExecuting.value = false
+    }
+  }
+
+  const refreshOnArrival = async (): Promise<void> => {
+    if (!universeId.value || !region.value) return
+    await loadLocal(true)
+    const location = gameStore.player.currentSystem
+    if (!location) return
+    currentSystem.value = location.system
+    if (selectedSystemId.value === location.system) {
+      if (mapView.value === 'system') await loadSystem(location.system)
+    }
+  }
+
+  watch(
+    () => gameStore.player.currentSystem?.system,
+    (next, previous) => {
+      if (!next || next === previous) return
+      warpPlan.value = null
+      void refreshOnArrival()
+    }
+  )
 
   const ownPlanetPosition = computed(() => {
     const coordinate = homeCoordinate.value
@@ -228,13 +305,12 @@ export function useGalaxyView() {
   )
 
   const selectedSystem = computed<StarmapSystemDetailView | null>(() => systemDetail.value)
+  const selectedStar = computed<StarmapLocalSystemView | null>(
+    () => localSystems.value.find(system => system.system === selectedSystemId.value) ?? null
+  )
 
   const selectedSystemName = computed(() =>
     selectedSystem.value ? `恒星系 ${shortCoordinate(selectedSystem.value.system)}` : ''
-  )
-
-  const selectedGalaxy = computed(() =>
-    regionGalaxies.value.find(galaxy => galaxy.galaxy === (selectedGalaxyId.value || currentGalaxy.value)) ?? null
   )
 
   const selectedPlanetVisual = computed(() => selectedSlot.value?.visual ?? null)
@@ -258,44 +334,33 @@ export function useGalaxyView() {
     }))
   )
 
-  const regionNodes = computed<StarMapNode[]>(() =>
-    regionGalaxies.value.map(galaxy => ({
-      id: galaxy.galaxy,
-      label: `星系 ${shortCoordinate(galaxy.galaxy, 6)}`,
-      sub: `${galaxy.systemCount} 恒星系 · ${galaxy.planetCount} 行星`,
-      scanned: false
-    }))
-  )
-
-  const galaxyNodes = computed<StarMapNode[]>(() =>
-    galaxySystems.value.map(system => ({
+  const starNodes = computed<StarMapNode[]>(() =>
+    localSystems.value.map(system => ({
       id: system.system,
       label: `恒星系 ${shortCoordinate(system.system, 6)}`,
-      sub: `${system.planetCount} 行星 · ${system.satelliteCount} 卫星`,
+      sub: `${system.distanceLy.toFixed(1)} ly · ${STAR_CLASS_LABEL[system.starClass] ?? system.starClass}`,
       scanned: system.scanned
     }))
   )
 
   const viewTabs: Array<{ key: GalaxyMapView; labelKey: string; icon: typeof Orbit }> = [
-    { key: 'system', labelKey: 'galaxyMap.system', icon: Orbit },
-    { key: 'galaxy', labelKey: 'galaxyMap.galaxyLevel', icon: Globe },
-    { key: 'region', labelKey: 'galaxyMap.regionLevel', icon: Navigation }
+    { key: 'local', labelKey: 'galaxyMap.localLevel', icon: Globe },
+    { key: 'system', labelKey: 'galaxyMap.system', icon: Orbit }
   ]
 
   const panelTitle = computed(() => {
     if (mapView.value === 'system') return selectedSlot.value?.name || selectedSystemName.value || '恒星系'
-    if (mapView.value === 'galaxy') return selectedGalaxy.value ? `星系 ${shortCoordinate(selectedGalaxy.value.galaxy, 6)}` : '星系'
-    return `发行区 ${currentRegionHex.value}`
+    return selectedStar.value ? `恒星系 ${shortCoordinate(selectedStar.value.system, 6)}` : t('galaxyMap.localLevel')
   })
 
   const panelSubtitle = computed(() => {
     if (mapView.value === 'system' && selectedSlot.value) {
       return `${currentRegionHex.value}:${shortCoordinate(currentGalaxy.value, 6)}:${shortCoordinate(currentSystem.value, 6)}:${selectedSlot.value.position}`
     }
-    if (mapView.value === 'galaxy' && selectedGalaxy.value) {
-      return `${selectedGalaxy.value.systemCount} 恒星系 · ${selectedGalaxy.value.planetCount} 行星`
+    if (mapView.value === 'local' && selectedStar.value) {
+      return `${selectedStar.value.distanceLy.toFixed(1)} ly · ${STAR_CLASS_LABEL[selectedStar.value.starClass] ?? selectedStar.value.starClass}`
     }
-    return `${regionGalaxies.value.length} 星系`
+    return `${localSystems.value.length} 颗恒星 · 视野 ${sensorRadiusLy.value} ly`
   })
 
   const closeFocus = (): void => {
@@ -309,46 +374,30 @@ export function useGalaxyView() {
   }
 
   const setView = (view: GalaxyMapView): void => {
+    if (view === 'system' && selectedStar.value && !selectedStar.value.registered) return
     focusKind.value = null
     mapView.value = view
-    if (view === 'region') void loadRegion()
-    else if (view === 'galaxy') void loadGalaxy(selectedGalaxyId.value || currentGalaxy.value)
+    if (view === 'local') void loadLocal()
     else void loadSystem()
   }
 
-  const onSelectGalaxy = (node: StarMapNode): void => {
-    selectedGalaxyId.value = node.id
-    currentGalaxy.value = node.id
-    selectedSystemId.value = ''
-    systemDetail.value = null
-    focusKind.value = 'galaxy'
-    void loadGalaxy(node.id)
+  const onSelectStar = (node: StarMapNode): void => {
+    selectedSystemId.value = node.id
+    selectedPlanetIndex.value = null
+    focusKind.value = 'system'
+    warpPlan.value = null
+    warpError.value = ''
   }
 
-  const onSelectSystem = (node: StarMapNode): void => {
-    selectedSystemId.value = node.id
-    currentSystem.value = node.id
-    selectedPlanetIndex.value = null
-    mapView.value = 'system'
-    focusKind.value = 'system'
-    void loadSystem(node.id)
-  }
+  const onSelectSystem = onSelectStar
 
   const onSelectPlanet = (slot: StarMapPlanetSlot): void => {
     selectedPlanetIndex.value = slot.position
     focusKind.value = 'planet'
   }
 
-  const enterSelectedGalaxy = (): void => {
-    if (!selectedGalaxy.value) return
-    currentGalaxy.value = selectedGalaxy.value.galaxy
-    void loadGalaxy(currentGalaxy.value)
-    mapView.value = 'galaxy'
-    focusKind.value = null
-  }
-
   const enterSelectedSystem = (): void => {
-    if (!selectedSystemId.value) return
+    if (!selectedSystemId.value || !selectedStar.value?.registered) return
     currentSystem.value = selectedSystemId.value
     void loadSystem(currentSystem.value)
     mapView.value = 'system'
@@ -358,14 +407,12 @@ export function useGalaxyView() {
   const focusCoordinate = async (coordinate: SerializedSiteCoordinate): Promise<void> => {
     const parsed = coordinateOf(coordinate)
     currentRegion.value = parsed.region
-    currentGalaxy.value = parsed.galaxy
     currentSystem.value = parsed.system
-    selectedGalaxyId.value = parsed.galaxy
     selectedSystemId.value = parsed.system
     selectedPlanetIndex.value = coordinate.planet
     focusKind.value = 'planet'
     mapView.value = 'system'
-    await Promise.all([loadRegion(), loadGalaxy(), loadSystem()])
+    await Promise.all([loadLocal(), loadSystem()])
   }
 
   const locateSelf = async (): Promise<void> => {
@@ -406,14 +453,16 @@ export function useGalaxyView() {
       return
     }
     const parsed = coordinateOf(site.coordinate)
+    const location = gameStore.player.currentSystem
+    const system = location?.universeId === universeId.value ? location.system : parsed.system
     currentRegion.value = parsed.region
-    currentGalaxy.value = parsed.galaxy
-    currentSystem.value = parsed.system
-    selectedGalaxyId.value = parsed.galaxy
-    selectedSystemId.value = parsed.system
-    selectedPlanetIndex.value = site.coordinate.planet
-    mapView.value = 'system'
-    await Promise.all([loadRegion(parsed.region), loadGalaxy(parsed.galaxy), loadSystem(parsed.system)])
+    currentSystem.value = system
+    selectedSystemId.value = system
+    selectedPlanetIndex.value = system === parsed.system ? site.coordinate.planet : null
+    warpPlan.value = null
+    warpError.value = ''
+    mapView.value = 'local'
+    await loadLocal()
   }
 
   watch(
@@ -444,21 +493,31 @@ export function useGalaxyView() {
     universeId,
     currentGalaxy,
     currentSystem,
-    currentGalaxyId,
     currentSystemId,
-    selectedGalaxyId,
+    playerSystem,
     selectedSystemId,
     selectedPlanetIndex,
     focusKind,
     loading,
     error,
-    regionGalaxies,
-    galaxySystems,
+    localView,
+    localSystems,
+    anchor,
+    sensorRadiusLy,
+    warpRangeLy,
+    warpPlan,
+    warpError,
+    warpPlanning,
+    warpExecuting,
+    warpMission,
+    selectedWarpMission,
+    planSelectedWarp,
+    executeSelectedWarp,
     systemDetail,
     homePlanet,
     homeCoordinate,
-    selectedGalaxy,
     selectedSystem,
+    selectedStar,
     selectedSystemName,
     selectedSlot,
     selectedPlanetVisual,
@@ -466,18 +525,16 @@ export function useGalaxyView() {
     occupiedSlots,
     systemSlots,
     rosterEntries,
-    regionNodes,
-    galaxyNodes,
+    starNodes,
     viewTabs,
     panelTitle,
     panelSubtitle,
     closeFocus,
     exitGalaxy,
     setView,
-    onSelectGalaxy,
+    onSelectStar,
     onSelectSystem,
     onSelectPlanet,
-    enterSelectedGalaxy,
     enterSelectedSystem,
     focusCoordinate,
     locateSelf,

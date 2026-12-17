@@ -6,6 +6,7 @@
 import { join } from 'node:path'
 import type { Player } from '@/types/game'
 import type { World } from '@/core/types'
+import { deserializeSiteCoordinate } from '@/core/coordinates'
 import { positionKey } from '@/core/world'
 import { createFactoryAccount } from '@/logic/factory/account'
 import type { PluginSupervisor } from '@/plugins/supervisor'
@@ -80,7 +81,21 @@ export class SaveAdminFacade {
     player.factory = createFactoryAccount()
     player.points = 0
     player.cycle = 1
-    player.fleetMissions = []
+    delete player.warpMission
+    if (player.spawn) {
+      try {
+        const home = deserializeSiteCoordinate(player.spawn.coordinate)
+        player.currentSystem = {
+          universeId: home.universeId,
+          region: home.region,
+          system: home.system.toString()
+        }
+      } catch {
+        delete player.currentSystem
+      }
+    } else {
+      delete player.currentSystem
+    }
     player.chatMessages = []
     player.discoveredSystems = {}
     player.lastSimulatedAt = Date.now()
@@ -168,6 +183,8 @@ export class SaveAdminFacade {
     migrated.id = targetId
     migrated.name = targetAccount?.name ?? target.name
     migrated.profile = { ...(targetAccount?.profile ?? target.profile ?? { bio: '', avatarUrl: '' }) }
+    // 母星归属以目标账号为准；源存档的 spawn 不能覆盖它，否则坐标归属与玩家位置会错位。
+    migrated.spawn = target.spawn
     migrated.planets = target.planets
     migrated.isGMEnabled = target.isGMEnabled
     migrated.tutorialProgress = target.tutorialProgress
@@ -181,18 +198,6 @@ export class SaveAdminFacade {
     if (migrated.factory) migrated.factory.lastActiveAt = Date.now()
     delete migrated.saveMeta
 
-    // 舰队任务与星系命名中的玩家引用改到目标账号
-    const homePlanetId = migrated.planets[0]?.id
-    migrated.fleetMissions = (migrated.fleetMissions ?? []).map(mission => ({
-      ...mission,
-      playerId: targetId,
-      originPlanetId: homePlanetId ?? mission.originPlanetId
-    }))
-    if (migrated.discoveredSystems) {
-      for (const record of Object.values(migrated.discoveredSystems)) {
-        if (record.namedBy === sourceId) record.namedBy = targetId
-      }
-    }
     if (migrated.factory?.factory) this.host.plugins()?.restoreState(migrated.factory.factory)
 
     this.host.state.players[targetId] = migrated

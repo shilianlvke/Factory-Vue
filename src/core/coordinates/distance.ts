@@ -1,27 +1,16 @@
 /**
  * 公开的坐标距离纯函数。
  *
- * 这里只做空间几何与单位换算；航道封锁、扫描状态、门成本等由调用方按
- * 当前世界状态叠加，不写回坐标。
+ * 这里只做空间几何与单位换算；曲速射程、星色门禁与航线由 `logic/warp` 叠加。
+ * 恒星系位置来自服务端密钥驱动的三维星表，因此调用方必须传入星表密钥。
  */
-import { sha256Hex } from '@/core/sha256'
-import {
-  type SiteCoordinate,
-  type SystemCoordinate,
-  CoordinateError,
-  sameSite,
-  sameSystem
-} from './fields'
+import { type CellKey, systemPosition as catalogPosition, type Point3 } from '@/logic/starcatalog/cell'
+import { CoordinateError, type SiteCoordinate, type SystemCoordinate, sameSite, sameSystem } from './fields'
 
-export const S_REGION_LY = 6000
-export const S_GALAXY_LY = 1200
 export const AU_TO_KM = 149_597_870.7
 export const LY_TO_AU = 63_241.077
 
-export interface Point {
-  x: number
-  y: number
-}
+export type Point = Point3
 
 export type DistanceErrorCode = 'NO_ROUTE' | 'UNKNOWN_DISTANCE' | 'CROSS_UNIVERSE_UNAVAILABLE'
 export type DistanceKind =
@@ -30,7 +19,6 @@ export type DistanceKind =
   | 'satellite-satellite'
   | 'intra-system'
   | 'intra-galaxy'
-  | 'intra-region'
   | 'cross-region'
   | 'cross-universe'
 
@@ -41,32 +29,10 @@ export interface DistanceResult {
   error?: DistanceErrorCode
 }
 
-const hashUnit = (domain: string, ...parts: Array<string | number | bigint>): number => {
-  const hex = sha256Hex(`factory:${domain}:${parts.join(':')}`).slice(0, 16)
-  return Number(BigInt(`0x${hex}`)) / 2 ** 64
-}
+export const systemPosition = (coordinate: SystemCoordinate, key: CellKey): Point =>
+  catalogPosition(coordinate.system, key, coordinate.universeId, coordinate.region)
 
-const discPoint = (domain: string, radius: number, ...parts: Array<string | number | bigint>): Point => {
-  const rho = radius * Math.sqrt(hashUnit(`${domain}-rho`, ...parts))
-  const theta = 2 * Math.PI * hashUnit(`${domain}-theta`, ...parts)
-  return { x: rho * Math.cos(theta), y: rho * Math.sin(theta) }
-}
-
-export const regionCenter = (region: number): Point => discPoint('region-center', S_REGION_LY, region)
-
-export const galaxyCenter = (universeId: string, region: number, galaxy: bigint): Point => {
-  const center = regionCenter(region)
-  const offset = discPoint('galaxy-center', Math.max(0, S_REGION_LY - S_GALAXY_LY), universeId, region, galaxy)
-  return { x: center.x + offset.x, y: center.y + offset.y }
-}
-
-export const systemPosition = (coordinate: SystemCoordinate): Point => {
-  const center = galaxyCenter(coordinate.universeId, coordinate.region, coordinate.galaxy)
-  const offset = discPoint('system-position', S_GALAXY_LY, coordinate.universeId, coordinate.region, coordinate.galaxy, coordinate.system)
-  return { x: center.x + offset.x, y: center.y + offset.y }
-}
-
-export const pointDistance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y)
+export const pointDistance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
 
 const fail = (kind: DistanceKind, error: DistanceErrorCode): DistanceResult => ({
   kind,
@@ -75,26 +41,14 @@ const fail = (kind: DistanceKind, error: DistanceErrorCode): DistanceResult => (
   error
 })
 
-/** 恒星系到恒星系的几何/航道近似距离；同宇宙才定义。 */
-export const distanceBetweenSystems = (a: SystemCoordinate, b: SystemCoordinate): DistanceResult => {
+/** 恒星系到恒星系的三维直线距离；只有同宇宙、同发行区才定义。 */
+export const distanceBetweenSystems = (a: SystemCoordinate, b: SystemCoordinate, key: CellKey): DistanceResult => {
   if (a.universeId !== b.universeId) return fail('cross-universe', 'CROSS_UNIVERSE_UNAVAILABLE')
   if (sameSystem(a, b)) return { kind: 'intra-system', distance: 0, unit: 'ly' }
   if (a.region !== b.region) return fail('cross-region', 'NO_ROUTE')
-
-  if (a.galaxy === b.galaxy) {
-    return {
-      kind: 'intra-galaxy',
-      distance: pointDistance(systemPosition(a), systemPosition(b)) * 1.25,
-      unit: 'ly',
-      error: undefined
-    }
-  }
-
-  const centerA = galaxyCenter(a.universeId, a.region, a.galaxy)
-  const centerB = galaxyCenter(b.universeId, b.region, b.galaxy)
   return {
-    kind: 'intra-region',
-    distance: pointDistance(centerA, centerB) + S_GALAXY_LY * 0.5,
+    kind: 'intra-galaxy',
+    distance: pointDistance(systemPosition(a, key), systemPosition(b, key)),
     unit: 'ly'
   }
 }
@@ -155,6 +109,7 @@ export const assertSameUniverse = (a: SiteCoordinate, b: SiteCoordinate): void =
 export const siteDistance = (
   a: SiteCoordinate,
   b: SiteCoordinate,
+  key: CellKey,
   orbits: Map<string, BodyOrbit> = new Map()
 ): DistanceResult => {
   assertSameUniverse(a, b)
@@ -169,5 +124,5 @@ export const siteDistance = (
       orbits
     )
   }
-  return distanceBetweenSystems(a, b)
+  return distanceBetweenSystems(a, b, key)
 }

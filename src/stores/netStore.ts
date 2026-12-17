@@ -9,35 +9,34 @@
  * - 把 UI 的 dispatchCommand 接到 WebSocket 上。
  */
 import { defineStore } from 'pinia'
-import { recordOnlinePower, resetOnlinePowerHistory } from '@/logic/factory/statsHistory'
-import { resetActiveProgressionCatalog, setActiveProgressionCatalog } from '@/logic/progression/runtime'
 import { APP_ID } from '@/config/brand'
-import { saveStorage } from '@/services/saveStorage'
-import { useGameStore } from './gameStore'
-import { useUniverseStore } from './universeStore'
-import { OnlineClient } from '@/net/onlineClient'
-import type { NetStatus } from '@/net/onlineClient'
-import { applyPatch, applySnapshot } from '@/net/apply'
-import { markFactoryRaw } from '@/services/factoryState'
-import { bumpFactoryRevision } from './factoryStore'
-import { setOnlineTransport } from '@/core/runtime'
-import { enterGameSession, leaveGameSession } from '@/core/gameSession'
-import type { EngineEvent } from '@/core/types'
+import { applyModSync, collectLocalModState, fetchModManifest, type ModSyncPlan, planModSync } from '@/content/modSync'
 import type { CommandResult, GameCommand } from '@/core/commands'
+import { enterGameSession, leaveGameSession } from '@/core/gameSession'
 import type {
   AccountProfile,
   AccountResultMessage,
   AccountSummary,
   PlayerPublicProfile,
-  ScanMessage,
   ServerInfo,
   ServerPatch,
   SnapshotMessage,
   WelcomeMessage,
   WorldSnapshot
 } from '@/core/protocol'
-import type { FleetMission, Player } from '@/types/game'
-import { applyModSync, collectLocalModState, fetchModManifest, planModSync, type ModSyncPlan } from '@/content/modSync'
+import { setOnlineTransport } from '@/core/runtime'
+import type { EngineEvent } from '@/core/types'
+import { recordOnlinePower, resetOnlinePowerHistory } from '@/logic/factory/statsHistory'
+import { resetActiveProgressionCatalog, setActiveProgressionCatalog } from '@/logic/progression/runtime'
+import { applyPatch, applySnapshot } from '@/net/apply'
+import type { NetStatus } from '@/net/onlineClient'
+import { OnlineClient } from '@/net/onlineClient'
+import { markFactoryRaw } from '@/services/factoryState'
+import { saveStorage } from '@/services/saveStorage'
+import type { Player } from '@/types/game'
+import { bumpFactoryRevision } from './factoryStore'
+import { useGameStore } from './gameStore'
+import { useUniverseStore } from './universeStore'
 
 /** 联机配置的独立存储键（与单机存档完全分开） */
 export const NET_STORAGE_KEY = `${APP_ID}-online`
@@ -183,14 +182,6 @@ let eventHandler: ((event: EngineEvent) => void) | null = null
 let rejectHandler: ((reason?: string) => void) | null = null
 let errorHandler: ((message: string) => void) | null = null
 
-interface ScanWaiter {
-  after: number
-  resolve: (fleets: FleetMission[]) => void
-  timer: ReturnType<typeof setTimeout>
-}
-
-let scanWaiters: ScanWaiter[] = []
-
 export const useNetStore = defineStore('net', {
   state: () => {
     const settings = readSettings()
@@ -228,10 +219,6 @@ export const useNetStore = defineStore('net', {
       players: [] as PlayerPublicProfile[],
       /** 最近一次收到补丁的时间 */
       lastPatchAt: 0,
-      /** 最近一次传感器阵列扫描结果 */
-      lastScan: [] as FleetMission[],
-      /** 扫描结果序号（每收到一次 +1，用于等待特定扫描） */
-      scanToken: 0,
       /** 服务端可能把旧连接踢掉 */
       kicked: false,
       /** 加入前的模组同步状态；null 表示未在同步流程中 */
@@ -421,19 +408,9 @@ export const useNetStore = defineStore('net', {
         },
         onSnapshot: message => this.handleSnapshot(message),
         onPatch: message => this.handlePatch(message),
-        onScan: message => this.handleScan(message),
         onAccount: message => this.handleAccountResult(message),
         onReject: message => {
           if (message.reason) rejectHandler?.(message.reason)
-          // 有扫描在等待时，拒绝意味着这次扫描不会再有结果（通常是重氢不足）
-          if (scanWaiters.length > 0) {
-            const waiters = scanWaiters
-            scanWaiters = []
-            waiters.forEach(waiter => {
-              clearTimeout(waiter.timer)
-              waiter.resolve([])
-            })
-          }
         },
         onError: message => {
           this.error = message
@@ -708,12 +685,7 @@ export const useNetStore = defineStore('net', {
       return client.claimHomeworld(input)
     },
 
-    async createInvite(input: {
-      universeId: string
-      ttlDays?: 7 | 30
-      maxUses?: 1 | 3 | 5
-      note?: string
-    }) {
+    async createInvite(input: { universeId: string; ttlDays?: 7 | 30; maxUses?: 1 | 3 | 5; note?: string }) {
       if (!client || !this.isOnline) return null
       return client.createInvite(input)
     },
@@ -730,7 +702,11 @@ export const useNetStore = defineStore('net', {
 
     async resolveInvite(
       code: string,
-      options: { refresh?: boolean; candidateId?: string; config?: Partial<import('@/logic/worldgen').GenerationConfig> } = {}
+      options: {
+        refresh?: boolean
+        candidateId?: string
+        config?: Partial<import('@/logic/worldgen').GenerationConfig>
+      } = {}
     ) {
       if (!client || !this.isOnline) return null
       return client.resolveInvite(code, options)
@@ -753,19 +729,24 @@ export const useNetStore = defineStore('net', {
       return client.requestTemplates(scope)
     },
 
-    async requestStarmapRegion(universeId: string, region: number) {
+    async requestStarmapLocal(universeId: string, region: number) {
       if (!client || !this.isOnline) return null
-      return client.requestStarmapRegion(universeId, region)
-    },
-
-    async requestStarmapGalaxy(universeId: string, region: number, galaxy: string) {
-      if (!client || !this.isOnline) return null
-      return client.requestStarmapGalaxy(universeId, region, galaxy)
+      return client.requestStarmapLocal(universeId, region)
     },
 
     async requestStarmapSystem(universeId: string, region: number, galaxy: string, system: string) {
       if (!client || !this.isOnline) return null
       return client.requestStarmapSystem(universeId, region, galaxy, system)
+    },
+
+    async requestWarpPlan(universeId: string, region: number, system: string) {
+      if (!client || !this.isOnline) return null
+      return client.requestWarpPlan(universeId, region, system)
+    },
+
+    async requestWarpExecute(universeId: string, region: number, system: string) {
+      if (!client || !this.isOnline) return null
+      return client.requestWarpExecute(universeId, region, system)
     },
 
     async previewTemplate(
@@ -813,9 +794,7 @@ export const useNetStore = defineStore('net', {
     },
 
     /** 发送账号请求；失败时把错误码写入 accountError */
-    async performAccountRequest(
-      input: Parameters<OnlineClient['accountRequest']>[0]
-    ): Promise<{
+    async performAccountRequest(input: Parameters<OnlineClient['accountRequest']>[0]): Promise<{
       ok: boolean
       error?: string
       message?: string
@@ -922,8 +901,7 @@ export const useNetStore = defineStore('net', {
       Object.assign(gameStore.player, carryOver)
       const account = markFactoryRaw(gameStore)
       resetOnlinePowerHistory(account)
-      if (account.factory.powerStats)
-        recordOnlinePower(account, snapshot.serverTime / 1000, account.factory.powerStats)
+      if (account.factory.powerStats) recordOnlinePower(account, snapshot.serverTime / 1000, account.factory.powerStats)
       bumpFactoryRevision()
 
       gameStore.currentPlanetId = currentPlanetId
@@ -1015,39 +993,6 @@ export const useNetStore = defineStore('net', {
       }
 
       this.lastPatchAt = Date.now()
-    },
-
-    /** 服务端下发传感器阵列扫描结果 */
-    handleScan(message: ScanMessage): void {
-      this.lastScan = message.fleets
-      this.scanToken += 1
-      const token = this.scanToken
-
-      const ready = scanWaiters.filter(waiter => waiter.after < token)
-      scanWaiters = scanWaiters.filter(waiter => waiter.after >= token)
-      ready.forEach(waiter => {
-        clearTimeout(waiter.timer)
-        waiter.resolve(message.fleets)
-      })
-    },
-
-    /**
-     * 等待一次新的扫描结果
-     *
-     * @param afterToken 发起扫描前的 `scanToken`
-     * @returns 扫描结果；超时返回 null
-     */
-    waitForScan(afterToken: number, timeoutMs = 5000): Promise<FleetMission[] | null> {
-      if (this.scanToken > afterToken) {
-        return Promise.resolve(this.lastScan)
-      }
-      return new Promise(resolve => {
-        const timer = setTimeout(() => {
-          scanWaiters = scanWaiters.filter(waiter => waiter.timer !== timer)
-          resolve(null)
-        }, timeoutMs)
-        scanWaiters.push({ after: afterToken, resolve, timer })
-      })
     }
   }
 })

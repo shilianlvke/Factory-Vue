@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyInviteReward,
   consumeInvite,
   createInvite,
   findInvite,
+  INVITE_REWARD_CREDIT,
   inviteStatusOf,
   normalizeInviteRecords,
   resolveInvite,
@@ -10,6 +12,9 @@ import {
   type InviteRecord
 } from '../../server/invites/service'
 import { createShortCode } from '@/core/shortCode'
+import { initializePlayer } from '@/logic/playerBootstrap'
+import { ServerConfigStore } from '../../server/config'
+import { Room } from '../../server/room'
 import { createState, parseState, serializeState } from '../../server/state'
 
 const base = {
@@ -42,6 +47,42 @@ describe('invite codec', () => {
     records.push(first)
     const second = createInvite(records, { ...base, codeSeed: 'same' })
     expect(second.code).not.toBe(first.code)
+  })
+})
+
+describe('invite reward', () => {
+  it('每次成功邀请增加 200 万交易币', () => {
+    expect(INVITE_REWARD_CREDIT).toBe(2_000_000)
+    expect(applyInviteReward(0)).toBe(2_000_000)
+    expect(applyInviteReward(2_000_000)).toBe(4_000_000)
+  })
+
+  it('金额按两位小数收口，不引入浮点尾差', () => {
+    expect(applyInviteReward(0.1)).toBe(2_000_000.1)
+    expect(applyInviteReward(12.34)).toBe(2_000_012.34)
+  })
+
+  it('直接记入邀请人交易币并写审计', () => {
+    const state = createState({ universeId: 'origin' })
+    state.accounts.inviter = {
+      id: 'inviter',
+      name: 'Inviter',
+      locale: 'zh-CN',
+      createdAt: 0,
+      lastSeenAt: 0
+    }
+    state.players.inviter = initializePlayer('inviter', 'Inviter')
+    const events: Array<{ type: string }> = []
+    const room = new Room(state, {
+      config: new ServerConfigStore({}),
+      audit: event => events.push(event)
+    })
+    const grant = (
+      room as unknown as { grantInviteReward(record: Pick<InviteRecord, 'inviterId' | 'code'>, inviteeId: string): void }
+    ).grantInviteReward.bind(room)
+    grant({ inviterId: 'inviter', code: 'ABCD-EFGH-JKLM' }, 'invitee')
+    expect(state.players.inviter!.factory.market.credit).toBe(INVITE_REWARD_CREDIT)
+    expect(events.some(event => event.type === 'invite.rewarded')).toBe(true)
   })
 })
 

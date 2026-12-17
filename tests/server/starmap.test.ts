@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { galaxyView, regionView, systemView } from '../../server/starmap/service'
-import { viewSystemKey } from '../../server/viewSlots'
+import { localView } from '../../server/starmap/local'
+import { systemView } from '../../server/starmap/service'
 import type { ServerState } from '../../server/state'
+import { FIXED_GALAXY, systemFromOrdinal } from '../../src/core/coordinates'
+
+const SYSTEM = systemFromOrdinal(11).toString()
 
 const coordinate = {
   universeId: 'origin',
   region: 0x2e00,
-  galaxy: 7n,
-  system: 11n,
+  galaxy: FIXED_GALAXY,
+  system: systemFromOrdinal(11),
   planet: 0,
   satellite: 0
 }
@@ -15,8 +18,8 @@ const coordinate = {
 const record = {
   universeId: 'origin',
   region: 0x2e00,
-  galaxy: 7n,
-  system: 11n,
+  galaxy: FIXED_GALAXY,
+  system: systemFromOrdinal(11),
   templateId: 'temperate',
   templateVersion: 1,
   configHash: 'hash',
@@ -66,7 +69,7 @@ const player = (id: string, discovered = true) =>
   ({
     id,
     planets: [],
-    discoveredSystems: discovered ? { '1:1:11': { at: 1, scans: 1 } } : {}
+    discoveredSystems: discovered ? { 'origin:2e00:aaaaaaaaaaaa:aaaaaa0000000b': { at: 1 } } : {}
   }) as any
 
 const buildState = () => {
@@ -76,13 +79,13 @@ const buildState = () => {
     {
       id: 'planet_neighbor_1',
       name: '邻居母星',
-      position: { galaxy: 1, system: 11, position: 2 },
+      position: { galaxy: FIXED_GALAXY, system: 11, position: 2 },
       visualId: 'verdant-home',
       coordinate: {
         universeId: 'origin',
-        region: '11776',
-        galaxy: '7',
-        system: '11',
+        region: '2e00',
+        galaxy: FIXED_GALAXY.toString(16).padStart(12, '0'),
+        system: systemFromOrdinal(11).toString(16).padStart(14, '0'),
         planet: 2,
         satellite: 0
       }
@@ -90,9 +93,6 @@ const buildState = () => {
   ]
   const state = {
     universeId: 'origin',
-    viewSystems: {
-      [viewSystemKey(coordinate)]: { galaxy: 1, system: 11 }
-    },
     players: { viewer, neighbor },
     coordinateRegistry: {
       listSystems: () => [{ record, status: 'active', keyId: 'k', createdAt: 1 }],
@@ -103,19 +103,10 @@ const buildState = () => {
 }
 
 describe('starmap 只读聚合', () => {
-  it('发行区与星系只返回已注册恒星系骨架', () => {
-    const { state, viewer } = buildState()
-    const region = regionView(state, viewer, 0x2e00)
-    expect(region.ok).toBe(true)
-    expect(region.galaxies).toEqual([{ galaxy: '7', systemCount: 1, planetCount: 2 }])
-    const galaxy = galaxyView(state, { cycle: 1 } as any, viewer, 0x2e00, 7n)
-    expect(galaxy.systems?.[0]).toMatchObject({ system: '11', scanned: true })
-  })
-
   it('未扫描恒星系不下发行星档案', () => {
     const { state, viewer } = buildState()
     viewer.discoveredSystems = {}
-    const result = systemView(state, { cycle: 1 } as any, viewer, 0x2e00, 7n, 11n)
+    const result = systemView(state, viewer, 0x2e00, FIXED_GALAXY, systemFromOrdinal(11))
     expect(result.ok).toBe(true)
     expect(result.detail?.scanned).toBe(false)
     expect(result.detail?.planets).toBeUndefined()
@@ -123,12 +114,26 @@ describe('starmap 只读聚合', () => {
 
   it('已扫描时给行星档案与同系邻居投影，不给邻居坐标', () => {
     const { state, viewer } = buildState()
-    const result = systemView(state, { cycle: 1 } as any, viewer, 0x2e00, 7n, 11n)
+    const result = systemView(state, viewer, 0x2e00, FIXED_GALAXY, systemFromOrdinal(11))
     expect(result.detail?.planets).toHaveLength(2)
     expect(result.detail?.neighbors).toEqual([
       { position: 2, name: '邻居母星', visualId: 'verdant-home', occupied: true }
     ])
     expect(JSON.stringify(result)).not.toContain('planet_neighbor_1')
     expect(JSON.stringify(result)).not.toContain('"coordinate"')
+  })
+
+  it('局部星图只返回视野内恒星，并包含锚点与已登记恒星', () => {
+    const { state, viewer } = buildState()
+    const view = localView(state, viewer, 0x2e00, coordinate, 'catalog-key', 10, 1, 4)
+    expect(view.systems.every(system => system.distanceLy <= 10)).toBe(true)
+    expect(view.systems.some(system => system.system === SYSTEM)).toBe(true)
+    expect(view.anchor.system).toBe(SYSTEM)
+    expect(view.warpRangeLy).toBe(4)
+    expect(view.systems.find(system => system.system === SYSTEM)?.scanned).toBe(true)
+  })
+
+  it('固定星系与 32 位编号可以稳定换算', () => {
+    expect(systemFromOrdinal(11).toString(16)).toBe('aaaaaa0000000b')
   })
 })

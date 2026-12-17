@@ -8,16 +8,16 @@
  *
  * 注意：本文件是纯函数/纯类型，客户端与服务端共用，不依赖 Node 或 DOM。
  */
-import type { DebrisField, FleetMission, Planet, Player, PlayerSpawn } from '@/types/game'
-import type { SerializedSiteCoordinate } from '@/core/coordinates'
+
+import { deserializeSiteCoordinate, discoveredSystemKey, type SerializedSiteCoordinate } from '@/core/coordinates'
 import type { Locale } from '@/locales'
-import type { EngineEvent, World } from './types'
-import type { GameCommand } from './commands'
-import { allPlayers, inCurrentCycle, positionKey } from './world'
-import { systemIdAt } from './galaxyContext'
-import { diffFactory, applyFactoryDelta, type FactoryDelta } from './factoryDelta'
 import type { FactoryScore } from '@/logic/progression/contracts'
 import type { GenerationConfig } from '@/logic/worldgen'
+import type { DebrisField, Planet, Player, PlayerSpawn } from '@/types/game'
+import type { GameCommand } from './commands'
+import { applyFactoryDelta, diffFactory, type FactoryDelta } from './factoryDelta'
+import type { EngineEvent, World } from './types'
+import { allPlayers, inCurrentCycle, positionKey } from './world'
 
 /** 内容哈希算法；旧版本只有 64 位非密码学哈希，没有该字段 */
 export type HashAlgorithm = 'sha256'
@@ -129,11 +129,18 @@ export interface CandidateBatchView {
   candidates: CandidateSystemView[]
 }
 
-/** 星图发行区聚合，只包含已注册恒星系。 */
-export interface StarmapRegionSummaryView {
-  galaxy: string
-  systemCount: number
+/** 局部星图恒星骨架；只包含传感器视野内的恒星。 */
+export interface StarmapLocalSystemView {
+  system: string
+  position: { x: number; y: number; z: number }
+  distanceLy: number
+  starClass: string
+  starCount: number
   planetCount: number
+  satelliteCount: number
+  scanned: boolean
+  visited: boolean
+  registered: boolean
 }
 
 /** 星图恒星系骨架；未扫描时没有 `planets`。 */
@@ -151,6 +158,18 @@ export interface StarmapSystemDetailView extends StarmapSystemSummaryView {
   planets?: CandidatePlanetView[]
   /** 同系邻居投影；只给渲染位置，不给坐标或归属。 */
   neighbors?: Array<{ position: number; name: string; visualId: string; occupied: true }>
+}
+
+export interface StarmapLocalView {
+  region: number
+  anchor: {
+    system: string
+    position: { x: number; y: number; z: number }
+  }
+  radiusLy: number
+  sensorTier: number
+  warpRangeLy: number
+  systems: StarmapLocalSystemView[]
 }
 
 export interface HomeworldCandidatesRequestMessage {
@@ -176,19 +195,11 @@ export interface HomeworldClaimRequestMessage {
   name?: string
 }
 
-export interface StarmapRegionRequestMessage {
-  t: 'starmap.region'
+export interface StarmapLocalRequestMessage {
+  t: 'starmap.local'
   requestId: number
   universeId: string
   region: number
-}
-
-export interface StarmapGalaxyRequestMessage {
-  t: 'starmap.galaxy'
-  requestId: number
-  universeId: string
-  region: number
-  galaxy: string
 }
 
 export interface StarmapSystemRequestMessage {
@@ -200,25 +211,12 @@ export interface StarmapSystemRequestMessage {
   system: string
 }
 
-export interface StarmapRegionResultMessage {
-  t: 'starmap.region'
+export interface StarmapLocalResultMessage {
+  t: 'starmap.local'
   requestId: number
   ok: boolean
   universeId?: string
-  region?: number
-  galaxies?: StarmapRegionSummaryView[]
-  error?: string
-  retryAfterMs?: number
-}
-
-export interface StarmapGalaxyResultMessage {
-  t: 'starmap.galaxy'
-  requestId: number
-  ok: boolean
-  universeId?: string
-  region?: number
-  galaxy?: string
-  systems?: StarmapSystemSummaryView[]
+  view?: StarmapLocalView
   error?: string
   retryAfterMs?: number
 }
@@ -232,6 +230,130 @@ export interface StarmapSystemResultMessage {
   galaxy?: string
   system?: string
   detail?: StarmapSystemDetailView
+  error?: string
+  retryAfterMs?: number
+}
+
+/** 计划中的单段跃迁；只描述恒星系地址与成本，不含行星归属。 */
+export interface WarpPlanLegView {
+  from: string
+  to: string
+  region: number
+  distanceLy: number
+  timeSeconds: number
+  fuel: number
+}
+
+export interface WarpPlanView {
+  feasible: boolean
+  reason?: string
+  legs: WarpPlanLegView[]
+  totalDistanceLy: number
+  totalTimeSeconds: number
+  totalFuel: number
+  fuelAvailable: number
+  fuelSufficient: boolean
+}
+
+export interface WarpMissionLegView extends WarpPlanLegView {
+  arriveAt: number
+}
+
+export interface WarpMissionView {
+  id: string
+  status: 'running' | 'arrived' | 'aborted'
+  origin: string
+  destination: string
+  legIndex: number
+  legs: WarpMissionLegView[]
+  startedAt: number
+  arriveAt: number
+  fuelReserved: number
+  fuelConsumed: number
+  abortReason?: string
+}
+
+export interface WarpPlanRequestMessage {
+  t: 'warp.plan'
+  requestId: number
+  universeId: string
+  region: number
+  system: string
+}
+
+export interface WarpExecuteRequestMessage {
+  t: 'warp.execute'
+  requestId: number
+  universeId: string
+  region: number
+  system: string
+}
+
+export interface WarpPlanResultMessage {
+  t: 'warp.plan'
+  requestId: number
+  ok: boolean
+  plan?: WarpPlanView
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface WarpExecuteResultMessage {
+  t: 'warp.execute'
+  requestId: number
+  ok: boolean
+  plan?: WarpPlanView
+  mission?: WarpMissionView
+  error?: string
+  retryAfterMs?: number
+}
+
+/** 探索候选：只给恒星骨架、距离与星色，不给行星档案。 */
+export interface ExploreCandidateView {
+  candidateId: string
+  catalogKey: string
+  system: string
+  position: { x: number; y: number; z: number }
+  distanceLy: number
+  starClass: string
+  planetCount: number
+}
+
+export interface ExploreCandidatesRequestMessage {
+  t: 'explore.candidates'
+  requestId: number
+  universeId: string
+  nonce: number
+  refresh?: boolean
+}
+
+export interface ExploreCandidatesResultMessage {
+  t: 'explore.candidates'
+  requestId: number
+  ok: boolean
+  universeId?: string
+  candidates?: ExploreCandidateView[]
+  expiresAt?: number
+  refreshAvailableAt?: number
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface ExploreClaimRequestMessage {
+  t: 'explore.claim'
+  requestId: number
+  universeId: string
+  candidateId: string
+}
+
+export interface ExploreClaimResultMessage {
+  t: 'explore.claim'
+  requestId: number
+  ok: boolean
+  universeId?: string
+  catalogKey?: string
+  system?: string
+  starClass?: string
   error?: string
   retryAfterMs?: number
 }
@@ -590,9 +712,12 @@ export type ClientMessage =
   | InviteRevokeRequestMessage
   | InviteResolveRequestMessage
   | InviteClaimRequestMessage
-  | StarmapRegionRequestMessage
-  | StarmapGalaxyRequestMessage
+  | StarmapLocalRequestMessage
   | StarmapSystemRequestMessage
+  | WarpPlanRequestMessage
+  | WarpExecuteRequestMessage
+  | ExploreCandidatesRequestMessage
+  | ExploreClaimRequestMessage
   | TemplateListRequestMessage
   | TemplatePreviewRequestMessage
   | TemplateCustomSaveRequestMessage
@@ -622,8 +747,6 @@ export interface WorldSnapshot {
   planets: Record<string, Planet>
   debrisFields: Record<string, DebrisField>
   players: PlayerPublicProfile[]
-  /** 中立商队（P5）：星图上画移动光点用 */
-  caravans?: Array<{ id: string; fromSystemId: string; toSystemId: string; departAt: number; arriveAt: number }>
 }
 
 /** 增量补丁 */
@@ -722,12 +845,6 @@ export interface RejectMessage {
 export interface PongMessage {
   t: 'pong'
   time: number
-}
-
-/** 传感器阵列扫描结果（命令结果无法同步返回，单独下发） */
-export interface ScanMessage {
-  t: 'scan'
-  fleets: FleetMission[]
 }
 
 /** 通用错误 */
@@ -928,7 +1045,6 @@ export type ServerMessage =
   | AckMessage
   | RejectMessage
   | PongMessage
-  | ScanMessage
   | AccountResultMessage
   | SiteSelfResultMessage
   | HomeworldCandidatesResultMessage
@@ -938,9 +1054,12 @@ export type ServerMessage =
   | InviteRevokeResultMessage
   | InviteResolveResultMessage
   | InviteClaimResultMessage
-  | StarmapRegionResultMessage
-  | StarmapGalaxyResultMessage
+  | StarmapLocalResultMessage
   | StarmapSystemResultMessage
+  | WarpPlanResultMessage
+  | WarpExecuteResultMessage
+  | ExploreCandidatesResultMessage
+  | ExploreClaimResultMessage
   | TemplateListResultMessage
   | TemplatePreviewResultMessage
   | TemplateCustomSaveResultMessage
@@ -992,11 +1111,12 @@ export const planetMapKey = (planet: Planet): string => positionKey(planet.posit
 export const collectVisiblePlanets = (world: World, viewer: Player): Record<string, Planet> => {
   const result: Record<string, Planet> = {}
   const discovered = viewer.discoveredSystems ?? {}
-  const isDiscovered = (planet: Planet): boolean => Boolean(discovered[systemIdAt(world, planet.position)])
+  const isDiscovered = (planet: Planet): boolean => {
+    if (!planet.coordinate) return false
+    return Boolean(discovered[discoveredSystemKey(deserializeSiteCoordinate(planet.coordinate))])
+  }
   // 他人行星只作为「同系邻居」出现；其他已发现恒星系只保留骨架，不下发个体行星。
-  const ownSystems = new Set(
-    viewer.planets.map(planet => `${planet.position.galaxy}:${planet.position.system}`)
-  )
+  const ownSystems = new Set(viewer.planets.map(planet => `${planet.position.galaxy}:${planet.position.system}`))
 
   for (const player of allPlayers(world)) {
     if (player.id === viewer.id) continue
@@ -1093,13 +1213,6 @@ export const buildSnapshot = (world: World, viewer: Player, options: SnapshotOpt
     self,
     planets,
     debrisFields: world.debrisFields,
-    caravans: world.caravans?.map(caravan => ({
-      id: caravan.id,
-      fromSystemId: caravan.laneA,
-      toSystemId: caravan.laneB,
-      departAt: caravan.departAt,
-      arriveAt: caravan.arriveAt
-    })),
     players: collectPlayerProfiles(world, options.onlinePlayerIds, options.factoryScores)
   }
 }
@@ -1189,7 +1302,8 @@ export const buildPatch = (
   if (removed.length > 0) patch.removedPlanets = removed
 
   // —— 玩家档案 ——
-  const profiles = options.shared?.profiles ?? collectPlayerProfiles(world, options.onlinePlayerIds, options.factoryScores)
+  const profiles =
+    options.shared?.profiles ?? collectPlayerProfiles(world, options.onlinePlayerIds, options.factoryScores)
   const profilesJson = options.shared?.profilesJson ?? JSON.stringify(profiles)
   if (profilesJson !== state.players) {
     patch.players = profiles

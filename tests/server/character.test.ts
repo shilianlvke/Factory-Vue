@@ -69,10 +69,6 @@ const setup = () => {
     { inviteId: 'i1', inviterId: owner.id, universeId: 'origin' },
     { inviteId: 'i2', inviterId: 'account-b', universeId: 'origin' }
   ] as unknown as NonNullable<typeof state.invites>
-  state.gates = {
-    'origin:1': { systemId: 'origin:1', owner: owner.id, control: 62, blockaded: true },
-    'origin:2': { systemId: 'origin:2', owner: 'neutral', control: 0, blockaded: false }
-  } as unknown as NonNullable<typeof state.gates>
   return { state, owner, claimed }
 }
 
@@ -92,7 +88,6 @@ describe('character delete traces', () => {
     expect(state.invites!.map(record => record.inviteId)).toEqual(['i2'])
     expect(traces.orders).toBe(1)
     expect(traces.invites).toBe(1)
-    expect(state.gates!['origin:1']).toMatchObject({ owner: 'neutral', control: 0, blockaded: false })
     // 坐标释放可再落户：没有写墓表，也没有退休
     expect(state.coordinateRegistry!.findBody(owned.coordinate)?.status).toBe('active')
   })

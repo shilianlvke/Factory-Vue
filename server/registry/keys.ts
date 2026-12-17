@@ -1,8 +1,8 @@
 /**
  * 坐标密钥环。
  *
- * 星系与恒星系使用不同密钥，只存在服务端；环境变量优先于密钥文件。
- * 密钥轮换只影响新分配，历史记录通过 keyId 继续解析。
+ * 星表位置与编号混淆共用同一把服务端密钥；环境变量优先于密钥文件。
+ * 密钥轮换只影响新分配，历史记录通过 `keyId` 继续解析。
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -10,8 +10,7 @@ import { dirname } from 'node:path'
 
 export interface CoordinateKey {
   id: string
-  galaxyKey: Buffer
-  systemKey: Buffer
+  catalogKey: Buffer
   createdAt: number
   retiredAt?: number
 }
@@ -50,8 +49,9 @@ export const createCoordinateKeyRing = (
     const digest = deriveKey(secret)
     return {
       id,
-      galaxyKey: createHash('sha256').update(`galaxy:${digest.toString('hex')}`).digest(),
-      systemKey: createHash('sha256').update(`system:${digest.toString('hex')}`).digest(),
+      catalogKey: createHash('sha256')
+        .update(`catalog:${digest.toString('hex')}`)
+        .digest(),
       createdAt: now
     }
   })

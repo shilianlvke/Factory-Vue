@@ -1,11 +1,10 @@
 /**
  * 游戏主循环（无头引擎）
  *
- * 玩家阶段只推进工厂；单机模式用 `tick()` 执行「工厂 → 星门 → 报告裁剪」，
+ * 玩家阶段只推进工厂；单机模式用 `tick()` 执行「工厂 → 收尾」，
  * 服务端对每个玩家执行工厂阶段。
  */
 import type { EngineContext, World } from './types'
-import { tickGatePhase } from './gatePhase'
 import { tickFactoryAccountAsync } from '@/logic/factory/account'
 
 /**
@@ -51,7 +50,6 @@ export const tickPlayerPostPhase = (world: World, _ctx: EngineContext, _deltaSec
  */
 export const tick = async (world: World, ctx: EngineContext, now: number, deltaSeconds: number = 1): Promise<void> => {
   await tickPlayerPhase(world, ctx, now, deltaSeconds)
-  tickGatePhase(world, deltaSeconds)
   tickPlayerPostPhase(world, ctx, deltaSeconds)
 }
 

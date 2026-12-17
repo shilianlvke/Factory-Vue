@@ -113,19 +113,55 @@ const hello = (name: string, _deviceId: string, password?: string, token?: strin
   }
 }
 
+let activeRoom: RunningServer['room'] | null = null
+
+const claimHomeworld = async (client: TestClient, name: string, playerId: string): Promise<void> => {
+  client.send({ t: 'homeworld.candidates', requestId: 1, universeId: 'default', templateId: 'temperate' })
+  const batch = (await client.next(
+    m => m.t === 'homeworld.candidates' && m.requestId === 1,
+    8000,
+    `${name} candidates`
+  )) as Extract<ServerMessage, { t: 'homeworld.candidates' }>
+  if (!batch.ok || !batch.batch) throw new Error(`${name} no candidate batch: ${batch.error ?? ''}`)
+  const candidate = batch.batch.candidates.find(item => item.planets.some(planet => planet.homeworldEligible))
+  const planet = candidate?.planets.find(item => item.homeworldEligible)
+  if (!candidate || !planet) throw new Error(`${name} no settleable planet`)
+  const claimed = activeRoom!.claimHomeworld(playerId, 'default', {
+    candidateId: candidate.candidateId,
+    planetIndex: planet.index,
+    requestId: 2,
+    claimId: `smoke-account-${name.toLowerCase()}-${Date.now()}`
+  })
+  if (!claimed.ok) throw new Error(`${name} claim failed: ${claimed.error}`)
+}
+
 const connectPlayer = async (
   port: number,
   name: string,
   deviceId: string,
   options: { password?: string; token?: string } = {}
 ): Promise<{ client: TestClient; welcome: Extract<ServerMessage, { t: 'welcome' }> }> => {
-  const client = new TestClient(`ws://127.0.0.1:${port}/ws`)
+  let client = new TestClient(`ws://127.0.0.1:${port}/ws`)
   await client.ready()
   client.send(hello(name, deviceId, options.password, options.token))
-  const welcome = (await client.next(m => m.t === 'welcome', 5000, `${name} welcome`)) as Extract<
+  let welcome = (await client.next(m => m.t === 'welcome', 5000, `${name} welcome`)) as Extract<
     ServerMessage,
     { t: 'welcome' }
   >
+  if (!welcome.snapshot) {
+    const token = welcome.token
+    await claimHomeworld(client, name, welcome.playerId)
+    client.close()
+    await new Promise(resolveSleep => setTimeout(resolveSleep, 80))
+    client = new TestClient(`ws://127.0.0.1:${port}/ws`)
+    await client.ready()
+    client.send(hello(name, deviceId, undefined, token))
+    welcome = (await client.next(m => m.t === 'welcome', 8000, `${name} welcome after claim`)) as Extract<
+      ServerMessage,
+      { t: 'welcome' }
+    >
+    if (!welcome.snapshot) throw new Error(`${name} 落位后仍未拿到快照`)
+  }
   return { client, welcome }
 }
 
@@ -173,6 +209,7 @@ const main = async (): Promise<void> => {
       autosaveMs: 3_600_000
     })
     const gameBase = `http://127.0.0.1:${server.port}`
+    activeRoom = server.room
     admin = await startAdminServer({
       port: 0,
       host: '127.0.0.1',

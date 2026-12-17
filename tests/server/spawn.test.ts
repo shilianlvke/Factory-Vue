@@ -6,8 +6,8 @@ const spawn = {
   coordinate: {
     universeId: 'origin',
     region: '240e',
-    galaxy: '0000000019e2',
-    system: '00000000d34f56',
+    galaxy: 'aaaaaaaaaaaa',
+    system: 'aaaaaa00d34f56',
     planet: 3,
     satellite: 0
   },

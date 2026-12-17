@@ -14,6 +14,10 @@
     <span class="app-sb-spacer" />
     <span class="app-sb-item app-sb-metric app-hide-1360" title="实际供电 / 装机容量"><StatusIcon class="text-[var(--warn)]" name="power" /> {{ formatPower(totalUsed) }} / {{ formatPower(totalInstalled) }}</span>
     <span class="app-sb-item app-sb-metric app-hide-1360" title="仓储容量"><StatusIcon class="text-[var(--info)]" name="box" /> {{ formatNumber(storage) }}</span>
+    <span class="app-sb-item app-sb-metric app-hide-1100" title="星际市场交易币（可用余额）">
+      <StatusIcon class="text-[var(--warn)]" name="coin" />
+      <span class="text-[var(--warn)]">{{ formatNumber(store.market.credit) }}</span>
+    </span>
     <span class="app-sb-item app-sb-metric app-hide-1100" title="建筑数量"><StatusIcon class="text-[var(--text-2)]" name="factory" /> {{ buildingCount }}</span>
     <span class="app-sb-item app-sb-metric app-hide-1100" title="科技进度"><StatusIcon class="text-[var(--accent-ink)]" name="flask" /> {{ techCount }} / {{ techTotal }}</span>
     <span class="app-sb-item app-sb-metric app-hide-mobile" title="联机状态">

@@ -132,6 +132,47 @@ const main = async (): Promise<void> => {
       })
     })
     assert.equal(welcome.t, 'welcome', '登录失败')
+    const pending = welcome as Extract<ServerMessage, { t: 'welcome' }>
+    if (!pending.snapshot) {
+      const batch = server.room.requestCandidates(pending.playerId, 'default', { templateId: 'temperate' })
+      assert.ok(batch.ok, '应能取到候选批次')
+      const candidate = batch.batch.candidates.find(item => item.planets.some(planet => planet.homeworldEligible))
+      const planet = candidate?.planets.find(item => item.homeworldEligible)
+      assert.ok(candidate && planet, '候选应包含可落户行星')
+      const claimed = server.room.claimHomeworld(pending.playerId, 'default', {
+        candidateId: candidate!.candidateId,
+        planetIndex: planet!.index,
+        requestId: 2,
+        claimId: 'observability-smoke'
+      })
+      assert.ok(claimed.ok, '落位应成功')
+      socket!.close()
+      await new Promise(resolveSleep => setTimeout(resolveSleep, 50))
+      socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws`)
+      await new Promise<void>((resolveOpen, rejectOpen) => {
+        socket!.once('open', () => resolveOpen())
+        socket!.once('error', rejectOpen)
+      })
+      socket.send(
+        JSON.stringify({
+          t: 'hello',
+          protocolVersion: PROTOCOL_VERSION,
+          name: 'Metrics',
+          token: pending.token,
+          contentHash: content.hash,
+          hashAlgorithm: content.hashAlgorithm,
+          contentPacks: content.packs
+        } satisfies ClientMessage)
+      )
+      const rejoined = await new Promise<ServerMessage>((resolveMessage, rejectMessage) => {
+        const timer = setTimeout(() => rejectMessage(new Error('等待重连 welcome 超时')), 5000)
+        socket!.once('message', data => {
+          clearTimeout(timer)
+          resolveMessage(JSON.parse(data.toString()) as ServerMessage)
+        })
+      })
+      assert.equal(rejoined.t, 'welcome', '重连失败')
+    }
 
     // 非法命令 → 服务端 reject 且计入指标
     socket.send(JSON.stringify({ t: 'cmd', seq: 1, command: { type: 'metrics.unknown' } } as unknown as ClientMessage))

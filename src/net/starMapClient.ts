@@ -1,20 +1,13 @@
 /** 星图只读客户端：把协议响应收敛为可缓存的成功结果，失败抛出统一错误。 */
 import type {
-  StarmapGalaxyResultMessage,
-  StarmapRegionResultMessage,
-  StarmapRegionSummaryView,
+  StarmapLocalResultMessage,
+  StarmapLocalView,
   StarmapSystemDetailView,
-  StarmapSystemResultMessage,
-  StarmapSystemSummaryView
+  StarmapSystemResultMessage
 } from '@/core/protocol'
 
 export interface StarMapTransport {
-  requestStarmapRegion(universeId: string, region: number): Promise<StarmapRegionResultMessage | null>
-  requestStarmapGalaxy(
-    universeId: string,
-    region: number,
-    galaxy: string
-  ): Promise<StarmapGalaxyResultMessage | null>
+  requestStarmapLocal(universeId: string, region: number): Promise<StarmapLocalResultMessage | null>
   requestStarmapSystem(
     universeId: string,
     region: number,
@@ -24,8 +17,7 @@ export interface StarMapTransport {
 }
 
 export interface StarMapProvider {
-  region(universeId: string, region: number): Promise<StarmapRegionSummaryView[]>
-  galaxy(universeId: string, region: number, galaxy: string): Promise<StarmapSystemSummaryView[]>
+  local(universeId: string, region: number): Promise<StarmapLocalView>
   system(universeId: string, region: number, galaxy: string, system: string): Promise<StarmapSystemDetailView>
 }
 
@@ -52,20 +44,10 @@ const requireResult = <T extends { ok: boolean; error?: string; retryAfterMs?: n
 
 /** 在线星图适配器；不缓存、不重试，缓存与并发合并交给 starMapStore。 */
 export const createStarMapClient = (transport: StarMapTransport): StarMapProvider => ({
-  async region(universeId, region) {
-    const result = requireResult(
-      await transport.requestStarmapRegion(universeId, region),
-      'STARMAP_UNAVAILABLE'
-    )
-    return result.galaxies ?? []
-  },
-
-  async galaxy(universeId, region, galaxy) {
-    const result = requireResult(
-      await transport.requestStarmapGalaxy(universeId, region, galaxy),
-      'STARMAP_UNAVAILABLE'
-    )
-    return result.systems ?? []
+  async local(universeId, region) {
+    const result = requireResult(await transport.requestStarmapLocal(universeId, region), 'STARMAP_UNAVAILABLE')
+    if (!result.view) throw new StarMapRequestError('STARMAP_UNAVAILABLE')
+    return result.view
   },
 
   async system(universeId, region, galaxy, system) {

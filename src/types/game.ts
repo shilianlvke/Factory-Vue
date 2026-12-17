@@ -1,5 +1,5 @@
-import type { FactoryAccount } from './factory'
 import type { SerializedSiteCoordinate } from '@/core/coordinates'
+import type { FactoryAccount } from './factory'
 
 // 位置类型
 export interface Position {
@@ -54,7 +54,6 @@ export const BuildingType = {
   // 月球专属建筑
   LunarBase: 'lunarBase', // 月球基地
   SensorPhalanx: 'sensorPhalanx', // 传感器阵列
-  JumpGate: 'jumpGate', // 跳跃门
   // 特殊建筑
   PlanetDestroyerFactory: 'planetDestroyerFactory', // 行星毁灭者工厂
   GeoResearchStation: 'geoResearchStation', // 地质研究站（影响矿脉恢复速度）
@@ -146,311 +145,38 @@ export interface Technology {
   level: number
 }
 
-// 防御设施类型
-export const DefenseType = {
-  RocketLauncher: 'rocketLauncher',
-  LightLaser: 'lightLaser',
-  HeavyLaser: 'heavyLaser',
-  GaussCannon: 'gaussCannon',
-  IonCannon: 'ionCannon',
-  PlasmaTurret: 'plasmaTurret',
-  SmallShieldDome: 'smallShieldDome',
-  LargeShieldDome: 'largeShieldDome',
-  AntiBallisticMissile: 'antiBallisticMissile', // 反弹道导弹
-  InterplanetaryMissile: 'interplanetaryMissile', // 星际导弹
-  PlanetaryShield: 'planetaryShield' // 行星护盾
-} as const
-
-export type DefenseType = (typeof DefenseType)[keyof typeof DefenseType]
-
-// 防御设施配置
-export interface DefenseConfig {
-  id: DefenseType
-  name: string
-  description: string
-  cost: Resources
-  buildTime: number
-  attack: number
-  shield: number
-  armor: number
-  requirements?: Partial<Record<BuildingType | TechnologyType, number>>
+// 玩家在星表中的当前位置；缺省视为母星所在恒星系
+export interface PlayerSystemLocation {
+  universeId: string
+  region: number
+  system: string
 }
 
-// 舰船类型
-export const ShipType = {
-  LightFighter: 'lightFighter',
-  HeavyFighter: 'heavyFighter',
-  Cruiser: 'cruiser',
-  Battleship: 'battleship',
-  Battlecruiser: 'battlecruiser', // 战列巡洋舰
-  Bomber: 'bomber', // 轰炸机
-  Destroyer: 'destroyer', // 驱逐舰
-  SmallCargo: 'smallCargo',
-  LargeCargo: 'largeCargo',
-  ColonyShip: 'colonyShip',
-  Recycler: 'recycler',
-  EspionageProbe: 'espionageProbe',
-  SolarSatellite: 'solarSatellite', // 太阳能卫星
-  DarkMatterHarvester: 'darkMatterHarvester', // 暗物质采集船
-  Deathstar: 'deathstar' // 死星
-} as const
-
-export type ShipType = (typeof ShipType)[keyof typeof ShipType]
-
-// 舰船配置
-export interface ShipConfig {
-  id: ShipType
-  name: string
-  description: string
-  cost: Resources
-  buildTime: number
-  cargoCapacity: number
-  attack: number
-  shield: number
-  armor: number
-  speed: number
-  fuelConsumption: number
-  storageUsage: number // 占用舰队仓储
-  requirements?: Partial<Record<BuildingType | TechnologyType, number>>
-  // 快速射击：对特定目标有额外攻击次数
-  // 例如 { lightFighter: 6 } 表示对轻型战斗机有6倍快速射击
-  rapidFire?: Partial<Record<ShipType | DefenseType, number>>
+export interface WarpMissionLeg {
+  region: number
+  /** 目的恒星系地址中的系统段，十进制字符串 */
+  system: string
+  arriveAt: number
+  distanceLy: number
+  timeSeconds: number
+  fuel: number
 }
 
-// 舰船实例
-export interface Fleet {
-  [ShipType.LightFighter]: number
-  [ShipType.HeavyFighter]: number
-  [ShipType.Cruiser]: number
-  [ShipType.Battleship]: number
-  [ShipType.Battlecruiser]: number
-  [ShipType.Bomber]: number
-  [ShipType.Destroyer]: number
-  [ShipType.SmallCargo]: number
-  [ShipType.LargeCargo]: number
-  [ShipType.ColonyShip]: number
-  [ShipType.Recycler]: number
-  [ShipType.EspionageProbe]: number
-  [ShipType.SolarSatellite]: number
-  [ShipType.DarkMatterHarvester]: number
-  [ShipType.Deathstar]: number
-}
-
-// 舰队任务类型
-export const MissionType = {
-  Attack: 'attack',
-  Transport: 'transport',
-  Colonize: 'colonize',
-  Spy: 'spy',
-  Deploy: 'deploy',
-  Expedition: 'expedition',
-  HarvestDarkMatter: 'harvestDarkMatter', // 暗物质采集
-  Recycle: 'recycle', // 回收残骸
-  Destroy: 'destroy', // 行星毁灭
-  MissileAttack: 'missileAttack', // 导弹攻击
-  Station: 'station' // 驻守协防
-} as const
-
-export type MissionType = (typeof MissionType)[keyof typeof MissionType]
-
-// 探险区域类型
-export const ExpeditionZone = {
-  NearSpace: 'nearSpace', // 近空区域 - 低风险低收益
-  DeepSpace: 'deepSpace', // 深空区域 - 中等风险收益
-  UnchartedSpace: 'unchartedSpace', // 未知空间 - 高风险高收益
-  DangerousNebula: 'dangerousNebula' // 危险星云 - 极高风险极高收益
-} as const
-
-export type ExpeditionZone = (typeof ExpeditionZone)[keyof typeof ExpeditionZone]
-
-// 探险区域配置
-export interface ExpeditionZoneConfig {
-  id: ExpeditionZone
-  requiredTechLevel: number // 所需天体物理学等级
-  flightTimeMultiplier: number // 飞行时间倍率
-  resourceMultiplier: number // 资源奖励倍率
-  darkMatterMultiplier: number // 暗物质奖励倍率
-  fleetFindMultiplier: number // 舰船发现倍率
-  dangerMultiplier: number // 危险程度倍率
-  probabilities: {
-    resources: number // 发现资源概率
-    darkMatter: number // 发现暗物质概率
-    fleet: number // 发现舰船概率
-    pirates: number // 遭遇海盗概率
-    aliens: number // 遭遇外星人概率
-    nothing: number // 什么都没发现概率
-  }
-}
-
-// 舰队预设
-export interface FleetPreset {
+/** 玩家航行任务：按段推进，断线后按已保存的段继续 */
+export interface WarpMission {
   id: string
-  name: string // 自定义预设名称
-  fleet: Partial<Fleet> // 预设舰队数量
-  targetPosition?: { galaxy: number; system: number; position: number } // 预设目标坐标
-  missionType?: MissionType // 预设任务类型
-  cargo?: Partial<Resources> // 预设运输资源
-}
-
-// 舰队任务
-export interface FleetMission {
-  /** 多段航行：逐段经停的恒星系与到达时间（P4） */
-  route?: Array<{ systemId: string; arriveAt: number; distance: number }>
-  /** 当前处在第几段（0 起） */
-  routeIndex?: number
-  id: string
-  playerId: string // 发起任务的玩家 ID
-  isHostile?: boolean // 是否是敌对任务（用于警告显示）
-  originPlanetId: string
-  targetPosition: { galaxy: number; system: number; position: number }
-  targetIsMoon?: boolean // 目标是否为月球（用于区分同坐标的行星和月球）
-  targetPlanetId?: string
-  debrisFieldId?: string // 残骸场ID（用于回收任务）
-  missionType: MissionType
-  fleet: Partial<Fleet>
-  cargo: Resources
-  departureTime: number
-  arrivalTime: number
-  returnTime?: number
-  status: 'outbound' | 'returning' | 'arrived'
-  // 探险系统字段
-  expeditionZone?: ExpeditionZone // 探险区域类型
-}
-
-// 导弹攻击任务（不使用舰队系统）
-export interface MissileAttack {
-  id: string
-  playerId: string
-  originPlanetId: string
-  targetPosition: { galaxy: number; system: number; position: number }
-  targetPlanetId?: string
-  missileCount: number // 发射的星际导弹数量
-  launchTime: number
-  arrivalTime: number
-  status: 'flying' | 'arrived' | 'intercepted'
-}
-
-// 战斗结果
-export interface BattleResult {
-  id: string
-  timestamp: number
-  attackerId: string
-  defenderId: string
-  attackerPlanetId: string
-  defenderPlanetId: string
-  attackerFleet: Partial<Fleet>
-  defenderFleet: Partial<Fleet>
-  defenderDefense: Partial<Record<DefenseType, number>>
-  attackerLosses: Partial<Fleet>
-  defenderLosses: {
-    fleet: Partial<Fleet>
-    defense: Partial<Record<DefenseType, number>>
-  }
-  winner: 'attacker' | 'defender' | 'draw'
-  read?: boolean // 已读状态
-  plunder: Resources
-  debrisField: Resources
-  // 新增详细信息
-  rounds?: number
-  attackerRemaining?: Partial<Fleet>
-  defenderRemaining?: {
-    fleet: Partial<Fleet>
-    defense: Partial<Record<DefenseType, number>>
-  }
-  roundDetails?: Array<{
-    round: number
-    attackerLosses: Partial<Fleet>
-    defenderLosses: {
-      fleet: Partial<Fleet>
-      defense: Partial<Record<DefenseType, number>>
-    }
-    attackerRemainingPower: number
-    defenderRemainingPower: number
-  }>
-  moonChance?: number // 月球生成概率
-}
-
-// 间谍报告
-export interface SpyReport {
-  id: string
-  timestamp: number
-  spyId: string
-  targetPlanetId: string
-  targetPlanetName: string // 目标星球名称
-  targetPosition: Position // 目标星球坐标
-  targetPlayerId: string
-  resources: Resources
-  fleet?: Partial<Fleet>
-  defense?: Partial<Record<DefenseType, number>>
-  buildings?: Partial<Record<BuildingType, number>>
-  technologies?: Partial<Record<TechnologyType, number>>
-  detectionChance: number
-  read?: boolean // 已读状态
-}
-
-// 即将到来的敌对舰队警告
-export interface IncomingFleetAlert {
-  id: string // 对应的FleetMission ID
-  attackerId: string // 发起攻击/侦查的玩家 ID
-  attackerName: string // 发起者名称
-  missionType: MissionType // 任务类型（spy/attack）
-  targetPlanetId: string // 目标星球ID
-  targetPlanetName: string // 目标星球名称
-  arrivalTime: number // 到达时间
-  fleetSize: number // 舰队总数（用于显示规模）
-  read?: boolean
-}
-
-// 任务报告（运输、殖民、回收、部署、毁灭等任务的结果通知）
-export interface MissionReport {
-  id: string
-  timestamp: number
-  missionType: MissionType
-  originPlanetId: string
-  originPlanetName: string
-  targetPosition: { galaxy: number; system: number; position: number }
-  targetPlanetId?: string
-  targetPlanetName?: string
-  success: boolean // 任务是否成功
-  message: string // 任务结果描述
-  // 任务特定的详细信息
-  details?: {
-    // 通用：失败原因
-    failReason?: string
-    // 运输任务：运输的资源
-    transportedResources?: Resources
-    // 殖民任务：新星球信息
-    newPlanetId?: string
-    newPlanetName?: string
-    // 回收任务：回收的资源
-    recycledResources?: Pick<Resources, 'metal' | 'crystal'>
-    remainingDebris?: Pick<Resources, 'metal' | 'crystal'>
-    // 毁灭任务：摧毁的星球
-    destroyedPlanetName?: string
-    // 毁灭任务：概率和死星损失
-    destructionChance?: number
-    deathstarsLost?: boolean
-    // 毁灭任务：是否发生了战斗
-    hadBattle?: boolean
-    // 部署任务：部署的舰队
-    deployedFleet?: Partial<Fleet>
-    // 导弹攻击任务：导弹信息
-    missileCount?: number
-    missileHits?: number
-    missileIntercepted?: number
-    defenseLosses?: Partial<Record<DefenseType, number>>
-    // 探险任务：发现的资源
-    foundResources?: Partial<Resources>
-    // 探险任务：发现的舰船
-    foundFleet?: Partial<Fleet>
-    // 探险任务：损失的舰船
-    fleetLost?: Partial<Fleet>
-    // 探险任务：探险区域
-    expeditionZone?: ExpeditionZone
-    // 侦查任务：报告ID
-    spyReportId?: string
-  }
-  read?: boolean
+  requestId: number
+  origin: string
+  destination: string
+  legs: WarpMissionLeg[]
+  legIndex: number
+  status: 'running' | 'arrived' | 'aborted'
+  startedAt: number
+  arriveAt: number
+  /** 出发时从火箭燃料中预留的燃料；逐段记入 fuelConsumed */
+  fuelReserved: number
+  fuelConsumed: number
+  abortReason?: string
 }
 
 // 聊天消息（联机模式）
@@ -472,29 +198,6 @@ export interface DebrisField {
   resources: Pick<Resources, 'metal' | 'crystal'> // 残骸场只包含金属和晶体
   createdAt: number
   expiresAt?: number // 可选的过期时间
-}
-
-// 建造队列项
-export interface BuildQueueItem {
-  id: string
-  type: 'building' | 'technology' | 'ship' | 'defense' | 'demolish' | 'scrap_ship'
-  itemType: BuildingType | TechnologyType | ShipType | DefenseType
-  targetLevel?: number // 用于建筑和科技
-  quantity?: number // 用于舰船和防御
-  startTime: number
-  endTime: number
-}
-
-// 等待队列项（尚未开始执行，不需要 startTime/endTime）
-export interface WaitingQueueItem {
-  id: string
-  type: 'building' | 'technology' | 'ship' | 'defense' | 'demolish' | 'scrap_ship'
-  itemType: BuildingType | TechnologyType | ShipType | DefenseType
-  targetLevel?: number // 用于建筑和科技
-  quantity?: number // 用于舰船和防御
-  priority: number // 排序优先级（数字越小优先级越高）
-  addedTime: number // 添加到等待队列的时间戳
-  planetId?: string // 建造队列需要标识目标星球
 }
 
 // 星球（工厂版只保留身份/坐标；资源与生产在 Player.factory）
@@ -629,11 +332,13 @@ export interface Player {
   spawn?: PlayerSpawn
   /** 母星的权威指针；不依赖 planets 数组顺序。 */
   homeworldPlanetId?: string
+  /** 当前所在恒星系；缺省按 spawn 解析。 */
+  currentSystem?: PlayerSystemLocation
+  /** 正在执行或刚完成的航行任务；仅保留最近一条。 */
+  warpMission?: WarpMission
   planets: Planet[]
   /** 工厂账户（唯一权威，随玩家存档/服务端快照同步） */
   factory: FactoryAccount
-  /** 星门驻守任务（只读星门相位，不参与舰队推进） */
-  fleetMissions: FleetMission[]
   points: number // 总积分（仅联机玩家列表展示）
   isGMEnabled?: boolean // GM模式开关（默认false，通过秘籍激活）
   // 新手引导字段
@@ -665,19 +370,18 @@ export interface Player {
   }
   /** 所在周目（1 起；旧存档视为第 1 周目） */
   cycle?: number
+  /** 曲速引擎等级 1–4；旧档按 1 级。 */
+  warpDriveTier?: 1 | 2 | 3 | 4
+  /** 传感器阵列等级 1–4，决定局部星图视野。 */
+  sensorTier?: 1 | 2 | 3 | 4
   /**
-   * 已发现的恒星系（key = `cycle:region:index`）
-   * scans 达到 2 视为解锁行星明细；`at` 是最近一次扫描时间（用于冷却）。
-   * `name` / `namedBy` 记录玩家赋予的星系名（会同步给所有已发现它的玩家）。
+   * 已发现/已到访的恒星系，key 为坐标地址 `region:galaxy:system`。
+   * `at` 是最近一次到达时间。
    */
   discoveredSystems?: Record<
     string,
     {
       at: number
-      scans: number
-      named?: boolean
-      name?: string
-      namedBy?: string
       signalClaimed?: boolean
       wormholeUsed?: boolean
       /** 贸易站最近一次刷新批次（6 小时 +1） */
@@ -731,140 +435,6 @@ export interface TutorialProgress {
   completedStepIds: string[] // 已完成的步骤ID
   currentStep: string | null // 当前步骤ID
   skippedAt?: number // 跳过的时间戳
-}
-
-// ==================== 成就系统类型 ====================
-
-// 成就类别枚举
-export const AchievementCategory = {
-  Resource: 'resource',
-  Building: 'building',
-  Combat: 'combat',
-  Mission: 'mission'
-} as const
-export type AchievementCategory = (typeof AchievementCategory)[keyof typeof AchievementCategory]
-
-// 成就等级枚举
-export const AchievementTier = {
-  Bronze: 'bronze',
-  Silver: 'silver',
-  Gold: 'gold',
-  Platinum: 'platinum',
-  Diamond: 'diamond'
-} as const
-export type AchievementTier = (typeof AchievementTier)[keyof typeof AchievementTier]
-
-// 成就统计数据接口
-export interface AchievementStats {
-  // 资源统计
-  totalMetalProduced: number
-  totalCrystalProduced: number
-  totalDeuteriumProduced: number
-  totalDarkMatterProduced: number
-  totalMetalConsumed: number
-  totalCrystalConsumed: number
-  totalDeuteriumConsumed: number
-  totalDarkMatterConsumed: number
-
-  // 建造统计
-  buildingsUpgraded: number
-  maxBuildingLevel: Record<BuildingType, number>
-  researchCompleted: number
-  maxTechnologyLevel: Record<TechnologyType, number>
-  shipsProduced: Record<ShipType, number>
-  totalShipsProduced: number
-  defensesBuilt: Record<DefenseType, number>
-  totalDefensesBuilt: number
-
-  // 战斗统计
-  attacksLaunched: number
-  attacksWon: number
-  attacksLost: number
-  fleetLostInAttack: Record<ShipType, number>
-  totalFleetLostInAttack: number
-  debrisCreatedFromAttacks: number
-  defensesSuccessful: number
-  defensesFailed: number
-  fleetLostInDefense: Record<ShipType, number>
-  totalFleetLostInDefense: number
-  defenseLostInDefense: Record<DefenseType, number>
-  totalDefenseLostInDefense: number
-  enemyFleetDestroyedInDefense: Record<ShipType, number>
-  totalEnemyFleetDestroyedInDefense: number
-  debrisCreatedFromDefenses: number
-
-  // 任务统计
-  totalFlightMissions: number
-  transportMissions: number
-  transportedResources: number
-  colonizations: number
-  spyMissions: number
-  deployments: number
-  expeditionsTotal: number
-  expeditionsSuccessful: number
-  recyclingMissions: number
-  recycledResources: number
-  planetDestructions: number
-  fuelConsumed: number
-}
-
-// 成就等级配置
-export interface AchievementTierConfig {
-  tier: AchievementTier
-  target: number
-  reward: AchievementReward
-}
-
-// 成就奖励
-export interface AchievementReward {
-  darkMatter?: number
-  points?: number
-}
-
-// 成就配置接口
-export interface AchievementConfig {
-  id: string
-  category: AchievementCategory
-  icon: string
-  tiers: AchievementTierConfig[]
-  statKey: keyof AchievementStats | string
-  checkType: 'gte' | 'eq' | 'sum' | 'max'
-}
-
-// 玩家成就进度
-export interface AchievementProgress {
-  id: string
-  currentTier: AchievementTier | null
-  currentValue: number
-  unlockedAt?: number
-  tierUnlocks: Record<AchievementTier, number | null>
-}
-
-// ==================== 排行榜系统类型 ====================
-
-// 排行榜类别枚举
-export const RankingCategory = {
-  Total: 'total', // 总积分
-  Building: 'building', // 建筑积分
-  Research: 'research', // 研究积分
-  Fleet: 'fleet', // 舰队积分
-  Defense: 'defense' // 防御积分
-} as const
-export type RankingCategory = (typeof RankingCategory)[keyof typeof RankingCategory]
-
-// 排行榜条目接口
-export interface RankingEntry {
-  id: string // 玩家或NPC ID
-  name: string // 名称
-  isPlayer: boolean // 是否为玩家（否则为NPC）
-  scores: {
-    total: number // 总积分
-    building: number // 建筑积分
-    research: number // 研究积分
-    fleet: number // 舰队积分
-    defense: number // 防御积分
-  }
-  planetCount: number // 星球数量
 }
 
 // WebDAV 配置

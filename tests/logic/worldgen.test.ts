@@ -1,45 +1,44 @@
 import { describe, expect, it } from 'vitest'
+import { FIXED_GALAXY, systemFromOrdinal } from '@/core/coordinates'
 import {
+  assertShareCodeUsable,
   BUILTIN_TEMPLATES,
-  GENERATION_VERSION,
-  TemplateError,
   cloneCustomTemplate,
   configHash,
   createCustomTemplate,
   createShareCode,
+  GENERATION_VERSION,
+  type GenerationConfig,
   generateSystem,
   getTemplate,
-  isValidShareCode,
   issueShareCode,
+  isValidShareCode,
   listHomeworldTemplates,
   normalizeConfig,
   previewSystem,
   revokeShareCode,
+  type SystemKeyParts,
   summarizeSystem,
-  validateTemplate,
-  assertShareCodeUsable,
-  type GenerationConfig,
-  type SystemKeyParts
+  TemplateError,
+  validateTemplate
 } from '@/logic/worldgen'
 
 const parts: SystemKeyParts = {
   universeId: 'origin',
   region: 0x240e,
-  galaxy: 1n,
-  system: 1n
+  galaxy: FIXED_GALAXY,
+  system: systemFromOrdinal(1)
 }
 
 describe('worldgen templates', () => {
   it('36 个模板、31 个可母星、5 个不可母星', () => {
     expect(BUILTIN_TEMPLATES).toHaveLength(36)
     expect(listHomeworldTemplates()).toHaveLength(31)
-    expect(BUILTIN_TEMPLATES.filter(template => !template.homeworldAllowed).map(template => template.id).sort()).toEqual([
-      'cometBelt',
-      'corrosive',
-      'gasGiant',
-      'lava',
-      'toxic'
-    ])
+    expect(
+      BUILTIN_TEMPLATES.filter(template => !template.homeworldAllowed)
+        .map(template => template.id)
+        .sort()
+    ).toEqual(['cometBelt', 'corrosive', 'gasGiant', 'lava', 'toxic'])
     for (const template of BUILTIN_TEMPLATES) expect(() => validateTemplate(template)).not.toThrow()
   })
 
@@ -75,14 +74,14 @@ describe('worldgen templates', () => {
   it('同模板不同坐标不是固定行星表', () => {
     const template = getTemplate('temperate')!
     const a = generateSystem(parts, template)
-    const b = generateSystem({ ...parts, system: 2n }, template)
+    const b = generateSystem({ ...parts, system: systemFromOrdinal(2) }, template)
     expect(a.generationHash).not.toBe(b.generationHash)
     expect(a.planets.map(planet => planet.biome).join(',')).not.toBe(b.planets.map(planet => planet.biome).join(','))
   })
 
   it('可母星行星满足 0.15 阈值与排除项', () => {
     for (const template of BUILTIN_TEMPLATES.filter(item => item.homeworldAllowed)) {
-      const record = generateSystem({ ...parts, system: BigInt(template.id.length) }, template)
+      const record = generateSystem({ ...parts, system: systemFromOrdinal(template.id.length) }, template)
       for (const planet of record.planets.filter(item => item.homeworldEligible)) {
         expect(planet.habitability).toBeGreaterThanOrEqual(0.15)
         expect(['gas', 'lava', 'toxic']).not.toContain(planet.biome)
@@ -107,7 +106,24 @@ describe('worldgen templates', () => {
     expect(() => normalizeConfig(template, { planetCount: [16, 16] })).toThrowError(TemplateError)
     expect(() => normalizeConfig(template, { satelliteMax: 3 as 2 })).toThrowError(TemplateError)
     expect(() => normalizeConfig(template, { richness: -1 })).toThrowError(TemplateError)
-    expect(() => normalizeConfig(template, { biomeWeights: { lush: 0, ocean: 0, rocky: 0, desert: 0, frozen: 0, toxic: 0, lava: 0, gas: 0, barren: 0, superEarth: 0, crystal: 0, radioactive: 0 } })).toThrowError(TemplateError)
+    expect(() =>
+      normalizeConfig(template, {
+        biomeWeights: {
+          lush: 0,
+          ocean: 0,
+          rocky: 0,
+          desert: 0,
+          frozen: 0,
+          toxic: 0,
+          lava: 0,
+          gas: 0,
+          barren: 0,
+          superEarth: 0,
+          crystal: 0,
+          radioactive: 0
+        }
+      })
+    ).toThrowError(TemplateError)
     expect(() => normalizeConfig(template, { seed: 'xyz' })).toThrowError(TemplateError)
   })
 
@@ -129,11 +145,7 @@ describe('worldgen templates', () => {
     expect(custom.id.startsWith('custom_')).toBe(true)
     expect(custom.config.templateId).toBe(custom.id)
     expect(custom.homeworldAllowed).toBe(true)
-    const customRecord = generateSystem(
-      parts,
-      { ...base, id: custom.id, version: custom.version },
-      custom.config
-    )
+    const customRecord = generateSystem(parts, { ...base, id: custom.id, version: custom.version }, custom.config)
     expect(customRecord.templateId).toBe(custom.id)
     expect(customRecord.configHash).toBe(custom.configHash)
     const code = createShareCode('test-seed')
@@ -143,8 +155,12 @@ describe('worldgen templates', () => {
     expect(shared.shareCode?.startsWith('SHR-')).toBe(true)
     expect(shared.shareExpiresAt).toBe(1_000 + 30 * 24 * 60 * 60 * 1000)
     expect(() => assertShareCodeUsable(shared, shared.shareCode!, 2_000)).not.toThrow()
-    expect(() => assertShareCodeUsable(revokeShareCode(shared, 2_000), shared.shareCode!, 3_000)).toThrowError(TemplateError)
-    expect(() => assertShareCodeUsable(shared, shared.shareCode!, 30 * 24 * 60 * 60 * 1000 + 1_001)).toThrowError(TemplateError)
+    expect(() => assertShareCodeUsable(revokeShareCode(shared, 2_000), shared.shareCode!, 3_000)).toThrowError(
+      TemplateError
+    )
+    expect(() => assertShareCodeUsable(shared, shared.shareCode!, 30 * 24 * 60 * 60 * 1000 + 1_001)).toThrowError(
+      TemplateError
+    )
     const clone = cloneCustomTemplate(custom, 'account-2')
     expect(clone.ownerAccountId).toBe('account-2')
     expect(clone.id).not.toBe(custom.id)

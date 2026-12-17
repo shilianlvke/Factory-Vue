@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createCoordinateKeyRing } from '../../server/registry/keys'
-import { permuteCoordinate, unpermuteCoordinate } from '../../server/registry/feistel'
+import { FIXED_GALAXY, SYSTEM_ORDINAL_MAX, systemFromOrdinal } from '@/core/coordinates'
+import { getTemplate } from '@/logic/worldgen'
 import { CoordinateAllocator } from '../../server/registry/allocator'
+import { createCoordinateKeyRing } from '../../server/registry/keys'
 import { CoordinateRegistry } from '../../server/registry/registry'
 import { RegistryError } from '../../server/registry/types'
-import { getTemplate } from '@/logic/worldgen'
 import { createState, parseState, serializeState } from '../../server/state'
 
 const keyRing = createCoordinateKeyRing({ test: 'registry-secret' }, 'test', 1)
@@ -23,67 +23,54 @@ const registerSystem = (registry: CoordinateRegistry, region = 0x240e) => {
 }
 
 describe('coordinate registry', () => {
-  it('Feistel 在 48/56 位上可逆且不越界', () => {
-    for (const bits of [48, 56] as const) {
-      const max = 1n << BigInt(bits)
-      for (const value of [0n, 1n, 2n, max / 3n, max - 1n]) {
-        const encoded = permuteCoordinate(value, bits, keyRing.get().galaxyKey, 'galaxy')
-        expect(encoded).toBeGreaterThanOrEqual(0n)
-        expect(encoded).toBeLessThan(max)
-        expect(unpermuteCoordinate(encoded, bits, keyRing.get().galaxyKey, 'galaxy')).toBe(value)
-      }
-    }
-  })
-
-  it('分配器跳过已占用编号并推进计数器', () => {
-    const allocator = new CoordinateAllocator(keyRing)
+  it('分配器从 1 开始分配 32 位顺序号并跳号', () => {
+    const allocator = new CoordinateAllocator()
     const first = allocator.allocate({
-      scope: 'origin:240e:0000000019e2',
-      bits: 56,
-      domain: 'system',
+      scope: 'origin:240e',
+      limit: SYSTEM_ORDINAL_MAX,
       isUsed: () => false
     })
     const second = allocator.allocate({
-      scope: 'origin:240e:0000000019e2',
-      bits: 56,
-      domain: 'system',
+      scope: 'origin:240e',
+      limit: SYSTEM_ORDINAL_MAX,
       isUsed: value => value === first.value
     })
-    expect(second.value).not.toBe(first.value)
-    expect(allocator.counter('origin:240e:0000000019e2')).toBe(3n)
+    expect(first.value).toBe(1n)
+    expect(second.value).toBe(2n)
+    expect(allocator.counter('origin:240e')).toBe(3n)
   })
 
-  it('候选落位可以显式注册星系与恒星系', () => {
+  it('候选落位可以显式注册固定星系与 32 位恒星系', () => {
     const registry = newRegistry()
     const region = 0x240e
     const galaxy = registry.registerGalaxy({
       universeId: 'origin',
       region,
-      galaxy: 12345n,
+      galaxy: FIXED_GALAXY,
       seed: '0123456789abcdef'
     })
-    expect(galaxy.galaxy).toBe(12345n)
+    expect(galaxy.galaxy).toBe(FIXED_GALAXY)
+    expect(registry.registerGalaxy({ universeId: 'origin', region })).toBe(galaxy)
+    const systemValue = systemFromOrdinal(67890)
     const system = registry.registerSystem({
       universeId: 'origin',
       region,
       galaxy: galaxy.galaxy,
-      system: 67890n,
+      system: systemValue,
       template: getTemplate('temperate')!,
       config: { seed: '0123456789abcdef' }
     })
-    expect(system.record.galaxy).toBe(12345n)
-    expect(system.record.system).toBe(67890n)
-    expect(registry.findSystem('origin', region, 12345n, 67890n)).toBe(system)
+    expect(system.record.galaxy).toBe(FIXED_GALAXY)
+    expect(system.record.system).toBe(systemValue)
+    expect(registry.findSystem('origin', region, FIXED_GALAXY, systemValue)).toBe(system)
 
-    expect(() =>
-      registry.registerGalaxy({ universeId: 'origin', region, galaxy: 12345n })
-    ).toThrowError(/已被占用/)
+    expect(() => registry.registerGalaxy({ universeId: 'origin', region, galaxy: 12345n })).toThrowError(/固定值/)
     expect(() =>
       registry.registerSystem({
         universeId: 'origin',
         region,
-        galaxy: 12345n,
-        system: 67890n,
+        galaxy: FIXED_GALAXY,
+        system: systemValue,
         template: getTemplate('temperate')!
       })
     ).toThrowError(/已被占用/)
@@ -112,7 +99,15 @@ describe('coordinate registry', () => {
       baseId: 'base-a'
     })
     expect(base.kind).toBe('planet')
-    expect(registry.isPlanetOccupied('origin', system.record.region, system.record.galaxy, system.record.system, homeworld.index)).toBe(true)
+    expect(
+      registry.isPlanetOccupied(
+        'origin',
+        system.record.region,
+        system.record.galaxy,
+        system.record.system,
+        homeworld.index
+      )
+    ).toBe(true)
 
     expect(() =>
       registry.materializePlanet({
@@ -156,10 +151,16 @@ describe('coordinate registry', () => {
     const first = registry.claimPlanet(input)
     const second = registry.claimPlanet(input)
     expect(second.body.createdAt).toBe(first.body.createdAt)
-    expect(registry.findSystem('origin', system.record.region, system.record.galaxy, system.record.system)!.record.settlerCount).toBe(1)
+    expect(
+      registry.findSystem('origin', system.record.region, system.record.galaxy, system.record.system)!.record
+        .settlerCount
+    ).toBe(1)
 
     registry.retireBody(first.body.coordinate)
-    expect(registry.findSystem('origin', system.record.region, system.record.galaxy, system.record.system)!.record.settlerCount).toBe(0)
+    expect(
+      registry.findSystem('origin', system.record.region, system.record.galaxy, system.record.system)!.record
+        .settlerCount
+    ).toBe(0)
     expect(() =>
       registry.materializePlanet({
         universeId: 'origin',

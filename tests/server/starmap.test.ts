@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { localView } from '../../server/starmap/local'
+import { LOCAL_NETWORK_NODE_CAP, localView } from '../../server/starmap/local'
 import { systemView } from '../../server/starmap/service'
 import type { ServerState } from '../../server/state'
 import { FIXED_GALAXY, systemFromOrdinal } from '../../src/core/coordinates'
@@ -123,14 +123,41 @@ describe('starmap 只读聚合', () => {
     expect(JSON.stringify(result)).not.toContain('"coordinate"')
   })
 
-  it('局部星图只返回视野内恒星，并包含锚点与已登记恒星', () => {
+  it('局部星图返回 5 跳最近邻网络与第 5 跳后的星海方向', () => {
     const { state, viewer } = buildState()
-    const view = localView(state, viewer, 0x2e00, coordinate, 'catalog-key', 10, 1, 4)
-    expect(view.systems.every(system => system.distanceLy <= 10)).toBe(true)
-    expect(view.systems.some(system => system.system === SYSTEM)).toBe(true)
+    const view = localView(state, viewer, 0x2e00, coordinate, 'catalog-key', 4)
+    expect(view.maxHops).toBe(5)
     expect(view.anchor.system).toBe(SYSTEM)
     expect(view.warpRangeLy).toBe(4)
-    expect(view.systems.find(system => system.system === SYSTEM)?.scanned).toBe(true)
+    expect(view.systems.length).toBeGreaterThan(63)
+    expect(view.systems.length).toBeLessThanOrEqual(LOCAL_NETWORK_NODE_CAP)
+    expect(view.systems.find(system => system.system === SYSTEM)).toMatchObject({ depth: 0, scanned: true })
+    expect(view.systems.every(system => system.depth >= 0 && system.depth <= 5)).toBe(true)
+    expect(new Set(view.systems.map(system => system.depth))).toEqual(new Set([0, 1, 2, 3, 4, 5]))
+    expect(view.links).toHaveLength(view.systems.length - 1)
+
+    const children = new Map<string, string[]>()
+    for (const link of view.links) {
+      children.set(link.from, [...(children.get(link.from) ?? []), link.to])
+    }
+    expect(view.systems.some(system => system.depth > 0 && system.depth < 5 && !children.has(system.system))).toBe(true)
+
+    const reached = new Set<string>([SYSTEM])
+    const queue = [SYSTEM]
+    while (queue.length) {
+      for (const child of children.get(queue.shift()!) ?? []) {
+        if (reached.has(child)) continue
+        reached.add(child)
+        queue.push(child)
+      }
+    }
+    expect(reached.size).toBe(view.systems.length)
+
+    const depthBySystem = new Map(view.systems.map(system => [system.system, system.depth]))
+    expect(view.frontier.length).toBeGreaterThan(0)
+    expect(view.frontier.every(ray => depthBySystem.get(ray.from) === 5)).toBe(true)
+    expect(view.frontier.every(ray => ray.lengthLy > 0 && ray.lengthLy <= 2.4)).toBe(true)
+    expect(view.extentLy).toBeGreaterThanOrEqual(Math.max(...view.systems.map(system => system.distanceLy)))
   })
 
   it('固定星系与 32 位编号可以稳定换算', () => {

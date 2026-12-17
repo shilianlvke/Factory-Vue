@@ -1,6 +1,7 @@
 /**
- * 曲速驱动器与传感器等级。
+ * 曲速驱动器等级。
  *
+ * 局部星图不再按固定半径筛选，视野由 5 跳最近邻网络决定。
  * 数值唯一来源：`.codex/项目文档/设计/星系/星系数值表.md`。
  */
 import type { StarClass } from '@/logic/worldgen/types'
@@ -12,17 +13,15 @@ export interface WarpDrive {
   tier: WarpDriveTier
   /** 单跳最大距离（光年） */
   rangeLy: number
-  /** 局部星图视野半径（光年） */
-  sensorLy: number
   /** 可锁定并跃迁的恒星颜色 */
   allowedStarClasses: readonly StarClass[]
 }
 
 export const WARP_DRIVES: Record<WarpDriveTier, WarpDrive> = {
-  1: { tier: 1, rangeLy: 4, sensorLy: 10, allowedStarClasses: ['yellow'] },
-  2: { tier: 2, rangeLy: 8, sensorLy: 20, allowedStarClasses: ['yellow', 'red'] },
-  3: { tier: 3, rangeLy: 12, sensorLy: 30, allowedStarClasses: ['yellow', 'red', 'green'] },
-  4: { tier: 4, rangeLy: 20, sensorLy: 50, allowedStarClasses: ['yellow', 'red', 'green', 'blue', 'white'] }
+  1: { tier: 1, rangeLy: 4, allowedStarClasses: ['yellow'] },
+  2: { tier: 2, rangeLy: 8, allowedStarClasses: ['yellow', 'red'] },
+  3: { tier: 3, rangeLy: 12, allowedStarClasses: ['yellow', 'red', 'green'] },
+  4: { tier: 4, rangeLy: 20, allowedStarClasses: ['yellow', 'red', 'green', 'blue', 'white'] }
 }
 
 /** 单跳固定准备时间（秒）。 */

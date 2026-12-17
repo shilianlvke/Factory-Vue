@@ -16,14 +16,15 @@ const system = (galaxy: string, id: string): StarmapSystemDetailView => ({
 const local = (region: number): StarmapLocalView => ({
   region,
   anchor: { system: '1', position: { x: 0, y: 0, z: 0 } },
-  radiusLy: 10,
-  sensorTier: 1,
+  maxHops: 5,
+  extentLy: 1,
   warpRangeLy: 4,
   systems: [
     {
       system: '1',
       position: { x: 0, y: 0, z: 0 },
       distanceLy: 0,
+      depth: 0,
       starClass: 'yellow',
       starCount: 1,
       planetCount: 1,
@@ -32,7 +33,9 @@ const local = (region: number): StarmapLocalView => ({
       visited: true,
       registered: true
     }
-  ]
+  ],
+  links: [],
+  frontier: []
 })
 
 const provider = (overrides: Partial<StarMapProvider> = {}): StarMapProvider => ({

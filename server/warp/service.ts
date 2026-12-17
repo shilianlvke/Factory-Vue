@@ -15,7 +15,6 @@ import type {
   WarpPlanView
 } from '@/core/protocol'
 import type { CellKey } from '@/logic/starcatalog/cell'
-import { systemPosition } from '@/logic/starcatalog/cell'
 import type { WarpPoint } from '@/logic/warp/range'
 import { planWarpRoute, type WarpPlan } from '@/logic/warp/route'
 import type { Player, WarpMission, WarpMissionLeg } from '@/types/game'
@@ -46,21 +45,11 @@ const nodesOf = (
   state: ServerState,
   viewer: Player,
   anchor: SiteCoordinate,
-  catalogKey: CellKey,
-  goal: bigint
+  catalogKey: CellKey
 ): Map<string, WarpPoint> => {
-  const sensorTier = viewer.sensorTier ?? 1
   const warpTier = viewer.warpDriveTier ?? 1
   const drive = warpDriveOf(warpTier as WarpDriveTier)
-  const anchorPosition = systemPosition(anchor.system, catalogKey, state.universeId, anchor.region)
-  const goalPosition = systemPosition(goal, catalogKey, state.universeId, anchor.region)
-  const goalDistance = Math.hypot(
-    anchorPosition.x - goalPosition.x,
-    anchorPosition.y - goalPosition.y,
-    anchorPosition.z - goalPosition.z
-  )
-  const radiusLy = Math.min(drive.sensorLy, Math.max(drive.rangeLy, goalDistance + drive.rangeLy))
-  const view = localView(state, viewer, anchor.region, anchor, catalogKey, radiusLy, sensorTier, drive.rangeLy)
+  const view = localView(state, viewer, anchor.region, anchor, catalogKey, drive.rangeLy)
   return new Map(
     view.systems.map(system => [
       system.system,
@@ -109,7 +98,7 @@ export const planWarp = (
   const plan = planWarpRoute(
     anchor.system.toString(),
     goal.toString(),
-    nodesOf(state, viewer, anchor, catalogKey, goal),
+    nodesOf(state, viewer, anchor, catalogKey),
     drive
   )
   return {
@@ -144,7 +133,7 @@ export const executeWarp = (
   const route = planWarpRoute(
     anchor.system.toString(),
     goal.toString(),
-    nodesOf(state, viewer, anchor, catalogKey, goal),
+    nodesOf(state, viewer, anchor, catalogKey),
     drive
   )
   const plan = withRegion(planView(route, fuelOf(viewer)), region)

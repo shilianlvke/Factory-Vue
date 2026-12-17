@@ -28,7 +28,7 @@ export const useUiStore = defineStore('ui', {
     statsMaterialId: null as MaterialId | null,
     factoryFocusIds: [] as string[],
     chatUnread: 0,
-    galaxyView: 'local' as 'local' | 'system',
+    galaxyView: 'system' as 'local' | 'system',
     mqState: { drawer: false, right: false, mobile: false } as MqState,
     mediaReady: false
   }),

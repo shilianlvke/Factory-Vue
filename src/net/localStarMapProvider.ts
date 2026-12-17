@@ -21,23 +21,26 @@ export const createLocalStarMapProvider = (home: () => LocalHomeSite | null): St
       return {
         region,
         anchor: { system: '0', position: { x: 0, y: 0, z: 0 } },
-        radiusLy: 10,
-        sensorTier: 1,
+        maxHops: 5,
+        extentLy: 1,
         warpRangeLy: 4,
-        systems: []
+        systems: [],
+        links: [],
+        frontier: []
       }
     }
     return {
       region,
       anchor: { system: systemDecimal(site.coordinate), position: { x: 0, y: 0, z: 0 } },
-      radiusLy: 10,
-      sensorTier: 1,
+      maxHops: 5,
+      extentLy: 1,
       warpRangeLy: 4,
       systems: [
         {
           system: systemDecimal(site.coordinate),
           position: { x: 0, y: 0, z: 0 },
           distanceLy: 0,
+          depth: 0,
           starClass: 'yellow',
           starCount: 1,
           planetCount: 1,
@@ -46,7 +49,9 @@ export const createLocalStarMapProvider = (home: () => LocalHomeSite | null): St
           visited: true,
           registered: true
         }
-      ]
+      ],
+      links: [],
+      frontier: []
     }
   },
 

@@ -13,7 +13,6 @@ const player = () =>
     planets: [],
     currentSystem: { universeId: 'origin', region: REGION, system: HOME.toString() },
     discoveredSystems: { [`origin:2e00:aaaaaaaaaaaa:${HOME.toString(16).padStart(14, '0')}`]: { at: 1 } },
-    sensorTier: 4,
     warpDriveTier: 4,
     factory: { factory: { stock: { rocketFuel: 500 } } }
   }) as any
@@ -39,8 +38,6 @@ const nearestStar = (state: ServerState, viewer: any): string => {
       satellite: 0
     },
     'test-catalog',
-    50,
-    4,
     20
   )
   return view.systems

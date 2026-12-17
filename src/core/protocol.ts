@@ -129,11 +129,13 @@ export interface CandidateBatchView {
   candidates: CandidateSystemView[]
 }
 
-/** 局部星图恒星骨架；只包含传感器视野内的恒星。 */
+/** 局部星图恒星系节点；从玩家当前恒星系向外扩散 5 跳。 */
 export interface StarmapLocalSystemView {
   system: string
   position: { x: number; y: number; z: number }
   distanceLy: number
+  /** 距锚点恒星系的跳数；锚点为 0。 */
+  depth: number
   starClass: string
   starCount: number
   planetCount: number
@@ -141,6 +143,19 @@ export interface StarmapLocalSystemView {
   scanned: boolean
   visited: boolean
   registered: boolean
+}
+
+/** 实线网络连线；from 为靠近锚点的一侧。 */
+export interface StarmapLocalLinkView {
+  from: string
+  to: string
+}
+
+/** 第 5 跳之后的星海方向；只给方向，不给可选中节点。 */
+export interface StarmapLocalFrontierView {
+  from: string
+  direction: { x: number; y: number; z: number }
+  lengthLy: number
 }
 
 /** 星图恒星系骨架；未扫描时没有 `planets`。 */
@@ -166,10 +181,13 @@ export interface StarmapLocalView {
     system: string
     position: { x: number; y: number; z: number }
   }
-  radiusLy: number
-  sensorTier: number
+  maxHops: number
+  /** 网络实际外接半径，仅用于投影缩放，不是可见性边界。 */
+  extentLy: number
   warpRangeLy: number
   systems: StarmapLocalSystemView[]
+  links: StarmapLocalLinkView[]
+  frontier: StarmapLocalFrontierView[]
 }
 
 export interface HomeworldCandidatesRequestMessage {

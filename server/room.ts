@@ -482,7 +482,6 @@ export class Room {
     if (anchor.region !== region) return { ok: false as const, error: 'REGION_MISMATCH' }
     const catalogKey = this.state.coordinateRegistry?.catalogKey()
     if (!catalogKey) return { ok: false as const, error: 'COORDINATE_UNAVAILABLE' }
-    const sensorTier = viewer.sensorTier ?? 1
     const warpTier = viewer.warpDriveTier ?? 1
     return {
       ok: true as const,
@@ -492,8 +491,6 @@ export class Room {
         region,
         anchor,
         catalogKey,
-        WARP_DRIVES[sensorTier].sensorLy,
-        sensorTier,
         WARP_DRIVES[warpTier].rangeLy
       )
     }

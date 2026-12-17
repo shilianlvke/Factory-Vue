@@ -20,10 +20,13 @@
       v-else
       class="galaxy-map"
       :systems="localSystems"
+      :links="localLinks"
+      :frontier="localFrontier"
       :anchor="anchor"
       :selected-system="selectedSystemId"
-      :radius-ly="sensorRadiusLy"
+      :extent-ly="localExtentLy"
       :warp-range-ly="warpRangeLy"
+      :max-hops="localMaxHops"
       @select="selectStar"
     />
 
@@ -151,7 +154,7 @@
       <span class="galaxy-legend-item"><i class="galaxy-legend-dot galaxy-legend-dot--own" />{{ t('galaxyMap.legendOwn') }}</span>
       <span class="galaxy-legend-item"><i class="galaxy-legend-dot galaxy-legend-dot--scanned" />{{ t('galaxyMap.legendScanned') }}</span>
       <span class="galaxy-legend-divider" aria-hidden="true" />
-      <span class="galaxy-legend-item galaxy-legend-muted">{{ t('galaxyMap.localHint') }}</span>
+      <span class="galaxy-legend-item galaxy-legend-muted">{{ t(mapView === 'local' ? 'galaxyMap.localHint' : 'galaxyMap.systemHint') }}</span>
     </div>
 
     <Transition name="galaxy-panel">
@@ -378,8 +381,11 @@ const {
   loading,
   error,
   localSystems,
+  localLinks,
+  localFrontier,
+  localMaxHops,
+  localExtentLy,
   anchor,
-  sensorRadiusLy,
   warpRangeLy,
   warpPlan,
   warpError,

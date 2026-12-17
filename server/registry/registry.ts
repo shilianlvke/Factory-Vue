@@ -313,8 +313,9 @@ export class CoordinateRegistry {
     return this.bodies.get(siteKey(coordinate))
   }
 
-  /** 一个账号在同一宇宙只能有一个母星/基地行星。 */
-  findOwnedPlanet(universeId: string, ownerId: string): BodyEntry | undefined {
+  /** 列出账号在当前宇宙名下的全部行星；正常只有一个，异常数据可能多个，释放时必须全清。 */
+  findOwnedPlanets(universeId: string, ownerId: string): BodyEntry[] {
+    const owned: BodyEntry[] = []
     for (const body of this.bodies.values()) {
       if (
         body.status === 'active' &&
@@ -322,10 +323,14 @@ export class CoordinateRegistry {
         body.ownerId === ownerId &&
         body.coordinate.universeId === universeId
       ) {
-        return body
+        owned.push(body)
       }
     }
-    return undefined
+    return owned
+  }
+
+  findOwnedPlanet(universeId: string, ownerId: string): BodyEntry | undefined {
+    return this.findOwnedPlanets(universeId, ownerId)[0]
   }
 
   isPlanetOccupied(universeId: string, region: number, galaxy: bigint, system: bigint, planet: number): boolean {

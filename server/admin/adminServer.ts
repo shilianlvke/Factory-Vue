@@ -1402,11 +1402,8 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         json(res, 400, { ok: false, error: 'account_required' })
         return
       }
+      // 账号可能已被注销；孤儿归属仍按 ownerId 释放，不能在这里提前 404。
       const account = context.domain.findAccount(accountId)
-      if (!account) {
-        json(res, 404, { ok: false, error: 'account_not_found' })
-        return
-      }
       const note = noteOf(body)
       // 先备份分片，再解除归属；失败时保留原档。
       const backup = backupPlayerShard(
@@ -1424,10 +1421,11 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       auditWithEvent({
         type: 'admin.homeworld_release',
         accountId,
-        accountName: account.name,
-        detail: `address=${result.address}；backup=${backup?.id ?? 'none'}${note ? `；${note}` : ''}`
+        accountName: account?.name ?? accountId,
+        detail: `address=${result.address}；backup=${backup?.id ?? 'none'}` +
+          `${account ? '' : '；account=deleted'}${note ? `；${note}` : ''}`
       })
-      json(res, 200, { ok: true, address: result.address, backup, saved })
+      json(res, 200, { ok: true, address: result.address, addresses: result.addresses, backup, saved })
       return
     }
 
@@ -1491,9 +1489,14 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           type: 'admin.account_delete',
           accountId,
           accountName: account.name,
-          detail: withNote('注销账号与存档', note)
+          detail: withNote(
+            result.released.length
+              ? `注销账号与存档；释放坐标=${result.released.join('、')}`
+              : '注销账号与存档',
+            note
+          )
         })
-        json(res, 200, { ok: true })
+        json(res, 200, { ok: true, released: result.released })
         return
       }
 
@@ -1551,7 +1554,9 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           accountId,
           accountName: account.name,
           detail: withNote(
-            `merged=${mergeId}/${merged.merged.name}；save=${saveMode}${saveMigrated ? '(migrated)' : ''}`,
+            `merged=${mergeId}/${merged.merged.name}；save=${saveMode}${saveMigrated ? '(migrated)' : ''}` +
+              `${merged.released.length ? `；释放坐标=${merged.released.join('、')}` : ''}` +
+              `${merged.releaseError ? `；释放失败=${merged.releaseError}` : ''}`,
             noteOf(body)
           )
         })
@@ -1562,6 +1567,8 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           merged: merged.merged,
           saveMode,
           saveMigrated,
+          released: merged.released,
+          ...(merged.releaseError ? { releaseError: merged.releaseError } : {}),
           backup: keepBackup,
           mergedBackup
         })

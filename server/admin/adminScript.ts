@@ -594,7 +594,7 @@ export const ADMIN_SCRIPT = String.raw`
       return;
     }
     if (kind === 'delete') {
-      confirmDialog('注销账号', '将永久删除账号「' + account.name + '」与在线存档；删除前自动备份。此操作不可撤销。', '永久注销', async function () {
+      confirmDialog('注销账号', '将永久删除账号「' + account.name + '」与在线存档，并释放名下坐标；删除前自动备份。此操作不可撤销。', '永久注销', async function () {
         try {
           await api('/api/accounts/' + encodeURIComponent(accountId), { method: 'DELETE' });
           toast('账号已注销', 'ok');

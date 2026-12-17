@@ -163,6 +163,120 @@ describe('后台坐标查询', () => {
   })
 })
 
+describe('账号生命周期与坐标归属', () => {
+  const makeRoom = () =>
+    ({
+      kick: () => true,
+      onlinePlayerIds: () => [],
+      saveAdmin: { deletePlayerSave: () => ({ ok: true }) }
+    }) as never
+
+  it('账号已注销时仍可按 ownerId 释放孤儿归属', async () => {
+    const { AdminDomainService } = await import('../../server/admin/adminDomain')
+    const registry = new CoordinateRegistry(keys)
+    const { body } = settle(registry, 'acc-gone')
+    const state = {
+      universeId,
+      coordinateRegistry: registry,
+      players: {},
+      accounts: {}
+    } as never
+    const accounts = {
+      findById: () => undefined,
+      listAccounts: () => []
+    } as never
+    const domain = new AdminDomainService(makeRoom(), accounts, state)
+
+    const lookup = domain.coordinateLookup({ accountId: 'acc-gone' })
+    expect(lookup.ok).toBe(true)
+    if (lookup.ok && 'account' in lookup) {
+      expect(lookup.account.deleted).toBe(true)
+      expect(lookup.account.planets).toHaveLength(1)
+    }
+
+    const result = domain.releaseHomeworld('acc-gone', 'admin_release')
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.addresses).toHaveLength(1)
+    expect(result.address).toBe(result.addresses[0])
+    expect(registry.findOwnedPlanets(universeId, 'acc-gone')).toHaveLength(0)
+    expect(registry.counts().occupied).toBe(0)
+    expect(
+      registry.listBodies().find(item => item.coordinate.planet === body.coordinate.planet)?.ownerId
+    ).toBeUndefined()
+  })
+
+  it('注销账号时自动释放名下全部坐标，不留下幽灵归属', async () => {
+    const { AdminDomainService } = await import('../../server/admin/adminDomain')
+    const registry = new CoordinateRegistry(keys)
+    const { body } = settle(registry, 'acc-a')
+    const record = registry.listSystems()[0]!.record
+    const second = record.planets.find(item => item.homeworldEligible && item.index !== body.coordinate.planet)!
+    registry.materializePlanet({
+      universeId,
+      region: body.coordinate.region,
+      galaxy: body.coordinate.galaxy,
+      system: body.coordinate.system,
+      planet: second.index,
+      ownerId: 'acc-a'
+    })
+    expect(registry.findOwnedPlanets(universeId, 'acc-a')).toHaveLength(2)
+
+    const accountsMap = new Map([
+      ['acc-a', { id: 'acc-a', name: '玩家甲', profile: { spawns: { [universeId]: 'x' } } }]
+    ])
+    const accounts = {
+      findById: (id: string) => accountsMap.get(id),
+      adminDeleteAccount: (id: string) => {
+        if (!accountsMap.delete(id)) return { ok: false, error: 'not_found' }
+        return { ok: true, playerId: id }
+      }
+    } as never
+    const state = {
+      universeId,
+      coordinateRegistry: registry,
+      players: {},
+      accounts: {}
+    } as never
+    const domain = new AdminDomainService(makeRoom(), accounts, state)
+
+    const result = domain.removeAccount('acc-a')
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.released).toHaveLength(2)
+    expect(accountsMap.has('acc-a')).toBe(false)
+    expect(registry.findOwnedPlanets(universeId, 'acc-a')).toHaveLength(0)
+    expect(registry.counts().occupied).toBe(0)
+  })
+
+  it('合并账号时释放被合并账号的坐标，避免归属悬空', async () => {
+    const { AdminDomainService } = await import('../../server/admin/adminDomain')
+    const registry = new CoordinateRegistry(keys)
+    settle(registry, 'acc-merged')
+    const accounts = {
+      mergeAccounts: (keepId: string, mergeId: string) => ({
+        ok: true,
+        account: { id: keepId, name: '保留者', profile: { spawns: {} } },
+        merged: { id: mergeId, name: '被合并者' }
+      })
+    } as never
+    const state = {
+      universeId,
+      coordinateRegistry: registry,
+      players: {},
+      accounts: {}
+    } as never
+    const domain = new AdminDomainService(makeRoom(), accounts, state)
+
+    const result = domain.mergeAccounts('acc-keep', 'acc-merged', 'keep')
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.released).toHaveLength(1)
+    expect(registry.findOwnedPlanets(universeId, 'acc-merged')).toHaveLength(0)
+    expect(registry.counts().occupied).toBe(0)
+  })
+})
+
 describe('后台脚本', () => {
   it('拼接后的控制台脚本可解析', () => {
     const source = ADMIN_SCRIPT.replace(/^\s*<script>/, '').replace(/<\/script>\s*$/, '')

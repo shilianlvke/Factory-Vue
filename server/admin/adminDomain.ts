@@ -38,6 +38,8 @@ export type AdminMergeResult =
       account: AccountSummary
       merged: { id: string; name: string }
       saveMigrated: boolean
+      released: string[]
+      releaseError?: string
     }
   | { ok: false; error: string }
 
@@ -111,13 +113,19 @@ export class AdminDomainService {
     return this.room.persistNow()
   }
 
-  removeAccount(accountId: string): { ok: true; playerId: string } | { ok: false; error: string } {
+  removeAccount(
+    accountId: string
+  ): { ok: true; playerId: string; released: string[] } | { ok: false; error: string } {
+    // 先确认账号存在，避免释放坐标后才发现账号已不存在。
+    if (!this.accounts.findById(accountId)) return { ok: false, error: 'account_not_found' }
+    const released = this.releaseOwnedPlanets(accountId, 'account_deleted')
+    if (!released.ok) return released
     const result = this.accounts.adminDeleteAccount(accountId)
     if (!result.ok) return { ok: false, error: result.error }
     this.room.saveAdmin.deletePlayerSave(accountId)
     // 没有在线玩家数据时也主动断开可能残留的账号会话。
     this.room.kick(accountId, 'account_deleted')
-    return result
+    return { ...result, released: released.addresses }
   }
 
   setStatus(accountId: string, status: 'active' | 'disabled'): AccountActionResult {
@@ -145,11 +153,15 @@ export class AdminDomainService {
     }
     const merged = this.accounts.mergeAccounts(keepId, mergeId)
     if (!merged.ok) return { ok: false, error: merged.error }
+    // 被合并账号已删除；它的坐标归属必须一起清理，否则会变成孤儿归属。
+    const released = this.releaseOwnedPlanets(mergeId, 'account_merged')
     return {
       ok: true,
       account: merged.account,
       merged: merged.merged,
-      saveMigrated
+      saveMigrated,
+      released: released.ok ? released.addresses : [],
+      ...(released.ok ? {} : { releaseError: released.error })
     }
   }
 
@@ -311,24 +323,27 @@ export class AdminDomainService {
     }
     if (!accountId) return { ok: false, error: addressError || 'query_required' }
     const account = this.accounts.findById(accountId) ?? this.accounts.listAccounts().find(item => item.name === accountId)
-    if (!account) return { ok: false, error: addressError || 'account_not_found' }
-    const spawn = account.profile?.spawns?.[this.state.universeId]
-    const spawnCoordinate = spawn ? deserializeSiteCoordinate(spawn.coordinate) : null
+    const ownerId = account?.id ?? accountId
     const owned = registry
       .listBodies()
-      .filter(body => body.ownerId === account.id)
+      .filter(body => body.ownerId === ownerId)
       .map(body => ({
         address: formatAligned(body.coordinate),
         fixedAddress: formatFixed(body.coordinate),
         status: body.status,
         createdAt: body.createdAt
       }))
-    const player = this.state.players[account.id]
+    // 账号已注销但坐标仍有归属：允许按 ownerId 查到孤儿记录，交由运营释放。
+    if (!account && !owned.length) return { ok: false, error: addressError || 'account_not_found' }
+    const spawn = account?.profile?.spawns?.[this.state.universeId]
+    const spawnCoordinate = spawn ? deserializeSiteCoordinate(spawn.coordinate) : null
+    const player = account ? this.state.players[account.id] : undefined
     return {
       ok: true,
       account: {
-        id: account.id,
-        name: account.name,
+        id: ownerId,
+        name: account?.name ?? `${ownerId}（已注销）`,
+        ...(account ? {} : { deleted: true }),
         spawn: spawnCoordinate
           ? {
               address: formatAligned(spawnCoordinate),
@@ -336,37 +351,56 @@ export class AdminDomainService {
             }
           : null,
         planets: owned,
-        online: this.room.onlinePlayerIds().includes(account.id),
+        online: account ? this.room.onlinePlayerIds().includes(account.id) : false,
         hasPlayer: Boolean(player)
       }
     }
   }
 
+  /** 释放账号在当前宇宙的全部行星归属；注册表未启用时视为无坐标。 */
+  private releaseOwnedPlanets(
+    accountId: string,
+    reason: string
+  ): { ok: true; addresses: string[] } | { ok: false; error: string } {
+    const registry = this.state.coordinateRegistry
+    if (!registry) return { ok: true, addresses: [] }
+    const addresses: string[] = []
+    try {
+      for (const body of registry.findOwnedPlanets(this.state.universeId, accountId)) {
+        registry.releaseBodyOwner(body.coordinate, reason)
+        addresses.push(formatAligned(body.coordinate))
+      }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'release_failed' }
+    }
+    return { ok: true, addresses }
+  }
+
   /**
    * 归属释放工单执行：解除注册表归属、清空该宇宙 spawn、删除玩家分片。
    * 天体坐标保持可用，不退休、不写墓表；调用方负责先备份分片并写审计。
+   * 账号已注销时仍按 ownerId 释放孤儿归属，不要求账号存在。
    */
   releaseHomeworld(
     accountId: string,
     reason: string
-  ): { ok: true; address: string } | { ok: false; error: string } {
+  ): { ok: true; address: string; addresses: string[] } | { ok: false; error: string } {
     const registry = this.state.coordinateRegistry
     if (!registry) return { ok: false, error: 'registry_disabled' }
+    const released = this.releaseOwnedPlanets(accountId, reason)
+    if (!released.ok) return released
+    if (!released.addresses.length) return { ok: false, error: 'homeworld_not_found' }
     const account = this.accounts.findById(accountId)
-    if (!account) return { ok: false, error: 'account_not_found' }
-    const body = registry.findOwnedPlanet(this.state.universeId, accountId)
-    if (!body) return { ok: false, error: 'homeworld_not_found' }
-    try {
-      registry.releaseBodyOwner(body.coordinate, reason)
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : 'release_failed' }
-    }
-    if (account.profile?.spawns?.[this.state.universeId]) {
+    if (account?.profile?.spawns?.[this.state.universeId]) {
       delete account.profile.spawns[this.state.universeId]
     }
     this.room.kick(accountId, 'homeworld_released')
     this.room.saveAdmin.deletePlayerSave(accountId)
-    return { ok: true, address: formatAligned(body.coordinate) }
+    return {
+      ok: true,
+      address: released.addresses.join('、'),
+      addresses: released.addresses
+    }
   }
 }
 
@@ -432,6 +466,7 @@ export type AdminCoordinateLookup =
       account: {
         id: string
         name: string
+        deleted?: boolean
         spawn: { address: string; fixedAddress: string } | null
         planets: Array<{ address: string; fixedAddress: string; status: string; createdAt: number }>
         online: boolean

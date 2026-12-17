@@ -43,7 +43,6 @@ export default {
     targetOutOfRange: '目标超出射程',
     cannotAttackOwnPlanet: '不能攻击自己的星球',
     launchFailed: '发射失败',
-    fleetMissionsFull: '舰队任务槽位已满',
     insufficientFleet: '舰队数量不足',
     insufficientShips: '舰船数量不足',
     invalidQuantity: '无效数量',

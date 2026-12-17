@@ -1,6 +1,6 @@
 import { markRaw, ref } from 'vue'
 import { defineStore } from 'pinia'
-import type { Planet, Player, FleetMission, WebDAVConfig } from '@/types/game'
+import type { Planet, Player, WebDAVConfig } from '@/types/game'
 import type { ResourcePinId } from '@/types/factory'
 import { createFactoryAccount } from '@/logic/factory/account'
 import type { Locale } from '@/locales'
@@ -25,7 +25,6 @@ export const useGameStore = defineStore('game', {
       name: '',
       planets: [] as Planet[],
       factory: markRaw(createFactoryAccount()),
-      fleetMissions: [] as FleetMission[],
       points: 0,
       isGMEnabled: false // 鏄庣‘璁剧疆 GM 妯″紡榛樿涓?false
     } as Player,

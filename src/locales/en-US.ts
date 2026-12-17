@@ -49,7 +49,6 @@ const enUS = {
     targetOutOfRange: 'Target out of range',
     cannotAttackOwnPlanet: 'You cannot attack your own planet',
     launchFailed: 'Launch failed',
-    fleetMissionsFull: 'Fleet mission slots are full',
     insufficientFleet: 'Not enough fleet',
     insufficientShips: 'Not enough ships',
     invalidQuantity: 'Invalid quantity',

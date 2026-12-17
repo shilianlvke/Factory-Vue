@@ -242,7 +242,7 @@ export const advanceWarpMission = (player: Player, universeId: string, now: numb
       system: BigInt(leg.system)
     })
     const current = player.discoveredSystems ?? {}
-    current[key] = { at: now, scans: Math.max(1, current[key]?.scans ?? 1) }
+    current[key] = { at: now }
     player.discoveredSystems = current
     mission.fuelConsumed += leg.fuel
     mission.legIndex += 1

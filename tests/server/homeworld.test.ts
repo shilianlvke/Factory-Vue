@@ -143,8 +143,8 @@ describe('homeworld claim', () => {
       planetIndex: eligible[1]!.index,
       requestId: 22
     })
-    const first = createPlayerForAccount(state, {} as World, owner)
-    const second = createPlayerForAccount(state, {} as World, other)
+    const first = createPlayerForAccount(state, owner)
+    const second = createPlayerForAccount(state, other)
     expect(second.planets[0]!.position.galaxy).toBe(first.planets[0]!.position.galaxy)
     expect(second.planets[0]!.position.system).toBe(first.planets[0]!.position.system)
     expect(second.planets[0]!.position.position).not.toBe(first.planets[0]!.position.position)
@@ -175,7 +175,7 @@ describe('homeworld claim', () => {
       requestId: 12,
       name: '新家园'
     })
-    const player = createPlayerForAccount(state, {} as World, owner)
+    const player = createPlayerForAccount(state, owner)
     expect(player.spawn?.claimId).toBe(spawn.claimId)
     expect(player.homeworldPlanetId).toBe(`planet_${owner.id}_1`)
     const home = player.planets[0]!

@@ -61,7 +61,6 @@ export interface OnlineClientOptions {
   onPatch: (message: Extract<ServerMessage, { t: 'patch' }>) => void
   onSnapshot?: (message: Extract<ServerMessage, { t: 'snapshot' }>) => void
   onReject: (message: Extract<ServerMessage, { t: 'reject' }>) => void
-  onScan?: (message: Extract<ServerMessage, { t: 'scan' }>) => void
   onAccount?: (message: AccountResultMessage) => void
   onError: (message: string) => void
   onStatus: (status: NetStatus, detail?: string) => void
@@ -240,9 +239,6 @@ export class OnlineClient {
           else this.options.onReject(message)
           break
         }
-        case 'scan':
-          this.options.onScan?.(message)
-          break
         case 'account': {
           const waiter = message.requestId ? this.accountWaiters.get(message.requestId) : undefined
           if (waiter && message.requestId) {

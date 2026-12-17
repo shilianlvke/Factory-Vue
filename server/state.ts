@@ -103,8 +103,6 @@ export interface ServerState {
   regions?: RegionRegistry
   /** 该宇宙的坐标注册表；只在配置了坐标密钥时创建 */
   coordinateRegistry?: CoordinateRegistry
-  /** 真实恒星系 → 旧快照显示槽位的稳定映射。 */
-  viewSystems?: Record<string, { galaxy: number; system: number }>
   /** 邀请码记录；只保存短引用与锚定恒星系，不保存明文坐标。 */
   invites?: InviteRecord[]
 }
@@ -268,30 +266,6 @@ const normalizeTemplates = (raw: unknown, ownerAccountId: string): CustomTemplat
   return templates.slice(0, 64)
 }
 
-const normalizeViewSystems = (raw: unknown): Record<string, { galaxy: number; system: number }> => {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-  const result: Record<string, { galaxy: number; system: number }> = {}
-  for (const [key, value] of Object.entries(raw)) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
-    const item = value as { galaxy?: unknown; system?: unknown }
-    if (
-      !Number.isInteger(item.galaxy) ||
-      !Number.isInteger(item.system) ||
-      !inRange(item.galaxy as number, HOMEWORLD_LIMITS.galaxy) ||
-      !inRange(item.system as number, HOMEWORLD_LIMITS.system)
-    ) {
-      continue
-    }
-    result[key] = { galaxy: item.galaxy as number, system: item.system as number }
-  }
-  return result
-}
-
-/**
- * 账号归一化（幂等）。
- *
- * 业务层只认邮箱、密码与当前会话。
- */
 export const normalizeAccount = (account: Account): Account => {
   const rawSession = account.session as unknown
   if (rawSession && typeof rawSession === 'object') {
@@ -388,7 +362,6 @@ export const parseState = (
     }
     parsed.content ??= contentMetaOf(context?.content)
     if (typeof parsed.universeId !== 'string' || !parsed.universeId) parsed.universeId = 'default'
-    parsed.viewSystems = normalizeViewSystems(parsed.viewSystems)
     parsed.invites = normalizeInviteRecords(parsed.invites)
     parsed.accounts ??= {}
     parsed.players ??= {}
@@ -430,7 +403,7 @@ export const parseState = (
       if (player.spawn) {
         try {
           const homeKey = discoveredSystemKey(deserializeSiteCoordinate(player.spawn.coordinate))
-          discoveries[homeKey] ??= { at: Date.now(), scans: 1 }
+          discoveries[homeKey] ??= { at: Date.now() }
         } catch {
           // 损坏的 spawn 由到达流程重新处理，这里不因到访记录阻断整份存档。
         }

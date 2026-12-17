@@ -11,20 +11,11 @@ export const initializePlayer = (playerId: string, playerName: string = 'Command
   cycle: 1,
   planets: [],
   factory: createFactoryAccount(),
-  fleetMissions: [],
   points: 0
 })
 
 /** 新存档判定：还没有任何行星 */
 export const needsPlayerInit = (planets: Planet[]): boolean => planets.length === 0
-
-/** 恒星系内的行星槽位：工厂版只维护槽位序号，行星由扫描结果填充 */
-export const systemSlotPositions = (
-  _galaxy: number,
-  _system: number,
-  count: number = 10
-): Array<{ position: number; planet: Planet | null }> =>
-  Array.from({ length: count }, (_, index) => ({ position: index + 1, planet: null }))
 
 /** 星系坐标键：galaxy:system:position */
 export const positionKeyOf = (galaxy: number, system: number, position: number): string =>

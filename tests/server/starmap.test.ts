@@ -69,7 +69,7 @@ const player = (id: string, discovered = true) =>
   ({
     id,
     planets: [],
-    discoveredSystems: discovered ? { 'origin:2e00:aaaaaaaaaaaa:aaaaaa0000000b': { at: 1, scans: 1 } } : {}
+    discoveredSystems: discovered ? { 'origin:2e00:aaaaaaaaaaaa:aaaaaa0000000b': { at: 1 } } : {}
   }) as any
 
 const buildState = () => {

@@ -135,10 +135,7 @@ export class ExploreService {
 
     const key = discoveredSystemKey(coordinate)
     input.player.discoveredSystems ??= {}
-    input.player.discoveredSystems[key] = {
-      at: now,
-      scans: Math.max(1, input.player.discoveredSystems[key]?.scans ?? 0)
-    }
+    input.player.discoveredSystems[key] = { at: now }
     return { ok: true, coordinate, starClass: candidate.starClass }
   }
 }

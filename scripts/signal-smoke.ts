@@ -56,7 +56,7 @@ console.log(`地点覆盖：${[...byKind.keys()].join(' / ')}`)
 // 所有地点都标记为已发现，命令才能执行
 for (const systemId of allSystemIds) {
   player.discoveredSystems ??= {}
-  player.discoveredSystems[systemId] = { at: 0, scans: 2 }
+  player.discoveredSystems[systemId] = { at: 0 }
 }
 
 // ---------- 贸易站：暗物质购买、同批次不能重复买同一商品位 ----------

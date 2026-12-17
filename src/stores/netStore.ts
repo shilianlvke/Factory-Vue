@@ -18,7 +18,6 @@ import type {
   AccountResultMessage,
   AccountSummary,
   PlayerPublicProfile,
-  ScanMessage,
   ServerInfo,
   ServerPatch,
   SnapshotMessage,
@@ -34,7 +33,7 @@ import type { NetStatus } from '@/net/onlineClient'
 import { OnlineClient } from '@/net/onlineClient'
 import { markFactoryRaw } from '@/services/factoryState'
 import { saveStorage } from '@/services/saveStorage'
-import type { FleetMission, Player } from '@/types/game'
+import type { Player } from '@/types/game'
 import { bumpFactoryRevision } from './factoryStore'
 import { useGameStore } from './gameStore'
 import { useUniverseStore } from './universeStore'
@@ -183,14 +182,6 @@ let eventHandler: ((event: EngineEvent) => void) | null = null
 let rejectHandler: ((reason?: string) => void) | null = null
 let errorHandler: ((message: string) => void) | null = null
 
-interface ScanWaiter {
-  after: number
-  resolve: (fleets: FleetMission[]) => void
-  timer: ReturnType<typeof setTimeout>
-}
-
-let scanWaiters: ScanWaiter[] = []
-
 export const useNetStore = defineStore('net', {
   state: () => {
     const settings = readSettings()
@@ -228,10 +219,6 @@ export const useNetStore = defineStore('net', {
       players: [] as PlayerPublicProfile[],
       /** 最近一次收到补丁的时间 */
       lastPatchAt: 0,
-      /** 最近一次传感器阵列扫描结果 */
-      lastScan: [] as FleetMission[],
-      /** 扫描结果序号（每收到一次 +1，用于等待特定扫描） */
-      scanToken: 0,
       /** 服务端可能把旧连接踢掉 */
       kicked: false,
       /** 加入前的模组同步状态；null 表示未在同步流程中 */
@@ -421,19 +408,9 @@ export const useNetStore = defineStore('net', {
         },
         onSnapshot: message => this.handleSnapshot(message),
         onPatch: message => this.handlePatch(message),
-        onScan: message => this.handleScan(message),
         onAccount: message => this.handleAccountResult(message),
         onReject: message => {
           if (message.reason) rejectHandler?.(message.reason)
-          // 有扫描在等待时，拒绝意味着这次扫描不会再有结果（通常是重氢不足）
-          if (scanWaiters.length > 0) {
-            const waiters = scanWaiters
-            scanWaiters = []
-            waiters.forEach(waiter => {
-              clearTimeout(waiter.timer)
-              waiter.resolve([])
-            })
-          }
         },
         onError: message => {
           this.error = message
@@ -1013,39 +990,6 @@ export const useNetStore = defineStore('net', {
       }
 
       this.lastPatchAt = Date.now()
-    },
-
-    /** 服务端下发传感器阵列扫描结果 */
-    handleScan(message: ScanMessage): void {
-      this.lastScan = message.fleets
-      this.scanToken += 1
-      const token = this.scanToken
-
-      const ready = scanWaiters.filter(waiter => waiter.after < token)
-      scanWaiters = scanWaiters.filter(waiter => waiter.after >= token)
-      ready.forEach(waiter => {
-        clearTimeout(waiter.timer)
-        waiter.resolve(message.fleets)
-      })
-    },
-
-    /**
-     * 等待一次新的扫描结果
-     *
-     * @param afterToken 发起扫描前的 `scanToken`
-     * @returns 扫描结果；超时返回 null
-     */
-    waitForScan(afterToken: number, timeoutMs = 5000): Promise<FleetMission[] | null> {
-      if (this.scanToken > afterToken) {
-        return Promise.resolve(this.lastScan)
-      }
-      return new Promise(resolve => {
-        const timer = setTimeout(() => {
-          scanWaiters = scanWaiters.filter(waiter => waiter.timer !== timer)
-          resolve(null)
-        }, timeoutMs)
-        scanWaiters.push({ after: afterToken, resolve, timer })
-      })
     }
   }
 })

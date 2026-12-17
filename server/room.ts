@@ -188,7 +188,7 @@ export class Room {
       clearPlayerDirty: playerId => this.dirtyPlayers.delete(playerId),
       syncPlayers: () => syncWorldPlayers(this.state, this.world),
       createPlayer: account =>
-        createPlayerForAccount(this.state, this.world, account, player => this.dirtyPlayers.add(player.id)),
+        createPlayerForAccount(this.state, account, player => this.dirtyPlayers.add(player.id)),
       revokeVisits: playerId => this.revokeVisits(playerId),
       releaseHomeworld: playerId => this.releaseHomeworld(playerId),
       clearCandidates: playerId => this.clearCandidates(playerId),

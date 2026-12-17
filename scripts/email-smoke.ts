@@ -494,10 +494,31 @@ const main = async (): Promise<void> => {
       password: 'bob-pass-5678',
     })
     assert.equal(bobSession.outcome.ok, true, '换绑前登录失败')
+    const bobPlayerId = bobSession.outcome.playerId
+    assert.ok(bobPlayerId, '换绑前登录缺少账号')
+    const bobBatch = server.room.requestCandidates(bobPlayerId, 'default', { templateId: 'temperate' })
+    assert.ok(bobBatch.ok, '换绑前应能取到候选批次')
+    const bobCandidate = bobBatch.batch.candidates.find(item => item.planets.some(planet => planet.homeworldEligible))
+    const bobPlanet = bobCandidate?.planets.find(item => item.homeworldEligible)
+    assert.ok(bobCandidate && bobPlanet, '换绑前候选应包含可落户行星')
+    const bobClaim = server.room.claimHomeworld(bobPlayerId, 'default', {
+      candidateId: bobCandidate!.candidateId,
+      planetIndex: bobPlanet!.index,
+      requestId: 1,
+      claimId: 'email-smoke-bob'
+    })
+    assert.ok(bobClaim.ok, `换绑前落位失败：${bobClaim.ok ? '' : bobClaim.error}`)
+    bobSession.client.close()
+    await sleep(80)
+    const bobRejoined = await joinGame(server.port, {
+      name: 'Bob',
+      token: bobSession.outcome.token
+    })
+    assert.equal(bobRejoined.outcome.ok, true, `换绑前重连失败：${bobRejoined.outcome.message}`)
 
     const bindCode = mail.verification.requestAccountCode({ accountId: bobAccountId, email: 'bob-next@example.com' })
     assert.equal(bindCode.ok, true, '账号换绑发码失败')
-    const bind = await accountRequest(bobSession.client, {
+    const bind = await accountRequest(bobRejoined.client, {
       action: 'email',
       email: 'bob-next@example.com',
       code: bindCode.ok ? bindCode.code : ''
@@ -524,7 +545,7 @@ const main = async (): Promise<void> => {
     charlie.client.close()
 
     const duplicateCode = mail.verification.requestAccountCode({ accountId: bobAccountId, email: 'charlie@example.com' })
-    const dup = await accountRequest(bobSession.client, {
+    const dup = await accountRequest(bobRejoined.client, {
       action: 'email',
       email: 'charlie@example.com',
       code: duplicateCode.ok ? duplicateCode.code : ''
@@ -533,13 +554,13 @@ const main = async (): Promise<void> => {
     assert.equal(dup.error, 'email_taken', '重复邮箱错误码不正确')
 
     // 8) updateProfile 不能绕过验证直接改邮箱
-    const bypass = await accountRequest(bobSession.client, {
+    const bypass = await accountRequest(bobRejoined.client, {
       action: 'profile',
       email: 'hacked@example.com'
     })
     assert.equal(bypass.ok, false, 'profile 不应允许直接改邮箱')
     assert.equal(bypass.error, 'email_not_directly_editable', 'profile 改邮箱错误码不正确')
-    bobSession.client.close()
+    bobRejoined.client.close()
 
     // 9) 后台视图不回显密码
     const view = mail.view() as Record<string, unknown>

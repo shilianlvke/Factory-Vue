@@ -13,7 +13,7 @@ import { deserializeSiteCoordinate, discoveredSystemKey, type SerializedSiteCoor
 import type { Locale } from '@/locales'
 import type { FactoryScore } from '@/logic/progression/contracts'
 import type { GenerationConfig } from '@/logic/worldgen'
-import type { DebrisField, FleetMission, Planet, Player, PlayerSpawn } from '@/types/game'
+import type { DebrisField, Planet, Player, PlayerSpawn } from '@/types/game'
 import type { GameCommand } from './commands'
 import { applyFactoryDelta, diffFactory, type FactoryDelta } from './factoryDelta'
 import type { EngineEvent, World } from './types'
@@ -845,12 +845,6 @@ export interface PongMessage {
   time: number
 }
 
-/** 传感器阵列扫描结果（命令结果无法同步返回，单独下发） */
-export interface ScanMessage {
-  t: 'scan'
-  fleets: FleetMission[]
-}
-
 /** 通用错误 */
 export interface ErrorMessage {
   t: 'error'
@@ -1049,7 +1043,6 @@ export type ServerMessage =
   | AckMessage
   | RejectMessage
   | PongMessage
-  | ScanMessage
   | AccountResultMessage
   | SiteSelfResultMessage
   | HomeworldCandidatesResultMessage

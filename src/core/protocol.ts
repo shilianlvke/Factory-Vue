@@ -829,6 +829,8 @@ export interface SnapshotMessage {
 export interface AckMessage {
   t: 'ack'
   seq: number
+  batchBuild?: { built: number; skipped: number }
+  batchConfig?: { buildings: number; slots: number; skipped: number }
   batchAction?: { buildings: number; slots: number; skipped: number }
 }
 

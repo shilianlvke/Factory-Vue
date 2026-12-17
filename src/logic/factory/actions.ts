@@ -51,7 +51,7 @@ import {
   RECIPE_MAP,
   SOLAR_SATELLITE_MAX_COUNT
 } from '@/config/gameConfig'
-import { createOutpost, MAX_OUTPOSTS, OUTPOST_ORES, OUTPOST_UPGRADES, type OutpostUpgrade } from './outposts'
+import { outpostStockCap, type OutpostControl, createOutpost, MAX_OUTPOSTS, OUTPOST_ORES, OUTPOST_UPGRADES, type OutpostUpgrade } from './outposts'
 import {
   cancelAllOrders as cancelAllMarketOrders,
   cancelOrder as cancelMarketOrder,
@@ -207,16 +207,51 @@ export const outpostRefund = (op: {
   }
 }
 
+/** 退料和设施数量必须一起结算，避免仓满时损失建材。 */
+function refundFacilities(account: FactoryAccount, facilities: Parameters<typeof outpostRefund>[0]): boolean {
+  const refund = Object.entries(outpostRefund(facilities)) as [MaterialId, number][]
+  const cap = storageCap(account.factory)
+  const stock = account.factory.stock
+  if (refund.some(([id, amount]) => amount > 0 && (stock[id] ?? 0) + amount > cap)) return false
+  for (const [id, amount] of refund) if (amount) stock[id] = (stock[id] ?? 0) + amount
+  return true
+}
+
+/** 校验开工数量、仓容和拆除数量后再变更前哨。 */
+export function controlOutpost(account: FactoryAccount, id: string, control: OutpostControl): string | undefined {
+  const op = account.outposts.find(item => item.id === id)
+  if (!op || !control) return '前哨不存在'
+  const { action, value } = control
+  if (action === 'paused' || action === 'miningPaused' || action === 'transportPaused') {
+    if (typeof value !== 'boolean') return '无效的开关状态'
+    op[action] = value
+    return
+  }
+  if (action === 'activeMines') {
+    if (!Number.isSafeInteger(value) || value < 0 || value > op.mineSlots) return '开工数超出矿井数量'
+    op.activeMines = value === op.mineSlots ? undefined : value
+    return
+  }
+  if (control.action !== 'remove' || !Object.prototype.hasOwnProperty.call(OUTPOST_UPGRADES, control.facility)) return '无效设施'
+  const key = control.facility
+  const count = control.value
+  if (!Number.isSafeInteger(count) || count < 1 || count > op[key]) return '拆除数量超出可用数量'
+  if (key === 'warehouseLevel') {
+    const excess = op.stock - outpostStockCap({ ...op, warehouseLevel: op.warehouseLevel - count })
+    if (excess > 0) return `请先运走 ${Math.ceil(excess)} 单位库存`
+  }
+  const parts = { mineSlots: 0, warehouseLevel: 0, solarLevel: 0 }
+  parts[key] = count
+  if (!refundFacilities(account, parts)) return '基地仓库没有足够空间接收返还材料'
+  op[key] -= count
+  if ((op.activeMines ?? 0) >= op.mineSlots) op.activeMines = undefined
+}
+
 export const deleteOutpostAccount = (account: FactoryAccount, id: string): boolean => {
   const index = account.outposts.findIndex(o => o.id === id)
   if (index < 0) return false
   const op = account.outposts[index]!
-  const cap = storageCap(account.factory)
-  for (const [k, v] of Object.entries(outpostRefund(op))) {
-    if ((v as number) <= 0) continue
-    const material = k as MaterialId
-    account.factory.stock[material] = Math.min(cap, (account.factory.stock[material] ?? 0) + (v as number))
-  }
+  if (!refundFacilities(account, op)) return false
   account.outposts.splice(index, 1)
   clampOutpostCargo(account)
   return true

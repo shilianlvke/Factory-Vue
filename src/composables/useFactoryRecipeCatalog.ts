@@ -392,7 +392,13 @@ export function useFactoryRecipeCatalog() {
   })
 
   const displayedRaw = computed(() => (detail.value?.raw ?? []).slice(0, RAW_LIMIT))
-  const displayedConsumers = computed(() => productConsumers.value.slice(0, CONSUMER_LIMIT))
+  const isConsumersExpanded = ref(false)
+  watch([selectedId, activeProductKey], () => {
+    isConsumersExpanded.value = false
+  })
+  const displayedConsumers = computed(() =>
+    isConsumersExpanded.value ? productConsumers.value : productConsumers.value.slice(0, CONSUMER_LIMIT)
+  )
 
   watch(selectedId, () => {
     activeProductKey.value = null
@@ -530,7 +536,7 @@ export function useFactoryRecipeCatalog() {
   }
 
   function onWindowKeydown(event: KeyboardEvent): void {
-    if (ui.activeTool !== 'recipes' || ui.settingsOpen || ui.paletteOpen || event.defaultPrevented || event.isComposing)
+    if (ui.statsMaterialId || ui.activeTool !== 'recipes' || ui.settingsOpen || ui.paletteOpen || event.defaultPrevented || event.isComposing)
       return
     const target = event.target as HTMLElement | null
     const typing = Boolean(
@@ -552,16 +558,6 @@ export function useFactoryRecipeCatalog() {
     ) {
       event.preventDefault()
       searchInput.value?.focus()
-      return
-    }
-    if (event.key === 'Escape' && !typing) {
-      if (selectedId.value) {
-        event.preventDefault()
-        closeDetail()
-      } else if (search.value) {
-        event.preventDefault()
-        clearSearch()
-      }
     }
   }
 
@@ -656,6 +652,7 @@ export function useFactoryRecipeCatalog() {
     productAlternates,
     randomOutputs,
     displayedRaw,
+    isConsumersExpanded,
     displayedConsumers,
     compareRecipes,
     matchHint,

@@ -231,7 +231,7 @@ export class OnlineClient {
           this.options.onPatch(message)
           break
         case 'ack':
-          this.commandWaiters.get(message.seq)?.({ ok: true, batchAction: message.batchAction })
+          this.commandWaiters.get(message.seq)?.({ ok: true, batchAction: message.batchAction, batchBuild: message.batchBuild, batchConfig: message.batchConfig })
           break
         case 'reject': {
           const waiter = message.seq === undefined ? undefined : this.commandWaiters.get(message.seq)
@@ -757,7 +757,7 @@ export class OnlineClient {
       const timer = setTimeout(() => {
         const diagnostics = getFactoryDiagnostics()
         diagnostics?.suspect('游戏指令确认超时', '8 秒内未收到服务器确认')
-        diagnostics?.record('游戏指令确认超时')
+        diagnostics?.record(`游戏指令确认超时 ${command.type} #${seq}`)
         finish({ ok: false, reason: 'upgrade_timeout' })
       }, 8000)
       this.commandWaiters.set(seq, finish)

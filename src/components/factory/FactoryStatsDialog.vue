@@ -1,6 +1,6 @@
 <template>
   <Dialog v-model:open="open">
-    <DialogContent data-factory-statistics @keydown="handleCategoryKey" class="flex max-h-[92vh] w-[min(1180px,96vw)] max-w-none flex-col gap-0 overflow-hidden p-0">
+    <DialogContent :overlay-level="80" data-factory-statistics @keydown="handleCategoryKey" class="flex max-h-[92vh] w-[min(1180px,96vw)] max-w-none flex-col gap-0 overflow-hidden p-0">
       <DialogHeader class="border-b px-4 py-3">
         <div class="pr-8">
           <DialogTitle class="flex flex-wrap items-center gap-2 text-base">
@@ -49,6 +49,7 @@
               v-for="row in productionRows"
               :key="row.id"
               :data-recipe-material="row.id"
+              :class="{ 'ring-2 ring-primary': ui.statsMaterialId === row.id }"
               type="button"
               class="flex min-w-0 flex-col items-center gap-1 rounded-lg border bg-card px-1 py-2 transition-colors hover:border-primary/40 hover:bg-accent/40"
               :title="materialTitle(row)"
@@ -155,7 +156,7 @@
       </div>
     </DialogContent>
     <Dialog :open="selectedMaterial !== null" @update:open="!$event && (selectedMaterial = null)">
-      <DialogContent v-if="materialDetail" class="flex h-[min(38rem,80svh)] max-w-2xl flex-col overflow-hidden">
+      <DialogContent :overlay-level="90" v-if="materialDetail" class="flex h-[min(38rem,80svh)] max-w-2xl flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>{{ materialDetail.name }}产耗明细</DialogTitle>
           <DialogDescription>
@@ -176,7 +177,9 @@
         <p v-if="materialDetail.full" class="text-xs text-muted-foreground">满仓时会限制实际入库，仍显示当前产耗速度。</p>
         <div class="grid min-h-0 flex-1 content-start items-start gap-4 overflow-y-auto pr-1 sm:grid-cols-2">
           <section v-for="group in materialDetail.groups" :key="group.label" class="min-w-0 rounded-xl border">
-            <h3 class="border-b bg-muted/40 px-3 py-2 text-sm font-medium">{{ group.label }}</h3>
+            <h3 class="border-b bg-muted/40 px-3 py-2 text-sm font-medium">{{ group.label }}
+              <button v-if="group.ids.length" class="float-right text-xs text-primary" @click="locate(group.ids)">选中全部 {{ group.ids.length }} 座</button>
+            </h3>
             <p v-if="!group.regions.length" class="px-3 py-3 text-xs text-muted-foreground">当前无{{ group.label }}</p>
             <div v-for="region in group.regions" :key="region.key" class="border-b px-3 last:border-b-0">
               <div class="flex items-center gap-2 py-2 text-sm font-medium">
@@ -185,7 +188,7 @@
               </div>
               <ul class="divide-y pb-2">
                 <li v-for="line in region.lines.values()" :key="line.name" class="flex justify-between gap-2 py-1.5 text-xs">
-                  <span>{{ line.name }} <span class="text-muted-foreground">×{{ line.buildings.size }}</span></span>
+                  <button class="text-left hover:underline" @click="locate(line.buildings)">{{ line.name }} ×{{ line.buildings.size }} · 定位</button>
                   <span class="shrink-0 tabular-nums">{{ group.sign }}{{ formatNumber(line.total) }}/h</span>
                 </li>
               </ul>
@@ -195,7 +198,7 @@
       </DialogContent>
     </Dialog>
     <Dialog :open="selectedPower !== null" @update:open="!$event && (selectedPower = null)">
-      <DialogContent v-if="selectedPowerMetric" class="max-h-[80svh] max-w-lg overflow-y-auto">
+      <DialogContent :overlay-level="90" v-if="selectedPowerMetric" class="max-h-[80svh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{{ selectedPowerMetric.label }}明细</DialogTitle>
           <DialogDescription>{{ selectedPower === 'demand' ? '全网需电建筑按类型汇总。' : '按所选电源汇总。' }}</DialogDescription>
@@ -216,7 +219,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onUnmounted, ref, watch } from 'vue'
+  import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
   import type { Component } from 'vue'
   import { ChartSpline, ChevronRight, Factory, Flame, Search, Swords, TrendingUp, Zap } from 'lucide-vue-next'
   import { Badge } from '@/components/ui/badge'
@@ -228,6 +231,8 @@
   import { useNetStore } from '@/stores/netStore'
   import { buildingPowerDemand, fluidCap, storageCap, type TickReport } from '@/logic/factory/engine'
   import { useGameStore } from '@/stores/gameStore'
+  import { useRouter } from 'vue-router'
+  import { useUiStore } from '@/stores/uiStore'
   import { liveMaterialRatesOfAccount } from '@/logic/factory/account'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { MATERIALS } from '@/config/gameConfig'
@@ -235,6 +240,8 @@
   import { onlinePowerHistoryOf, statsHistoryOf } from '@/logic/factory/statsHistory'
   import type { BuildingId, MaterialId, PowerSourceKey, SlotStatus } from '@/types/factory'
 
+  const ui = useUiStore()
+  const router = useRouter()
   const store = useFactoryStore()
   const gameStore = useGameStore()
   const netStore = useNetStore()
@@ -287,6 +294,15 @@
 
   watch(open, value => {
     if (value) {
+      const id = ui.statsMaterialId
+      if (id) {
+        selectCategory(MATERIALS[id].fluid ? 'fluids' : 'items')
+        void nextTick(() => requestAnimationFrame(() => {
+          if (!open.value || ui.statsMaterialId !== id) return
+          document.querySelector<HTMLElement>(`[data-factory-statistics] [data-recipe-material="${CSS.escape(id)}"]`)
+            ?.scrollIntoView({ block: 'center', inline: 'nearest' })
+        }))
+      }
       tick.value += 1
       if (!timer) timer = setInterval(() => (tick.value += 1), 1000)
     } else if (timer) {
@@ -311,6 +327,15 @@
   })
   const activeRates = computed<Pick<TickReport, 'produced' | 'consumed'>>(() => gameStore.isPaused || !store.running ? { produced: {}, consumed: {} } : liveRates.value)
   const maxStock = (id: MaterialId) => MATERIALS[id].fluid ? fluidCap(store.factory) : storageCap(store.factory)
+  async function locate(ids: Iterable<string>) {
+    const targets = [...new Set(ids)]
+    if (!targets.length) return
+    selectedMaterial.value = null
+    open.value = false
+    if (ui.activeTool === 'recipes') ui.closeTool()
+    await router.push({ path: '/base', query: { tab: 'factory' } })
+    ui.factoryFocusIds = targets
+  }
   const materialDetail = computed(() => {
     const id = selectedMaterial.value
     if (id === null) return
@@ -333,7 +358,8 @@
         region.lines.set(name, line)
         regions.set(key, region)
       }
-      return { label: side === 'produced' ? '生产' : '消耗', sign: side === 'produced' ? '+' : '-', regions: [...regions.values()] }
+      const ids = [...new Set(liveRates.value.plans.filter(plan => id in plan[side]).map(plan => plan.instanceId))]
+      return { ids, label: side === 'produced' ? '生产' : '消耗', sign: side === 'produced' ? '+' : '-', regions: [...regions.values()] }
     })
     const stock = storeStock(id)
     const capacity = maxStock(id)

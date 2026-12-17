@@ -25,6 +25,8 @@ export const useUiStore = defineStore('ui', {
     paletteOpen: false,
     activeTool: null as ToolId | null,
     recipeLookup: null as { materialId: MaterialId; mode: 'source' | 'uses' } | null,
+    statsMaterialId: null as MaterialId | null,
+    factoryFocusIds: [] as string[],
     chatUnread: 0,
     galaxyView: 'local' as 'local' | 'system',
     mqState: { drawer: false, right: false, mobile: false } as MqState,

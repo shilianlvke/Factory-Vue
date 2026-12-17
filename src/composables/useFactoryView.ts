@@ -28,7 +28,6 @@ import type {
   BuildingPasteOptions,
   FactoryZone,
   MaterialId,
-  ModuleType,
   PowerMachine,
   Slot
 } from '@/types/factory'
@@ -384,15 +383,24 @@ export function useFactoryView() {
     buildDialogOpen.value = true
   }
 
-  function buildFromLibrary(type: BuildingId): void {
+  function unconfirmed(result: { ok: boolean; reason?: string }): boolean {
+    if (result.ok) return false
+    if (result.reason === 'upgrade_timeout') toast.warning('尚未收到确认，请先核对机器和库存，避免重复操作')
+    else if (result.reason === 'connection_lost') toast.warning('连接中断，请重连后核对操作结果')
+    else return false
+    return true
+  }
+
+  async function buildFromLibrary(type: BuildingId): Promise<void> {
     const cells = buildCells.value.filter(cell => !buildingMap.value.has(`${cell.x},${cell.y}`))
     if (cells.length === 0) {
       buildDialogOpen.value = false
       toast.info('没有可建造的空格')
       return
     }
-    const result = store.buildBatch(type, cells)
     buildDialogOpen.value = false
+    const result = await store.buildBatch(type, cells)
+    if (unconfirmed(result)) return
     if (result.ok) {
       if (!result.batchBuild) {
         toast.info('已发送建造请求，等待服务器确认')
@@ -1012,10 +1020,11 @@ export function useFactoryView() {
     })
   }
 
-  function batchRecipe(recipeId: string, slotMode: 'all' | 'empty'): void {
+  async function batchRecipe(recipeId: string, slotMode: 'all' | 'empty'): Promise<void> {
     const recipe = RECIPE_MAP[recipeId]
     if (!recipe || selectedIds.value.length === 0) return
-    const result = store.batchRecipe(selectedIds.value, recipeId, slotMode)
+    const result = await store.batchRecipe(selectedIds.value, recipeId, slotMode)
+    if (unconfirmed(result)) return
     const buildings = result.ok ? (result.batchAction?.buildings ?? 0) : 0
     const slots = result.ok ? (result.batchAction?.slots ?? 0) : 0
     if (result.ok && buildings > 0)
@@ -1023,26 +1032,17 @@ export function useFactoryView() {
     else toast.error('批量配方未生效', { description: '所选建筑没有兼容槽位，或配方尚未解锁' })
   }
 
-  function batchOre(ore: MaterialId): void {
+  async function batchOre(ore: MaterialId): Promise<void> {
     if (selectedIds.value.length === 0) return
-    const result = store.batchOre(selectedIds.value, ore)
+    const result = await store.batchOre(selectedIds.value, ore)
+    if (unconfirmed(result)) return
     const slots = result.ok ? (result.batchAction?.slots ?? 0) : 0
     if (result.ok && slots > 0) toast.success(`已设置 ${slots} 个采掘槽为 ${MATERIALS[ore].name}`)
     else toast.error('批量矿种未生效', { description: '所选建筑没有可用的采掘槽' })
   }
 
-  function batchModule(type: ModuleType, count: number): void {
-    if (selectedIds.value.length === 0) return
-    const result = store.batchModule(selectedIds.value, type, count)
-    const buildings = result.ok ? (result.batchAction?.buildings ?? 0) : 0
-    if (result.ok && buildings > 0)
-      toast.success(`已为 ${buildings} 座建筑配置模块`, {
-        description: count > 0 ? '会从仓库扣除对应模块' : '已移除该类型模块'
-      })
-    else toast.error('批量模块未生效', { description: '仓库模块不足，或所选建筑没有模块槽' })
-  }
-
   interface ConfigSource {
+    id: string
     type: BuildingId
     slots: Array<{ recipeId: string | null; powerMachine?: PowerMachine | null }>
     options: BuildingPasteOptions
@@ -1051,30 +1051,36 @@ export function useFactoryView() {
   function snapshotConfig(inst: BuildingInstance): ConfigSource {
     const def = BUILDINGS[inst.type]
     return {
+      id: inst.id,
       type: inst.type,
       slots: inst.slots.map(slot => ({
         recipeId: slot.recipeId,
         powerMachine: def.powerSlots ? (slot.powerMachine ?? null) : undefined
       })),
       options: {
+        outputStockLimit: def.yieldPerSlot || def.categories.length ? inst.outputStockLimit ?? null : undefined,
+        modules: def.moduleSlots ? [...inst.modules] : undefined,
         coalMode: def.canElectrify ? Boolean(inst.coalMode) : undefined,
         fuelType: def.powerFuels ? (inst.fuelType ?? 'coal') : undefined
       }
     }
   }
 
-  function applyConfigToTargets(source: ConfigSource, targets: BuildingInstance[]): number {
-    const ids = targets.filter(target => target.type === source.type).map(target => target.id)
-    if (ids.length === 0) return 0
-    const slots = source.slots.map(slot => ({ recipeId: slot.recipeId, powerMachine: slot.powerMachine }))
-    const result = store.batchConfigure(ids, source.type, slots, {
-      ...source.options,
-      slotMode: preferences.value.emptyOnly ? 'empty' : 'all'
+  async function applyConfigToTargets(source: ConfigSource, targets: BuildingInstance[]) {
+    const ids = targets.filter(target => target.id !== source.id).map(target => target.id)
+    if (!ids.length) return toast.info('请选择来源以外的机器')
+    const result = await store.batchConfigure(ids, source.type, source.slots, {
+      ...source.options, slotMode: preferences.value.emptyOnly ? 'empty' : 'all'
     })
-    return result.ok ? (result.batchConfig?.buildings ?? ids.length) : 0
+    if (unconfirmed(result)) return
+    const count = result.ok ? result.batchConfig?.buildings : 0
+    if (result.ok && count === undefined) return toast.info('服务器未返回数量，请核对配置')
+    const detail = '请检查模块库存、退回空间和建筑兼容性'
+    if (!count) return toast.error('配置未生效', { description: detail })
+    toast.success(`已应用 ${count} / ${ids.length} 座`, { description: count < ids.length ? detail : undefined })
   }
 
-  function batchCopyConfig(): void {
+  async function batchCopyConfig(fields: string[] = ['recipe', 'limit', 'modules', 'fuel']): Promise<void> {
     const source = selectedBuildings.value[0]
     if (!source) return
     const targets = selectedBuildings.value.filter(inst => inst.id !== source.id && inst.type === source.type)
@@ -1082,9 +1088,16 @@ export function useFactoryView() {
       toast.error('没有同类型目标', { description: '复制配置只会作用于与第一座建筑同类型的选中建筑' })
       return
     }
-    const applied = applyConfigToTargets(snapshotConfig(source), targets)
-    if (applied > 0) toast.success(`已把配置复制到 ${applied} 座 ${BUILDINGS[source.type].name}`)
-    else toast.error('复制配置未生效', { description: '目标建筑没有可用的兼容槽位' })
+    const data = snapshotConfig(source)
+    if (!fields.includes('recipe')) data.slots = []
+    if (!fields.includes('limit')) delete data.options.outputStockLimit
+    if (!fields.includes('modules')) delete data.options.modules
+    if (!fields.includes('fuel')) {
+      delete data.options.coalMode
+      delete data.options.fuelType
+    }
+    if (fields.includes('enabled')) data.options.enabled = source.enabled
+    await applyConfigToTargets(data, targets)
   }
 
   /* ------------------------------- 右键菜单 ------------------------------- */
@@ -1223,6 +1236,20 @@ export function useFactoryView() {
     focusBuildings([inst])
   }
 
+  async function applyStatsFocus() {
+    if (!ui.factoryFocusIds.length || !gridScroll.value?.isConnected) return
+    const ids = new Set(ui.factoryFocusIds)
+    ui.factoryFocusIds = []
+    panelOpen.value = false
+    selectedCells.value = []
+    selectedIds.value = buildings.value.filter(inst => ids.has(inst.id)).map(inst => inst.id)
+    await nextTick()
+    focusBuildings(selectedBuildings.value)
+  }
+  watch(() => ui.factoryFocusIds, applyStatsFocus, { flush: 'post' })
+  onMounted(applyStatsFocus)
+  onActivated(applyStatsFocus)
+
   function focusBuildings(targets: Array<{ x: number; y: number }>): void {
     const el = gridScroll.value
     if (!el) return
@@ -1328,26 +1355,10 @@ export function useFactoryView() {
   function pasteSelection(selection: BuildingInstance[] = selectedBuildings.value): void {
     const source = clipboard.value
     if (!source) {
-      toast.error('请先复制一座建筑的槽位配置')
+      toast.error('请先复制一座建筑的配置')
       return
     }
-    const targets = selection.filter(inst => inst.type === source.type)
-    const skipped = selection.length - targets.length
-    if (targets.length === 0) {
-      toast.error('请选中与复制来源同类型的建筑')
-      return
-    }
-    const run = () => {
-      const applied = applyConfigToTargets(source, targets)
-      if (applied > 0)
-        toast.success(`已粘贴 ${applied} / ${targets.length} 座同类型建筑`, {
-          description: skipped ? `跳过 ${skipped} 座其他类型建筑` : undefined
-        })
-      else toast.info('没有需要更新的兼容槽位或燃料配置')
-    }
-    if (preferences.value.confirmPaste && targets.length > 1) {
-      pendingShortcutAction.value = { title: `粘贴到 ${targets.length} 座建筑？`, run }
-    } else run()
+    void applyConfigToTargets(source, selection)
   }
 
   function requestClearSelection(ids = [...selectedIds.value]): void {
@@ -1415,6 +1426,15 @@ export function useFactoryView() {
     const shortcut = FACTORY_SHORTCUTS.find(item => key && preferences.value.keys[item.id] === key)?.id
     if (document.querySelector('[data-state="open"][data-side], [role="listbox"]')) return
     if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) {
+      if (panelOpen.value && !ui.activeTool && !event.repeat && (shortcut === 'copy' || shortcut === 'paste') &&
+          !document.querySelector('[role="alertdialog"][data-state="open"]')) {
+        const target = buildings.value.find(inst => inst.id === activeId.value)
+        if (!target) return
+        event.preventDefault()
+        if (shortcut === 'copy') copyConfig(target)
+        else pasteSelection([target])
+        return
+      }
       if (
         !event.repeat &&
         shortcut === 'configure' &&
@@ -1738,7 +1758,6 @@ export function useFactoryView() {
     upgradeBuildings,
     batchRecipe,
     batchOre,
-    batchModule,
     snapshotConfig,
     applyConfigToTargets,
     batchCopyConfig,

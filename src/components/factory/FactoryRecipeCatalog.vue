@@ -124,6 +124,7 @@
                       'is-drop-target': dropTarget === tip.recipe.id
                     }"
                     :data-recipe-id="tip.recipe.id"
+                    :data-recipe-material="tip.products[0]?.materialId"
                     :aria-pressed="selectedId === tip.recipe.id"
                     :aria-label="tileLabel(tip.recipe)"
                     :draggable="Boolean(row.label)"
@@ -170,7 +171,7 @@
                   <div class="codex-tip-cols">
                     <div class="codex-tip-col">
                       <div class="codex-tip-label">原料</div>
-                      <div v-for="ingredient in tip.ingredients.slice(0, 4)" :key="ingredient.materialId" class="codex-tip-row">
+                      <div v-for="ingredient in tip.ingredients.slice(0, 4)" :key="ingredient.materialId" :data-recipe-material="ingredient.materialId" class="codex-tip-row">
                         <FactoryIcon :id="ingredient.icon" :size-px="14" />
                         <span>{{ ingredient.name }}</span>
                         <b :class="{ 'is-short': ingredient.stock < ingredient.amount }">×{{ formatAmount(ingredient.amount) }}</b>
@@ -181,7 +182,7 @@
 
                     <div class="codex-tip-col">
                       <div class="codex-tip-label">产出</div>
-                      <div v-for="product in tip.products.slice(0, 3)" :key="product.key" class="codex-tip-row">
+                      <div v-for="product in tip.products.slice(0, 3)" :key="product.key" :data-recipe-material="product.materialId" class="codex-tip-row">
                         <FactoryIcon :id="product.icon" :size-px="14" />
                         <span>{{ product.name }}</span>
                         <b>×{{ formatAmount(product.amount) }}</b>
@@ -218,7 +219,7 @@
         </button>
 
         <header class="codex-detail-head">
-          <span class="codex-detail-icon">
+          <span class="codex-detail-icon" :data-recipe-material="detail.products[0]?.materialId">
             <FactoryIcon :id="RECIPE_ICON[selectedRecipe.id] ?? 'placeholder'" :size-px="42" />
           </span>
           <div class="codex-detail-title">
@@ -380,7 +381,7 @@
             <Layers />上游原料
           </div>
           <div class="codex-raw-list">
-            <span v-for="raw in displayedRaw" :key="raw.materialId" class="codex-raw">
+            <span v-for="raw in displayedRaw" :key="raw.materialId" class="codex-raw" :data-recipe-material="raw.materialId">
               <FactoryIcon :id="raw.icon" :size-px="13" />
               {{ raw.name }}
               <strong>{{ formatAmount(raw.amount) }}</strong>
@@ -401,7 +402,7 @@
               v-for="product in detail.products.filter(item => item.materialId)"
               :key="product.key"
               type="button"
-              class="codex-product-tab"
+              class="codex-product-tab" :data-recipe-material="product.materialId"
               :class="{ active: activeProduct?.key === product.key }"
               :aria-pressed="activeProduct?.key === product.key"
               @click="activeProductKey = product.key"
@@ -424,9 +425,15 @@
               <span class="codex-link-amount">×{{ formatAmount(consumer.amount) }}</span>
               <ChevronRight class="codex-link-chev" />
             </button>
-            <span v-if="productConsumers.length > CONSUMER_LIMIT" class="codex-more-link">
-              +{{ productConsumers.length - CONSUMER_LIMIT }} 个用途
-            </span>
+            <button
+              v-if="productConsumers.length > CONSUMER_LIMIT"
+              type="button"
+              class="codex-more-link cursor-pointer"
+              :aria-expanded="isConsumersExpanded"
+              @click="isConsumersExpanded = !isConsumersExpanded"
+            >
+              {{ isConsumersExpanded ? '收起用途' : '+' + (productConsumers.length - CONSUMER_LIMIT) + ' 个用途' }}
+            </button>
           </div>
           <p v-else class="codex-muted">暂无其他配方直接消耗。</p>
         </section>
@@ -456,7 +463,7 @@
             <Sparkles />随机产出
           </div>
           <div class="codex-raw-list">
-            <span v-for="item in randomOutputs" :key="item.materialId" class="codex-raw">
+            <span v-for="item in randomOutputs" :key="item.materialId" class="codex-raw" :data-recipe-material="item.materialId">
               <FactoryIcon :id="item.icon" :size-px="13" />
               {{ item.name }}
               <strong>{{ item.weight }}%</strong>
@@ -480,7 +487,7 @@ import { MATERIALS, MINEABLE } from '@/config/gameConfig'
 import { RECIPES } from '@/config/gameConfig'
 import { useFactoryRecipeCatalog } from '../../composables/useFactoryRecipeCatalog'
 
-const { RAW_LIMIT, CONSUMER_LIMIT, RECIPE_ICON, search, activeCategory, unlockFilter, sortMode, timeDesc, onlyCraftable, selectedId, lookup, history, forwardHistory, switchLookupMode, clearLookup, activeProductKey, rootEl, searchInput, isWide, unlockFilters, categoryTabs, visibleRecipes, visibleRows, reorderRow, selectedRecipe, selectedRounds, detail, activeProduct, productConsumers, productAlternates, randomOutputs, displayedRaw, displayedConsumers, tileLabel, selectRecipe, openLinkedRecipe, goBack, goForward, closeDetail, setSort, setCategory, clearSearch, resetFilters, onKeydown, formatAmount, formatRounds, formatTime, formatRate } = useFactoryRecipeCatalog()
+const { RAW_LIMIT, CONSUMER_LIMIT, RECIPE_ICON, search, activeCategory, unlockFilter, sortMode, timeDesc, onlyCraftable, selectedId, lookup, history, forwardHistory, switchLookupMode, clearLookup, activeProductKey, rootEl, searchInput, isWide, unlockFilters, categoryTabs, visibleRecipes, visibleRows, reorderRow, selectedRecipe, selectedRounds, detail, activeProduct, productConsumers, productAlternates, randomOutputs, displayedRaw, isConsumersExpanded, displayedConsumers, tileLabel, selectRecipe, openLinkedRecipe, goBack, goForward, closeDetail, setSort, setCategory, clearSearch, resetFilters, onKeydown, formatAmount, formatRounds, formatTime, formatRate } = useFactoryRecipeCatalog()
 const groupIcons: Record<(typeof categoryTabs.value)[number]['value'], string | null> = {
   all: null,
   materials: 'ironGear',

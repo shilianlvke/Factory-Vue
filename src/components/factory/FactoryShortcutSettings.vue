@@ -21,24 +21,12 @@
 
     <SettingRow
       title="粘贴仅填空槽"
-      desc="批量粘贴时跳过已有建筑，只填充空位。"
+      desc="粘贴时保留已有配方、模块、库存上限和燃料设置。"
       :disabled="!preferences.enabled"
     >
       <SettingSwitch
         v-model="preferences.emptyOnly"
         label="粘贴仅填空槽"
-        :disabled="!preferences.enabled"
-      />
-    </SettingRow>
-
-    <SettingRow
-      title="批量粘贴前确认"
-      desc="粘贴多个槽位前先显示确认提示。"
-      :disabled="!preferences.enabled"
-    >
-      <SettingSwitch
-        v-model="preferences.confirmPaste"
-        label="批量粘贴前确认"
         :disabled="!preferences.enabled"
       />
     </SettingRow>

@@ -11,14 +11,14 @@ export const FACTORY_SHORTCUTS = [
   { id: 'zoomIn', label: '放大', key: '=' },
   { id: 'zoomOut', label: '缩小', key: '-' },
   { id: 'configure', label: '打开 / 关闭配置', key: 'E' },
-  { id: 'copy', label: '复制槽位配置', key: 'C' },
+  { id: 'copy', label: '复制机器配置', key: 'C' },
   { id: 'panUp', label: '视野上移', key: 'W' },
   { id: 'panLeft', label: '视野左移', key: 'A' },
   { id: 'panDown', label: '视野下移', key: 'S' },
   { id: 'panRight', label: '视野右移', key: 'D' },
   { id: 'createZone', label: '创建区域', key: 'Shift+N' },
   { id: 'build', label: '新建建筑', key: 'N' },
-  { id: 'paste', label: '粘贴槽位配置', key: 'V' }
+  { id: 'paste', label: '粘贴机器配置', key: 'V' }
 ] as const
 
 export const PANEL_SHORTCUTS = [
@@ -55,7 +55,6 @@ function createFactoryShortcuts() {
     panelsEnabled: true,
     keys: { ...defaultKeys },
     emptyOnly: false,
-    confirmPaste: false,
     panSpeed: 100,
     fitOnFocus: true
   })
@@ -64,7 +63,7 @@ function createFactoryShortcuts() {
     const raw = localStorage.getItem(storageKey)
     if (raw) {
       const saved = JSON.parse(raw)
-      for (const name of ['enabled', 'panelsEnabled', 'emptyOnly', 'confirmPaste', 'fitOnFocus'] as const) {
+      for (const name of ['enabled', 'panelsEnabled', 'emptyOnly', 'fitOnFocus'] as const) {
         if (typeof saved?.[name] === 'boolean') preferences.value[name] = saved[name]
       }
       if (typeof saved?.panSpeed === 'number' && Number.isFinite(saved.panSpeed)) {

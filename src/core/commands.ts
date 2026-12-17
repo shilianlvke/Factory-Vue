@@ -126,6 +126,7 @@ export type GameCommand =
   | { type: 'factory.outpost.buildMine'; id: string; levels?: number }
   | { type: 'factory.outpost.buildWarehouse'; id: string; levels?: number }
   | { type: 'factory.outpost.buildSolar'; id: string; levels?: number }
+  | { type: 'factory.outpost.control'; id: string; control: import('@/logic/factory/outposts').OutpostControl }
   | { type: 'factory.outpost.delete'; id: string }
   | { type: 'factory.outpost.assignCargo'; id: string; cargo: number }
   | { type: 'factory.wave.start'; wave: number; overload?: boolean }
@@ -639,6 +640,10 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
       return factoryActions.buildOutpostSolarAccount(player.factory, command.id, command.levels ?? 1)
         ? succeed()
         : fail('errors.requirementsNotMet')
+    }
+    case 'factory.outpost.control': {
+      const error = factoryActions.controlOutpost(player.factory, command.id, command.control)
+      return error ? fail(error) : succeed()
     }
     case 'factory.outpost.delete': {
       return factoryActions.deleteOutpostAccount(player.factory, command.id)

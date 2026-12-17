@@ -446,6 +446,9 @@ export const useNetStore = defineStore('net', {
       })
 
       setOnlineTransport({
+        sendCommandAndWait: async command => client && this.isOnline
+          ? client.sendCommandAndWait(command)
+          : { ok: false, reason: 'connection_lost' },
         sendCommand: (command: GameCommand): CommandResult => {
           const result = client?.sendCommand(command)
           return result ?? { ok: false }

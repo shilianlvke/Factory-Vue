@@ -69,6 +69,8 @@ import {
 } from './templates/service'
 import { TranslatorRegistry } from './translatorRegistry'
 import { type VisitGrant, VisitService } from './visits/service'
+import { currentSiteOf } from './warp/location'
+import { executeWarp, planWarp } from './warp/service'
 
 export type { JoinFailure, JoinInput, JoinResult } from './joinService'
 export type { SaveMigrationResult } from './saveAdminFacade'
@@ -502,6 +504,32 @@ export class Room {
     return systemView(this.state, viewer, region, galaxy, system)
   }
 
+  warpPlan(playerId: string, universeId: string, region: number, system: string, requestId: number) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    return planWarp(this.state, viewer, region, system, requestId)
+  }
+
+  warpExecute(playerId: string, universeId: string, region: number, system: string, requestId: number) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    const result = executeWarp(this.state, viewer, region, system, requestId)
+    if (result.ok && result.mission) {
+      this.dirtyPlayers.add(playerId)
+      this.dirty = true
+      this.persistNow()
+      this.audit?.({
+        type: 'warp.execute',
+        accountId: playerId,
+        accountName: viewer.name,
+        detail: `${result.mission.origin}→${result.mission.destination} / ${result.mission.legs.length} 段 / ${result.mission.fuelReserved} 燃料`
+      })
+    }
+    return result
+  }
+
   exploreCandidates(playerId: string, universeId: string, nonce: number) {
     if (universeId !== this.state.universeId) return null
     const viewer = this.profileOf(playerId)
@@ -563,15 +591,9 @@ export class Room {
   }
 
   private exploreAnchor(playerId: string, universeId: string): ReturnType<typeof deserializeSiteCoordinate> | null {
-    const account = this.state.accounts[playerId]
-    const spawn = account?.profile?.spawns?.[universeId]
-    if (!spawn) return null
-    try {
-      const coordinate = deserializeSiteCoordinate(spawn.coordinate)
-      return coordinate.universeId === universeId ? coordinate : null
-    } catch {
-      return null
-    }
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    return currentSiteOf(viewer, universeId)
   }
 
   requestCandidates(

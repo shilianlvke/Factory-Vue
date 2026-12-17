@@ -759,6 +759,16 @@ export const useNetStore = defineStore('net', {
       return client.requestStarmapSystem(universeId, region, galaxy, system)
     },
 
+    async requestWarpPlan(universeId: string, region: number, system: string) {
+      if (!client || !this.isOnline) return null
+      return client.requestWarpPlan(universeId, region, system)
+    },
+
+    async requestWarpExecute(universeId: string, region: number, system: string) {
+      if (!client || !this.isOnline) return null
+      return client.requestWarpExecute(universeId, region, system)
+    },
+
     async previewTemplate(
       templateId: string,
       config?: import('@/logic/worldgen').GenerationConfig,

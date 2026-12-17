@@ -18,10 +18,12 @@ import type {
   CandidatePlanetView,
   StarmapLocalSystemView,
   StarmapLocalView,
-  StarmapSystemDetailView
+  StarmapSystemDetailView,
+  WarpPlanView
 } from '@/core/protocol'
 import { createLocalStarMapProvider, type LocalHomeSite, localRegionOf } from '@/net/localStarMapProvider'
 import { createStarMapClient } from '@/net/starMapClient'
+import { createLocalWarpProvider, createWarpClient, type WarpProvider, WarpRequestError } from '@/net/warpClient'
 import { useGameStore } from '@/stores/gameStore'
 import { useNetStore } from '@/stores/netStore'
 import { useStarMapStore } from '@/stores/starMapStore'
@@ -125,6 +127,18 @@ export function useGalaxyView() {
   const error = ref('')
   const localView = ref<StarmapLocalView | null>(null)
   const systemDetail = ref<StarmapSystemDetailView | null>(null)
+  const warpProvider = ref<WarpProvider>(createLocalWarpProvider())
+  const warpPlan = ref<WarpPlanView | null>(null)
+  const warpError = ref('')
+  const warpPlanning = ref(false)
+  const warpExecuting = ref(false)
+  const warpMission = computed(() => gameStore.player.warpMission ?? null)
+  const selectedWarpMission = computed(() => {
+    const mission = warpMission.value
+    if (!mission) return null
+    if (mission.status === 'running') return mission
+    return mission.destination === selectedSystemId.value ? mission : null
+  })
 
   const homePlanet = computed<Planet | undefined>(() => {
     const player = gameStore.player
@@ -149,14 +163,20 @@ export function useGalaxyView() {
     return coordinate ? BigInt(`0x${coordinate.galaxy}`).toString() : '0'
   })
   const currentSystemId = computed(() => currentSystem.value)
+  const playerSystem = computed(() => gameStore.player.currentSystem?.system ?? '')
   const localSystems = computed<StarmapLocalSystemView[]>(() => localView.value?.systems ?? [])
   const anchor = computed(() => localView.value?.anchor ?? null)
   const sensorRadiusLy = computed(() => localView.value?.radiusLy ?? 10)
   const warpRangeLy = computed(() => localView.value?.warpRangeLy ?? 4)
 
   const configureProvider = (): void => {
-    if (netStore.isOnline) starMap.setProvider(createStarMapClient(netStore))
-    else starMap.setProvider(createLocalStarMapProvider(homeSite))
+    if (netStore.isOnline) {
+      starMap.setProvider(createStarMapClient(netStore))
+      warpProvider.value = createWarpClient(netStore)
+    } else {
+      starMap.setProvider(createLocalStarMapProvider(homeSite))
+      warpProvider.value = createLocalWarpProvider()
+    }
   }
 
   const loadLocal = async (force = false): Promise<void> => {
@@ -184,6 +204,56 @@ export function useGalaxyView() {
       loading.value = false
     }
   }
+
+  const planSelectedWarp = async (): Promise<void> => {
+    if (!netStore.isOnline || !selectedSystemId.value || warpPlanning.value) return
+    warpPlanning.value = true
+    warpError.value = ''
+    try {
+      warpPlan.value = await warpProvider.value.plan(universeId.value, region.value, selectedSystemId.value)
+    } catch (cause) {
+      warpPlan.value = cause instanceof WarpRequestError ? (cause.plan ?? null) : null
+      warpError.value = String((cause as Error)?.message || 'WARP_UNAVAILABLE')
+    } finally {
+      warpPlanning.value = false
+    }
+  }
+
+  const executeSelectedWarp = async (): Promise<void> => {
+    if (!netStore.isOnline || !selectedSystemId.value || warpExecuting.value) return
+    warpExecuting.value = true
+    warpError.value = ''
+    try {
+      const result = await warpProvider.value.execute(universeId.value, region.value, selectedSystemId.value)
+      warpPlan.value = result.plan
+      toast.success(t('galaxyMap.warpStarted'))
+    } catch (cause) {
+      warpPlan.value = cause instanceof WarpRequestError ? (cause.plan ?? warpPlan.value) : warpPlan.value
+      warpError.value = String((cause as Error)?.message || 'WARP_UNAVAILABLE')
+    } finally {
+      warpExecuting.value = false
+    }
+  }
+
+  const refreshOnArrival = async (): Promise<void> => {
+    if (!universeId.value || !region.value) return
+    await loadLocal(true)
+    const location = gameStore.player.currentSystem
+    if (!location) return
+    currentSystem.value = location.system
+    if (selectedSystemId.value === location.system) {
+      if (mapView.value === 'system') await loadSystem(location.system)
+    }
+  }
+
+  watch(
+    () => gameStore.player.currentSystem?.system,
+    (next, previous) => {
+      if (!next || next === previous) return
+      warpPlan.value = null
+      void refreshOnArrival()
+    }
+  )
 
   const ownPlanetPosition = computed(() => {
     const coordinate = homeCoordinate.value
@@ -313,9 +383,10 @@ export function useGalaxyView() {
 
   const onSelectStar = (node: StarMapNode): void => {
     selectedSystemId.value = node.id
-    currentSystem.value = node.id
     selectedPlanetIndex.value = null
     focusKind.value = 'system'
+    warpPlan.value = null
+    warpError.value = ''
   }
 
   const onSelectSystem = onSelectStar
@@ -382,12 +453,16 @@ export function useGalaxyView() {
       return
     }
     const parsed = coordinateOf(site.coordinate)
+    const location = gameStore.player.currentSystem
+    const system = location?.universeId === universeId.value ? location.system : parsed.system
     currentRegion.value = parsed.region
-    currentSystem.value = parsed.system
-    selectedSystemId.value = parsed.system
-    selectedPlanetIndex.value = site.coordinate.planet
+    currentSystem.value = system
+    selectedSystemId.value = system
+    selectedPlanetIndex.value = system === parsed.system ? site.coordinate.planet : null
+    warpPlan.value = null
+    warpError.value = ''
     mapView.value = 'local'
-    await Promise.all([loadLocal(), loadSystem(parsed.system)])
+    await loadLocal()
   }
 
   watch(
@@ -419,6 +494,7 @@ export function useGalaxyView() {
     currentGalaxy,
     currentSystem,
     currentSystemId,
+    playerSystem,
     selectedSystemId,
     selectedPlanetIndex,
     focusKind,
@@ -429,6 +505,14 @@ export function useGalaxyView() {
     anchor,
     sensorRadiusLy,
     warpRangeLy,
+    warpPlan,
+    warpError,
+    warpPlanning,
+    warpExecuting,
+    warpMission,
+    selectedWarpMission,
+    planSelectedWarp,
+    executeSelectedWarp,
     systemDetail,
     homePlanet,
     homeCoordinate,

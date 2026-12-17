@@ -3,16 +3,18 @@
  *
  * 通过 TickHost 读取世界与会话，不直接持有 Room；插件模拟哈希变化也在这里检测。
  */
-import type { Locale } from '@/locales'
-import type { EngineContext, World } from '@/core/types'
-import { tickPlayerPhase, tickPlayerPostPhase } from '@/core/engine'
-import { tickGlobalMarket } from '@/logic/factory/globalMarket'
+
 import { DISCONNECT_FREEZE_SECONDS } from '@/config/factory/balance'
+import { tickPlayerPhase, tickPlayerPostPhase } from '@/core/engine'
+import type { EngineContext, World } from '@/core/types'
+import type { Locale } from '@/locales'
+import { tickGlobalMarket } from '@/logic/factory/globalMarket'
 import type { PluginSupervisor } from '@/plugins/supervisor'
 import type { Player } from '@/types/game'
-import type { ServerState } from './state'
-import type { SessionRegistry } from './sessionRegistry'
 import { logEvent, metrics } from './observability'
+import type { SessionRegistry } from './sessionRegistry'
+import type { ServerState } from './state'
+import { advanceWarpMission } from './warp/service'
 
 export interface TickHost {
   readonly world: World
@@ -104,6 +106,13 @@ export class TickLoop {
       if (players.length === 0) {
         this.lastTickAt = now
         return
+      }
+
+      // 航行任务独立于在线宽限：离线超时也要按时到站，避免任务永久卡住。
+      for (const player of players) {
+        if (advanceWarpMission(player, this.host.state.universeId, now)) {
+          this.host.markPlayerDirty(player.id)
+        }
       }
 
       const delta = Math.min(Math.max((now - this.lastTickAt) / 1000, 0.001), 5)

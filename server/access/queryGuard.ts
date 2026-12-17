@@ -17,6 +17,7 @@ export type AccessAction =
   | 'visit.grant'
   | 'visit.resolve'
   | 'starmap'
+  | 'warp'
   | 'explore'
 
 interface TokenBucketState {
@@ -57,6 +58,7 @@ const LIMITS: Record<AccessAction, AccessLimit> = {
   'visit.grant': enumerationLimit(),
   'visit.resolve': enumerationLimit(),
   starmap: perMinute(120),
+  warp: perMinute(30),
   explore: perMinute(120)
 }
 

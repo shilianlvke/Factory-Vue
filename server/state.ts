@@ -408,6 +408,21 @@ export const parseState = (
       if (!player.homeworldPlanetId && player.planets?.[0]) {
         player.homeworldPlanetId = player.planets[0].id
       }
+      if (!player.currentSystem && player.spawn) {
+        try {
+          const home = deserializeSiteCoordinate(player.spawn.coordinate)
+          player.currentSystem = {
+            universeId: home.universeId,
+            region: home.region,
+            system: home.system.toString()
+          }
+        } catch {
+          // spawn 损坏时不猜测位置，交给到达流程重建。
+        }
+      }
+      if (player.warpMission && !Array.isArray(player.warpMission.legs)) {
+        delete player.warpMission
+      }
       // 存储边界：到访记录只保留坐标地址键，旧 cycle:region:index 键无法映射到新星表。
       const discoveries = Object.fromEntries(
         Object.entries(player.discoveredSystems ?? {}).filter(([key]) => key.split(':').length === 4)

@@ -97,6 +97,9 @@ export const localView = (
     })
   }
 
+  // 锚点恒星始终在视野内；抽样步长大于 1 时也不能把自己抽掉。
+  add(anchor.system, anchorPosition, 0)
+
   for (let dx = -radiusCells; dx <= radiusCells; dx += stride) {
     for (let dy = -radiusCells; dy <= radiusCells; dy += stride) {
       for (let dz = -radiusCells; dz <= radiusCells; dz += stride) {

@@ -1660,6 +1660,39 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           t: 'starmap.system',
           requestId: message.requestId
         })
+      } else if (message.t === 'warp.plan' || message.t === 'warp.execute') {
+        if (!Number.isSafeInteger(message.requestId)) return
+        const access = room.checkAccess('warp', playerId, request.socket.remoteAddress)
+        if (!access.ok) {
+          connection.send({
+            t: message.t,
+            requestId: message.requestId,
+            ok: false,
+            error: 'RATE_LIMITED',
+            retryAfterMs: access.retryAfterMs
+          })
+          return
+        }
+        if (
+          message.universeId !== universeId ||
+          !Number.isInteger(message.region) ||
+          message.region < 0 ||
+          message.region > 0xffff ||
+          typeof message.system !== 'string' ||
+          !/^[0-9]{1,20}$/.test(message.system)
+        ) {
+          connection.send({ t: message.t, requestId: message.requestId, ok: false, error: 'INVALID_COORDINATE' })
+          return
+        }
+        const result =
+          message.t === 'warp.plan'
+            ? room.warpPlan(playerId, universeId, message.region, message.system, message.requestId)
+            : room.warpExecute(playerId, universeId, message.region, message.system, message.requestId)
+        connection.send({
+          ...(result ?? { ok: false, error: 'PLAYER_REQUIRED' }),
+          t: message.t,
+          requestId: message.requestId
+        })
       } else if (message.t === 'site.self') {
         if (!Number.isSafeInteger(message.requestId)) return
         const access = room.checkAccess('site.self', playerId, request.socket.remoteAddress)

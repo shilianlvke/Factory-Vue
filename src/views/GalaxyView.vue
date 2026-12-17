@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="galaxy-view absolute inset-0 overflow-hidden" @contextmenu.prevent="closeFocus">
     <div class="galaxy-ambient pointer-events-none" aria-hidden="true">
       <span class="galaxy-aurora galaxy-aurora--primary" />
@@ -288,6 +288,55 @@
               <Button class="galaxy-action w-full" :disabled="!selectedStar.registered" @click="enterSelectedSystem">
                 <Orbit class="mr-2 h-4 w-4" />{{ selectedStar.registered ? t('galaxyMap.enterSystem') : t('galaxyMap.unregistered') }}
               </Button>
+
+              <div v-if="netStore.isOnline" class="galaxy-resource-panel">
+                <div class="galaxy-resource-head">
+                  <span>{{ t('galaxyMap.warpTitle') }}</span>
+                  <span class="galaxy-resource-head-note">{{ warpRangeLy }} LY</span>
+                </div>
+                <div v-if="selectedWarpMission?.status === 'running'" class="galaxy-chiprow">
+                  <span class="galaxy-chip is-ok">
+                    {{ t('galaxyMap.warpRunning', { current: selectedWarpMission.legIndex + 1, total: selectedWarpMission.legs.length }) }}
+                  </span>
+                  <span class="galaxy-chip">{{ selectedWarpMission.fuelConsumed }} / {{ selectedWarpMission.fuelReserved }}</span>
+                </div>
+                <div v-else-if="selectedWarpMission?.status === 'arrived'" class="galaxy-chiprow">
+                  <span class="galaxy-chip is-ok">{{ t('galaxyMap.warpArrived') }}</span>
+                  <span class="galaxy-chip">{{ selectedWarpMission.fuelConsumed }} FUEL</span>
+                </div>
+                <Button
+                  variant="outline"
+                  class="galaxy-action w-full"
+                  :disabled="warpPlanning || selectedWarpMission?.status === 'running' || selectedSystemId === playerSystem"
+                  @click="planSelectedWarp"
+                >
+                  <Radar class="mr-2 h-4 w-4" />{{ warpPlanning ? t('galaxyMap.warpPlanning') : t('galaxyMap.warpPlan') }}
+                </Button>
+                <template v-if="warpPlan">
+                  <p v-if="!warpPlan.feasible" class="galaxy-dossier-desc">{{ t('galaxyMap.warpNoRoute') }}</p>
+                  <p v-else class="galaxy-dossier-desc">
+                    {{
+                      t('galaxyMap.warpSegments', {
+                        count: warpPlan.legs.length,
+                        distance: warpPlan.totalDistanceLy.toFixed(1),
+                        time: Math.max(1, Math.round(warpPlan.totalTimeSeconds / 60)),
+                        fuel: warpPlan.totalFuel
+                      })
+                    }}
+                  </p>
+                  <p v-if="warpPlan.feasible && !warpPlan.fuelSufficient" class="galaxy-dossier-desc">
+                    {{ t('galaxyMap.warpFuelShort', { need: warpPlan.totalFuel, have: warpPlan.fuelAvailable }) }}
+                  </p>
+                  <Button
+                    class="galaxy-action w-full"
+                    :disabled="!warpPlan.feasible || warpPlan.legs.length === 0 || !warpPlan.fuelSufficient || warpExecuting"
+                    @click="executeSelectedWarp"
+                  >
+                    <Orbit class="mr-2 h-4 w-4" />{{ warpExecuting ? t('galaxyMap.warpExecuting') : t('galaxyMap.warpExecute') }}
+                  </Button>
+                </template>
+                <p v-if="warpError" class="galaxy-dossier-desc">{{ warpError }}</p>
+              </div>
             </template>
             <div v-else class="galaxy-empty">{{ t('galaxyMap.selectSystemHint') }}</div>
           </template>
@@ -323,6 +372,7 @@ const {
   t,
   mapView,
   selectedSystemId,
+  playerSystem,
   selectedPlanetIndex,
   focusKind,
   loading,
@@ -331,6 +381,13 @@ const {
   anchor,
   sensorRadiusLy,
   warpRangeLy,
+  warpPlan,
+  warpError,
+  warpPlanning,
+  warpExecuting,
+  selectedWarpMission,
+  planSelectedWarp,
+  executeSelectedWarp,
   systemSlots,
   systemDetail,
   selectedStar,

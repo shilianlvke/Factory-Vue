@@ -31,7 +31,9 @@ import type {
   TemplateShareRevokeResultMessage,
   VisitGrantResultMessage,
   VisitResolveResultMessage,
-  VisitRevokeResultMessage
+  VisitRevokeResultMessage,
+  WarpExecuteResultMessage,
+  WarpPlanResultMessage
 } from '@/core/protocol'
 import { PROTOCOL_VERSION } from '@/core/protocol'
 import type { Locale } from '@/locales'
@@ -115,6 +117,10 @@ export class OnlineClient {
   private starmap?: {
     requestId: number
     finish: (result: StarmapLocalResultMessage | StarmapSystemResultMessage | null) => void
+  }
+  private warp?: {
+    requestId: number
+    finish: (result: WarpPlanResultMessage | WarpExecuteResultMessage | null) => void
   }
   private templateList?: {
     requestId: number
@@ -273,6 +279,10 @@ export class OnlineClient {
         case 'starmap.local':
         case 'starmap.system':
           if (this.starmap?.requestId === message.requestId) this.starmap.finish(message)
+          break
+        case 'warp.plan':
+        case 'warp.execute':
+          if (this.warp?.requestId === message.requestId) this.warp.finish(message)
           break
         case 'template.list':
           if (this.templateList?.requestId === message.requestId) this.templateList.finish(message)
@@ -568,6 +578,38 @@ export class OnlineClient {
       galaxy,
       system
     }) as Promise<StarmapSystemResultMessage | null>
+  }
+
+  requestWarpPlan(universeId: string, region: number, system: string): Promise<WarpPlanResultMessage | null> {
+    return this.requestWarp({ t: 'warp.plan', universeId, region, system }) as Promise<WarpPlanResultMessage | null>
+  }
+
+  requestWarpExecute(universeId: string, region: number, system: string): Promise<WarpExecuteResultMessage | null> {
+    return this.requestWarp({
+      t: 'warp.execute',
+      universeId,
+      region,
+      system
+    }) as Promise<WarpExecuteResultMessage | null>
+  }
+
+  private requestWarp(
+    message:
+      | { t: 'warp.plan'; universeId: string; region: number; system: string }
+      | { t: 'warp.execute'; universeId: string; region: number; system: string }
+  ): Promise<WarpPlanResultMessage | WarpExecuteResultMessage | null> {
+    this.warp?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: WarpPlanResultMessage | WarpExecuteResultMessage | null): void => {
+        clearTimeout(timer)
+        if (this.warp?.requestId === requestId) this.warp = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.warp = { requestId, finish }
+      if (!this.send({ ...message, requestId } as ClientMessage)) finish(null)
+    })
   }
 
   private requestStarmap(

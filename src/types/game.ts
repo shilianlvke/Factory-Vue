@@ -1,5 +1,5 @@
-import type { FactoryAccount } from './factory'
 import type { SerializedSiteCoordinate } from '@/core/coordinates'
+import type { FactoryAccount } from './factory'
 
 // 位置类型
 export interface Position {
@@ -289,6 +289,40 @@ export interface FleetPreset {
   targetPosition?: { galaxy: number; system: number; position: number } // 预设目标坐标
   missionType?: MissionType // 预设任务类型
   cargo?: Partial<Resources> // 预设运输资源
+}
+
+// 玩家在星表中的当前位置；缺省视为母星所在恒星系
+export interface PlayerSystemLocation {
+  universeId: string
+  region: number
+  system: string
+}
+
+export interface WarpMissionLeg {
+  region: number
+  /** 目的恒星系地址中的系统段，十进制字符串 */
+  system: string
+  arriveAt: number
+  distanceLy: number
+  timeSeconds: number
+  fuel: number
+}
+
+/** 玩家航行任务：按段推进，断线后按已保存的段继续 */
+export interface WarpMission {
+  id: string
+  requestId: number
+  origin: string
+  destination: string
+  legs: WarpMissionLeg[]
+  legIndex: number
+  status: 'running' | 'arrived' | 'aborted'
+  startedAt: number
+  arriveAt: number
+  /** 出发时从火箭燃料中预留的燃料；逐段记入 fuelConsumed */
+  fuelReserved: number
+  fuelConsumed: number
+  abortReason?: string
 }
 
 // 舰队任务
@@ -628,6 +662,10 @@ export interface Player {
   spawn?: PlayerSpawn
   /** 母星的权威指针；不依赖 planets 数组顺序。 */
   homeworldPlanetId?: string
+  /** 当前所在恒星系；缺省按 spawn 解析。 */
+  currentSystem?: PlayerSystemLocation
+  /** 正在执行或刚完成的航行任务；仅保留最近一条。 */
+  warpMission?: WarpMission
   planets: Planet[]
   /** 工厂账户（唯一权威，随玩家存档/服务端快照同步） */
   factory: FactoryAccount

@@ -234,6 +234,80 @@ export interface StarmapSystemResultMessage {
   retryAfterMs?: number
 }
 
+/** 计划中的单段跃迁；只描述恒星系地址与成本，不含行星归属。 */
+export interface WarpPlanLegView {
+  from: string
+  to: string
+  region: number
+  distanceLy: number
+  timeSeconds: number
+  fuel: number
+}
+
+export interface WarpPlanView {
+  feasible: boolean
+  reason?: string
+  legs: WarpPlanLegView[]
+  totalDistanceLy: number
+  totalTimeSeconds: number
+  totalFuel: number
+  fuelAvailable: number
+  fuelSufficient: boolean
+}
+
+export interface WarpMissionLegView extends WarpPlanLegView {
+  arriveAt: number
+}
+
+export interface WarpMissionView {
+  id: string
+  status: 'running' | 'arrived' | 'aborted'
+  origin: string
+  destination: string
+  legIndex: number
+  legs: WarpMissionLegView[]
+  startedAt: number
+  arriveAt: number
+  fuelReserved: number
+  fuelConsumed: number
+  abortReason?: string
+}
+
+export interface WarpPlanRequestMessage {
+  t: 'warp.plan'
+  requestId: number
+  universeId: string
+  region: number
+  system: string
+}
+
+export interface WarpExecuteRequestMessage {
+  t: 'warp.execute'
+  requestId: number
+  universeId: string
+  region: number
+  system: string
+}
+
+export interface WarpPlanResultMessage {
+  t: 'warp.plan'
+  requestId: number
+  ok: boolean
+  plan?: WarpPlanView
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface WarpExecuteResultMessage {
+  t: 'warp.execute'
+  requestId: number
+  ok: boolean
+  plan?: WarpPlanView
+  mission?: WarpMissionView
+  error?: string
+  retryAfterMs?: number
+}
+
 /** 探索候选：只给恒星骨架、距离与星色，不给行星档案。 */
 export interface ExploreCandidateView {
   candidateId: string
@@ -640,6 +714,8 @@ export type ClientMessage =
   | InviteClaimRequestMessage
   | StarmapLocalRequestMessage
   | StarmapSystemRequestMessage
+  | WarpPlanRequestMessage
+  | WarpExecuteRequestMessage
   | ExploreCandidatesRequestMessage
   | ExploreClaimRequestMessage
   | TemplateListRequestMessage
@@ -985,6 +1061,8 @@ export type ServerMessage =
   | InviteClaimResultMessage
   | StarmapLocalResultMessage
   | StarmapSystemResultMessage
+  | WarpPlanResultMessage
+  | WarpExecuteResultMessage
   | ExploreCandidatesResultMessage
   | ExploreClaimResultMessage
   | TemplateListResultMessage

@@ -4,21 +4,22 @@
  * 自 v10 起不再自动挑选「起始太阳系」：母星必须落在账号档案里的真实坐标，
  * 被占用时返回明确错误，由入口页改选后重试。
  */
-import type { Planet, Player, PlayerSpawn, Position } from '@/types/game'
-import type { World } from '@/core/types'
-import { getWorldLayout } from '@/core/galaxyContext'
-import { positionKey, replaceArray } from '@/core/world'
+
 import { cycleOfGalaxy, regionOfGalaxy } from '@/config/galaxyConfig'
-import { getPlanetProfile } from '@/logic/galaxyGen'
-import { BIOME_LABEL, HOMEWORLD_ORBIT_COUNT, ORBIT_ROMAN } from '@/logic/homeworld'
 import { visualForHomeworldBiome } from '@/core/arrivalHomeworld'
 import { deserializeSiteCoordinate, discoveredSystemKey } from '@/core/coordinates'
+import { getWorldLayout } from '@/core/galaxyContext'
 import type { ArrivalPlanetType } from '@/core/protocol'
-import type { Biome as WorldgenBiome } from '@/logic/worldgen'
-import { allocateViewPosition } from './viewSlots'
-import * as playerBootstrap from '@/logic/playerBootstrap'
+import type { World } from '@/core/types'
+import { positionKey, replaceArray } from '@/core/world'
+import { getPlanetProfile } from '@/logic/galaxyGen'
+import { BIOME_LABEL, HOMEWORLD_ORBIT_COUNT, ORBIT_ROMAN } from '@/logic/homeworld'
 import * as planetLogic from '@/logic/planetLogic'
+import * as playerBootstrap from '@/logic/playerBootstrap'
+import type { Biome as WorldgenBiome } from '@/logic/worldgen'
+import type { Planet, Player, PlayerSpawn, Position } from '@/types/game'
 import type { Account, ServerState } from './state'
+import { allocateViewPosition } from './viewSlots'
 
 /** 所选轨道已被其他玩家的母星占用。 */
 export class HomeworldOccupied extends Error {}
@@ -88,8 +89,7 @@ const createHomePlanet = (state: ServerState, world: World, account: Account): P
 
   const profile = getPlanetProfile(layout.seed, cycle, region, selected.system, selected.orbit)
   const name =
-    selected.label?.trim() ||
-    `${BIOME_LABEL[profile.biome]}·${system.name} ${ORBIT_ROMAN[selected.orbit - 1]}`
+    selected.label?.trim() || `${BIOME_LABEL[profile.biome]}·${system.name} ${ORBIT_ROMAN[selected.orbit - 1]}`
 
   // 服务端是地貌的权威来源：把客户端草稿回写为种子推导结果，后续快照/恢复都一致。
   account.profile = {
@@ -164,6 +164,11 @@ const createPlayerFromSpawn = (state: ServerState, account: Account, spawn: Play
   player.homeworldPlanetId = home.id
   player.discoveredSystems = {
     [discoveredSystemKey(coordinate)]: { at: Date.now(), scans: 1 }
+  }
+  player.currentSystem = {
+    universeId: coordinate.universeId,
+    region: coordinate.region,
+    system: coordinate.system.toString()
   }
   player.points = 0
   state.players[player.id] = player

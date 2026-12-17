@@ -9,14 +9,13 @@
  * 注意：本文件是纯函数/纯类型，客户端与服务端共用，不依赖 Node 或 DOM。
  */
 
-import type { SerializedSiteCoordinate } from '@/core/coordinates'
+import { deserializeSiteCoordinate, discoveredSystemKey, type SerializedSiteCoordinate } from '@/core/coordinates'
 import type { Locale } from '@/locales'
 import type { FactoryScore } from '@/logic/progression/contracts'
 import type { GenerationConfig } from '@/logic/worldgen'
 import type { DebrisField, FleetMission, Planet, Player, PlayerSpawn } from '@/types/game'
 import type { GameCommand } from './commands'
 import { applyFactoryDelta, diffFactory, type FactoryDelta } from './factoryDelta'
-import { systemIdAt } from './galaxyContext'
 import type { EngineEvent, World } from './types'
 import { allPlayers, inCurrentCycle, positionKey } from './world'
 
@@ -130,11 +129,18 @@ export interface CandidateBatchView {
   candidates: CandidateSystemView[]
 }
 
-/** 星图发行区聚合，只包含已注册恒星系。 */
-export interface StarmapRegionSummaryView {
-  galaxy: string
-  systemCount: number
+/** 局部星图恒星骨架；只包含传感器视野内的恒星。 */
+export interface StarmapLocalSystemView {
+  system: string
+  position: { x: number; y: number; z: number }
+  distanceLy: number
+  starClass: string
+  starCount: number
   planetCount: number
+  satelliteCount: number
+  scanned: boolean
+  visited: boolean
+  registered: boolean
 }
 
 /** 星图恒星系骨架；未扫描时没有 `planets`。 */
@@ -152,6 +158,18 @@ export interface StarmapSystemDetailView extends StarmapSystemSummaryView {
   planets?: CandidatePlanetView[]
   /** 同系邻居投影；只给渲染位置，不给坐标或归属。 */
   neighbors?: Array<{ position: number; name: string; visualId: string; occupied: true }>
+}
+
+export interface StarmapLocalView {
+  region: number
+  anchor: {
+    system: string
+    position: { x: number; y: number; z: number }
+  }
+  radiusLy: number
+  sensorTier: number
+  warpRangeLy: number
+  systems: StarmapLocalSystemView[]
 }
 
 export interface HomeworldCandidatesRequestMessage {
@@ -177,19 +195,11 @@ export interface HomeworldClaimRequestMessage {
   name?: string
 }
 
-export interface StarmapRegionRequestMessage {
-  t: 'starmap.region'
+export interface StarmapLocalRequestMessage {
+  t: 'starmap.local'
   requestId: number
   universeId: string
   region: number
-}
-
-export interface StarmapGalaxyRequestMessage {
-  t: 'starmap.galaxy'
-  requestId: number
-  universeId: string
-  region: number
-  galaxy: string
 }
 
 export interface StarmapSystemRequestMessage {
@@ -201,25 +211,12 @@ export interface StarmapSystemRequestMessage {
   system: string
 }
 
-export interface StarmapRegionResultMessage {
-  t: 'starmap.region'
+export interface StarmapLocalResultMessage {
+  t: 'starmap.local'
   requestId: number
   ok: boolean
   universeId?: string
-  region?: number
-  galaxies?: StarmapRegionSummaryView[]
-  error?: string
-  retryAfterMs?: number
-}
-
-export interface StarmapGalaxyResultMessage {
-  t: 'starmap.galaxy'
-  requestId: number
-  ok: boolean
-  universeId?: string
-  region?: number
-  galaxy?: string
-  systems?: StarmapSystemSummaryView[]
+  view?: StarmapLocalView
   error?: string
   retryAfterMs?: number
 }
@@ -641,8 +638,7 @@ export type ClientMessage =
   | InviteRevokeRequestMessage
   | InviteResolveRequestMessage
   | InviteClaimRequestMessage
-  | StarmapRegionRequestMessage
-  | StarmapGalaxyRequestMessage
+  | StarmapLocalRequestMessage
   | StarmapSystemRequestMessage
   | ExploreCandidatesRequestMessage
   | ExploreClaimRequestMessage
@@ -987,8 +983,7 @@ export type ServerMessage =
   | InviteRevokeResultMessage
   | InviteResolveResultMessage
   | InviteClaimResultMessage
-  | StarmapRegionResultMessage
-  | StarmapGalaxyResultMessage
+  | StarmapLocalResultMessage
   | StarmapSystemResultMessage
   | ExploreCandidatesResultMessage
   | ExploreClaimResultMessage
@@ -1043,7 +1038,10 @@ export const planetMapKey = (planet: Planet): string => positionKey(planet.posit
 export const collectVisiblePlanets = (world: World, viewer: Player): Record<string, Planet> => {
   const result: Record<string, Planet> = {}
   const discovered = viewer.discoveredSystems ?? {}
-  const isDiscovered = (planet: Planet): boolean => Boolean(discovered[systemIdAt(world, planet.position)])
+  const isDiscovered = (planet: Planet): boolean => {
+    if (!planet.coordinate) return false
+    return Boolean(discovered[discoveredSystemKey(deserializeSiteCoordinate(planet.coordinate))])
+  }
   // 他人行星只作为「同系邻居」出现；其他已发现恒星系只保留骨架，不下发个体行星。
   const ownSystems = new Set(viewer.planets.map(planet => `${planet.position.galaxy}:${planet.position.system}`))
 

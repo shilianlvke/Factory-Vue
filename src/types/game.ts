@@ -664,8 +664,12 @@ export interface Player {
   }
   /** 所在周目（1 起；旧存档视为第 1 周目） */
   cycle?: number
+  /** 曲速引擎等级 1–4；旧档按 1 级。 */
+  warpDriveTier?: 1 | 2 | 3 | 4
+  /** 传感器阵列等级 1–4，决定局部星图视野。 */
+  sensorTier?: 1 | 2 | 3 | 4
   /**
-   * 已发现的恒星系（key = `cycle:region:index`）
+   * 已发现的恒星系（key 为坐标地址 `region:galaxy:system`）
    * scans 达到 2 视为解锁行星明细；`at` 是最近一次扫描时间（用于冷却）。
    * `name` / `namedBy` 记录玩家赋予的星系名（会同步给所有已发现它的玩家）。
    */

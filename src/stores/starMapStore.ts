@@ -1,19 +1,17 @@
 /**
- * 星图客户端缓存：按宇宙、发行区、星系、恒星系四级保存服务端下发结果。
- * 只缓存成功结果；失败与超时不缓存，不推算任何未下发的恒星系。
+ * 星图客户端缓存：局部星图与恒星系详情。
+ *
+ * 只缓存成功结果；局部视图按宇宙/发行区缓存，过期或强制刷新才重新请求。
+ * 客户端不推算未下发的恒星。
  */
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type {
-  StarmapRegionSummaryView,
-  StarmapSystemDetailView,
-  StarmapSystemSummaryView
-} from '@/core/protocol'
+import type { StarmapLocalView, StarmapSystemDetailView } from '@/core/protocol'
 import type { StarMapProvider } from '@/net/starMapClient'
 
-export const STAR_MAP_REGION_LIMIT = 8
-export const STAR_MAP_GALAXY_LIMIT = 32
-export const STAR_MAP_SYSTEM_LIMIT = 256
+export const STAR_MAP_LOCAL_LIMIT = 4
+export const STAR_MAP_SYSTEM_LIMIT = 64
+export const STAR_MAP_LOCAL_TTL_MS = 30_000
 
 class LruMap<K, V> {
   private readonly values = new Map<K, V>()
@@ -41,10 +39,6 @@ class LruMap<K, V> {
     }
   }
 
-  delete(key: K): void {
-    this.values.delete(key)
-  }
-
   clear(): void {
     this.values.clear()
   }
@@ -54,13 +48,8 @@ class LruMap<K, V> {
   }
 }
 
-interface RegionEntry {
-  galaxies: StarmapRegionSummaryView[]
-  loadedAt: number
-}
-
-interface GalaxyEntry {
-  systems: StarmapSystemSummaryView[]
+interface LocalEntry {
+  view: StarmapLocalView
   loadedAt: number
 }
 
@@ -70,13 +59,11 @@ interface SystemEntry {
 }
 
 interface UniverseEntry {
-  regions: LruMap<number, RegionEntry>
-  galaxies: LruMap<string, GalaxyEntry>
+  local: LruMap<number, LocalEntry>
   systems: LruMap<string, SystemEntry>
 }
 
-const galaxyKey = (region: number, galaxy: string): string => `g:${region}:${galaxy}`
-const systemKey = (region: number, galaxy: string, system: string): string => `s:${region}:${galaxy}:${system}`
+const systemKey = (region: number, galaxy: string, system: string): string => `${region}:${galaxy}:${system}`
 
 export class StarMapCache {
   private readonly universes = new Map<string, UniverseEntry>()
@@ -97,8 +84,7 @@ export class StarMapCache {
     const existing = this.universes.get(universeId)
     if (existing) return existing
     const created: UniverseEntry = {
-      regions: new LruMap(STAR_MAP_REGION_LIMIT),
-      galaxies: new LruMap(STAR_MAP_GALAXY_LIMIT),
+      local: new LruMap(STAR_MAP_LOCAL_LIMIT),
       systems: new LruMap(STAR_MAP_SYSTEM_LIMIT)
     }
     this.universes.set(universeId, created)
@@ -110,37 +96,25 @@ export class StarMapCache {
     return this.provider
   }
 
-  getRegion(universeId: string, region: number): StarmapRegionSummaryView[] | undefined {
-    return this.universe(universeId).regions.get(region)?.galaxies
-  }
-
-  getGalaxy(universeId: string, region: number, galaxy: string): StarmapSystemSummaryView[] | undefined {
-    return this.universe(universeId).galaxies.get(galaxyKey(region, galaxy))?.systems
+  getLocal(universeId: string, region: number): StarmapLocalView | undefined {
+    const entry = this.universe(universeId).local.get(region)
+    if (!entry) return undefined
+    if (Date.now() - entry.loadedAt > STAR_MAP_LOCAL_TTL_MS) return undefined
+    return entry.view
   }
 
   getSystem(universeId: string, region: number, galaxy: string, system: string): StarmapSystemDetailView | undefined {
     return this.universe(universeId).systems.get(systemKey(region, galaxy, system))?.detail
   }
 
-  async loadRegion(universeId: string, region: number): Promise<StarmapRegionSummaryView[]> {
-    const cached = this.getRegion(universeId, region)
+  async loadLocal(universeId: string, region: number, force = false): Promise<StarmapLocalView> {
+    const cached = force ? undefined : this.getLocal(universeId, region)
     if (cached) return cached
-    const key = `r:${universeId}:${region}`
+    const key = `l:${universeId}:${region}`
     return this.dedupe(key, async () => {
-      const galaxies = await this.requireProvider().region(universeId, region)
-      this.universe(universeId).regions.set(region, { galaxies, loadedAt: Date.now() })
-      return galaxies
-    })
-  }
-
-  async loadGalaxy(universeId: string, region: number, galaxy: string): Promise<StarmapSystemSummaryView[]> {
-    const cached = this.getGalaxy(universeId, region, galaxy)
-    if (cached) return cached
-    const key = `g:${universeId}:${region}:${galaxy}`
-    return this.dedupe(key, async () => {
-      const systems = await this.requireProvider().galaxy(universeId, region, galaxy)
-      this.universe(universeId).galaxies.set(galaxyKey(region, galaxy), { systems, loadedAt: Date.now() })
-      return systems
+      const view = await this.requireProvider().local(universeId, region)
+      this.universe(universeId).local.set(region, { view, loadedAt: Date.now() })
+      return view
     })
   }
 
@@ -158,6 +132,13 @@ export class StarMapCache {
       this.universe(universeId).systems.set(systemKey(region, galaxy, system), { detail, loadedAt: Date.now() })
       return detail
     })
+  }
+
+  invalidateLocal(universeId: string, region?: number): void {
+    const universe = this.universes.get(universeId)
+    if (!universe) return
+    if (region === undefined) universe.local.clear()
+    else universe.local.clear()
   }
 
   /** 同一请求并发时复用同一个 Promise；失败后立即移除，允许重试。 */
@@ -183,13 +164,9 @@ export class StarMapCache {
     this.inflight.clear()
   }
 
-  stats(universeId: string): { regions: number; galaxies: number; systems: number } {
+  stats(universeId: string): { local: number; systems: number } {
     const universe = this.universe(universeId)
-    return {
-      regions: universe.regions.size,
-      galaxies: universe.galaxies.size,
-      systems: universe.systems.size
-    }
+    return { local: universe.local.size, systems: universe.systems.size }
   }
 }
 
@@ -213,14 +190,9 @@ export const useStarMapStore = defineStore('starMap', () => {
     touch()
   }
 
-  const region = (universeId: string, regionId: number) => {
+  const local = (universeId: string, regionId: number) => {
     void revision.value
-    return cache.getRegion(universeId, regionId)
-  }
-
-  const galaxy = (universeId: string, regionId: number, galaxyId: string) => {
-    void revision.value
-    return cache.getGalaxy(universeId, regionId, galaxyId)
+    return cache.getLocal(universeId, regionId)
   }
 
   const system = (universeId: string, regionId: number, galaxyId: string, systemId: string) => {
@@ -228,14 +200,8 @@ export const useStarMapStore = defineStore('starMap', () => {
     return cache.getSystem(universeId, regionId, galaxyId, systemId)
   }
 
-  const loadRegion = async (universeId: string, regionId: number) => {
-    const result = await cache.loadRegion(universeId, regionId)
-    touch()
-    return result
-  }
-
-  const loadGalaxy = async (universeId: string, regionId: number, galaxyId: string) => {
-    const result = await cache.loadGalaxy(universeId, regionId, galaxyId)
+  const loadLocal = async (universeId: string, regionId: number, force = false) => {
+    const result = await cache.loadLocal(universeId, regionId, force)
     touch()
     return result
   }
@@ -244,6 +210,11 @@ export const useStarMapStore = defineStore('starMap', () => {
     const result = await cache.loadSystem(universeId, regionId, galaxyId, systemId)
     touch()
     return result
+  }
+
+  const invalidateLocal = (universeId: string): void => {
+    cache.invalidateLocal(universeId)
+    touch()
   }
 
   const clearUniverse = (universeId: string): void => {
@@ -261,12 +232,11 @@ export const useStarMapStore = defineStore('starMap', () => {
     revision,
     setProvider,
     selectUniverse,
-    region,
-    galaxy,
+    local,
     system,
-    loadRegion,
-    loadGalaxy,
+    loadLocal,
     loadSystem,
+    invalidateLocal,
     clearUniverse,
     clear
   }

@@ -143,7 +143,7 @@
   import { computed, ref } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import {
-    ChevronLeft, Compass, Factory, Globe2, Keyboard, LayoutDashboard, Orbit, Pencil, Sparkles
+    ChevronLeft, Compass, Factory, Globe2, Keyboard, LayoutDashboard, Orbit, Pencil
   } from 'lucide-vue-next'
   import { toast } from 'vue-sonner'
   import { BASE_TABS, baseTabLabel, routeTitle } from '@/config/nav'
@@ -227,9 +227,8 @@
   const guideLabel = computed(() => (isGuideRunning.value || hasRunningRecord.value ? '继续引导' : '新手引导'))
 
   const galaxyViews = [
-    { key: 'system' as const, label: '恒星系', icon: Orbit },
-    { key: 'region' as const, label: '星区', icon: Globe2 },
-    { key: 'galaxy' as const, label: '银河', icon: Sparkles }
+    { key: 'local' as const, label: '局部星图', icon: Globe2 },
+    { key: 'system' as const, label: '恒星系', icon: Orbit }
   ]
 
   function tabCount(tab: string): number {
@@ -270,7 +269,7 @@
     if (ui.mqState.drawer) ui.closeDrawer()
   }
 
-  function setGalaxyView(view: 'system' | 'region' | 'galaxy'): void {
+  function setGalaxyView(view: 'local' | 'system'): void {
     if (!ensureReady()) return
     ui.setGalaxyView(view)
     if (route.path !== '/galaxy') void router.push('/galaxy')

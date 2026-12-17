@@ -9,21 +9,10 @@
  * - 把 UI 的 dispatchCommand 接到 WebSocket 上。
  */
 import { defineStore } from 'pinia'
-import { recordOnlinePower, resetOnlinePowerHistory } from '@/logic/factory/statsHistory'
-import { resetActiveProgressionCatalog, setActiveProgressionCatalog } from '@/logic/progression/runtime'
 import { APP_ID } from '@/config/brand'
-import { saveStorage } from '@/services/saveStorage'
-import { useGameStore } from './gameStore'
-import { useUniverseStore } from './universeStore'
-import { OnlineClient } from '@/net/onlineClient'
-import type { NetStatus } from '@/net/onlineClient'
-import { applyPatch, applySnapshot } from '@/net/apply'
-import { markFactoryRaw } from '@/services/factoryState'
-import { bumpFactoryRevision } from './factoryStore'
-import { setOnlineTransport } from '@/core/runtime'
-import { enterGameSession, leaveGameSession } from '@/core/gameSession'
-import type { EngineEvent } from '@/core/types'
+import { applyModSync, collectLocalModState, fetchModManifest, type ModSyncPlan, planModSync } from '@/content/modSync'
 import type { CommandResult, GameCommand } from '@/core/commands'
+import { enterGameSession, leaveGameSession } from '@/core/gameSession'
 import type {
   AccountProfile,
   AccountResultMessage,
@@ -36,8 +25,19 @@ import type {
   WelcomeMessage,
   WorldSnapshot
 } from '@/core/protocol'
+import { setOnlineTransport } from '@/core/runtime'
+import type { EngineEvent } from '@/core/types'
+import { recordOnlinePower, resetOnlinePowerHistory } from '@/logic/factory/statsHistory'
+import { resetActiveProgressionCatalog, setActiveProgressionCatalog } from '@/logic/progression/runtime'
+import { applyPatch, applySnapshot } from '@/net/apply'
+import type { NetStatus } from '@/net/onlineClient'
+import { OnlineClient } from '@/net/onlineClient'
+import { markFactoryRaw } from '@/services/factoryState'
+import { saveStorage } from '@/services/saveStorage'
 import type { FleetMission, Player } from '@/types/game'
-import { applyModSync, collectLocalModState, fetchModManifest, planModSync, type ModSyncPlan } from '@/content/modSync'
+import { bumpFactoryRevision } from './factoryStore'
+import { useGameStore } from './gameStore'
+import { useUniverseStore } from './universeStore'
 
 /** 联机配置的独立存储键（与单机存档完全分开） */
 export const NET_STORAGE_KEY = `${APP_ID}-online`
@@ -705,12 +705,7 @@ export const useNetStore = defineStore('net', {
       return client.claimHomeworld(input)
     },
 
-    async createInvite(input: {
-      universeId: string
-      ttlDays?: 7 | 30
-      maxUses?: 1 | 3 | 5
-      note?: string
-    }) {
+    async createInvite(input: { universeId: string; ttlDays?: 7 | 30; maxUses?: 1 | 3 | 5; note?: string }) {
       if (!client || !this.isOnline) return null
       return client.createInvite(input)
     },
@@ -727,7 +722,11 @@ export const useNetStore = defineStore('net', {
 
     async resolveInvite(
       code: string,
-      options: { refresh?: boolean; candidateId?: string; config?: Partial<import('@/logic/worldgen').GenerationConfig> } = {}
+      options: {
+        refresh?: boolean
+        candidateId?: string
+        config?: Partial<import('@/logic/worldgen').GenerationConfig>
+      } = {}
     ) {
       if (!client || !this.isOnline) return null
       return client.resolveInvite(code, options)
@@ -750,14 +749,9 @@ export const useNetStore = defineStore('net', {
       return client.requestTemplates(scope)
     },
 
-    async requestStarmapRegion(universeId: string, region: number) {
+    async requestStarmapLocal(universeId: string, region: number) {
       if (!client || !this.isOnline) return null
-      return client.requestStarmapRegion(universeId, region)
-    },
-
-    async requestStarmapGalaxy(universeId: string, region: number, galaxy: string) {
-      if (!client || !this.isOnline) return null
-      return client.requestStarmapGalaxy(universeId, region, galaxy)
+      return client.requestStarmapLocal(universeId, region)
     },
 
     async requestStarmapSystem(universeId: string, region: number, galaxy: string, system: string) {
@@ -810,9 +804,7 @@ export const useNetStore = defineStore('net', {
     },
 
     /** 发送账号请求；失败时把错误码写入 accountError */
-    async performAccountRequest(
-      input: Parameters<OnlineClient['accountRequest']>[0]
-    ): Promise<{
+    async performAccountRequest(input: Parameters<OnlineClient['accountRequest']>[0]): Promise<{
       ok: boolean
       error?: string
       message?: string
@@ -919,8 +911,7 @@ export const useNetStore = defineStore('net', {
       Object.assign(gameStore.player, carryOver)
       const account = markFactoryRaw(gameStore)
       resetOnlinePowerHistory(account)
-      if (account.factory.powerStats)
-        recordOnlinePower(account, snapshot.serverTime / 1000, account.factory.powerStats)
+      if (account.factory.powerStats) recordOnlinePower(account, snapshot.serverTime / 1000, account.factory.powerStats)
       bumpFactoryRevision()
 
       gameStore.currentPlanetId = currentPlanetId

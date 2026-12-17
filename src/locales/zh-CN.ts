@@ -136,7 +136,7 @@ export default {
     enceladus: '土卫二',
     triton: '海卫一',
     moons: '主要卫星',
-    noBase: '暂无玩家基地',
+    noBase: '暂无玩家基地'
   },
   galaxyMap: {
     locateSelf: '定位我的母星',
@@ -184,6 +184,11 @@ export default {
     planets: '行星',
     regionLevel: '发行区',
     galaxyLevel: '星系',
+    localLevel: '局部星图',
+    localHint: '拖拽旋转 · 滚轮缩放 · 点击恒星进入恒星系',
+    localStarDesc: '局部星图只显示传感器视野内的恒星；远处恒星需要靠近后才会出现。',
+    registered: '已登记',
+    unregistered: '未登记',
     exit: '返回',
     scannedSystems: '已扫描恒星系',
     currentRegion: '当前星区',
@@ -412,8 +417,7 @@ export default {
       title: '账号管理',
       subtitle: '联机账号与安全设置。账号以邮箱登录，同一时间只保留一个会话。',
       offlineTitle: '本机身份',
-      offlineHint:
-        '当前未连接联机服务器。连接后会自动创建或登录邮箱账号；单机模式同样使用服务器账号。',
+      offlineHint: '当前未连接联机服务器。连接后会自动创建或登录邮箱账号；单机模式同样使用服务器账号。',
       guest: '未绑定联机账号',
       localId: '本机 ID',
       passport: '账号护照',

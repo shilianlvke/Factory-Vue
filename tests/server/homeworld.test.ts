@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { createCoordinateKeyRing } from '../../server/registry/keys'
-import { createState, type Account } from '../../server/state'
+import { collectVisiblePlanets } from '@/core/protocol'
+import type { World } from '@/core/types'
 import { createCandidateBatch } from '@/logic/starmap'
 import { getTemplate } from '@/logic/worldgen'
 import { claimHomeworld, HomeworldClaimError } from '../../server/homeworld/service'
 import { createPlayerForAccount } from '../../server/playerFactory'
-import { collectVisiblePlanets } from '@/core/protocol'
-import type { World } from '@/core/types'
+import { createCoordinateKeyRing } from '../../server/registry/keys'
+import { type Account, createState } from '../../server/state'
 
 const keys = createCoordinateKeyRing({ test: 'homeworld-secret' }, 'test', 1)
 
@@ -56,9 +56,22 @@ describe('homeworld claim', () => {
     expect(second).toEqual(first)
     expect(first.coordinate.galaxy).toBe(candidate.galaxy.toString(16).padStart(12, '0'))
     expect(owner.profile?.spawns?.origin).toEqual(first)
-    const entry = state.coordinateRegistry!.findSystem('origin', candidate.record.region, candidate.galaxy, candidate.system)
+    const entry = state.coordinateRegistry!.findSystem(
+      'origin',
+      candidate.record.region,
+      candidate.galaxy,
+      candidate.system
+    )
     expect(entry?.record.generationHash).toBe(candidate.record.generationHash)
-    expect(state.coordinateRegistry!.isPlanetOccupied('origin', candidate.record.region, candidate.galaxy, candidate.system, planet.index)).toBe(true)
+    expect(
+      state.coordinateRegistry!.isPlanetOccupied(
+        'origin',
+        candidate.record.region,
+        candidate.galaxy,
+        candidate.system,
+        planet.index
+      )
+    ).toBe(true)
   })
 
   it('同一 claimId 跨 requestId 重试仍幂等', () => {
@@ -136,6 +149,8 @@ describe('homeworld claim', () => {
     expect(second.planets[0]!.position.system).toBe(first.planets[0]!.position.system)
     expect(second.planets[0]!.position.position).not.toBe(first.planets[0]!.position.position)
     expect(second.discoveredSystems).toBeDefined()
+    expect(Object.keys(second.discoveredSystems ?? {})).toHaveLength(1)
+    expect(Object.keys(second.discoveredSystems ?? {})[0]!.split(':')).toHaveLength(4)
     const world = {
       player: first,
       players: [first, second],

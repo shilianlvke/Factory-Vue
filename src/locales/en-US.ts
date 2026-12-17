@@ -128,14 +128,16 @@ const enUS = {
     sidebarResume: 'Continue guide',
     welcome: {
       title: 'Welcome, engineer',
-      content: 'Learn how to mine, smelt your first iron plates and check power. You can skip now and replay from the overview or settings.'
+      content:
+        'Learn how to mine, smelt your first iron plates and check power. You can skip now and replay from the overview or settings.'
     },
     canvas: {
       tip: 'Build a mine on an iron deposit, then build a stone furnace and select the iron plate recipe. Keep coal available for both.'
     },
     tools: {
       title: 'Check production and power',
-      content: 'Open Production Statistics from the tools dock to see ore, iron plates and power demand. Start with coal-fired mines and furnaces. Unlock power before using electric machines. A thermal plant needs water, fuel and an installed steam engine.'
+      content:
+        'Open Production Statistics from the tools dock to see ore, iron plates and power demand. Start with coal-fired mines and furnaces. Unlock power before using electric machines. A thermal plant needs water, fuel and an installed steam engine.'
     },
     toast: {
       skipped: 'Guide skipped. You can replay it from the overview, account menu or settings.'
@@ -161,13 +163,14 @@ const enUS = {
     enceladus: 'Enceladus',
     triton: 'Triton',
     moons: 'Major moons',
-    noBase: 'No player base',
+    noBase: 'No player base'
   },
   galaxyMap: {
     locateSelf: 'Locate my homeworld',
     selfSiteUnavailable: 'Homeworld not found, or the connection is unavailable.',
     visitTitle: 'Visit pass',
-    visitHint: 'Issue a pass valid for 30 minutes. The first visitor binds to it; only that account receives the authorized site coordinates.',
+    visitHint:
+      'Issue a pass valid for 30 minutes. The first visitor binds to it; only that account receives the authorized site coordinates.',
     visitIssue: 'Issue pass',
     visitIssued: 'Visit pass issued, valid for 30 minutes',
     visitIssueFailed: 'Could not issue a pass. Try again later.',
@@ -209,6 +212,11 @@ const enUS = {
     planets: 'Planets',
     regionLevel: 'Region',
     galaxyLevel: 'Galaxy',
+    localLevel: 'Local map',
+    localHint: 'Drag to rotate · wheel to zoom · click a star to enter',
+    localStarDesc: 'The local map only shows stars inside sensor range; distant stars appear as you approach.',
+    registered: 'Registered',
+    unregistered: 'Unregistered',
     exit: 'Back',
     scannedSystems: 'Scanned systems',
     currentRegion: 'Current sector',
@@ -230,7 +238,8 @@ const enUS = {
     neutral: 'Neutral',
     signal: 'Unknown signal',
     registeredOnly: 'Only registered systems appear on the map. Unscanned systems do not reveal planet profiles.',
-    scannedPlanetDesc: 'Planet profile scanned. Coordinates and resources are visible only to the owner or an authorized visitor.',
+    scannedPlanetDesc:
+      'Planet profile scanned. Coordinates and resources are visible only to the owner or an authorized visitor.',
     unscannedPlanetDesc: 'This orbit has not been scanned, so its planet profile is unavailable.',
     planetSummary: 'Planet summary',
     habitability: 'Habitability',
@@ -249,9 +258,11 @@ const enUS = {
     inviteHint: 'Invite codes reveal only the system, never base access.',
     inviteMeta: '{status} · {used}/{max} uses · until {date}',
     galaxyTitle: 'Galaxy {id}',
-    registeredGalaxyDesc: 'Only registered system outlines in this galaxy are shown. Unscanned systems do not include planet profiles.',
+    registeredGalaxyDesc:
+      'Only registered system outlines in this galaxy are shown. Unscanned systems do not include planet profiles.',
     regionTitle: 'Region {code}',
-    regionPermanentDesc: 'The region is permanently bound at account registration. Only registered galaxies are shown; address lookup is unavailable.',
+    regionPermanentDesc:
+      'The region is permanently bound at account registration. Only registered galaxies are shown; address lookup is unavailable.',
     currentRegionLabel: 'Region {code}',
     loading: 'Loading star map…',
     loadFailed: 'Could not load the star map. Try again later.',
@@ -453,7 +464,7 @@ const enUS = {
   },
   achievements: {
     title: 'Achievements'
-  },
   }
+}
 
 export default enUS

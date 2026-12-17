@@ -7,13 +7,12 @@
 import type { Planet, Player, PlayerSpawn, Position } from '@/types/game'
 import type { World } from '@/core/types'
 import { getWorldLayout } from '@/core/galaxyContext'
-import { systemIdAt } from '@/core/galaxyContext'
 import { positionKey, replaceArray } from '@/core/world'
 import { cycleOfGalaxy, regionOfGalaxy } from '@/config/galaxyConfig'
 import { getPlanetProfile } from '@/logic/galaxyGen'
 import { BIOME_LABEL, HOMEWORLD_ORBIT_COUNT, ORBIT_ROMAN } from '@/logic/homeworld'
 import { visualForHomeworldBiome } from '@/core/arrivalHomeworld'
-import { deserializeSiteCoordinate } from '@/core/coordinates'
+import { deserializeSiteCoordinate, discoveredSystemKey } from '@/core/coordinates'
 import type { ArrivalPlanetType } from '@/core/protocol'
 import type { Biome as WorldgenBiome } from '@/logic/worldgen'
 import { allocateViewPosition } from './viewSlots'
@@ -136,12 +135,7 @@ const WORLDGEN_BIOME_TO_ARRIVAL: Record<WorldgenBiome, ArrivalPlanetType> = {
  * 按 `spawn` 创建首档：权威地点来自注册表，`position` 只是旧星图渲染槽位。
  * 同一 `spawn` 重试会得到同一颗行星，不会重新选址。
  */
-const createPlayerFromSpawn = (
-  state: ServerState,
-  world: World,
-  account: Account,
-  spawn: PlayerSpawn
-): Player => {
+const createPlayerFromSpawn = (state: ServerState, account: Account, spawn: PlayerSpawn): Player => {
   const registry = state.coordinateRegistry
   const coordinate = deserializeSiteCoordinate(spawn.coordinate)
   if (coordinate.universeId !== state.universeId) throw new HomeworldInvalid()
@@ -169,7 +163,7 @@ const createPlayerFromSpawn = (
   player.planets = [home]
   player.homeworldPlanetId = home.id
   player.discoveredSystems = {
-    [systemIdAt(world, home.position)]: { at: Date.now(), scans: 1 }
+    [discoveredSystemKey(coordinate)]: { at: Date.now(), scans: 1 }
   }
   player.points = 0
   state.players[player.id] = player
@@ -184,7 +178,7 @@ export const createPlayerForAccount = (
   onCreated?: (player: Player) => void
 ): Player => {
   const spawn = account.profile?.spawns?.[state.universeId]
-  const player = spawn ? createPlayerFromSpawn(state, world, account, spawn) : createLegacyPlayer(state, world, account)
+  const player = spawn ? createPlayerFromSpawn(state, account, spawn) : createLegacyPlayer(state, world, account)
   onCreated?.(player)
   return player
 }

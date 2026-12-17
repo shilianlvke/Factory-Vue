@@ -1,14 +1,34 @@
 import { describe, expect, it } from 'vitest'
+import { discoveredSystemKey, FIXED_GALAXY, serializeSiteCoordinate } from '@/core/coordinates'
 import { collectVisiblePlanets, toPublicPlanet } from '@/core/protocol'
-import { regionOfGalaxy } from '@/config/galaxyConfig'
-import type { Planet, Player } from '@/types/game'
 import type { World } from '@/core/types'
+import { systemFromOrdinal } from '@/logic/starcatalog/cell'
+import type { Planet, Player } from '@/types/game'
+
+const coordinateAt = (ordinal: number, planet: number) =>
+  serializeSiteCoordinate({
+    universeId: 'origin',
+    region: 0x2e00,
+    galaxy: FIXED_GALAXY,
+    system: systemFromOrdinal(ordinal),
+    planet,
+    satellite: 0
+  })
+
+const systemKeyAt = (ordinal: number): string =>
+  discoveredSystemKey({
+    universeId: 'origin',
+    region: 0x2e00,
+    galaxy: FIXED_GALAXY,
+    system: systemFromOrdinal(ordinal)
+  })
 
 const planet: Planet = {
   id: 'p1',
   name: 'Hidden',
   ownerId: 'other',
   visualId: 'ocean-2',
+  coordinate: coordinateAt(2, 3),
   position: { galaxy: 1, system: 2, position: 3 }
 }
 
@@ -16,6 +36,7 @@ const ownPlanet: Planet = {
   id: 'own',
   name: 'Home',
   ownerId: 'viewer',
+  coordinate: coordinateAt(2, 1),
   position: { galaxy: 1, system: 2, position: 1 }
 }
 
@@ -63,7 +84,7 @@ describe('联机快照隐私', () => {
 
   it('发现同系恒星系后才下发邻居行星', () => {
     const viewer = player('viewer')
-    const systemId = `1:${regionOfGalaxy(1)}:2`
+    const systemId = systemKeyAt(2)
     viewer.discoveredSystems = { [systemId]: true }
     const visible = collectVisiblePlanets(worldWith(viewer), viewer)
     expect(visible['1:2:3']?.id).toBe('p1')
@@ -71,10 +92,14 @@ describe('联机快照隐私', () => {
 
   it('已发现但不同恒星系不向快照下发他人行星', () => {
     const viewer = player('viewer')
-    const remote: Planet = { ...planet, position: { galaxy: 1, system: 9, position: 2 } }
+    const remote: Planet = {
+      ...planet,
+      coordinate: coordinateAt(9, 2),
+      position: { galaxy: 1, system: 9, position: 2 }
+    }
     const other = player('other')
     other.planets = [remote]
-    viewer.discoveredSystems = { [`1:${regionOfGalaxy(1)}:9`]: true }
+    viewer.discoveredSystems = { [systemKeyAt(9)]: true }
     expect(collectVisiblePlanets(worldWith(viewer, other), viewer)).toEqual({})
   })
 })

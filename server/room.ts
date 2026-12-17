@@ -7,6 +7,7 @@
  */
 import { createHmac } from 'node:crypto'
 import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
+import { WARP_DRIVES } from '@/config/warpConfig'
 import type { GameCommand } from '@/core/commands'
 import { defaultGameContext, type GameContext } from '@/core/context'
 import { deserializeSiteCoordinate } from '@/core/coordinates/serialize'
@@ -54,7 +55,8 @@ import type { RegionBinder } from './regions/binder'
 import type { RoomServices } from './roomServices'
 import { createRoomServices } from './roomServices'
 import type { ClientConnection, Session } from './session'
-import { galaxyView, regionView, systemView } from './starmap/service'
+import { localView } from './starmap/local'
+import { systemView } from './starmap/service'
 import type { ServerState } from './state'
 import {
   deleteCustomTemplate,
@@ -467,25 +469,37 @@ export class Room {
   }
 
   /** 生成或刷新当前账号的候选批次；不写注册表。 */
-  starmapRegion(playerId: string, universeId: string, region: number) {
+  starmapLocal(playerId: string, universeId: string, region: number) {
     if (universeId !== this.state.universeId) return null
     const viewer = this.profileOf(playerId)
     if (!viewer) return null
-    return regionView(this.state, viewer, region)
-  }
-
-  starmapGalaxy(playerId: string, universeId: string, region: number, galaxy: bigint) {
-    if (universeId !== this.state.universeId) return null
-    const viewer = this.profileOf(playerId)
-    if (!viewer) return null
-    return galaxyView(this.state, this.world, viewer, region, galaxy)
+    const anchor = this.exploreAnchor(playerId, universeId)
+    if (!anchor) return { ok: false as const, error: 'HOMEWORLD_REQUIRED' }
+    if (anchor.region !== region) return { ok: false as const, error: 'REGION_MISMATCH' }
+    const catalogKey = this.state.coordinateRegistry?.catalogKey()
+    if (!catalogKey) return { ok: false as const, error: 'COORDINATE_UNAVAILABLE' }
+    const sensorTier = viewer.sensorTier ?? 1
+    const warpTier = viewer.warpDriveTier ?? 1
+    return {
+      ok: true as const,
+      view: localView(
+        this.state,
+        viewer,
+        region,
+        anchor,
+        catalogKey,
+        WARP_DRIVES[sensorTier].sensorLy,
+        sensorTier,
+        WARP_DRIVES[warpTier].rangeLy
+      )
+    }
   }
 
   starmapSystem(playerId: string, universeId: string, region: number, galaxy: bigint, system: bigint) {
     if (universeId !== this.state.universeId) return null
     const viewer = this.profileOf(playerId)
     if (!viewer) return null
-    return systemView(this.state, this.world, viewer, region, galaxy, system)
+    return systemView(this.state, viewer, region, galaxy, system)
   }
 
   exploreCandidates(playerId: string, universeId: string, nonce: number) {

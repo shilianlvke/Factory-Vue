@@ -1603,7 +1603,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           t: message.t,
           requestId: message.requestId
         })
-      } else if (message.t === 'starmap.region' || message.t === 'starmap.galaxy' || message.t === 'starmap.system') {
+      } else if (message.t === 'starmap.local' || message.t === 'starmap.system') {
         if (!Number.isSafeInteger(message.requestId)) return
         const access = room.checkAccess('starmap', playerId, request.socket.remoteAddress)
         if (!access.ok) {
@@ -1630,6 +1630,15 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
           })
           return
         }
+        if (message.t === 'starmap.local') {
+          const result = room.starmapLocal(playerId, universeId, message.region)
+          connection.send({
+            ...(result ?? { ok: false, error: 'PLAYER_REQUIRED' }),
+            t: 'starmap.local',
+            requestId: message.requestId
+          })
+          return
+        }
         const parseId = (value: unknown): bigint | null => {
           if (typeof value !== 'string' || !/^[0-9]{1,32}$/.test(value)) return null
           try {
@@ -1639,31 +1648,9 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
             return null
           }
         }
-        if (message.t === 'starmap.region') {
-          const result = room.starmapRegion(playerId, universeId, message.region)
-          connection.send({
-            ...(result ?? { ok: false, error: 'PLAYER_REQUIRED' }),
-            t: 'starmap.region',
-            requestId: message.requestId
-          })
-          return
-        }
         const galaxy = parseId(message.galaxy)
-        if (!galaxy) {
-          connection.send({ t: message.t, requestId: message.requestId, ok: false, error: 'INVALID_COORDINATE' })
-          return
-        }
-        if (message.t === 'starmap.galaxy') {
-          const result = room.starmapGalaxy(playerId, universeId, message.region, galaxy)
-          connection.send({
-            ...(result ?? { ok: false, error: 'PLAYER_REQUIRED' }),
-            t: 'starmap.galaxy',
-            requestId: message.requestId
-          })
-          return
-        }
         const system = parseId(message.system)
-        if (!system) {
+        if (!galaxy || !system) {
           connection.send({ t: 'starmap.system', requestId: message.requestId, ok: false, error: 'INVALID_COORDINATE' })
           return
         }

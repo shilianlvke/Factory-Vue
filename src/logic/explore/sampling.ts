@@ -59,7 +59,7 @@ const keyHex = (key: CellKey): string => {
 
 const digestOf = (input: string): string => sha256Hex(input)
 
-const previewOf = (ordinal: number): { starClass: StarClass; planetCount: number } => {
+export const starPreviewOf = (ordinal: number): { starClass: StarClass; planetCount: number } => {
   const digest = digestOf(`factory:star-preview:${ordinal.toString(16)}`)
   const starRoll = Number.parseInt(digest.slice(0, 4), 16) % 100
   const starClass: StarClass =
@@ -168,7 +168,7 @@ export const sampleExploreCandidates = (input: ExploreCandidateInput): ExploreCa
           position.z - anchorPosition.z
         )
         if (distanceLy < EXPLORE_MIN_LY || distanceLy > maxDistanceLy) continue
-        const preview = previewOf(ordinal)
+        const preview = starPreviewOf(ordinal)
         if (input.allowedStarClasses && !input.allowedStarClasses.includes(preview.starClass)) continue
         found.push({
           candidateId: exploreCandidateId(input.catalogKey, {

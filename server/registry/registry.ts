@@ -396,6 +396,20 @@ export class CoordinateRegistry {
     throw new RegistryError('SYSTEM_NOT_FOUND', '恒星系不存在')
   }
 
+  /** 账号合并时把源账号的行星归属转给保留账号；不改变天体、基地与结算计数。 */
+  transferBodyOwner(coordinate: SiteCoordinate, ownerId: string): BodyEntry {
+    if (!ownerId) throw new RegistryError('INVALID_BODY', '行星归属不能为空')
+    const body = this.bodies.get(siteKey(coordinate))
+    if (!body) throw new RegistryError('BODY_NOT_FOUND', '天体不存在')
+    if (body.kind !== 'planet') throw new RegistryError('SATELLITE_NOT_SETTLEABLE', '卫星没有归属')
+    if (body.status !== 'active') throw new RegistryError('BODY_NOT_FOUND', '该行星已退休')
+    if (!body.ownerId) throw new RegistryError('INVALID_BODY', '该行星没有归属')
+    body.ownerId = ownerId
+    body.releasedAt = undefined
+    body.releaseReason = undefined
+    return body
+  }
+
   /**
    * 归属释放（运营工单执行）：只解除玩家归属，坐标保持可用。
    * 不写墓表、不退休天体，同系其他玩家不受影响。

@@ -1555,6 +1555,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           accountName: account.name,
           detail: withNote(
             `merged=${mergeId}/${merged.merged.name}；save=${saveMode}${saveMigrated ? '(migrated)' : ''}` +
+              `${merged.adopted ? `；继承坐标=${merged.adopted}` : ''}` +
               `${merged.released.length ? `；释放坐标=${merged.released.join('、')}` : ''}` +
               `${merged.releaseError ? `；释放失败=${merged.releaseError}` : ''}`,
             noteOf(body)
@@ -1568,6 +1569,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           saveMode,
           saveMigrated,
           released: merged.released,
+          ...(merged.adopted ? { adopted: merged.adopted } : {}),
           ...(merged.releaseError ? { releaseError: merged.releaseError } : {}),
           backup: keepBackup,
           mergedBackup

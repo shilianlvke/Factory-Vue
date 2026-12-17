@@ -249,11 +249,13 @@ describe('账号生命周期与坐标归属', () => {
     expect(registry.counts().occupied).toBe(0)
   })
 
-  it('合并账号时释放被合并账号的坐标，避免归属悬空', async () => {
+  it('合并账号时把源坐标转给无母星的保留账号，避免归属悬空', async () => {
     const { AdminDomainService } = await import('../../server/admin/adminDomain')
     const registry = new CoordinateRegistry(keys)
     settle(registry, 'acc-merged')
     const accounts = {
+      findById: (id: string) =>
+        id === 'acc-keep' ? { id, name: '保留者', profile: { spawns: {} } } : undefined,
       mergeAccounts: (keepId: string, mergeId: string) => ({
         ok: true,
         account: { id: keepId, name: '保留者', profile: { spawns: {} } },
@@ -271,9 +273,11 @@ describe('账号生命周期与坐标归属', () => {
     const result = domain.mergeAccounts('acc-keep', 'acc-merged', 'keep')
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    expect(result.released).toHaveLength(1)
+    expect(result.adopted).toBeTruthy()
+    expect(result.released).toHaveLength(0)
     expect(registry.findOwnedPlanets(universeId, 'acc-merged')).toHaveLength(0)
-    expect(registry.counts().occupied).toBe(0)
+    expect(registry.findOwnedPlanets(universeId, 'acc-keep')).toHaveLength(1)
+    expect(registry.counts().occupied).toBe(1)
   })
 })
 

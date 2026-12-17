@@ -183,6 +183,8 @@ export class SaveAdminFacade {
     migrated.id = targetId
     migrated.name = targetAccount?.name ?? target.name
     migrated.profile = { ...(targetAccount?.profile ?? target.profile ?? { bio: '', avatarUrl: '' }) }
+    // 母星归属以目标账号为准；源存档的 spawn 不能覆盖它，否则坐标归属与玩家位置会错位。
+    migrated.spawn = target.spawn
     migrated.planets = target.planets
     migrated.isGMEnabled = target.isGMEnabled
     migrated.tutorialProgress = target.tutorialProgress

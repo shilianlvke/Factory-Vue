@@ -39,6 +39,7 @@ export type AdminMergeResult =
       merged: { id: string; name: string }
       saveMigrated: boolean
       released: string[]
+      adopted?: string
       releaseError?: string
     }
   | { ok: false; error: string }
@@ -153,15 +154,53 @@ export class AdminDomainService {
     }
     const merged = this.accounts.mergeAccounts(keepId, mergeId)
     if (!merged.ok) return { ok: false, error: merged.error }
-    // 被合并账号已删除；它的坐标归属必须一起清理，否则会变成孤儿归属。
-    const released = this.releaseOwnedPlanets(mergeId, 'account_merged')
+    // 被合并账号已删除；它的坐标归属必须转给保留账号或释放，否则会变成孤儿归属。
+    const registry = this.state.coordinateRegistry
+    const mergedBodies = registry?.findOwnedPlanets(this.state.universeId, mergeId) ?? []
+    const keepBodies = registry?.findOwnedPlanets(this.state.universeId, keepId) ?? []
+    let adopted = ''
+    try {
+      if (registry && mergedBodies.length) {
+        // 保留账号还没有母星时，优先继承与被合并账号落位一致的坐标；其余坐标释放。
+        if (!keepBodies.length) {
+          const keep = this.accounts.findById(keepId)
+          const spawn = keep?.profile?.spawns?.[this.state.universeId]
+          const spawnCoordinate = spawn ? deserializeSiteCoordinate(spawn.coordinate) : null
+          const target =
+            (spawnCoordinate
+              ? mergedBodies.find(
+                  body => formatAligned(body.coordinate) === formatAligned(spawnCoordinate)
+                )
+              : undefined) ?? mergedBodies[0]!
+          registry.transferBodyOwner(target.coordinate, keepId)
+          adopted = formatAligned(target.coordinate)
+        }
+        for (const body of mergedBodies) {
+          const address = formatAligned(body.coordinate)
+          if (address === adopted) continue
+          registry.releaseBodyOwner(body.coordinate, 'account_merged')
+        }
+      }
+    } catch (error) {
+      return {
+        ok: true,
+        account: merged.account,
+        merged: merged.merged,
+        saveMigrated,
+        released: [],
+        releaseError: error instanceof Error ? error.message : 'release_failed',
+        ...(adopted ? { adopted } : {})
+      }
+    }
     return {
       ok: true,
       account: merged.account,
       merged: merged.merged,
       saveMigrated,
-      released: released.ok ? released.addresses : [],
-      ...(released.ok ? {} : { releaseError: released.error })
+      released: mergedBodies
+        .map(body => formatAligned(body.coordinate))
+        .filter(address => address !== adopted),
+      ...(adopted ? { adopted } : {})
     }
   }
 

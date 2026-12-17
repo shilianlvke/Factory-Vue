@@ -1,7 +1,7 @@
 /**
  * 曲速驱动器与传感器等级。
  *
- * 数值唯一来源：`.codex/计划/07-连续空间与曲速航路.md`。
+ * 数值唯一来源：`.codex/项目文档/设计/星系/星系数值表.md`。
  */
 import type { StarClass } from '@/logic/worldgen/types'
 

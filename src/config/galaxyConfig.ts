@@ -49,10 +49,6 @@ export const LAYOUT_CONFIG = {
   REGION_MIN_GAP_FACTOR: 1.8,
   /** 松弛迭代次数 */
   REGION_RELAX_STEPS: 120,
-  /** 区内航道：每个恒星系连最近的 K 个邻居 */
-  LOCAL_LANE_K: 3,
-  /** 星区相邻关系：每个星区取最近的 K 个星区 */
-  REGION_NEIGHBOR_K: 3,
   /** 采样网格边长（64 个恒星系用 10×10，留出拒绝采样的富余） */
   SAMPLE_GRID: 10
 } as const

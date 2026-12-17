@@ -1,21 +1,24 @@
 /**
  * 开局候选恒星系：只生成可预览的 `SystemRecord`，不写注册表。
  *
- * 候选坐标是显式预留用的 48/56 位编号；确认落位时才由注册器按同一编号注册。
+ * 候选恒星系显式预留 32 位编号；确认落位时才由注册器按同一编号注册。
  */
-import { sha256Hex } from '@/core/sha256'
+
 import {
-  GALAXY_RESERVED,
-  SYSTEM_RESERVED,
   distanceBetweenSystems,
-  type SystemCoordinate
+  FIXED_GALAXY,
+  SYSTEM_ORDINAL_MAX,
+  type SystemCoordinate,
+  systemFromOrdinal
 } from '@/core/coordinates'
+import { sha256Hex } from '@/core/sha256'
+import type { CellKey } from '@/logic/starcatalog/cell'
 import {
   configHash,
+  type GenerationConfig,
   generateSystem,
   getTemplate,
   normalizeConfig,
-  type GenerationConfig,
   type SystemRecord,
   type SystemTemplate,
   TemplateError
@@ -52,6 +55,8 @@ export interface CandidateBatch {
   source: 'standard' | 'invite'
   /** 邀请批次的内部关联，不进入协议。 */
   inviteId?: string
+  /** 生成该批次时使用的星表密钥，只用于重生成候选。 */
+  catalogKey: CellKey
   anchor?: SystemCoordinate
 }
 
@@ -61,6 +66,8 @@ export interface CandidateInput {
   region: number
   template: SystemTemplate
   config?: Partial<GenerationConfig>
+  /** 服务端星表密钥；候选距离必须与分配器使用同一把。 */
+  catalogKey: CellKey
   isUsed?: (galaxy: bigint, system: bigint) => boolean
   nonce: number
   now?: number
@@ -78,9 +85,9 @@ export class CandidateError extends Error {
   }
 }
 
-const coordinateFrom = (hex: string, reserved: bigint): bigint => {
-  const value = BigInt(`0x${hex}`)
-  return 1n + (value % (reserved - 1n))
+const ordinalFrom = (hex: string): number => {
+  const value = BigInt(`0x${hex}`) % (SYSTEM_ORDINAL_MAX - 1n)
+  return Number(value + 1n)
 }
 
 const candidateIdOf = (seed: string): string => `cand_${seed.slice(0, 24)}`
@@ -88,8 +95,6 @@ const candidateIdOf = (seed: string): string => `cand_${seed.slice(0, 24)}`
 export interface VirtualCandidateInput extends Omit<CandidateInput, 'nonce' | 'now'> {
   nonce: number
   index: number
-  /** 邀请补位固定到锚点星系。 */
-  galaxy?: bigint
   anchor?: SystemCoordinate
   minDistanceLy?: number
   maxDistanceLy?: number
@@ -113,21 +118,25 @@ export const createVirtualCandidate = (input: VirtualCandidateInput): CandidateS
     input.nonce,
     input.index
   )
-  const anchorDistance = (galaxy: bigint, system: bigint): number | undefined => {
+  const anchorDistance = (system: bigint): number | undefined => {
     if (!input.anchor) return undefined
-    return distanceBetweenSystems(input.anchor, {
-      universeId: input.universeId,
-      region: input.region,
-      galaxy,
-      system
-    }).distance
+    return distanceBetweenSystems(
+      input.anchor,
+      {
+        universeId: input.universeId,
+        region: input.region,
+        galaxy: FIXED_GALAXY,
+        system
+      },
+      input.catalogKey
+    ).distance
   }
   for (let attempt = 0; attempt < 512; attempt += 1) {
     const systemSeed = hashOf(seed, attempt)
-    const galaxy = input.galaxy ?? coordinateFrom(systemSeed.slice(0, 12), GALAXY_RESERVED)
-    const system = coordinateFrom(systemSeed.slice(12, 26), SYSTEM_RESERVED)
+    const galaxy = FIXED_GALAXY
+    const system = systemFromOrdinal(ordinalFrom(systemSeed.slice(12, 20)))
     if (input.isUsed?.(galaxy, system)) continue
-    const distanceLy = anchorDistance(galaxy, system)
+    const distanceLy = anchorDistance(system)
     if (
       distanceLy !== undefined &&
       (distanceLy < (input.minDistanceLy ?? 0) || distanceLy > (input.maxDistanceLy ?? Number.POSITIVE_INFINITY))
@@ -188,7 +197,8 @@ export const createCandidateBatch = (input: CandidateInput): CandidateBatch => {
     expiresAt: now + 15 * 60 * 1000,
     refreshAvailableAt: now + 5000,
     systems,
-    source: 'standard'
+    source: 'standard',
+    catalogKey: input.catalogKey
   }
 }
 
@@ -224,17 +234,18 @@ export const createNearbyCandidateBatch = (input: NearbyCandidateInput): Candida
   const now = input.now ?? Date.now()
   const config = normalizeConfig(input.template, input.config)
   const registered = input.registered
-    .filter(record =>
-      record.status === 'active' &&
-      record.universeId === input.universeId &&
-      record.region === input.region &&
-      record.galaxy === input.anchor.galaxy &&
-      record.planets.some(planet => planet.homeworldEligible && !input.isPlanetOccupied(record, planet.index))
+    .filter(
+      record =>
+        record.status === 'active' &&
+        record.universeId === input.universeId &&
+        record.region === input.region &&
+        record.galaxy === input.anchor.galaxy &&
+        record.planets.some(planet => planet.homeworldEligible && !input.isPlanetOccupied(record, planet.index))
     )
     .map((record): CandidateSystem | undefined => {
       const template = getTemplate(record.templateId)
       if (!template) return undefined
-      const distanceLy = distanceBetweenSystems(input.anchor, record).distance
+      const distanceLy = distanceBetweenSystems(input.anchor, record, input.catalogKey).distance
       const planets = record.planets.filter(
         planet => planet.homeworldEligible && !input.isPlanetOccupied(record, planet.index)
       )
@@ -254,10 +265,12 @@ export const createNearbyCandidateBatch = (input: NearbyCandidateInput): Candida
       if ((left.record.settlerCount === 0) !== (right.record.settlerCount === 0)) {
         return left.record.settlerCount === 0 ? -1 : 1
       }
-      const band = (distance: number): number => NEARBY_BANDS.findIndex(item => distance >= item.min && distance <= item.max)
+      const band = (distance: number): number =>
+        NEARBY_BANDS.findIndex(item => distance >= item.min && distance <= item.max)
       const bandDelta = band(left.distanceLy ?? 0) - band(right.distanceLy ?? 0)
       if (bandDelta) return bandDelta
-      const habitability = (candidate: CandidateSystem): number => Math.max(0, ...candidate.record.planets.map(planet => planet.habitability))
+      const habitability = (candidate: CandidateSystem): number =>
+        Math.max(0, ...candidate.record.planets.map(planet => planet.habitability))
       const habitabilityDelta = habitability(right) - habitability(left)
       if (habitabilityDelta !== 0) return habitabilityDelta
       const resourceDelta = resourceDiversity(right) - resourceDiversity(left)
@@ -290,13 +303,14 @@ export const createNearbyCandidateBatch = (input: NearbyCandidateInput): Candida
         region: input.region,
         template: input.template,
         config,
+        catalogKey: input.catalogKey,
         nonce: input.nonce,
         index: attempts,
-        galaxy: input.anchor.galaxy,
         anchor: input.anchor,
         minDistanceLy: band.min,
         maxDistanceLy: band.max,
-        isUsed: (galaxy, system) => input.isUsed(galaxy, system) || systems.some(item => item.galaxy === galaxy && item.system === system)
+        isUsed: (galaxy, system) =>
+          input.isUsed(galaxy, system) || systems.some(item => item.galaxy === galaxy && item.system === system)
       })
       systems.push(candidate)
     } catch {
@@ -322,11 +336,14 @@ export const createNearbyCandidateBatch = (input: NearbyCandidateInput): Candida
     systems,
     source: 'invite',
     inviteId: input.inviteId,
+    catalogKey: input.catalogKey,
     anchor: input.anchor
   }
 }
 
-export const candidateView = (candidate: CandidateSystem): {
+export const candidateView = (
+  candidate: CandidateSystem
+): {
   candidateId: string
   galaxy: string
   system: string

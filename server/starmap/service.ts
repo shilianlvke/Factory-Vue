@@ -1,20 +1,13 @@
 /**
- * 星图只读查询：发行区、星系、恒星级三层聚合。
+ * 星图只读查询：局部星图与恒星系详情。
  *
- * 数据来源只有坐标注册表与当前玩家已发现的显示恒星系；未扫描恒星系只返回骨架，
+ * 数据来源只有坐标注册表与当前玩家已发现的恒星系；未扫描恒星系只返回骨架，
  * 不返回行星档案，也不返回他人坐标、归属或基地。
  */
-import type {
-  StarmapGalaxyResultMessage,
-  StarmapRegionResultMessage,
-  StarmapSystemDetailView,
-  StarmapSystemResultMessage
-} from '@/core/protocol'
-import { systemIdAt } from '@/core/galaxyContext'
-import type { World } from '@/core/types'
+import { discoveredSystemKey } from '@/core/coordinates'
+import type { StarmapSystemDetailView, StarmapSystemResultMessage } from '@/core/protocol'
 import type { Player } from '@/types/game'
 import type { ServerState } from '../state'
-import { viewSystemKey } from '../viewSlots'
 
 const activeSystems = (state: ServerState) =>
   (state.coordinateRegistry?.listSystems() ?? []).filter(entry => entry.status === 'active')
@@ -29,72 +22,22 @@ const systemSummary = (entry: ReturnType<typeof activeSystems>[number], scanned:
   scanned
 })
 
-const discoveredAt = (state: ServerState, world: World, viewer: Player, entry: ReturnType<typeof activeSystems>[number]): boolean => {
-  const view = state.viewSystems?.[
-    viewSystemKey({
-      universeId: entry.record.universeId,
-      region: entry.record.region,
-      galaxy: entry.record.galaxy,
-      system: entry.record.system,
-      planet: 0,
-      satellite: 0
-    })
-  ]
-  if (!view) return false
-  return Boolean(viewer.discoveredSystems?.[systemIdAt(world, { ...view, position: 1 })])
-}
-
-export const regionView = (
-  state: ServerState,
-  _viewer: Player,
-  region: number
-): StarmapRegionResultMessage => {
-  const systems = activeSystems(state).filter(entry => entry.record.region === region)
-  const byGalaxy = new Map<string, { systemCount: number; planetCount: number }>()
-  for (const entry of systems) {
-    const key = entry.record.galaxy.toString()
-    const current = byGalaxy.get(key) ?? { systemCount: 0, planetCount: 0 }
-    current.systemCount += 1
-    current.planetCount += entry.record.planets.length
-    byGalaxy.set(key, current)
-  }
-  return {
-    t: 'starmap.region',
-    requestId: 0,
-    ok: true,
-    universeId: state.universeId,
-    region,
-    galaxies: Array.from(byGalaxy, ([galaxy, summary]) => ({ galaxy, ...summary })).sort((a, b) =>
-      a.galaxy.localeCompare(b.galaxy)
-    )
-  }
-}
-
-export const galaxyView = (
-  state: ServerState,
-  world: World,
-  viewer: Player,
-  region: number,
-  galaxy: bigint
-): StarmapGalaxyResultMessage => {
-  const systems = activeSystems(state)
-    .filter(entry => entry.record.region === region && entry.record.galaxy === galaxy)
-    .map(entry => systemSummary(entry, discoveredAt(state, world, viewer, entry)))
-    .sort((a, b) => a.system.localeCompare(b.system))
-  return {
-    t: 'starmap.galaxy',
-    requestId: 0,
-    ok: true,
-    universeId: state.universeId,
-    region,
-    galaxy: galaxy.toString(),
-    systems
-  }
+const discoveredAt = (viewer: Player, entry: ReturnType<typeof activeSystems>[number]): boolean => {
+  if (!entry) return false
+  return Boolean(
+    viewer.discoveredSystems?.[
+      discoveredSystemKey({
+        universeId: entry.record.universeId,
+        region: entry.record.region,
+        galaxy: entry.record.galaxy,
+        system: entry.record.system
+      })
+    ]
+  )
 }
 
 export const systemView = (
   state: ServerState,
-  world: World,
   viewer: Player,
   region: number,
   galaxy: bigint,
@@ -104,7 +47,7 @@ export const systemView = (
   if (!entry || entry.status !== 'active') {
     return { t: 'starmap.system', requestId: 0, ok: false, error: 'SYSTEM_NOT_FOUND' }
   }
-  const scanned = discoveredAt(state, world, viewer, entry)
+  const scanned = discoveredAt(viewer, entry)
   const detail: StarmapSystemDetailView = systemSummary(entry, scanned)
   if (scanned) {
     detail.planets = entry.record.planets.map(planet => ({
@@ -124,9 +67,9 @@ export const systemView = (
       .filter(planet => {
         if (!planet.coordinate) return false
         if (planet.coordinate.universeId !== state.universeId) return false
-        if (planet.coordinate.region !== String(region)) return false
-        if (planet.coordinate.galaxy !== galaxy.toString()) return false
-        return planet.coordinate.system === system.toString()
+        if (Number.parseInt(planet.coordinate.region, 16) !== region) return false
+        if (BigInt(`0x${planet.coordinate.galaxy}`) !== galaxy) return false
+        return BigInt(`0x${planet.coordinate.system}`) === system
       })
       .map(planet => ({
         position: planet.position.position,

@@ -1,7 +1,7 @@
-import type { Planet } from '@/types/game'
 import type { SolarBody } from '@/config/solarSystem'
+import type { Planet } from '@/types/game'
 
-export type GalaxyMapView = 'system' | 'region' | 'galaxy'
+export type GalaxyMapView = 'local' | 'system'
 
 export interface GalaxyMapSlot {
   position: number

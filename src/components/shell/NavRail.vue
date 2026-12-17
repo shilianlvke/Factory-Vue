@@ -77,6 +77,7 @@
       void router.push('/')
       return
     }
+    if (item.path === '/galaxy') ui.setGalaxyView('system')
     void router.push(item.tab ? { path: item.path, query: { tab: item.tab } } : item.path)
     if (ui.mqState.drawer) ui.closeDrawer()
   }

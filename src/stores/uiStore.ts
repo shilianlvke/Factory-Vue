@@ -1,5 +1,5 @@
-import type { MaterialId } from '@/types/factory'
 import { defineStore } from 'pinia'
+import type { MaterialId } from '@/types/factory'
 
 type ToolId = 'statistics' | 'equipment' | 'progress' | 'recipes' | 'chat'
 
@@ -28,7 +28,7 @@ export const useUiStore = defineStore('ui', {
     statsMaterialId: null as MaterialId | null,
     factoryFocusIds: [] as string[],
     chatUnread: 0,
-    galaxyView: 'system' as 'system' | 'region' | 'galaxy',
+    galaxyView: 'system' as 'local' | 'system',
     mqState: { drawer: false, right: false, mobile: false } as MqState,
     mediaReady: false
   }),
@@ -104,7 +104,7 @@ export const useUiStore = defineStore('ui', {
     openTool(id: ToolId) {
       this.activeTool = id
     },
-    setGalaxyView(view: 'system' | 'region' | 'galaxy') {
+    setGalaxyView(view: 'local' | 'system') {
       this.galaxyView = view
     },
     toggleTool(id: ToolId) {

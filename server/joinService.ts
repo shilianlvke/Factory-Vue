@@ -13,7 +13,6 @@ import { tickFactoryAccountAsync } from '@/logic/factory/account'
 import { factoryScoreOf } from '@/logic/factory/leaderboard'
 import { allPlayers } from '@/core/world'
 import type { Account, ServerState } from './state'
-import { normalizeHomeworld } from './state'
 import { HomeworldInvalid, HomeworldOccupied, HomeworldRequired } from './playerFactory'
 import type { AccountService } from './accounts'
 import type { RegistrationIpInput } from './regions/clientIp'
@@ -151,12 +150,6 @@ export class JoinService {
     const locale = input.locale ?? this.host.defaultLocale()
     await this.host.ensureTranslator(locale)
 
-    const selection = input.profile?.homeworld
-    const homeworld = normalizeHomeworld(selection)
-    if (selection !== undefined && !homeworld) {
-      return { ok: false, error: 'homeworld_invalid' }
-    }
-
     const auth = await accounts.authenticate({
       name: input.name,
       email: input.email,
@@ -187,31 +180,14 @@ export class JoinService {
         }
       } else {
         // 账号还没有本宇宙的落位：进入 unspawned 到达会话，只允许选模板/看候选/落位。
-        // 客户端显式提交的坐标只用于旧账号迁移后的首次入驻。
-        const spawnHomeworld = homeworld ?? resolvedAccount.profile?.homeworld
-        if (!spawnHomeworld) {
-          if (auth.isNew) this.host.persistNow()
-          return {
-            ok: true,
-            pending: true,
-            account: resolvedAccount,
-            token: auth.token,
-            accountSummary: auth.summary
-          }
+        if (auth.isNew) this.host.persistNow()
+        return {
+          ok: true,
+          pending: true,
+          account: resolvedAccount,
+          token: auth.token,
+          accountSummary: auth.summary
         }
-        const accountForSpawn = {
-          ...resolvedAccount,
-          profile: { bio: '', avatarUrl: '', ...resolvedAccount.profile, homeworld: spawnHomeworld }
-        }
-        try {
-          player = this.host.createPlayer(accountForSpawn)
-        } catch (error) {
-          if (error instanceof HomeworldOccupied) return { ok: false, error: 'homeworld_occupied' }
-          if (error instanceof HomeworldRequired) return { ok: false, error: 'homeworld_required' }
-          if (error instanceof HomeworldInvalid) return { ok: false, error: 'homeworld_invalid' }
-          throw error
-        }
-        resolvedAccount.profile = accountForSpawn.profile
       }
     } else {
       // 账号资料是昵称/头像/简介的权威来源；旧玩家分片登录时补齐

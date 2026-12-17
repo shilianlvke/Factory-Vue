@@ -1,47 +1,37 @@
 /**
- * 坐标分配器：单调顺序号 + Feistel 排列 + 冲突重试。
+ * 恒星系编号分配器：单调顺序号 + 冲突重试。
  *
- * 分配器不直接写注册表；调用方提供 isUsed 检查并负责持久化 counters。
+ * 分配器只产生低 32 位顺序号；地址混淆由三维星表在 `starcatalog/cell` 中完成。
+ * 调用方提供 `isUsed` 检查并负责持久化 counters。
  */
-import { permuteCoordinate, type CoordinateBits } from './feistel'
-import type { CoordinateKeyRing } from './keys'
 import { RegistryError } from './types'
 
 export interface Allocation {
   scope: string
   sequence: bigint
   value: bigint
-  keyId: string
   attempts: number
 }
 
 export interface AllocateInput {
   scope: string
-  bits: CoordinateBits
-  domain: 'galaxy' | 'system'
+  /** 上界（不含）；有效值从 1 开始。 */
+  limit: bigint
   isUsed: (value: bigint) => boolean
-  keyId?: string
 }
 
 export interface AllocationAudit {
   scope: string
   sequence: bigint
   value: bigint
-  keyId: string
   attempts: number
 }
 
 export class CoordinateAllocator {
-  private readonly keyRing: CoordinateKeyRing
   private readonly counters: Map<string, bigint>
   private readonly audit?: (event: AllocationAudit) => void
 
-  constructor(
-    keyRing: CoordinateKeyRing,
-    counters: Map<string, bigint> = new Map(),
-    audit?: (event: AllocationAudit) => void
-  ) {
-    this.keyRing = keyRing
+  constructor(counters: Map<string, bigint> = new Map(), audit?: (event: AllocationAudit) => void) {
     this.counters = counters
     this.audit = audit
   }
@@ -59,19 +49,15 @@ export class CoordinateAllocator {
   }
 
   allocate(input: AllocateInput): Allocation {
-    const key = this.keyRing.get(input.keyId)
-    const keyId = input.keyId ?? this.keyRing.activeKeyId
-    const keyBytes = input.domain === 'galaxy' ? key.galaxyKey : key.systemKey
     let sequence = this.counter(input.scope)
-    const capacity = 1n << BigInt(input.bits)
     let attempts = 0
 
-    while (sequence < capacity) {
-      const value = permuteCoordinate(sequence, input.bits, keyBytes, input.domain)
+    while (sequence < input.limit) {
+      const value = sequence
       attempts += 1
       if (!input.isUsed(value)) {
         this.counters.set(input.scope, sequence + 1n)
-        const result: Allocation = { scope: input.scope, sequence, value, keyId, attempts }
+        const result: Allocation = { scope: input.scope, sequence, value, attempts }
         this.audit?.(result)
         return result
       }

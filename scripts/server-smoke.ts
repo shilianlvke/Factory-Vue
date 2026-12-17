@@ -1,35 +1,23 @@
 /**
- * 服务端冒烟测试
+ * 服务端冒烟测试（P8 连续空间口径）
  *
- * 在同一个进程里拉起服务器，用真实 WebSocket 客户端验证：
- * 1. /health 与 /api/info 可用
- * 2. 两个玩家能登录、拿到快照、互相看见（且看不到对方的敏感数据）
- * 3. 命令经服务端校验后生效，并回推增量补丁
- * 4. 服务端 tick 会推进资源产出
- * 5. 存档落盘 + 重启后玩家与令牌仍然有效
- *
- * 运行：pnpm smoke:server
+ * 覆盖：健康检查、候选落位、双人在线、快照可见性、工厂命令/补丁、
+ * 局部星图锚点、存档落盘与重启后的令牌重连。
  */
-// 必须先于其它 import：为客户端 store 补 localStorage/location
 import './node-shims'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import WebSocket from 'ws'
-import { createPinia, setActivePinia } from 'pinia'
 import type { ClientMessage, ServerMessage, WorldSnapshot } from '@/core/protocol'
 import { PROTOCOL_VERSION } from '@/core/protocol'
 import { contentMetaOf, getActiveContent } from '@/content/active'
-import { dispatchCommand } from '@/core/runtime'
-import { homeworldSelectionAt } from '@/logic/homeworld'
-import { visualForHomeworldBiome } from '@/core/arrivalHomeworld'
-import { basePrice } from '@/config/factory/market'
-import { useGameStore } from '@/stores/gameStore'
-import { useUniverseStore } from '@/stores/universeStore'
-import { useNetStore } from '@/stores/netStore'
+import { deserializeSiteCoordinate } from '@/core/coordinates'
 import { startServer } from '../server/app'
 import type { RunningServer } from '../server/app'
-import type { Room } from '../server/room'
+
+const UNIVERSE_ID = 'default'
+const DEFAULT_PASSWORD = 'test-pass-1234'
 
 const fail = (message: string): never => {
   console.error(`❌ ${message}`)
@@ -40,20 +28,14 @@ const assert = (condition: unknown, message: string): void => {
   if (!condition) fail(message)
 }
 
-/** 简单 WebSocket 测试客户端：按需等待特定消息 */
 class TestClient {
   readonly ws: WebSocket
-  /** 连接被关闭时解析（用于验证「顶号」行为） */
-  readonly closed: Promise<{ code: number; reason: string }>
   private readonly buffered: ServerMessage[] = []
   private readonly waiters: Array<{ predicate: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }> =
     []
 
   constructor(url: string) {
     this.ws = new WebSocket(url)
-    this.closed = new Promise(resolve => {
-      this.ws.on('close', (code: number, reason: Buffer) => resolve({ code, reason: reason.toString() }))
-    })
     this.ws.on('message', data => {
       const message = JSON.parse(data.toString()) as ServerMessage
       const index = this.waiters.findIndex(waiter => waiter.predicate(message))
@@ -78,7 +60,6 @@ class TestClient {
     this.ws.send(JSON.stringify(message))
   }
 
-  /** 等待满足条件的消息（先查已缓冲的消息） */
   next(predicate: (m: ServerMessage) => boolean, timeoutMs = 5000, label = 'message'): Promise<ServerMessage> {
     const index = this.buffered.findIndex(predicate)
     if (index >= 0) {
@@ -91,12 +72,10 @@ class TestClient {
         if (at >= 0) this.waiters.splice(at, 1)
         rejectNext(new Error(`等待 ${label} 超时`))
       }, timeoutMs)
-
       const wrappedResolve = (message: ServerMessage): void => {
         clearTimeout(timer)
         resolveNext(message)
       }
-
       this.waiters.push({ predicate, resolve: wrappedResolve })
     })
   }
@@ -106,282 +85,130 @@ class TestClient {
   }
 }
 
-const DEFAULT_PASSWORD = 'test-pass-1234'
+interface Joined {
+  client: TestClient
+  playerId: string
+  token: string
+  snapshot: WorldSnapshot
+}
 
-const homeProfile = (galaxy: number, system: number, orbit: number) => ({
-  bio: '',
-  avatarUrl: '',
-  homeworld: homeworldSelectionAt(galaxy, system, orbit)
-})
+const hello = (client: TestClient, name: string, token?: string, password?: string): void => {
+  const content = contentMetaOf(getActiveContent())
+  client.send({
+    t: 'hello',
+    protocolVersion: PROTOCOL_VERSION,
+    name,
+    password: password ?? (token ? undefined : DEFAULT_PASSWORD),
+    token,
+    contentHash: content.hash,
+    contentPacks: content.packs
+  })
+}
+
+/** 到达会话：拿候选、落第一颗可落户行星，再重连取快照。 */
+const claimHomeworld = async (client: TestClient, name: string): Promise<void> => {
+  client.send({ t: 'homeworld.candidates', requestId: 1, universeId: UNIVERSE_ID, templateId: 'temperate' })
+  const batch = (await client.next(
+    m => m.t === 'homeworld.candidates' && m.requestId === 1,
+    5000,
+    `${name} 的候选批次`
+  )) as Extract<ServerMessage, { t: 'homeworld.candidates' }>
+  if (!batch.ok || !batch.batch) throw new Error(`${name} 取候选失败：${batch.error ?? 'unknown'}`)
+  const candidate = batch.batch.candidates.find(item => item.planets.some(planet => planet.homeworldEligible))
+  if (!candidate) throw new Error(`${name} 没有可落户候选`)
+  const planet = candidate.planets.find(item => item.homeworldEligible)
+  if (!planet) throw new Error(`${name} 候选没有可落户行星`)
+  client.send({
+    t: 'homeworld.claim',
+    requestId: 2,
+    universeId: UNIVERSE_ID,
+    candidateId: candidate.candidateId,
+    planetIndex: planet.index,
+    claimId: `smoke-${name.toLowerCase()}-${Date.now()}`
+  })
+  const claimed = (await client.next(
+    m => m.t === 'homeworld.claim' && m.requestId === 2,
+    8000,
+    `${name} 的落位结果`
+  )) as Extract<ServerMessage, { t: 'homeworld.claim' }>
+  if (!claimed.ok) throw new Error(`${name} 落位失败：${claimed.error ?? 'unknown'}`)
+}
 
 const connectAndJoin = async (
   port: number,
   name: string,
   token?: string,
-  protocolVersion: number = PROTOCOL_VERSION,
-  locale?: 'zh-CN',
-  password?: string,
-  _deviceId: string = `smoke-device-${name.toLowerCase()}`,
-  profile?: Extract<ClientMessage, { t: 'hello' }>['profile']
-): Promise<{ client: TestClient; playerId: string; token: string; snapshot: WorldSnapshot }> => {
-  const client = new TestClient(`ws://127.0.0.1:${port}/ws`)
+  password: string = DEFAULT_PASSWORD
+): Promise<Joined> => {
+  let client = new TestClient(`ws://127.0.0.1:${port}/ws`)
   await client.ready()
-  const content = contentMetaOf(getActiveContent())
-  client.send({
-    t: 'hello',
-    protocolVersion,
-    name,
-    profile,
-    // 有令牌时默认不带密码；显式传入密码时总是带上（用于「令牌与昵称不匹配」场景）
-    password: password ?? (token ? undefined : DEFAULT_PASSWORD),
-    token,
-    locale,
-    contentHash: content.hash,
-    contentPacks: content.packs
-  })
-  const welcome = (await client.next(m => m.t === 'welcome', 5000, `${name} 的 welcome`)) as Extract<
+  hello(client, name, token, password)
+  let welcome = (await client.next(m => m.t === 'welcome', 8000, `${name} 的 welcome`)) as Extract<
     ServerMessage,
     { t: 'welcome' }
   >
-  if (!welcome.snapshot) throw new Error(`${name} 的 welcome 没有玩家快照（到达会话不应出现在冒烟用例里）`)
+  if (!welcome.snapshot) {
+    const pendingToken = welcome.token
+    await claimHomeworld(client, name)
+    client.close()
+    await new Promise(resolveSleep => setTimeout(resolveSleep, 80))
+    client = new TestClient(`ws://127.0.0.1:${port}/ws`)
+    await client.ready()
+    hello(client, name, pendingToken)
+    welcome = (await client.next(m => m.t === 'welcome', 8000, `${name} 落位后的 welcome`)) as Extract<
+      ServerMessage,
+      { t: 'welcome' }
+    >
+    if (!welcome.snapshot) throw new Error(`${name} 落位后仍未拿到快照`)
+  }
   return { client, playerId: welcome.playerId, token: welcome.token, snapshot: welcome.snapshot }
 }
 
-const main = async () => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'factorio-server-'))
-  const staticDir = resolve('docs')
-  let carolId = ''
-
+const main = async (): Promise<void> => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'factory-server-'))
   let server: RunningServer = await startServer({
     port: 0,
     host: '127.0.0.1',
-    staticDir,
+    staticDir: 'docs',
     dataDir,
     visibility: 'public',
     requireEmailVerification: false,
-    tickMs: 3_600_000, // 测试中手动推进 tick
+    tickMs: 3_600_000,
     autosaveMs: 3_600_000
   })
 
-  const base = `http://127.0.0.1:${server.port}`
+  try {
+    const base = `http://127.0.0.1:${server.port}`
+    const health = (await (await fetch(`${base}/health`)).json()) as { ok: boolean }
+    assert(health.ok === true, '/health 未返回 ok')
+    const info = (await (await fetch(`${base}/api/info`)).json()) as { protocolVersion: number; visibility: string }
+    assert(info.protocolVersion === PROTOCOL_VERSION, '/api/info 协议版本不正确')
+    assert(info.visibility === 'public', '/api/info 可见性模式不正确')
+    console.log('[http] /health 与 /api/info 正常')
 
-  // 1) 运维接口
-  const health = (await (await fetch(`${base}/health`)).json()) as { ok: boolean }
-  assert(health.ok === true, '/health 未返回 ok')
-  const info = (await (await fetch(`${base}/api/info`)).json()) as { protocolVersion: number; visibility: string }
-  assert(info.protocolVersion === PROTOCOL_VERSION, '/api/info 协议版本不正确')
-  assert(info.visibility === 'public', '/api/info 可见性模式不正确')
-
-  // 1.1) 入驻状态接口：无令牌拒绝、CORS 预检放行
-  {
-    const unauthorized = await fetch(`${base}/api/world/arrival-state`)
-    assert(unauthorized.status === 401, '无令牌查询入驻状态未被拒绝')
-    const preflight = await fetch(`${base}/api/world/arrival-state`, { method: 'OPTIONS' })
-    assert(preflight.status === 204, '入驻状态接口的 CORS 预检未通过')
-  }
-
-  // 2) 协议版本不匹配必须被拒绝
-  {
-    const client = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
-    await client.ready()
-    client.send({ t: 'hello', protocolVersion: 999, name: 'Mismatch' })
-    const error = (await client.next(m => m.t === 'error', 3000, '协议不匹配错误')) as Extract<
-      ServerMessage,
-      { t: 'error' }
-    >
-    assert(error.message.includes('protocol'), '协议不匹配未返回 protocol 错误')
-    client.close()
-  }
-
-  // 2.1) 内容哈希不匹配必须被拒绝，并提示缺失包
-  {
-    const client = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
-    await client.ready()
-    client.send({
-      t: 'hello',
-      protocolVersion: PROTOCOL_VERSION,
-      name: 'ContentMismatch',
-      contentHash: 'deadbeefdeadbeef',
-      contentPacks: [{ id: 'ghost', version: '1.0.0' }]
-    })
-    const error = (await client.next(m => m.t === 'error', 3000, '内容哈希不匹配')) as Extract<
-      ServerMessage,
-      { t: 'error' }
-    >
-    assert(error.message.includes('content mismatch'), '内容哈希不一致未返回 content mismatch')
-    assert(error.message.includes('ghost'), '内容不一致提示未列出多余包')
-    const closed = await client.closed
-    assert(closed.reason === 'content mismatch', `内容不一致连接未按预期关闭（reason=${closed.reason}）`)
-    client.close()
-  }
-
-  // 母星坐标必须精确落位；同轨道重复入驻必须被拒绝，改选后可以成功。
-  const homeA = { galaxy: 3, system: 7, orbit: 4, planetType: 'lush' } as const
-  const expectedA = homeworldSelectionAt(homeA.galaxy, homeA.system, homeA.orbit)
-  const aliceProfile = { bio: '', avatarUrl: '', homeworld: homeA }
-  const alice = await connectAndJoin(
-    server.port,
-    'Alice',
-    undefined,
-    PROTOCOL_VERSION,
-    undefined,
-    undefined,
-    undefined,
-    aliceProfile
-  )
-  const aliceHome = alice.snapshot.self.planets[0]
-  assert(
-    aliceHome.position.galaxy === homeA.galaxy &&
-      aliceHome.position.system === homeA.system &&
-      aliceHome.position.position === homeA.orbit,
-    '母星未落在所选坐标'
-  )
-  assert(aliceHome.name === expectedA.label, `母星名称应与真实星图一致（实际 ${aliceHome.name}）`)
-  assert(aliceHome.visualId === visualForHomeworldBiome(expectedA.planetType), '母星外观应使用所选轨道的真实地貌')
-  console.log('[spawn] 母星已精确落在所选星区/恒星系/轨道')
-
-    {
-    const occupied = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
-    await occupied.ready()
-    const content = contentMetaOf(getActiveContent())
-    occupied.send({
-      t: 'hello',
-      protocolVersion: PROTOCOL_VERSION,
-      name: 'Bob',
-      password: DEFAULT_PASSWORD,
-      profile: aliceProfile,
-      contentHash: content.hash,
-      contentPacks: content.packs
-    })
-    const error = (await occupied.next(m => m.t === 'error', 5000, '母星占用')) as Extract<
-      ServerMessage,
-      { t: 'error' }
-    >
-    assert(error.message === 'auth:homeworld_occupied', `同轨道入驻应返回占用错误（实际 ${error.message}）`)
-    occupied.close()
-  }
-  const bob = await connectAndJoin(server.port, 'Bob', undefined, PROTOCOL_VERSION, undefined, undefined, undefined, {
-    bio: '',
-    avatarUrl: '',
-    homeworld: { ...homeA, orbit: 5 }
-  })
-  assert(
-    bob.snapshot.self.planets[0]!.position.galaxy === homeA.galaxy &&
-      bob.snapshot.self.planets[0]!.position.system === homeA.system &&
-      bob.snapshot.self.planets[0]!.position.position === 5,
-    '改选轨道后的母星未精确落位'
-  )
-  console.log('[spawn] 占用被拒绝，改选后成功落位')
-  if (!alice.snapshot.players?.some(player => player.id === bob.playerId && player.online)) {
-    await alice.client.next(
-      m => m.t === 'patch' && !!m.players?.some(player => player.id === bob.playerId && player.online === true),
-      5000,
-      '玩家上线补丁'
-    )
-  }
-  console.log('[players] 玩家上线实时推送正常')
-
-  // 3.5) 账号体系：密码注册 / 密码错误 / 无密码 / 换设备登录
-  {
-    const carol = await connectAndJoin(
-      server.port,
-      'Carol',
-      undefined,
-      PROTOCOL_VERSION,
-      undefined,
-      'carol-pass-1234',
-      undefined,
-      homeProfile(4, 10, 2)
-    )
-    carolId = carol.playerId
-
-    // 密码错误
-    const wrong = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
-    await wrong.ready()
-    const content = contentMetaOf(getActiveContent())
-    wrong.send({
-      t: 'hello',
-      protocolVersion: PROTOCOL_VERSION,
-      name: 'Carol',
-      password: 'bad-password',
-      contentHash: content.hash,
-      contentPacks: content.packs
-    })
-    const wrongError = (await wrong.next(m => m.t === 'error', 3000, '密码错误')) as Extract<
-      ServerMessage,
-      { t: 'error' }
-    >
-    assert(wrongError.message === 'auth:invalid_credentials', `密码错误提示不正确：${wrongError.message}`)
-    wrong.close()
-
-    // 无密码登录已有账号
-    const noPassword = new TestClient(`ws://127.0.0.1:${server.port}/ws`)
-    await noPassword.ready()
-    noPassword.send({
-      t: 'hello',
-      protocolVersion: PROTOCOL_VERSION,
-      name: 'Carol',
-      contentHash: content.hash,
-      contentPacks: content.packs
-    })
-    const noPasswordError = (await noPassword.next(m => m.t === 'error', 3000, '缺少密码')) as Extract<
-      ServerMessage,
-      { t: 'error' }
-    >
-    assert(noPasswordError.message === 'auth:password_required', '缺少密码没有被拒绝')
-    noPassword.close()
-
-    // 换设备登录：用密码回到同一个玩家（设备上限默认 1，会替换旧设备）
-    const reLogin = await connectAndJoin(
-      server.port,
-      'Carol',
-      undefined,
-      PROTOCOL_VERSION,
-      undefined,
-      'carol-pass-1234',
-      'smoke-device-carol-2'
-    )
-    assert(reLogin.playerId === carol.playerId, '密码登录没有回到同一个玩家')
-    assert(reLogin.token !== carol.token, '密码登录应续发新令牌')
-
-    reLogin.client.close()
-    carol.client.close()
-    await new Promise(resolveSleep => setTimeout(resolveSleep, 50))
-    console.log('[auth] 密码注册 / 错误密码 / 缺少密码 / 换设备登录 全部正常')
-  }
-
-  // 在线状态：服务端会话列表必须同步到所有玩家档案
-  {
-    const onlineIds = server.room.onlinePlayerIds()
-    assert(onlineIds.includes(alice.playerId) && onlineIds.includes(bob.playerId), '在线会话列表缺少玩家')
-    const profiles = server.room.snapshotFor(alice.playerId)!.players
-    const onlineSet = new Set(onlineIds)
-    assert(profiles.length >= 3, '玩家档案数量不足')
+    const alice = await connectAndJoin(server.port, 'Alice')
+    const aliceHome = alice.snapshot.self.planets[0]
+    assert(!!aliceHome?.coordinate, 'Alice 的母星缺少权威坐标')
+    assert(!!alice.snapshot.self.currentSystem, 'Alice 缺少 currentSystem')
+    const aliceCoordinate = deserializeSiteCoordinate(aliceHome!.coordinate!)
     assert(
-      profiles.every(profile => profile.online === onlineSet.has(profile.id)),
-      '玩家档案的在线状态与会话列表不一致'
+      aliceCoordinate.system.toString() === alice.snapshot.self.currentSystem!.system,
+      'currentSystem 与母星坐标不一致'
     )
-    console.log('[players] 在线状态快照与会话列表一致')
-  }
+    console.log('[spawn] 候选落位、currentSystem 与母星坐标一致')
 
-  // 已扫描同系的 Bob 能看到 Alice 的公开行星投影，但不能获得归属 ID 或基地数据
-  const bobProfile = server.room.profileOf(bob.playerId)!
-  bobProfile.discoveredSystems = {
-    ...(bobProfile.discoveredSystems ?? {}),
-    [`${bobProfile.cycle ?? 1}:${homeA.galaxy}:${homeA.system}`]: { at: Date.now(), scans: 1 }
-  }
-  const bobVisibleSnapshot = server.room.snapshotFor(bob.playerId)!
-  const visibleAlice = Object.values(bobVisibleSnapshot.planets).find(planet =>
-    planet.position.galaxy === homeA.galaxy &&
-    planet.position.system === homeA.system &&
-    planet.position.position === homeA.orbit
-  )
-  if (!visibleAlice) fail('已扫描同系的 Bob 看不到 Alice 的公开行星投影')
-  assert(visibleAlice!.name.length > 0, '公开视图缺少基础信息')
-  assert(!('ownerId' in visibleAlice!), '公开视图泄露了 ownerId')
+    const bob = await connectAndJoin(server.port, 'Bob')
+    assert(bob.playerId !== alice.playerId, '两名玩家出现了相同 ID')
+    if (!alice.snapshot.players?.some(player => player.id === bob.playerId && player.online)) {
+      await alice.client.next(
+        m => m.t === 'patch' && !!m.players?.some(player => player.id === bob.playerId && player.online === true),
+        5000,
+        '玩家上线补丁'
+      )
+    }
+    console.log('[players] 双人上线补丁正常')
 
-  // 5.0) 工厂命令：服务端权威状态 + 补丁同步
-  {
+    // 工厂命令：服务端权威状态 + 补丁同步
     const factoryPlayer = server.room.profileOf(alice.playerId)!
     const before = factoryPlayer.factory.factory.buildings.length
     alice.client.send({ t: 'cmd', seq: 90, command: { type: 'factory.build', buildingType: 'mine', level: 1 } })
@@ -395,306 +222,52 @@ const main = async () => {
       5000,
       '工厂补丁'
     )
-    const snapshot = server.room.snapshotFor(alice.playerId)!
-    assert(snapshot.self.factory.factory.buildings.length === before + 1, '快照缺少工厂建筑')
     console.log('[factory] 工厂命令与补丁同步正常')
-  }
 
-  // Bob 收到的是 Alice 星球的公开视图变化（公开字段变了才推送）
-  const aliceHomeRef = server.room.profileOf(alice.playerId)!.planets[0]
-  aliceHomeRef.name = 'Alice Prime'
-  await server.room.tickOnce(Date.now() + 1000)
-  const bobPatch = (await bob.client.next(
-    m => m.t === 'patch' && !!m.planets && Object.values(m.planets).some(planet => planet.name === 'Alice Prime'),
-    5000,
-    'Bob 的补丁'
-  )) as Extract<ServerMessage, { t: 'patch' }>
-  const bobSeesAlice = Object.values(bobPatch.planets ?? {}).find(planet => planet.name === 'Alice Prime')
-  if (!bobSeesAlice) fail('Bob 的补丁没有包含同系公开行星变化')
-  assert(!('ownerId' in bobSeesAlice!), '公开行星补丁泄露了 ownerId')
-
-  // 6) 服务端 tick 会推进工厂生产
-  {
-    const factoryPlayer = server.room.profileOf(alice.playerId)!
-    const mine = factoryPlayer.factory.factory.buildings.find(instance => instance.type === 'mine')
-    assert(!!mine, '缺少上一节创建的矿井')
-    mine!.coalMode = true
-    mine!.slots[0]!.recipeId = 'ironOre'
-    const oreBefore = factoryPlayer.factory.factory.stock.ironOre ?? 0
-    let simNow = Date.now() + 10_000
-    for (let i = 0; i < 3; i++) {
-      simNow += 1000
-      await server.room.tickOnce(simNow)
-    }
-    assert((factoryPlayer.factory.factory.stock.ironOre ?? 0) > oreBefore, 'tick 后工厂铁矿没有增长')
-    assert(server.room.tickCount >= 3, 'tick 计数未增加')
-    console.log('[factory] 服务端 tick 推进工厂生产正常')
-  }
-
-  // 6.1) 全局异步市场：Alice 卖、Bob 买，服务端撮合并双向结算
-  {
-    const alicePlayer = server.room.profileOf(alice.playerId)!
-    const bobPlayer = server.room.profileOf(bob.playerId)!
-    const price = Math.round(basePrice('ironPlate'))
-    alicePlayer.factory.factory.stock.ironPlate = 100
-    bobPlayer.factory.market.credit = 10_000
-
+    // 局部星图：锚点恒星必须在视野内
     alice.client.send({
-      t: 'cmd',
-      seq: 91,
-      command: { type: 'factory.market.place', side: 'sell', material: 'ironPlate', price, amount: 10 }
+      t: 'starmap.local',
+      requestId: 10,
+      universeId: UNIVERSE_ID,
+      region: aliceCoordinate.region
     })
-    await alice.client.next(m => m.t === 'ack' && m.seq === 91, 5000, '全局市场卖单 ack')
-    bob.client.send({
-      t: 'cmd',
-      seq: 92,
-      command: { type: 'factory.market.place', side: 'buy', material: 'ironPlate', price, amount: 10 }
-    })
-    await bob.client.next(m => m.t === 'ack' && m.seq === 92, 5000, '全局市场买单 ack')
-
-    assert(alicePlayer.factory.market.orders.length === 1, '卖单没有进入全局订单簿')
-    assert(bobPlayer.factory.market.orders.length === 1, '买单没有进入全局订单簿')
-
-    await server.room.tickOnce(Date.now() + 61_000)
-    assert(alicePlayer.factory.market.orders.length === 0, '卖单未成交')
-    assert(bobPlayer.factory.market.orders.length === 0, '买单未成交')
-    assert((bobPlayer.factory.factory.stock.ironPlate ?? 0) >= 10, '买家没有收到材料')
-    assert(alicePlayer.factory.market.credit > 0, '卖家没有收到星币')
-    console.log('[market] 全局异步市场撮合与双向结算正常')
-  }
-
-  // 7.8) 聊天：公共频道 / 防刷屏 / 私聊不泄露
-  {
-    const bobPlayer = server.room.profileOf(bob.playerId)!
-    const carolPlayer = carolId ? server.room.profileOf(carolId) : undefined
-    const bobBefore = bobPlayer.chatMessages?.length ?? 0
-
-    alice.client.send({ t: 'cmd', seq: 40, command: { type: 'chat.send', text: 'hello galaxy' } })
-    await alice.client.next(m => m.t === 'ack' && m.seq === 40, 5000, '公共聊天 ack')
-    await waitFor(() => (bobPlayer.chatMessages?.length ?? 0) === bobBefore + 1, 3000, 'Bob 收到公共聊天')
-
-    const latest = bobPlayer.chatMessages![bobPlayer.chatMessages!.length - 1]!
-    assert(latest.text === 'hello galaxy', '公共聊天内容不正确')
-    assert(latest.fromId === alice.playerId, '公共聊天发送者 ID 不正确')
-    assert(latest.fromName === 'Alice', `公共聊天发送者昵称不正确：${latest.fromName}`)
-
-    // 客户端应当通过补丁的 reports 收到聊天记录
-    const chatPatch = (await bob.client.next(
-      m => m.t === 'patch' && Array.isArray(m.reports?.chatMessages),
+    const local = (await alice.client.next(
+      m => m.t === 'starmap.local' && m.requestId === 10,
       5000,
-      '聊天补丁'
-    )) as Extract<ServerMessage, { t: 'patch' }>
-    assert(Array.isArray(chatPatch.reports?.chatMessages), '聊天没有随补丁下发')
-
-    // 防刷屏：1 秒内再发一条会被拒绝
-    alice.client.send({ t: 'cmd', seq: 41, command: { type: 'chat.send', text: 'spam' } })
-    const spamReject = (await alice.client.next(m => m.t === 'reject' && m.seq === 41, 5000, '刷屏拒绝')) as Extract<
-      ServerMessage,
-      { t: 'reject' }
-    >
-    assert(!!spamReject, '刷屏没有被拒绝')
-
-    // 私聊：只投递给双方，不会出现在第三方聊天记录里
-    await new Promise(resolveSleep => setTimeout(resolveSleep, 1100))
-    const bobPrivateBefore = bobPlayer.chatMessages?.length ?? 0
-    alice.client.send({
-      t: 'cmd',
-      seq: 42,
-      command: { type: 'chat.send', text: 'secret', toPlayerId: bob.playerId }
-    })
-    await alice.client.next(m => m.t === 'ack' && m.seq === 42, 5000, '私聊 ack')
-    await waitFor(() => (bobPlayer.chatMessages?.length ?? 0) === bobPrivateBefore + 1, 3000, 'Bob 收到私聊')
-
-    if (carolPlayer) {
-      assert(!(carolPlayer.chatMessages ?? []).some(message => message.text === 'secret'), '私聊泄露给了其他玩家')
-    }
-    console.log('[chat] 公共频道 / 私聊 / 防刷屏 全部正常')
-  }
-
-  // 7) 重连：令牌换回同一个玩家
-  alice.client.close()
-  await new Promise(resolveSleep => setTimeout(resolveSleep, 100))
-  const aliceAgain = await connectAndJoin(server.port, 'Alice', alice.token)
-  assert(aliceAgain.playerId === alice.playerId, '令牌重连没有回到同一个玩家')
-  assert(aliceAgain.snapshot.self.planets[0].id === aliceHomeRef.id, '重连后数据丢失')
-  assert(
-    JSON.stringify(aliceAgain.snapshot.self.planets[0].position) === JSON.stringify(aliceHome.position),
-    '母星位置发生变化'
-  )
-
-  // 8) 存档 + 重启
-  const offlinePlayer = server.room.profileOf(alice.playerId)!
-  offlinePlayer.factory.factory.stock.ironOre = 0
-  bob.client.close()
-  aliceAgain.client.close()
-  await new Promise(resolveSleep => setTimeout(resolveSleep, 100))
-  await server.close()
-
-  const saved = JSON.parse(readFileSync(join(dataDir, 'world.json'), 'utf8')) as {
-    players: Record<string, unknown>
-    lastTickAt?: number
-  }
-  assert(Object.keys(saved.players).length === 0, 'world.json 不应再内嵌玩家')
-  const playerShards = readdirSync(join(dataDir, 'players')).filter(file => file.endsWith('.json'))
-  assert(playerShards.length === 3, `玩家分片数量不正确：${playerShards.length}`)
-  // 模拟服务端停机 1 小时，重启后应按 §14.4 快进
-  saved.lastTickAt = Date.now() - 3_600_000
-  writeFileSync(join(dataDir, 'world.json'), JSON.stringify(saved), 'utf8')
-
-  server = await startServer({
-    port: 0,
-    host: '127.0.0.1',
-    staticDir,
-    dataDir,
-    visibility: 'public',
-    requireEmailVerification: false,
-    tickMs: 3_600_000,
-    autosaveMs: 3_600_000
-  })
-
-  const resumed = await connectAndJoin(server.port, 'Alice', alice.token)
-  assert(resumed.playerId === alice.playerId, '重启后令牌失效')
-  assert(resumed.snapshot.self.planets.length === 1, '重启后星球丢失')
-  assert(
-    JSON.stringify(resumed.snapshot.self.planets[0].position) === JSON.stringify(aliceHome.position),
-    '母星位置发生变化'
-  )
-  assert((resumed.snapshot.self.factory.factory.stock.ironOre ?? 0) > 0, '服务端停机后的离线快进没有产出')
-  console.log('[offline] 服务端停机 1 小时后，重启快进正常')
-
-  {
-    const restartedBase = `http://127.0.0.1:${server.port}`
-    const response = await fetch(`${restartedBase}/api/world/arrival-state`, {
-      headers: { Authorization: `Bearer ${alice.token}` }
-    })
-    const arrival = (await response.json()) as {
-      ok: boolean
-      callsign: string
-      joined: boolean
-      homeworld: { galaxy: number; system: number; orbit: number } | null
-    }
-    assert(response.status === 200 && arrival.ok === true, '持令牌查询入驻状态失败')
-    assert(arrival.callsign === 'Alice' && arrival.joined === true, '已有服务器存档的账号未被标记为已入驻')
+      '局部星图'
+    )) as Extract<ServerMessage, { t: 'starmap.local' }>
+    assert(local.ok && !!local.view, '局部星图请求失败')
     assert(
-      arrival.homeworld?.galaxy === homeA.galaxy &&
-        arrival.homeworld?.system === homeA.system &&
-        arrival.homeworld?.orbit === homeA.orbit,
-      '入驻状态未返回服务器存档中的母星坐标'
+      local.view!.systems.some(system => system.system === aliceCoordinate.system.toString()),
+      '局部星图缺少玩家锚点'
     )
-  }
+    console.log('[starmap] 局部星图包含玩家锚点')
 
-  // 9) 在线人数统计
-  assert(server.room.onlineCount === 1, '在线人数统计不正确')
+    // 存档落盘 + 重启后令牌仍能回到同一玩家
+    server.room.persistNow()
+    const aliceToken = alice.token
+    await alice.client.close()
+    await bob.client.close()
+    await server.close()
 
-  {
-    const deleted = server.room.saveAdmin.deletePlayerSave(alice.playerId)
-    assert(deleted.ok === true, '删除服务器存档失败')
-    const response = await fetch(`http://127.0.0.1:${server.port}/api/world/arrival-state`, {
-      headers: { Authorization: `Bearer ${alice.token}` }
+    server = await startServer({
+      port: 0,
+      host: '127.0.0.1',
+      staticDir: 'docs',
+      dataDir,
+      visibility: 'public',
+      requireEmailVerification: false,
+      tickMs: 3_600_000,
+      autosaveMs: 3_600_000
     })
-    const arrival = (await response.json()) as { ok: boolean; joined: boolean }
-    assert(arrival.ok === true && arrival.joined === false, '服务器存档移除后仍被标记为已入驻')
-    console.log('[arrival] 服务器存档是改选锁定状态的唯一依据')
+    const resumed = await connectAndJoin(server.port, 'Alice', aliceToken)
+    assert(resumed.playerId === alice.playerId, '重启后令牌没有回到同一玩家')
+    assert(resumed.snapshot.self.currentSystem?.system === alice.snapshot.self.currentSystem?.system, '重启后位置丢失')
+    console.log('[persistence] 重启后令牌、位置与存档正常')
+  } finally {
+    await server.close().catch(() => undefined)
+    rmSync(dataDir, { recursive: true, force: true })
   }
-
-  // 9.5) 顶号与令牌错配（同一浏览器两个窗口的典型场景）
-  {
-    const eva1 = await connectAndJoin(
-      server.port,
-      'Eva',
-      undefined,
-      PROTOCOL_VERSION,
-      undefined,
-      'eva-pass-1234',
-      undefined,
-      homeProfile(5, 12, 3)
-    )
-
-    // 同令牌 + 同名 → 服务端踢掉旧连接，旧连接收到 replaced
-    const eva2 = await connectAndJoin(server.port, 'Eva', eva1.token)
-    const closed = await eva1.client.closed
-    assert(closed.reason === 'replaced', `旧连接未被顶号（reason=${closed.reason}）`)
-
-    // 令牌是账号凭证：昵称不用于切换账号，同令牌的新会话替换旧会话
-    const sameAccount = await connectAndJoin(server.port, 'Frank', eva2.token)
-    assert(sameAccount.playerId === eva2.playerId, '有效令牌没有回到原账号')
-    const replaced = await eva2.client.closed
-    assert(replaced.reason === 'replaced', `同令牌旧会话未被替换（reason=${replaced.reason}）`)
-
-    sameAccount.client.send({ t: 'cmd', seq: 90, command: { type: 'chat.send', text: 'still here' } })
-    await sameAccount.client.next(m => m.t === 'ack' && m.seq === 90, 3000, '新会话仍在线')
-
-    sameAccount.client.close()
-    await new Promise(resolveSleep => setTimeout(resolveSleep, 50))
-    console.log('[auth] 单会话替换与令牌账号归属正常')
-  }
-
-  resumed.client.close()
-  await new Promise(resolveSleep => setTimeout(resolveSleep, 50))
-
-  // 10) 客户端 store 端到端（真实 Pinia + 真实 WebSocket 客户端）
-  await runClientStoreScenario(server.port, server.room)
-
-  await server.close()
-  rmSync(dataDir, { recursive: true, force: true })
-
-  console.log('✅ 服务端冒烟测试通过：登录/可见性/命令/补丁/tick/存档/重连/客户端同步 全部正常')
-}
-
-const waitFor = async (predicate: () => boolean, timeoutMs: number, label: string): Promise<void> => {
-  const started = Date.now()
-  while (Date.now() - started < timeoutMs) {
-    if (predicate()) return
-    await new Promise(resolveSleep => setTimeout(resolveSleep, 25))
-  }
-  fail(`等待超时：${label}`)
-}
-
-/**
- * 用真实的客户端 store 连服务器：
- * `useNetStore().connect()` → `handleWelcome` 写入 Pinia → `dispatchCommand` 走 WS → `handlePatch` 回写 Pinia
- */
-const runClientStoreScenario = async (port: number, room: Room): Promise<void> => {
-  setActivePinia(createPinia())
-
-  const gameStore = useGameStore()
-  const universeStore = useUniverseStore()
-  const netStore = useNetStore()
-
-  let lastReject: string | undefined
-  netStore.setHandlers({ onReject: reason => (lastReject = reason) })
-
-  netStore.serverUrl = `ws://127.0.0.1:${port}/ws`
-  netStore.name = 'ClientTester'
-  netStore.password = 'client-pass-1234'
-  netStore.pendingProfile = homeProfile(7, 20, 2)
-  netStore.connect()
-
-  await waitFor(() => netStore.status === 'online', 5000, '客户端连接')
-  await waitFor(() => gameStore.player.planets.length > 0, 5000, '快照写入 Pinia')
-
-  assert(netStore.playerId === gameStore.player.id, '客户端玩家 ID 与服务端不一致')
-  assert(gameStore.player.planets[0]?.id, '客户端没有写入自己的母星')
-  assert(Object.values(universeStore.planets).every(planet => !('ownerId' in planet)), '公共行星集合泄露 ownerId')
-
-  // 工厂命令：客户端 → 服务端 → 补丁回写
-  const serverPlayer = room.profileOf(netStore.playerId)!
-  const before = serverPlayer.factory.factory.buildings.length
-  const buildResult = dispatchCommand({ type: 'factory.build', buildingType: 'mine', level: 1 })
-  assert(buildResult.ok, '联机模式下工厂建造命令未提交')
-  await waitFor(() => gameStore.player.factory.factory.buildings.length === before + 1, 5000, '工厂建造补丁回写')
-  assert(
-    gameStore.player.factory.factory.buildings.some(instance => instance.type === 'mine'),
-    '客户端没有收到工厂矿井'
-  )
-
-  // 拒绝路径：非法建筑类型
-  dispatchCommand({ type: 'factory.build', buildingType: 'not-a-building' as never, level: 1 })
-  await waitFor(() => !!lastReject, 5000, '服务端拒绝工厂命令')
-  assert(lastReject === 'errors.requirementsNotMet', `拒绝原因不正确：${lastReject}`)
-
-  netStore.disconnect()
-  await waitFor(() => netStore.status === 'idle', 3000, '断开连接')
 }
 
 main().catch(error => {

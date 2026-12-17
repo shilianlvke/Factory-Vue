@@ -3,41 +3,43 @@
  *
  * 只负责「连接 / 重连 / 收发消息」，不碰任何游戏状态，便于单独测试与复用。
  */
-import { getFactoryDiagnostics } from '@/utils/factoryDiagnostics'
-import { PROTOCOL_VERSION } from '@/core/protocol'
+
+import { contentMetaOf, getActiveContent } from '@/content/active'
+import type { CommandResult, GameCommand } from '@/core/commands'
 import type {
   AccountProfile,
   AccountRequestMessage,
   AccountResultMessage,
   ClientMessage,
-  ServerMessage,
-  SiteSelfResultMessage,
   HomeworldCandidatesResultMessage,
   HomeworldClaimResultMessage,
+  InviteClaimResultMessage,
   InviteCreateResultMessage,
   InviteListResultMessage,
-  InviteRevokeResultMessage,
   InviteResolveResultMessage,
-  InviteClaimResultMessage,
-  StarmapGalaxyResultMessage,
-  StarmapRegionResultMessage,
+  InviteRevokeResultMessage,
+  ServerMessage,
+  SiteSelfResultMessage,
+  StarmapLocalResultMessage,
   StarmapSystemResultMessage,
+  TemplateCustomDeleteResultMessage,
+  TemplateCustomSaveResultMessage,
   TemplateListResultMessage,
   TemplatePreviewResultMessage,
-  TemplateCustomSaveResultMessage,
-  TemplateCustomDeleteResultMessage,
   TemplateShareCreateResultMessage,
-  TemplateShareRevokeResultMessage,
   TemplateShareImportResultMessage,
+  TemplateShareRevokeResultMessage,
   VisitGrantResultMessage,
   VisitResolveResultMessage,
-  VisitRevokeResultMessage
+  VisitRevokeResultMessage,
+  WarpExecuteResultMessage,
+  WarpPlanResultMessage
 } from '@/core/protocol'
-import type { CommandResult, GameCommand } from '@/core/commands'
+import { PROTOCOL_VERSION } from '@/core/protocol'
 import type { Locale } from '@/locales'
 import type { GenerationConfig } from '@/logic/worldgen'
-import { contentMetaOf, getActiveContent } from '@/content/active'
 import { getActivePlugins } from '@/plugins/active'
+import { getFactoryDiagnostics } from '@/utils/factoryDiagnostics'
 
 export type NetStatus = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'error'
 
@@ -59,7 +61,6 @@ export interface OnlineClientOptions {
   onPatch: (message: Extract<ServerMessage, { t: 'patch' }>) => void
   onSnapshot?: (message: Extract<ServerMessage, { t: 'snapshot' }>) => void
   onReject: (message: Extract<ServerMessage, { t: 'reject' }>) => void
-  onScan?: (message: Extract<ServerMessage, { t: 'scan' }>) => void
   onAccount?: (message: AccountResultMessage) => void
   onError: (message: string) => void
   onStatus: (status: NetStatus, detail?: string) => void
@@ -89,9 +90,7 @@ export class OnlineClient {
   }
   private visit?: {
     requestId: number
-    finish: (
-      result: VisitGrantResultMessage | VisitResolveResultMessage | VisitRevokeResultMessage | null
-    ) => void
+    finish: (result: VisitGrantResultMessage | VisitResolveResultMessage | VisitRevokeResultMessage | null) => void
   }
   private candidates?: {
     requestId: number
@@ -104,11 +103,23 @@ export class OnlineClient {
   private invite?: {
     t: 'invite.create' | 'invite.list' | 'invite.revoke' | 'invite.resolve' | 'invite.claim'
     requestId: number
-    finish: (result: InviteCreateResultMessage | InviteListResultMessage | InviteRevokeResultMessage | InviteResolveResultMessage | InviteClaimResultMessage | null) => void
+    finish: (
+      result:
+        | InviteCreateResultMessage
+        | InviteListResultMessage
+        | InviteRevokeResultMessage
+        | InviteResolveResultMessage
+        | InviteClaimResultMessage
+        | null
+    ) => void
   }
   private starmap?: {
     requestId: number
-    finish: (result: StarmapRegionResultMessage | StarmapGalaxyResultMessage | StarmapSystemResultMessage | null) => void
+    finish: (result: StarmapLocalResultMessage | StarmapSystemResultMessage | null) => void
+  }
+  private warp?: {
+    requestId: number
+    finish: (result: WarpPlanResultMessage | WarpExecuteResultMessage | null) => void
   }
   private templateList?: {
     requestId: number
@@ -119,7 +130,12 @@ export class OnlineClient {
     finish: (result: TemplatePreviewResultMessage | null) => void
   }
   private templateMutation?: {
-    t: 'template.custom.save' | 'template.custom.delete' | 'template.share.create' | 'template.share.revoke' | 'template.share.import'
+    t:
+      | 'template.custom.save'
+      | 'template.custom.delete'
+      | 'template.share.create'
+      | 'template.share.revoke'
+      | 'template.share.import'
     requestId: number
     finish: (
       result:
@@ -223,9 +239,6 @@ export class OnlineClient {
           else this.options.onReject(message)
           break
         }
-        case 'scan':
-          this.options.onScan?.(message)
-          break
         case 'account': {
           const waiter = message.requestId ? this.accountWaiters.get(message.requestId) : undefined
           if (waiter && message.requestId) {
@@ -259,10 +272,13 @@ export class OnlineClient {
             this.invite.finish(message)
           }
           break
-        case 'starmap.region':
-        case 'starmap.galaxy':
+        case 'starmap.local':
         case 'starmap.system':
           if (this.starmap?.requestId === message.requestId) this.starmap.finish(message)
+          break
+        case 'warp.plan':
+        case 'warp.execute':
+          if (this.warp?.requestId === message.requestId) this.warp.finish(message)
           break
         case 'template.list':
           if (this.templateList?.requestId === message.requestId) this.templateList.finish(message)
@@ -356,11 +372,11 @@ export class OnlineClient {
     this.selfSite?.finish(null)
     this.visit?.finish(null)
     this.candidates?.finish(null)
-      this.claim?.finish(null)
-      this.starmap?.finish(null)
-      this.templateList?.finish(null)
-      this.templatePreview?.finish(null)
-      this.templateMutation?.finish(null)
+    this.claim?.finish(null)
+    this.starmap?.finish(null)
+    this.templateList?.finish(null)
+    this.templatePreview?.finish(null)
+    this.templateMutation?.finish(null)
     this.rejectAccountWaiters('client_closed')
     if (this.ws) {
       try {
@@ -430,9 +446,7 @@ export class OnlineClient {
   }
 
   grantVisit(): Promise<VisitGrantResultMessage | null> {
-    return this.requestVisit<VisitGrantResultMessage>(requestId =>
-      this.send({ t: 'visit.grant', requestId })
-    )
+    return this.requestVisit<VisitGrantResultMessage>(requestId => this.send({ t: 'visit.grant', requestId }))
   }
 
   resolveVisit(token: string): Promise<VisitResolveResultMessage | null> {
@@ -442,9 +456,7 @@ export class OnlineClient {
   }
 
   revokeVisit(token: string): Promise<VisitRevokeResultMessage | null> {
-    return this.requestVisit<VisitRevokeResultMessage>(requestId =>
-      this.send({ t: 'visit.revoke', requestId, token })
-    )
+    return this.requestVisit<VisitRevokeResultMessage>(requestId => this.send({ t: 'visit.revoke', requestId, token }))
   }
 
   requestCandidates(input: {
@@ -545,11 +557,8 @@ export class OnlineClient {
     })
   }
 
-  requestStarmapRegion(universeId: string, region: number): Promise<StarmapRegionResultMessage | null> {
-    return this.requestStarmap({ t: 'starmap.region', universeId, region }) as Promise<StarmapRegionResultMessage | null>
-  }
-    requestStarmapGalaxy(universeId: string, region: number, galaxy: string): Promise<StarmapGalaxyResultMessage | null> {
-    return this.requestStarmap({ t: 'starmap.galaxy', universeId, region, galaxy }) as Promise<StarmapGalaxyResultMessage | null>
+  requestStarmapLocal(universeId: string, region: number): Promise<StarmapLocalResultMessage | null> {
+    return this.requestStarmap({ t: 'starmap.local', universeId, region }) as Promise<StarmapLocalResultMessage | null>
   }
 
   requestStarmapSystem(
@@ -558,23 +567,56 @@ export class OnlineClient {
     galaxy: string,
     system: string
   ): Promise<StarmapSystemResultMessage | null> {
-    return this.requestStarmap({ t: 'starmap.system', universeId, region, galaxy, system }) as Promise<
-      StarmapSystemResultMessage | null
-    >
+    return this.requestStarmap({
+      t: 'starmap.system',
+      universeId,
+      region,
+      galaxy,
+      system
+    }) as Promise<StarmapSystemResultMessage | null>
+  }
+
+  requestWarpPlan(universeId: string, region: number, system: string): Promise<WarpPlanResultMessage | null> {
+    return this.requestWarp({ t: 'warp.plan', universeId, region, system }) as Promise<WarpPlanResultMessage | null>
+  }
+
+  requestWarpExecute(universeId: string, region: number, system: string): Promise<WarpExecuteResultMessage | null> {
+    return this.requestWarp({
+      t: 'warp.execute',
+      universeId,
+      region,
+      system
+    }) as Promise<WarpExecuteResultMessage | null>
+  }
+
+  private requestWarp(
+    message:
+      | { t: 'warp.plan'; universeId: string; region: number; system: string }
+      | { t: 'warp.execute'; universeId: string; region: number; system: string }
+  ): Promise<WarpPlanResultMessage | WarpExecuteResultMessage | null> {
+    this.warp?.finish(null)
+    const requestId = ++this.seq
+    return new Promise(resolve => {
+      const finish = (result: WarpPlanResultMessage | WarpExecuteResultMessage | null): void => {
+        clearTimeout(timer)
+        if (this.warp?.requestId === requestId) this.warp = undefined
+        resolve(result)
+      }
+      const timer = setTimeout(() => finish(null), 8000)
+      this.warp = { requestId, finish }
+      if (!this.send({ ...message, requestId } as ClientMessage)) finish(null)
+    })
   }
 
   private requestStarmap(
     message:
-      | { t: 'starmap.region'; universeId: string; region: number }
-      | { t: 'starmap.galaxy'; universeId: string; region: number; galaxy: string }
+      | { t: 'starmap.local'; universeId: string; region: number }
       | { t: 'starmap.system'; universeId: string; region: number; galaxy: string; system: string }
-  ): Promise<StarmapRegionResultMessage | StarmapGalaxyResultMessage | StarmapSystemResultMessage | null> {
+  ): Promise<StarmapLocalResultMessage | StarmapSystemResultMessage | null> {
     this.starmap?.finish(null)
     const requestId = ++this.seq
     return new Promise(resolve => {
-      const finish = (
-        result: StarmapRegionResultMessage | StarmapGalaxyResultMessage | StarmapSystemResultMessage | null
-      ): void => {
+      const finish = (result: StarmapLocalResultMessage | StarmapSystemResultMessage | null): void => {
         clearTimeout(timer)
         if (this.starmap?.requestId === requestId) this.starmap = undefined
         resolve(result)
@@ -620,7 +662,12 @@ export class OnlineClient {
   }
 
   private requestTemplateMutation<T>(
-    t: 'template.custom.save' | 'template.custom.delete' | 'template.share.create' | 'template.share.revoke' | 'template.share.import',
+    t:
+      | 'template.custom.save'
+      | 'template.custom.delete'
+      | 'template.share.create'
+      | 'template.share.revoke'
+      | 'template.share.import',
     send: (requestId: number) => boolean
   ): Promise<T | null> {
     this.templateMutation?.finish(null)

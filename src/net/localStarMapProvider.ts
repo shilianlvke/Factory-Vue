@@ -1,7 +1,7 @@
 /** 单机星图：只投影本机母星所在恒星系，不生成或推算其他坐标。 */
-import type { Planet } from '@/types/game'
 import type { SerializedSiteCoordinate } from '@/core/coordinates'
 import type { StarmapSystemDetailView } from '@/core/protocol'
+import type { Planet } from '@/types/game'
 import type { StarMapProvider } from './starMapClient'
 
 export interface LocalHomeSite {
@@ -15,26 +15,44 @@ const regionDecimal = (coordinate: SerializedSiteCoordinate): number => Number.p
 
 /** 单机没有服务端注册表，只返回本机已存在的母星系统。 */
 export const createLocalStarMapProvider = (home: () => LocalHomeSite | null): StarMapProvider => ({
-  async region() {
+  async local(_universeId, region) {
     const site = home()
-    if (!site) return []
-    return [{ galaxy: galaxyDecimal(site.coordinate), systemCount: 1, planetCount: 1 }]
-  },
-
-  async galaxy(_universeId, _region, galaxy) {
-    const site = home()
-    if (!site || galaxyDecimal(site.coordinate) !== galaxy) return []
-    return [
-      {
-        galaxy,
-        system: systemDecimal(site.coordinate),
-        starClass: 'yellow',
-        starCount: 1,
-        planetCount: 1,
-        satelliteCount: 0,
-        scanned: true
+    if (!site) {
+      return {
+        region,
+        anchor: { system: '0', position: { x: 0, y: 0, z: 0 } },
+        maxHops: 5,
+        extentLy: 1,
+        warpRangeLy: 4,
+        systems: [],
+        links: [],
+        frontier: []
       }
-    ]
+    }
+    return {
+      region,
+      anchor: { system: systemDecimal(site.coordinate), position: { x: 0, y: 0, z: 0 } },
+      maxHops: 5,
+      extentLy: 1,
+      warpRangeLy: 4,
+      systems: [
+        {
+          system: systemDecimal(site.coordinate),
+          position: { x: 0, y: 0, z: 0 },
+          distanceLy: 0,
+          depth: 0,
+          starClass: 'yellow',
+          starCount: 1,
+          planetCount: 1,
+          satelliteCount: 0,
+          scanned: true,
+          visited: true,
+          registered: true
+        }
+      ],
+      links: [],
+      frontier: []
+    }
   },
 
   async system(_universeId, _region, galaxy, system) {

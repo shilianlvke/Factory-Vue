@@ -6,18 +6,60 @@
  * SaveAdminFacade、JoinService 与 AccountGateway；不依赖 `ws`。
  */
 import { createHmac } from 'node:crypto'
-import type { Locale } from '@/locales'
+import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
+import { WARP_DRIVES } from '@/config/warpConfig'
+import type { GameCommand } from '@/core/commands'
+import { defaultGameContext, type GameContext } from '@/core/context'
+import { deserializeSiteCoordinate } from '@/core/coordinates/serialize'
+import type {
+  AccountRequestMessage,
+  AccountResultMessage,
+  CandidateBatchView,
+  CandidateSystemView,
+  InviteAnchorView,
+  InviteSummaryView,
+  TemplatePreviewView,
+  TemplateSummaryView,
+  VisibilityMode,
+  WorldSnapshot
+} from '@/core/protocol'
+import { sha256Hex } from '@/core/sha256'
 import type { TranslateFn, World } from '@/core/types'
 import { createWorld } from '@/core/world'
-import { defaultGameContext, type GameContext } from '@/core/context'
-import type { Planet, Player, PlayerSpawn } from '@/types/game'
-import type { VisibilityMode, WorldSnapshot, CandidateBatchView, CandidateSystemView, TemplateSummaryView, TemplatePreviewView, InviteSummaryView, InviteAnchorView } from '@/core/protocol'
-import type { AccountRequestMessage, AccountResultMessage } from '@/core/protocol'
-import type { GameCommand } from '@/core/commands'
+import type { Locale } from '@/locales'
 import { createGlobalMarketState, syncGlobalMarketMirror } from '@/logic/factory/globalMarket'
-import { VisitService, type VisitGrant } from './visits/service'
+import * as playerBootstrap from '@/logic/playerBootstrap'
+import { type CandidateBatch, CandidateError, candidateView } from '@/logic/starmap'
+import { type GenerationConfig, previewTemplate, TemplateError, type TemplateScope } from '@/logic/worldgen'
+import type { Planet, Player, PlayerSpawn } from '@/types/game'
+import { type AccessAction, QueryGuard } from './access/queryGuard'
+import type { AccountAuditEvent } from './accounts'
+import { AccountService } from './accounts'
 import { CandidateService } from './candidates/service'
-import { galaxyView, regionView, systemView } from './starmap/service'
+import { clearCharacterTraces, hasCharacter } from './character/service'
+import type { ServerConfigStore } from './config'
+import { ExploreService } from './explore/service'
+import { claimHomeworld, HomeworldClaimError } from './homeworld/service'
+import {
+  applyInviteReward,
+  consumeInvite,
+  createInvite as createInviteRecord,
+  INVITE_REWARD_CREDIT,
+  type InviteRecord,
+  inviteStatusOf,
+  resolveInvite,
+  revokeInvite
+} from './invites/service'
+import type { JoinInput, JoinResult } from './joinService'
+import type { MailService } from './mail/mailService'
+import { createPlayerForAccount, syncWorldPlayers } from './playerFactory'
+import type { RegionBinder } from './regions/binder'
+import type { RoomServices } from './roomServices'
+import { createRoomServices } from './roomServices'
+import type { ClientConnection, Session } from './session'
+import { localView } from './starmap/local'
+import { systemView } from './starmap/service'
+import type { ServerState } from './state'
 import {
   deleteCustomTemplate,
   importSharedTemplate,
@@ -27,44 +69,14 @@ import {
   saveCustomTemplate,
   shareCustomTemplate
 } from './templates/service'
-import {
-  previewTemplate,
-  type GenerationConfig,
-  type TemplateScope,
-  TemplateError
-} from '@/logic/worldgen'
-import { candidateView, CandidateError, type CandidateBatch } from '@/logic/starmap'
-import { claimHomeworld, HomeworldClaimError } from './homeworld/service'
-import { clearCharacterTraces, hasCharacter } from './character/service'
-import {
-  consumeInvite,
-  createInvite as createInviteRecord,
-  inviteStatusOf,
-  resolveInvite,
-  revokeInvite,
-  type InviteRecord
-} from './invites/service'
-import * as playerBootstrap from '@/logic/playerBootstrap'
-import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
-import { deserializeSiteCoordinate } from '@/core/coordinates/serialize'
-import { sha256Hex } from '@/core/sha256'
-import { AccountService } from './accounts'
-import type { AccountAuditEvent } from './accounts'
-import type { MailService } from './mail/mailService'
-import type { ServerConfigStore } from './config'
-import type { ServerState } from './state'
-import type { ClientConnection, Session } from './session'
-import type { JoinInput, JoinResult } from './joinService'
 import { TranslatorRegistry } from './translatorRegistry'
-import { createPlayerForAccount, syncWorldPlayers } from './playerFactory'
-import { createRoomServices } from './roomServices'
-import type { RoomServices } from './roomServices'
-import type { RegionBinder } from './regions/binder'
-import { QueryGuard, type AccessAction } from './access/queryGuard'
+import { type VisitGrant, VisitService } from './visits/service'
+import { currentSiteOf } from './warp/location'
+import { executeWarp, planWarp } from './warp/service'
 
-export type { ClientConnection, Session } from './session'
-export type { JoinInput, JoinFailure, JoinResult } from './joinService'
+export type { JoinFailure, JoinInput, JoinResult } from './joinService'
 export type { SaveMigrationResult } from './saveAdminFacade'
+export type { ClientConnection, Session } from './session'
 
 export interface RoomOptions {
   /** 联机运行时配置的唯一权威来源（热更新由 ServerConfigStore 通知） */
@@ -100,6 +112,7 @@ export class Room {
   private readonly services: RoomServices
   private readonly visits = new VisitService()
   private readonly candidates = new CandidateService()
+  private readonly explore = new ExploreService()
   private readonly access = new QueryGuard()
   private readonly audit?: (event: AccountAuditEvent) => void
 
@@ -177,7 +190,7 @@ export class Room {
       clearPlayerDirty: playerId => this.dirtyPlayers.delete(playerId),
       syncPlayers: () => syncWorldPlayers(this.state, this.world),
       createPlayer: account =>
-        createPlayerForAccount(this.state, this.world, account, player => this.dirtyPlayers.add(player.id)),
+        createPlayerForAccount(this.state, account, player => this.dirtyPlayers.add(player.id)),
       revokeVisits: playerId => this.revokeVisits(playerId),
       releaseHomeworld: playerId => this.releaseHomeworld(playerId),
       clearCandidates: playerId => this.clearCandidates(playerId),
@@ -348,23 +361,28 @@ export class Room {
   grantVisit(playerId: string): VisitGrant | null {
     const site = this.selfSiteDetails(playerId)
     const grant = site ? this.visits.grant(playerId, site) : null
-    if (grant) this.audit?.({
-      type: 'visit.grant',
-      accountId: playerId,
-      accountName: this.profileOf(playerId)?.name,
-      detail: `ttl=${Math.round((grant.expiresAt - Date.now()) / 1000)}s`
-    })
+    if (grant)
+      this.audit?.({
+        type: 'visit.grant',
+        accountId: playerId,
+        accountName: this.profileOf(playerId)?.name,
+        detail: `ttl=${Math.round((grant.expiresAt - Date.now()) / 1000)}s`
+      })
     return grant
   }
 
   /** 解析来访票据；首次解析绑定到当前账号，之后只有同一账号可用。 */
-  resolveVisit(playerId: string, token: string): { position: Planet['position']; coordinate?: Planet['coordinate'] } | null {
+  resolveVisit(
+    playerId: string,
+    token: string
+  ): { position: Planet['position']; coordinate?: Planet['coordinate'] } | null {
     const site = this.visits.resolve(token, playerId)
-    if (site) this.audit?.({
-      type: 'visit.resolve',
-      accountId: playerId,
-      accountName: this.profileOf(playerId)?.name
-    })
+    if (site)
+      this.audit?.({
+        type: 'visit.resolve',
+        accountId: playerId,
+        accountName: this.profileOf(playerId)?.name
+      })
     return site
   }
 
@@ -455,25 +473,126 @@ export class Room {
   }
 
   /** 生成或刷新当前账号的候选批次；不写注册表。 */
-  starmapRegion(playerId: string, universeId: string, region: number) {
+  starmapLocal(playerId: string, universeId: string, region: number) {
     if (universeId !== this.state.universeId) return null
     const viewer = this.profileOf(playerId)
     if (!viewer) return null
-    return regionView(this.state, viewer, region)
-  }
-
-  starmapGalaxy(playerId: string, universeId: string, region: number, galaxy: bigint) {
-    if (universeId !== this.state.universeId) return null
-    const viewer = this.profileOf(playerId)
-    if (!viewer) return null
-    return galaxyView(this.state, this.world, viewer, region, galaxy)
+    const anchor = this.exploreAnchor(playerId, universeId)
+    if (!anchor) return { ok: false as const, error: 'HOMEWORLD_REQUIRED' }
+    if (anchor.region !== region) return { ok: false as const, error: 'REGION_MISMATCH' }
+    const catalogKey = this.state.coordinateRegistry?.catalogKey()
+    if (!catalogKey) return { ok: false as const, error: 'COORDINATE_UNAVAILABLE' }
+    const warpTier = viewer.warpDriveTier ?? 1
+    return {
+      ok: true as const,
+      view: localView(
+        this.state,
+        viewer,
+        region,
+        anchor,
+        catalogKey,
+        WARP_DRIVES[warpTier].rangeLy
+      )
+    }
   }
 
   starmapSystem(playerId: string, universeId: string, region: number, galaxy: bigint, system: bigint) {
     if (universeId !== this.state.universeId) return null
     const viewer = this.profileOf(playerId)
     if (!viewer) return null
-    return systemView(this.state, this.world, viewer, region, galaxy, system)
+    return systemView(this.state, viewer, region, galaxy, system)
+  }
+
+  warpPlan(playerId: string, universeId: string, region: number, system: string, requestId: number) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    return planWarp(this.state, viewer, region, system, requestId)
+  }
+
+  warpExecute(playerId: string, universeId: string, region: number, system: string, requestId: number) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    const result = executeWarp(this.state, viewer, region, system, requestId)
+    if (result.ok && result.mission) {
+      this.dirtyPlayers.add(playerId)
+      this.dirty = true
+      this.persistNow()
+      this.audit?.({
+        type: 'warp.execute',
+        accountId: playerId,
+        accountName: viewer.name,
+        detail: `${result.mission.origin}→${result.mission.destination} / ${result.mission.legs.length} 段 / ${result.mission.fuelReserved} 燃料`
+      })
+    }
+    return result
+  }
+
+  exploreCandidates(playerId: string, universeId: string, nonce: number) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    const anchor = this.exploreAnchor(playerId, universeId)
+    if (!anchor) return { ok: false as const, error: 'HOMEWORLD_REQUIRED' }
+    const catalogKey = this.state.coordinateRegistry?.catalogKey()
+    if (!catalogKey) return { ok: false as const, error: 'COORDINATE_UNAVAILABLE' }
+    const result = this.explore.candidates({
+      playerId,
+      anchor,
+      catalogKey,
+      visited: new Set(Object.keys(viewer.discoveredSystems ?? {})),
+      nonce
+    })
+    if (!result.ok) return result
+    return {
+      ok: true as const,
+      universeId,
+      expiresAt: result.expiresAt,
+      refreshAvailableAt: result.refreshAvailableAt,
+      candidates: result.candidates.map(candidate => ({
+        candidateId: candidate.candidateId,
+        catalogKey: candidate.catalogKey,
+        system: candidate.system.toString(),
+        position: candidate.position,
+        distanceLy: candidate.distanceLy,
+        starClass: candidate.starClass,
+        planetCount: candidate.planetCount
+      }))
+    }
+  }
+
+  exploreClaim(playerId: string, universeId: string, candidateId: string) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    const anchor = this.exploreAnchor(playerId, universeId)
+    if (!anchor) return { ok: false as const, error: 'HOMEWORLD_REQUIRED' }
+    const registry = this.state.coordinateRegistry
+    const catalogKey = registry?.catalogKey()
+    if (!registry || !catalogKey) return { ok: false as const, error: 'COORDINATE_UNAVAILABLE' }
+    const result = this.explore.claim({ player: viewer, anchor, catalogKey, candidateId, registry })
+    if (!result.ok) return result
+    this.audit?.({
+      type: 'explore.claim',
+      accountId: playerId,
+      accountName: viewer.name,
+      detail: `${result.coordinate.region.toString(16).padStart(4, '0')}:${result.coordinate.system.toString(16).padStart(14, '0')}`
+    })
+    this.persistNow()
+    return {
+      ok: true as const,
+      universeId,
+      catalogKey: `${result.coordinate.region.toString(16).padStart(4, '0')}:${result.coordinate.system.toString(16).padStart(14, '0')}`,
+      system: result.coordinate.system.toString(),
+      starClass: result.starClass
+    }
+  }
+
+  private exploreAnchor(playerId: string, universeId: string): ReturnType<typeof deserializeSiteCoordinate> | null {
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    return currentSiteOf(viewer, universeId)
   }
 
   requestCandidates(
@@ -486,9 +605,7 @@ export class Room {
       refresh?: boolean
       candidateId?: string
     }
-  ):
-    | { ok: true; batch: CandidateBatchView }
-    | { ok: false; error: string; retryAfterMs?: number } {
+  ): { ok: true; batch: CandidateBatchView } | { ok: false; error: string; retryAfterMs?: number } {
     const account = this.state.accounts[playerId]
     if (account?.profile?.spawns?.[universeId]) {
       return { ok: false, error: 'SPAWN_ALREADY_CLAIMED' }
@@ -503,6 +620,8 @@ export class Room {
     if (request.templateVersion !== undefined && request.templateVersion !== template.version) {
       return { ok: false, error: 'TEMPLATE_VERSION_UNSUPPORTED' }
     }
+    const catalogKey = this.state.coordinateRegistry?.catalogKey()
+    if (!catalogKey) return { ok: false, error: 'COORDINATE_UNAVAILABLE' }
     try {
       if (request.candidateId && request.config) {
         const current = this.candidates.current(playerId)
@@ -525,8 +644,10 @@ export class Room {
         region,
         template: template.template,
         config: template.config ? { ...template.config, ...request.config } : request.config,
+        catalogKey,
         refresh: Boolean(request.refresh),
-        isUsed: (galaxy, system) => Boolean(this.state.coordinateRegistry?.isSystemUsed(universeId, region, galaxy, system))
+        isUsed: (galaxy, system) =>
+          Boolean(this.state.coordinateRegistry?.isSystemUsed(universeId, region, galaxy, system))
       })
       if (!result.ok || !result.batch) {
         return {
@@ -656,14 +777,16 @@ export class Room {
     playerId: string,
     code: string,
     options: { refresh?: boolean; candidateId?: string; config?: GenerationConfig } = {}
-  ): {
-    ok: true
-    scope: 'invite' | 'system'
-    reason?: 'INVITE_UNIVERSE_MISMATCH' | 'INVITE_REGION_MISMATCH'
-    invite: InviteSummaryView
-    batch?: CandidateBatchView
-    anchor?: InviteAnchorView
-  } | { ok: false; error: string } {
+  ):
+    | {
+        ok: true
+        scope: 'invite' | 'system'
+        reason?: 'INVITE_UNIVERSE_MISMATCH' | 'INVITE_REGION_MISMATCH'
+        invite: InviteSummaryView
+        batch?: CandidateBatchView
+        anchor?: InviteAnchorView
+      }
+    | { ok: false; error: string } {
     const account = this.state.accounts[playerId]
     if (!account) return { ok: false, error: 'ACCOUNT_NOT_FOUND' }
     if (account.profile?.spawns?.[this.state.universeId]) return { ok: false, error: 'SPAWN_ALREADY_CLAIMED' }
@@ -694,7 +817,12 @@ export class Room {
     const region = Number.parseInt(result.record.regionCode, 16)
     const current = this.candidates.current(playerId)
     try {
-      if (options.candidateId && options.config && current?.source === 'invite' && current.inviteId === result.record.inviteId) {
+      if (
+        options.candidateId &&
+        options.config &&
+        current?.source === 'invite' &&
+        current.inviteId === result.record.inviteId
+      ) {
         const regenerated = this.candidates.regenerate(
           playerId,
           options.candidateId,
@@ -715,11 +843,13 @@ export class Room {
       const virtual = current?.systems.find(candidate => candidate.kind === 'virtual')
       const template = virtual?.template ?? resolveTemplate(account, 'temperate')?.template
       if (!template) return { ok: false, error: 'TEMPLATE_NOT_FOUND' }
+      const catalogKey = registry.catalogKey()
       const nearby = this.candidates.requestNearby({
         accountId: playerId,
         universeId: this.state.universeId,
         region,
         template,
+        catalogKey,
         config: current?.source === 'invite' ? current.config : virtual?.config,
         inviteId: result.record.inviteId,
         anchor: {
@@ -735,7 +865,11 @@ export class Room {
         refresh: Boolean(options.refresh)
       })
       if (!nearby.ok || !nearby.batch) {
-        return { ok: false, error: nearby.error ?? 'CANDIDATE_INVALID', ...(nearby.retryAfterMs ? { retryAfterMs: nearby.retryAfterMs } : {}) }
+        return {
+          ok: false,
+          error: nearby.error ?? 'CANDIDATE_INVALID',
+          ...(nearby.retryAfterMs ? { retryAfterMs: nearby.retryAfterMs } : {})
+        }
       }
       return {
         ok: true,
@@ -753,7 +887,14 @@ export class Room {
   claimInvite(
     playerId: string,
     universeId: string,
-    request: { code: string; candidateId: string; planetIndex: number; requestId: number; claimId?: string; name?: string }
+    request: {
+      code: string
+      candidateId: string
+      planetIndex: number
+      requestId: number
+      claimId?: string
+      name?: string
+    }
   ): { ok: true; spawn: PlayerSpawn } | { ok: false; error: string } {
     if (universeId !== this.state.universeId) return { ok: false, error: 'CROSS_UNIVERSE_UNAVAILABLE' }
     const account = this.state.accounts[playerId]
@@ -786,7 +927,8 @@ export class Room {
         claimId,
         name: request.name
       })
-      consumeInvite(record)
+      const consumed = consumeInvite(record)
+      if (consumed) this.grantInviteReward(record, playerId)
       this.audit?.({ type: 'invite.redeemed', accountId: playerId, detail: sha256Hex(record.code).slice(0, 16) })
       this.candidates.clear(playerId)
       return { ok: true, spawn }
@@ -794,6 +936,40 @@ export class Room {
       if (error instanceof HomeworldClaimError) return { ok: false, error: error.code }
       if (error instanceof TemplateError || error instanceof CandidateError) return { ok: false, error: error.code }
       throw error
+    }
+  }
+
+  /**
+   * 邀请落位成功后把交易币发给邀请人。
+   * 邀请人离线时直接改已加载存档；尚无存档则按 spawn 建一份，避免奖励丢失。
+   */
+  private grantInviteReward(record: InviteRecord, inviteeId: string): void {
+    const inviterAccount = this.state.accounts[record.inviterId]
+    if (!inviterAccount) {
+      this.audit?.({ type: 'invite.reward_skipped', accountId: record.inviterId, detail: 'ACCOUNT_NOT_FOUND' })
+      return
+    }
+    try {
+      let inviter = this.state.players[record.inviterId]
+      if (!inviter) {
+        inviter = createPlayerForAccount(this.state, inviterAccount, player => this.dirtyPlayers.add(player.id))
+        syncWorldPlayers(this.state, this.world)
+      }
+      const market = inviter.factory.market
+      if (!market) {
+        this.audit?.({ type: 'invite.reward_skipped', accountId: inviter.id, detail: 'MARKET_MISSING' })
+        return
+      }
+      market.credit = applyInviteReward(Number.isFinite(market.credit) ? market.credit : 0)
+      this.dirtyPlayers.add(inviter.id)
+      this.dirty = true
+      this.audit?.({
+        type: 'invite.rewarded',
+        accountId: inviter.id,
+        detail: `credit=${INVITE_REWARD_CREDIT};invitee=${inviteeId};code=${sha256Hex(record.code).slice(0, 16)}`
+      })
+    } catch {
+      this.audit?.({ type: 'invite.reward_skipped', accountId: record.inviterId, detail: 'REWARD_FAILED' })
     }
   }
 
@@ -859,9 +1035,18 @@ export class Room {
     return decision
   }
 
-  private auditAccess(action: AccessAction, playerId: string, ip: string | undefined, resultCode: string, target?: string): void {
+  private auditAccess(
+    action: AccessAction,
+    playerId: string,
+    ip: string | undefined,
+    resultCode: string,
+    target?: string
+  ): void {
     const salt = this.state.addressPrefix || 'factory-vue-access-audit'
-    const ipHash = createHmac('sha256', salt).update(ip || 'unknown').digest('hex').slice(0, 16)
+    const ipHash = createHmac('sha256', salt)
+      .update(ip || 'unknown')
+      .digest('hex')
+      .slice(0, 16)
     const fields = [
       `action=${action}`,
       `universe=${this.state.universeId}`,

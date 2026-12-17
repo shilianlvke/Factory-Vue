@@ -2,11 +2,11 @@
  * 开局候选批次：内存保留当前批，刷新即替换，旧 candidateId 立即失效。
  */
 import {
+  type CandidateBatch,
+  type CandidateInput,
   createCandidateBatch,
   createNearbyCandidateBatch,
   createVirtualCandidate,
-  type CandidateBatch,
-  type CandidateInput,
   type NearbyCandidateInput
 } from '@/logic/starmap'
 import { configHash, normalizeConfig } from '@/logic/worldgen'
@@ -34,7 +34,8 @@ export class CandidateService {
     const now = input.now ?? Date.now()
     const hash = configHash(normalizeConfig(input.template, input.config))
     const current = this.batches.get(input.accountId)
-    const sameTemplate = current?.source === 'standard' && current.templateId === input.template.id && current.configHash === hash
+    const sameTemplate =
+      current?.source === 'standard' && current.templateId === input.template.id && current.configHash === hash
     if (current && current.expiresAt > now && sameTemplate && !input.refresh) {
       return { ok: true, batch: current }
     }
@@ -113,14 +114,20 @@ export class CandidateService {
       region: batch.region,
       template: previous.template,
       config: { ...previous.config, ...config },
+      catalogKey: batch.catalogKey,
       nonce: batch.nonce + 1,
       index,
-      galaxy: previous.galaxy,
       anchor: batch.anchor,
       minDistanceLy: previous.distanceLy === undefined ? undefined : 30,
       maxDistanceLy: previous.distanceLy === undefined ? undefined : 500,
       isUsed: (galaxy, system) => {
-        if (batch.systems.some(candidate => candidate.candidateId !== candidateId && candidate.galaxy === galaxy && candidate.system === system)) return true
+        if (
+          batch.systems.some(
+            candidate =>
+              candidate.candidateId !== candidateId && candidate.galaxy === galaxy && candidate.system === system
+          )
+        )
+          return true
         return isUsed?.(galaxy, system) ?? false
       }
     })
@@ -128,7 +135,7 @@ export class CandidateService {
       ...batch,
       batchId: `${batch.batchId}_r${batch.nonce + 1}`,
       nonce: batch.nonce + 1,
-      systems: batch.systems.map((candidate, candidateIndex) => candidateIndex === index ? replacement : candidate)
+      systems: batch.systems.map((candidate, candidateIndex) => (candidateIndex === index ? replacement : candidate))
     }
     this.batches.set(accountId, next)
     return { ok: true, batch: next }

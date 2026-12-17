@@ -2,8 +2,10 @@
  * 服务端世界状态：定义、创建、序列化
  */
 import { randomBytes } from 'node:crypto'
-import type { DebrisField, Planet, Player, PlayerSpawn } from '@/types/game'
-import type { Locale } from '@/locales'
+import { contentMetaOf } from '@/content/active'
+import { sanitizeFactoryAccount } from '@/content/saveSanitize'
+import { type GameContext, type GameContextRef, resolveContent, resolvePlugins } from '@/core/context'
+import { deserializeSiteCoordinate, discoveredSystemKey } from '@/core/coordinates'
 import type {
   AccountProfile,
   ArrivalFactionId,
@@ -12,16 +14,13 @@ import type {
   HomeworldSelection
 } from '@/core/protocol'
 import { ARRIVAL_FACTION_IDS, ARRIVAL_PLANET_TYPES, HOMEWORLD_LIMITS } from '@/core/protocol'
-import { deserializeSiteCoordinate } from '@/core/coordinates'
-import { CoordinateRegistry, type CoordinateKeyRing, type RegistrySnapshot } from './registry'
-import { contentMetaOf } from '@/content/active'
-import { sanitizeFactoryAccount } from '@/content/saveSanitize'
+import type { Locale } from '@/locales'
 import { createFactoryAccount, normalizeFactoryAccount } from '@/logic/factory/account'
+import type { GlobalMarketState } from '@/logic/factory/globalMarket'
 import type { CustomTemplate } from '@/logic/worldgen'
 import { configHash } from '@/logic/worldgen'
-import { normalizeInviteRecords, type InviteRecord } from './invites/service'
-import type { GlobalMarketState } from '@/logic/factory/globalMarket'
-import { resolveContent, resolvePlugins, type GameContext, type GameContextRef } from '@/core/context'
+import type { DebrisField, Planet, Player, PlayerSpawn } from '@/types/game'
+import { type InviteRecord, normalizeInviteRecords } from './invites/service'
 import {
   createRegionRegistry,
   normalizeRegionBinding,
@@ -29,9 +28,10 @@ import {
   type RegionBinding,
   type RegionRegistry
 } from './regions/types'
+import { type CoordinateKeyRing, CoordinateRegistry, type RegistrySnapshot } from './registry'
 
-/** 存档格式版本（v7：账号会话化、世界坐标注册表） */
-export const STATE_VERSION = 7
+/** 存档格式版本（v8：删除星门/商队/航道旧模型） */
+export const STATE_VERSION = 8
 
 /** 账号当前登录会话；服务端只保存令牌哈希，不保存设备标识 */
 export interface AccountSession {
@@ -93,8 +93,6 @@ export interface ServerState {
   /** 星球（key = galaxy:system:position），NPC 已下线后主要承载玩家前哨/星图记录 */
   planets: Record<string, Planet>
   debrisFields: Record<string, DebrisField>
-  /** 星门状态（玩家占领结果需要落盘） */
-  gates?: Record<string, import('@/logic/gateCaptureLogic').GateState>
   /** 全局异步市场订单簿 */
   globalMarket?: GlobalMarketState
   /** 世界创建/最近一次加载时使用的内容包快照 */
@@ -105,8 +103,6 @@ export interface ServerState {
   regions?: RegionRegistry
   /** 该宇宙的坐标注册表；只在配置了坐标密钥时创建 */
   coordinateRegistry?: CoordinateRegistry
-  /** 真实恒星系 → 旧快照显示槽位的稳定映射。 */
-  viewSystems?: Record<string, { galaxy: number; system: number }>
   /** 邀请码记录；只保存短引用与锚定恒星系，不保存明文坐标。 */
   invites?: InviteRecord[]
 }
@@ -270,30 +266,6 @@ const normalizeTemplates = (raw: unknown, ownerAccountId: string): CustomTemplat
   return templates.slice(0, 64)
 }
 
-const normalizeViewSystems = (raw: unknown): Record<string, { galaxy: number; system: number }> => {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-  const result: Record<string, { galaxy: number; system: number }> = {}
-  for (const [key, value] of Object.entries(raw)) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
-    const item = value as { galaxy?: unknown; system?: unknown }
-    if (
-      !Number.isInteger(item.galaxy) ||
-      !Number.isInteger(item.system) ||
-      !inRange(item.galaxy as number, HOMEWORLD_LIMITS.galaxy) ||
-      !inRange(item.system as number, HOMEWORLD_LIMITS.system)
-    ) {
-      continue
-    }
-    result[key] = { galaxy: item.galaxy as number, system: item.system as number }
-  }
-  return result
-}
-
-/**
- * 账号归一化（幂等）。
- *
- * 业务层只认邮箱、密码与当前会话。
- */
 export const normalizeAccount = (account: Account): Account => {
   const rawSession = account.session as unknown
   if (rawSession && typeof rawSession === 'object') {
@@ -384,17 +356,12 @@ export const parseState = (
   try {
     const parsed = JSON.parse(raw) as ServerState
     if (!parsed || typeof parsed !== 'object') return null
-    if (
-      typeof parsed.version !== 'number' ||
-      !Number.isInteger(parsed.version) ||
-      parsed.version !== STATE_VERSION
-    ) {
+    if (typeof parsed.version !== 'number' || !Number.isInteger(parsed.version) || parsed.version !== STATE_VERSION) {
       console.warn(`[state] 存档版本不适用当前坐标体系：${parsed.version} != ${STATE_VERSION}`)
       return null
     }
     parsed.content ??= contentMetaOf(context?.content)
     if (typeof parsed.universeId !== 'string' || !parsed.universeId) parsed.universeId = 'default'
-    parsed.viewSystems = normalizeViewSystems(parsed.viewSystems)
     parsed.invites = normalizeInviteRecords(parsed.invites)
     parsed.accounts ??= {}
     parsed.players ??= {}
@@ -414,6 +381,34 @@ export const parseState = (
       if (!player.homeworldPlanetId && player.planets?.[0]) {
         player.homeworldPlanetId = player.planets[0].id
       }
+      if (!player.currentSystem && player.spawn) {
+        try {
+          const home = deserializeSiteCoordinate(player.spawn.coordinate)
+          player.currentSystem = {
+            universeId: home.universeId,
+            region: home.region,
+            system: home.system.toString()
+          }
+        } catch {
+          // spawn 损坏时不猜测位置，交给到达流程重建。
+        }
+      }
+      if (player.warpMission && !Array.isArray(player.warpMission.legs)) {
+        delete player.warpMission
+      }
+      // 存储边界：到访记录只保留坐标地址键，旧 cycle:region:index 键无法映射到新星表。
+      const discoveries = Object.fromEntries(
+        Object.entries(player.discoveredSystems ?? {}).filter(([key]) => key.split(':').length === 4)
+      )
+      if (player.spawn) {
+        try {
+          const homeKey = discoveredSystemKey(deserializeSiteCoordinate(player.spawn.coordinate))
+          discoveries[homeKey] ??= { at: Date.now() }
+        } catch {
+          // 损坏的 spawn 由到达流程重新处理，这里不因到访记录阻断整份存档。
+        }
+      }
+      player.discoveredSystems = discoveries
       if (!player.factory) player.factory = createFactoryAccount()
       else {
         sanitizeFactoryAccount(player.factory, resolveContent(context?.content))

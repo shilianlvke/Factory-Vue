@@ -80,25 +80,46 @@ assert.match((badMessage as { message: string }).message, /plugin mismatch/)
 bad.close()
 
 const good = await connect()
-good.send(
-  JSON.stringify({
-    t: 'hello',
-    protocolVersion: PROTOCOL_VERSION,
-    name: 'PluginGood',
-    password: 'test1234',
-    profile: { bio: '', avatarUrl: '', homeworld: { galaxy: 1, system: 1, orbit: 1, planetType: 'lush' } },
-    contentHash: meta.hash,
-    contentPacks: meta.packs,
-    simHash: supervisor.simHash,
-    uiHash: supervisor.uiHash,
-    plugins: supervisor.simulationPlugins()
-  })
-)
-const welcome = await nextMessage(good)
+const helloMessage = {
+  t: 'hello',
+  protocolVersion: PROTOCOL_VERSION,
+  name: 'PluginGood',
+  password: 'test1234',
+  contentHash: meta.hash,
+  contentPacks: meta.packs,
+  simHash: supervisor.simHash,
+  uiHash: supervisor.uiHash,
+  plugins: supervisor.simulationPlugins()
+} as const
+good.send(JSON.stringify(helloMessage))
+let welcome = (await nextMessage(good)) as Extract<ServerMessage, { t: 'welcome' }>
 if (welcome.t !== 'welcome') console.error('welcome failed', welcome)
 assert.equal(welcome.t, 'welcome')
-assert.equal((welcome as { plugins?: { simHash: string } }).plugins?.simHash, supervisor.simHash)
-const progression = (welcome as { progression?: { revision: string; catalog: { quests: unknown[]; achievements: unknown[] } } }).progression
+if (!welcome.snapshot) {
+  const pendingToken = welcome.token
+  const playerId = welcome.playerId
+  const batch = running.room.requestCandidates(playerId, 'default', { templateId: 'temperate' })
+  assert.ok(batch.ok, '候选批次应可生成')
+  const candidate = batch.batch.candidates.find(item => item.planets.some(planet => planet.homeworldEligible))
+  const planet = candidate?.planets.find(item => item.homeworldEligible)
+  assert.ok(candidate && planet, '候选应包含可落户行星')
+  const claimed = running.room.claimHomeworld(playerId, 'default', {
+    candidateId: candidate!.candidateId,
+    planetIndex: planet!.index,
+    requestId: 2,
+    claimId: 'plugin-server-smoke'
+  })
+  assert.ok(claimed.ok, '落位应成功')
+  good.close()
+  await new Promise(resolveSleep => setTimeout(resolveSleep, 80))
+  const rejoined = await connect()
+  rejoined.send(JSON.stringify({ ...helloMessage, password: undefined, token: pendingToken }))
+  welcome = (await nextMessage(rejoined)) as Extract<ServerMessage, { t: 'welcome' }>
+  assert.equal(welcome.t, 'welcome')
+  rejoined.close()
+}
+assert.equal(welcome.plugins?.simHash, supervisor.simHash)
+const progression = welcome.progression
 assert.ok(progression, 'welcome 应带进度 Catalog')
 assert.equal(progression.catalog.quests.length, 132)
 assert.equal(progression.catalog.achievements.length, 12)

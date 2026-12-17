@@ -53,7 +53,6 @@ export const applySnapshot = (target: GameStateTarget, snapshot: WorldSnapshot):
   replaceObjectContents(target.player, snapshot.self)
   replaceRecord(target.planets, snapshot.planets)
   replaceRecord(target.debrisFields, snapshot.debrisFields)
-  if (snapshot.caravans) (target as { caravans?: typeof snapshot.caravans }).caravans = snapshot.caravans
   return { currentPlanetId: pickCurrentPlanetId(target.player, '') }
 }
 

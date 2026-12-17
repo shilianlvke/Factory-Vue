@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="galaxy-view absolute inset-0 overflow-hidden" @contextmenu.prevent="closeFocus">
     <div class="galaxy-ambient pointer-events-none" aria-hidden="true">
       <span class="galaxy-aurora galaxy-aurora--primary" />
@@ -8,16 +8,26 @@
       <span class="galaxy-vignette" />
     </div>
 
-    <StarMapCanvas
+    <SystemOrbitScene
+      v-if="mapView === 'system'"
       class="galaxy-map"
-      :level="mapView"
-      :nodes="mapView === 'region' ? regionNodes : galaxyNodes"
-      :slots="systemSlots"
-      :selected-node-id="mapView === 'region' ? selectedGalaxyId : selectedSystemId"
-      :selected-position="selectedPlanetIndex"
       :star-class="systemDetail?.starClass"
-      @select-node="mapView === 'region' ? onSelectGalaxy($event) : onSelectSystem($event)"
-      @select-planet="onSelectPlanet"
+      :planets="orbitPlanets"
+      :selected="selectedPlanetIndex ?? null"
+      @select="selectLane"
+    />
+    <LocalStarMapCanvas
+      v-else
+      class="galaxy-map"
+      :systems="localSystems"
+      :links="localLinks"
+      :frontier="localFrontier"
+      :anchor="anchor"
+      :selected-system="selectedSystemId"
+      :extent-ly="localExtentLy"
+      :warp-range-ly="warpRangeLy"
+      :max-hops="localMaxHops"
+      @select="selectStar"
     />
 
     <header class="galaxy-topbar">
@@ -41,6 +51,7 @@
           :title="t(view.labelKey)"
           :aria-label="t(view.labelKey)"
           :aria-selected="mapView === view.key"
+          :disabled="view.key === 'system' && selectedStar !== null && !selectedStar.registered"
           class="galaxy-tab"
           :class="{ 'is-active': mapView === view.key }"
           @click="setView(view.key)"
@@ -143,7 +154,7 @@
       <span class="galaxy-legend-item"><i class="galaxy-legend-dot galaxy-legend-dot--own" />{{ t('galaxyMap.legendOwn') }}</span>
       <span class="galaxy-legend-item"><i class="galaxy-legend-dot galaxy-legend-dot--scanned" />{{ t('galaxyMap.legendScanned') }}</span>
       <span class="galaxy-legend-divider" aria-hidden="true" />
-      <span class="galaxy-legend-item galaxy-legend-muted">{{ t('galaxyMap.registeredOnly') }}</span>
+      <span class="galaxy-legend-item galaxy-legend-muted">{{ t(mapView === 'local' ? 'galaxyMap.localHint' : 'galaxyMap.systemHint') }}</span>
     </div>
 
     <Transition name="galaxy-panel">
@@ -261,46 +272,76 @@
             <div v-else class="galaxy-empty">{{ t('galaxyMap.selectHint') }}</div>
           </template>
 
-          <template v-else-if="mapView === 'galaxy'">
-            <template v-if="selectedGalaxy">
+          <template v-else>
+            <template v-if="selectedStar">
               <div class="galaxy-dossier galaxy-dossier--compact">
-                <div class="galaxy-dossier-unknown galaxy-dossier-unknown--compact" aria-hidden="true">◈</div>
+                <div class="galaxy-dossier-unknown galaxy-dossier-unknown--compact" aria-hidden="true">✦</div>
                 <div class="galaxy-dossier-copy">
-                  <div class="galaxy-dossier-kicker">GALAXY</div>
-                  <div class="galaxy-dossier-title">{{ t('galaxyMap.galaxyTitle', { id: shortCoordinate(selectedGalaxy.galaxy, 6) }) }}</div>
-                  <p class="galaxy-dossier-desc">{{ t('galaxyMap.registeredGalaxyDesc') }}</p>
+                  <div class="galaxy-dossier-kicker">{{ selectedStar.scanned ? t('galaxyMap.scanned') : t('galaxyMap.unscanned') }}</div>
+                  <div class="galaxy-dossier-title">{{ panelTitle }}</div>
+                  <p class="galaxy-dossier-desc">{{ t('galaxyMap.localStarDesc') }}</p>
                 </div>
               </div>
               <div class="galaxy-chiprow">
-                <span class="galaxy-chip">{{ t('galaxyMap.systems') }} {{ selectedGalaxy.systemCount }}</span>
-                <span class="galaxy-chip">{{ t('galaxyMap.planets') }} {{ selectedGalaxy.planetCount }}</span>
+                <span class="galaxy-chip">{{ panelSubtitle }}</span>
+                <span class="galaxy-chip">{{ t('galaxyMap.planets') }} {{ selectedStar.planetCount }}</span>
+                <span class="galaxy-chip">{{ t('galaxyMap.satellites') }} {{ selectedStar.satelliteCount }}</span>
+                <span class="galaxy-chip" :class="{ 'is-ok': selectedStar.registered }">{{ selectedStar.registered ? t('galaxyMap.registered') : t('galaxyMap.unregistered') }}</span>
               </div>
-              <Button class="galaxy-action w-full" @click="enterSelectedGalaxy">
-                <Navigation class="mr-2 h-4 w-4" />{{ t('galaxyMap.enterRegion') }}
+              <Button class="galaxy-action w-full" :disabled="!selectedStar.registered" @click="enterSelectedSystem">
+                <Orbit class="mr-2 h-4 w-4" />{{ selectedStar.registered ? t('galaxyMap.enterSystem') : t('galaxyMap.unregistered') }}
               </Button>
+
+              <div v-if="netStore.isOnline" class="galaxy-resource-panel">
+                <div class="galaxy-resource-head">
+                  <span>{{ t('galaxyMap.warpTitle') }}</span>
+                  <span class="galaxy-resource-head-note">{{ warpRangeLy }} LY</span>
+                </div>
+                <div v-if="selectedWarpMission?.status === 'running'" class="galaxy-chiprow">
+                  <span class="galaxy-chip is-ok">
+                    {{ t('galaxyMap.warpRunning', { current: selectedWarpMission.legIndex + 1, total: selectedWarpMission.legs.length }) }}
+                  </span>
+                  <span class="galaxy-chip">{{ selectedWarpMission.fuelConsumed }} / {{ selectedWarpMission.fuelReserved }}</span>
+                </div>
+                <div v-else-if="selectedWarpMission?.status === 'arrived'" class="galaxy-chiprow">
+                  <span class="galaxy-chip is-ok">{{ t('galaxyMap.warpArrived') }}</span>
+                  <span class="galaxy-chip">{{ selectedWarpMission.fuelConsumed }} FUEL</span>
+                </div>
+                <Button
+                  variant="outline"
+                  class="galaxy-action w-full"
+                  :disabled="warpPlanning || selectedWarpMission?.status === 'running' || selectedSystemId === playerSystem"
+                  @click="planSelectedWarp"
+                >
+                  <Radar class="mr-2 h-4 w-4" />{{ warpPlanning ? t('galaxyMap.warpPlanning') : t('galaxyMap.warpPlan') }}
+                </Button>
+                <template v-if="warpPlan">
+                  <p v-if="!warpPlan.feasible" class="galaxy-dossier-desc">{{ t('galaxyMap.warpNoRoute') }}</p>
+                  <p v-else class="galaxy-dossier-desc">
+                    {{
+                      t('galaxyMap.warpSegments', {
+                        count: warpPlan.legs.length,
+                        distance: warpPlan.totalDistanceLy.toFixed(1),
+                        time: Math.max(1, Math.round(warpPlan.totalTimeSeconds / 60)),
+                        fuel: warpPlan.totalFuel
+                      })
+                    }}
+                  </p>
+                  <p v-if="warpPlan.feasible && !warpPlan.fuelSufficient" class="galaxy-dossier-desc">
+                    {{ t('galaxyMap.warpFuelShort', { need: warpPlan.totalFuel, have: warpPlan.fuelAvailable }) }}
+                  </p>
+                  <Button
+                    class="galaxy-action w-full"
+                    :disabled="!warpPlan.feasible || warpPlan.legs.length === 0 || !warpPlan.fuelSufficient || warpExecuting"
+                    @click="executeSelectedWarp"
+                  >
+                    <Orbit class="mr-2 h-4 w-4" />{{ warpExecuting ? t('galaxyMap.warpExecuting') : t('galaxyMap.warpExecute') }}
+                  </Button>
+                </template>
+                <p v-if="warpError" class="galaxy-dossier-desc">{{ warpError }}</p>
+              </div>
             </template>
             <div v-else class="galaxy-empty">{{ t('galaxyMap.selectSystemHint') }}</div>
-          </template>
-
-          <template v-else>
-            <template v-if="selectedGalaxy">
-              <div class="galaxy-dossier galaxy-dossier--compact">
-                <div class="galaxy-dossier-unknown galaxy-dossier-unknown--compact" aria-hidden="true">◇</div>
-                <div class="galaxy-dossier-copy">
-                  <div class="galaxy-dossier-kicker">{{ t('galaxyMap.region') }}</div>
-                  <div class="galaxy-dossier-title">{{ t('galaxyMap.regionTitle', { code: currentRegionHex }) }}</div>
-                  <p class="galaxy-dossier-desc">{{ t('galaxyMap.regionPermanentDesc') }}</p>
-                </div>
-              </div>
-              <div class="galaxy-chiprow">
-                <span class="galaxy-chip">{{ t('galaxyMap.systems') }} {{ selectedGalaxy.systemCount }}</span>
-                <span class="galaxy-chip">{{ t('galaxyMap.planets') }} {{ selectedGalaxy.planetCount }}</span>
-              </div>
-              <Button class="galaxy-action w-full" @click="enterSelectedGalaxy">
-                <Navigation class="mr-2 h-4 w-4" />{{ t('galaxyMap.enterRegion') }}
-              </Button>
-            </template>
-            <div v-else class="galaxy-empty">{{ t('galaxyMap.selectHint') }}</div>
           </template>
         </div>
       </aside>
@@ -321,27 +362,41 @@
 import { computed, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import PlanetOrb from '@/components/galaxy/PlanetOrb.vue'
-import StarMapCanvas from '@/components/starmap/StarMapCanvas.vue'
+import LocalStarMapCanvas from '@/components/starmap/LocalStarMapCanvas.vue'
+import SystemOrbitScene from '@/components/starmap/SystemOrbitScene.vue'
+import type { OrbitScenePlanet } from '@/components/starmap/systemOrbitScene'
 import { toast } from 'vue-sonner'
-import { ArrowLeft, Copy, Home, Maximize2, Navigation, Radar, Share2, Ticket, X } from 'lucide-vue-next'
+import { ArrowLeft, Copy, Home, Maximize2, Navigation, Orbit, Radar, Share2, Ticket, X } from 'lucide-vue-next'
 import { useGalaxyView, shortCoordinate } from '../composables/useGalaxyView'
-import type { InviteSummaryView } from '@/core/protocol'
+import type { InviteSummaryView, StarmapLocalSystemView } from '@/core/protocol'
 
 const {
   netStore,
   t,
   mapView,
-  selectedGalaxyId,
   selectedSystemId,
+  playerSystem,
   selectedPlanetIndex,
   focusKind,
   loading,
   error,
-  regionNodes,
-  galaxyNodes,
+  localSystems,
+  localLinks,
+  localFrontier,
+  localMaxHops,
+  localExtentLy,
+  anchor,
+  warpRangeLy,
+  warpPlan,
+  warpError,
+  warpPlanning,
+  warpExecuting,
+  selectedWarpMission,
+  planSelectedWarp,
+  executeSelectedWarp,
   systemSlots,
   systemDetail,
-  selectedGalaxy,
+  selectedStar,
   selectedSystemName,
   selectedSlot,
   selectedPlanetVisual,
@@ -358,14 +413,35 @@ const {
   closeFocus,
   exitGalaxy,
   setView,
-  onSelectGalaxy,
-  onSelectSystem,
+  onSelectStar,
   onSelectPlanet,
-  enterSelectedGalaxy,
+  enterSelectedSystem,
   locateSelf,
   resolveVisit,
   goToPlanet
 } = useGalaxyView()
+
+const orbitPlanets = computed<OrbitScenePlanet[]>(() =>
+  systemSlots.value
+    .filter(slot => Boolean(slot.visual))
+    .map(slot => ({
+      lane: slot.position,
+      biome: slot.planet?.biome || slot.visual?.biome || 'rocky',
+      name: `轨道 ${String(slot.position).padStart(2, '0')}`,
+      satellites: slot.planet?.satelliteCount ?? 0,
+      accent: slot.visual?.accent,
+      dimmed: !slot.planet && !slot.neighbor
+    }))
+)
+
+const selectLane = (lane: number | null): void => {
+  const slot = lane === null ? null : systemSlots.value.find(item => item.position === lane)
+  if (slot) onSelectPlanet(slot)
+}
+
+const selectStar = (system: StarmapLocalSystemView): void => {
+  onSelectStar({ id: system.system, label: system.system, sub: '', scanned: system.scanned })
+}
 
 const visitOpen = ref(false)
 const visitToken = ref('')

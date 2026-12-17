@@ -58,9 +58,8 @@
           {{ view.label }}
         </button>
         <div class="app-g-tt" style="margin-top: 12px">图例</div>
-        <div class="app-mini-info"><span>恒星系</span><b>可扫描 / 信号</b></div>
-        <div class="app-mini-info"><span>星区</span><b>星门与势力</b></div>
-        <div class="app-mini-info"><span>银河</span><b>全局星图</b></div>
+        <div class="app-mini-info"><span>实线</span><b>最近邻 5 跳网络</b></div>
+        <div class="app-mini-info"><span>虚线</span><b>第 5 跳后的星海方向</b></div>
       </div>
 
       <div v-else class="app-drawer-group">
@@ -143,7 +142,7 @@
   import { computed, ref } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import {
-    ChevronLeft, Compass, Factory, Globe2, Keyboard, LayoutDashboard, Orbit, Pencil, Sparkles
+    ChevronLeft, Compass, Factory, Globe2, Keyboard, LayoutDashboard, Orbit, Pencil
   } from 'lucide-vue-next'
   import { toast } from 'vue-sonner'
   import { BASE_TABS, baseTabLabel, routeTitle } from '@/config/nav'
@@ -228,8 +227,7 @@
 
   const galaxyViews = [
     { key: 'system' as const, label: '恒星系', icon: Orbit },
-    { key: 'region' as const, label: '星区', icon: Globe2 },
-    { key: 'galaxy' as const, label: '银河', icon: Sparkles }
+    { key: 'local' as const, label: '局部星图', icon: Globe2 }
   ]
 
   function tabCount(tab: string): number {
@@ -270,7 +268,7 @@
     if (ui.mqState.drawer) ui.closeDrawer()
   }
 
-  function setGalaxyView(view: 'system' | 'region' | 'galaxy'): void {
+  function setGalaxyView(view: 'local' | 'system'): void {
     if (!ensureReady()) return
     ui.setGalaxyView(view)
     if (route.path !== '/galaxy') void router.push('/galaxy')

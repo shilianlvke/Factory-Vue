@@ -8,16 +8,17 @@
  *
  * 注意：本文件是纯函数/纯类型，客户端与服务端共用，不依赖 Node 或 DOM。
  */
-import type { DebrisField, FleetMission, Planet, Player, PlayerSpawn } from '@/types/game'
+
 import type { SerializedSiteCoordinate } from '@/core/coordinates'
 import type { Locale } from '@/locales'
-import type { EngineEvent, World } from './types'
-import type { GameCommand } from './commands'
-import { allPlayers, inCurrentCycle, positionKey } from './world'
-import { systemIdAt } from './galaxyContext'
-import { diffFactory, applyFactoryDelta, type FactoryDelta } from './factoryDelta'
 import type { FactoryScore } from '@/logic/progression/contracts'
 import type { GenerationConfig } from '@/logic/worldgen'
+import type { DebrisField, FleetMission, Planet, Player, PlayerSpawn } from '@/types/game'
+import type { GameCommand } from './commands'
+import { applyFactoryDelta, diffFactory, type FactoryDelta } from './factoryDelta'
+import { systemIdAt } from './galaxyContext'
+import type { EngineEvent, World } from './types'
+import { allPlayers, inCurrentCycle, positionKey } from './world'
 
 /** 内容哈希算法；旧版本只有 64 位非密码学哈希，没有该字段 */
 export type HashAlgorithm = 'sha256'
@@ -232,6 +233,56 @@ export interface StarmapSystemResultMessage {
   galaxy?: string
   system?: string
   detail?: StarmapSystemDetailView
+  error?: string
+  retryAfterMs?: number
+}
+
+/** 探索候选：只给恒星骨架、距离与星色，不给行星档案。 */
+export interface ExploreCandidateView {
+  candidateId: string
+  catalogKey: string
+  system: string
+  position: { x: number; y: number; z: number }
+  distanceLy: number
+  starClass: string
+  planetCount: number
+}
+
+export interface ExploreCandidatesRequestMessage {
+  t: 'explore.candidates'
+  requestId: number
+  universeId: string
+  nonce: number
+  refresh?: boolean
+}
+
+export interface ExploreCandidatesResultMessage {
+  t: 'explore.candidates'
+  requestId: number
+  ok: boolean
+  universeId?: string
+  candidates?: ExploreCandidateView[]
+  expiresAt?: number
+  refreshAvailableAt?: number
+  error?: string
+  retryAfterMs?: number
+}
+
+export interface ExploreClaimRequestMessage {
+  t: 'explore.claim'
+  requestId: number
+  universeId: string
+  candidateId: string
+}
+
+export interface ExploreClaimResultMessage {
+  t: 'explore.claim'
+  requestId: number
+  ok: boolean
+  universeId?: string
+  catalogKey?: string
+  system?: string
+  starClass?: string
   error?: string
   retryAfterMs?: number
 }
@@ -593,6 +644,8 @@ export type ClientMessage =
   | StarmapRegionRequestMessage
   | StarmapGalaxyRequestMessage
   | StarmapSystemRequestMessage
+  | ExploreCandidatesRequestMessage
+  | ExploreClaimRequestMessage
   | TemplateListRequestMessage
   | TemplatePreviewRequestMessage
   | TemplateCustomSaveRequestMessage
@@ -937,6 +990,8 @@ export type ServerMessage =
   | StarmapRegionResultMessage
   | StarmapGalaxyResultMessage
   | StarmapSystemResultMessage
+  | ExploreCandidatesResultMessage
+  | ExploreClaimResultMessage
   | TemplateListResultMessage
   | TemplatePreviewResultMessage
   | TemplateCustomSaveResultMessage
@@ -990,9 +1045,7 @@ export const collectVisiblePlanets = (world: World, viewer: Player): Record<stri
   const discovered = viewer.discoveredSystems ?? {}
   const isDiscovered = (planet: Planet): boolean => Boolean(discovered[systemIdAt(world, planet.position)])
   // 他人行星只作为「同系邻居」出现；其他已发现恒星系只保留骨架，不下发个体行星。
-  const ownSystems = new Set(
-    viewer.planets.map(planet => `${planet.position.galaxy}:${planet.position.system}`)
-  )
+  const ownSystems = new Set(viewer.planets.map(planet => `${planet.position.galaxy}:${planet.position.system}`))
 
   for (const player of allPlayers(world)) {
     if (player.id === viewer.id) continue
@@ -1178,7 +1231,8 @@ export const buildPatch = (
   if (removed.length > 0) patch.removedPlanets = removed
 
   // —— 玩家档案 ——
-  const profiles = options.shared?.profiles ?? collectPlayerProfiles(world, options.onlinePlayerIds, options.factoryScores)
+  const profiles =
+    options.shared?.profiles ?? collectPlayerProfiles(world, options.onlinePlayerIds, options.factoryScores)
   const profilesJson = options.shared?.profilesJson ?? JSON.stringify(profiles)
   if (profilesJson !== state.players) {
     patch.players = profiles

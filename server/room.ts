@@ -37,6 +37,7 @@ import { AccountService } from './accounts'
 import { CandidateService } from './candidates/service'
 import { clearCharacterTraces, hasCharacter } from './character/service'
 import type { ServerConfigStore } from './config'
+import { ExploreService } from './explore/service'
 import { claimHomeworld, HomeworldClaimError } from './homeworld/service'
 import {
   consumeInvite,
@@ -105,6 +106,7 @@ export class Room {
   private readonly services: RoomServices
   private readonly visits = new VisitService()
   private readonly candidates = new CandidateService()
+  private readonly explore = new ExploreService()
   private readonly access = new QueryGuard()
   private readonly audit?: (event: AccountAuditEvent) => void
 
@@ -484,6 +486,78 @@ export class Room {
     const viewer = this.profileOf(playerId)
     if (!viewer) return null
     return systemView(this.state, this.world, viewer, region, galaxy, system)
+  }
+
+  exploreCandidates(playerId: string, universeId: string, nonce: number) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    const anchor = this.exploreAnchor(playerId, universeId)
+    if (!anchor) return { ok: false as const, error: 'HOMEWORLD_REQUIRED' }
+    const catalogKey = this.state.coordinateRegistry?.catalogKey()
+    if (!catalogKey) return { ok: false as const, error: 'COORDINATE_UNAVAILABLE' }
+    const result = this.explore.candidates({
+      playerId,
+      anchor,
+      catalogKey,
+      visited: new Set(Object.keys(viewer.discoveredSystems ?? {})),
+      nonce
+    })
+    if (!result.ok) return result
+    return {
+      ok: true as const,
+      universeId,
+      expiresAt: result.expiresAt,
+      refreshAvailableAt: result.refreshAvailableAt,
+      candidates: result.candidates.map(candidate => ({
+        candidateId: candidate.candidateId,
+        catalogKey: candidate.catalogKey,
+        system: candidate.system.toString(),
+        position: candidate.position,
+        distanceLy: candidate.distanceLy,
+        starClass: candidate.starClass,
+        planetCount: candidate.planetCount
+      }))
+    }
+  }
+
+  exploreClaim(playerId: string, universeId: string, candidateId: string) {
+    if (universeId !== this.state.universeId) return null
+    const viewer = this.profileOf(playerId)
+    if (!viewer) return null
+    const anchor = this.exploreAnchor(playerId, universeId)
+    if (!anchor) return { ok: false as const, error: 'HOMEWORLD_REQUIRED' }
+    const registry = this.state.coordinateRegistry
+    const catalogKey = registry?.catalogKey()
+    if (!registry || !catalogKey) return { ok: false as const, error: 'COORDINATE_UNAVAILABLE' }
+    const result = this.explore.claim({ player: viewer, anchor, catalogKey, candidateId, registry })
+    if (!result.ok) return result
+    this.audit?.({
+      type: 'explore.claim',
+      accountId: playerId,
+      accountName: viewer.name,
+      detail: `${result.coordinate.region.toString(16).padStart(4, '0')}:${result.coordinate.system.toString(16).padStart(14, '0')}`
+    })
+    this.persistNow()
+    return {
+      ok: true as const,
+      universeId,
+      catalogKey: `${result.coordinate.region.toString(16).padStart(4, '0')}:${result.coordinate.system.toString(16).padStart(14, '0')}`,
+      system: result.coordinate.system.toString(),
+      starClass: result.starClass
+    }
+  }
+
+  private exploreAnchor(playerId: string, universeId: string): ReturnType<typeof deserializeSiteCoordinate> | null {
+    const account = this.state.accounts[playerId]
+    const spawn = account?.profile?.spawns?.[universeId]
+    if (!spawn) return null
+    try {
+      const coordinate = deserializeSiteCoordinate(spawn.coordinate)
+      return coordinate.universeId === universeId ? coordinate : null
+    } catch {
+      return null
+    }
   }
 
   requestCandidates(

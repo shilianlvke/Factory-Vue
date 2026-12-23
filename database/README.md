@@ -1,10 +1,25 @@
 # 部署 Factory-Vue 数据库
 
-适用于新的 Linux 主机或已确认无同名项目和数据卷的服务器。一个 PostgreSQL 17 容器内创建 test 和 prod，各有独立的 factory 模式、建表账号和运行账号。共用磁盘、内存和重启窗口。部署脚本只准备空库，业务表由独立迁移命令创建，现有 test 已完成结构版本 002，无需重跑部署或导入旧档。游戏容器接入见[数据库版测试服首次发布](../.codex/项目文档/运维/飞牛容器部署.md#数据库版测试服首次发布)。
+适用于新的 Linux 主机或已确认无同名项目和数据卷的服务器。一个 PostgreSQL 17 容器内创建 test 和 prod，各有独立的 factory 模式、建表账号和运行账号。共用磁盘、内存和重启窗口。脚本自动完成 test 的表、索引、中文说明、授权与检查。prod 只保留基础库和角色，不初始化业务表。已有内测服无需重建或导入旧档。游戏容器接入见[数据库版测试服首次发布](../.codex/项目文档/运维/飞牛容器部署.md#数据库版测试服首次发布)。
+
+## 一键初始化
+
+全新主机核实端口、项目和数据卷没有冲突后，在仓库根目录运行：
+
+```bash
+bash database/deploy.sh
+```
+
+1. 构建一次性 Java 17 工具镜像，下载并核对固定版本的 PostgreSQL JDBC 驱动摘要。宿主机无需安装 Java。
+2. PostgreSQL 首次启动空卷时由 [init.sql](init.sql) 创建基础库、角色和模式。脚本等待 TCP 就绪并检查四个账号的登录、建表及跨库权限。
+3. 工具通过数据库容器的网络命名空间连接 test，建表口令仅经标准输入传递。执行 `initialize`，在同一事务内核对版本、应用缺失结构、初始化[中文数据字典](init-dictionary.sql)、授权并检查权限。有一步失败就回滚这批业务变更，基础库和数据卷仍保留。
+4. 成功时输出“test 业务结构、中文说明及运行权限已初始化”。首次创建游戏宇宙仍由游戏服务执行 `--init-world`，数据库初始化不会生成玩家、世界或坐标密钥。
+
+**现有内测服务器不要重跑部署脚本。** 现场已使用独立 Compose 项目和持久化目录。维护现有 test 请使用下方 Java 命令。新建项目的网络默认是 `factory-postgres_default`，数据库服务名为 `db`。游戏接入时须对照实际网络设置游戏 Compose 的外部网络名及 `PGHOST`，不能照搬现有内测机器的容器名。
 
 ## 服务器负责人操作
 
-用同一个有 Docker 权限的 Linux 用户执行。需要 Bash、Docker Compose v2（支持 up --wait）、OpenSSL 1.1.1 以上和可拉取 postgres:17 的网络。Docker Engine 版本不能代替 Compose 版本。请先检查磁盘、端口和同名资源。若已有 factory-postgres 项目或 factory-postgres_data 卷，先核对来源，不要直接套用。
+用同一个有 Docker 权限的 Linux 用户执行。需要 Bash、Docker Compose v2（支持 up --wait）、OpenSSL 1.1.1 以上和支持 BuildKit 的 Docker，以及可访问 postgres:17、eclipse-temurin:17-jdk 和 Maven Central 的网络。Docker Engine 版本不能代替 Compose 版本。请先检查磁盘、端口和同名资源。若已有 factory-postgres 项目或 factory-postgres_data 卷，先核对来源，不要直接套用。
 
 ```bash
 cd database
@@ -68,13 +83,19 @@ check_factory_test() { java -cp "$JDBC_JAR" database/TestDatabase.java "$@"; }
 check_factory_test check
 ```
 
-首次安装先执行 `check_factory_test empty`。确认环境、备份及[版本清单](migrations/README.md)后按顺序执行，任一步报错即停止。
+已有基础库时，确认目标、备份和[版本清单](migrations/README.md)后选择一种操作。全新空库可先执行 `check_factory_test empty`。
 
 ```sh
-check_factory_test migrate &&
-check_factory_test grant &&
-check_factory_test permissions
+# 完整初始化或按版本升级，已执行的结构不会重建
+check_factory_test initialize
+
+# 如果只需同步当前 002 库的中文说明，单独执行此命令即可
+check_factory_test dictionary
 ```
+
+`dictionary` 只更新 10 张表、83 个字段、4 个业务索引的中文说明，不改模式版本清单、权限或存档。PostgreSQL 使用 `comment on` 写入元数据，重复执行会替换原说明，不会拼接文字。不要把说明另存为 003 增量脚本。修改说明统一在数据字典中维护。数据库客户端可能需要刷新模式缓存。
+
+可使用仅限本人读取的口令文件，或设置 `PGPASSWORD_FILE=-` 从标准输入读取原始口令（不带末尾换行）。不要将明文放进命令参数、历史记录或仓库。
 
 grant 只授予 test 运行角色所需权限，发现超额权限会回滚并报错，交由运维修正。permissions 为只读检查，核对 10 张表各 8 种权限及授权选项。成交和审计仅允许查、增，其余八表允许查、增、改、删。运行进程单独使用 PGHOST、PGPORT、PGDATABASE=test、PGUSER=factory_test_app，口令由部署环境私下提供。PGPASSWORD_FILE 是此 Java 工具读取的路径，不能假定游戏驱动自动读取。
 

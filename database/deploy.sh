@@ -52,6 +52,8 @@ HBA
   compose+=(-f public.yml)
 fi
 "${compose[@]}" config -q
+# 先构建工具，下载失败时不启动半套新环境。
+initializer=$(docker build -q -f Initialize.Dockerfile .)
 "${compose[@]}" up -d --wait --wait-timeout 120 ${recreate[@]+"${recreate[@]}"}
 "${compose[@]}" exec -T db sh -eu <<'CHECK'
 check_role() {
@@ -74,4 +76,9 @@ check_role "$TEST_APP_PASSWORD" factory_test_app test prod f
 check_role "$PROD_OWNER_PASSWORD" factory_prod_owner prod test t
 check_role "$PROD_APP_PASSWORD" factory_prod_app prod test f
 CHECK
-echo '双库检查通过。请另行验证开发端网络连通性。'
+# 仅把 test 建表口令送入一次性进程，不放进镜像、命令行或游戏容器。
+cid=$("${compose[@]}" ps -q db)
+[[ -n "$cid" ]] || { echo '未找到数据库容器' >&2; exit 1; }
+"${compose[@]}" exec -T db sh -ec 'printf %s "${TEST_OWNER_PASSWORD:?}"' |
+  docker run --rm -i --network "container:$cid" "$initializer"
+echo '双库基础权限已核对，test 业务结构、中文说明及运行权限已初始化。'

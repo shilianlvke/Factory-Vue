@@ -13,6 +13,8 @@ import type { ClientMessage, ServerMessage, WorldSnapshot } from '@/core/protoco
 import { PROTOCOL_VERSION } from '@/core/protocol'
 import { contentMetaOf, getActiveContent } from '@/content/active'
 import { deserializeSiteCoordinate } from '@/core/coordinates'
+import { withSmokeDatabase, initializeSmoke } from './smokeDatabase'
+import type { Database } from '../server/db/pool'
 import { startServer } from '../server/app'
 import type { RunningServer } from '../server/app'
 
@@ -164,9 +166,11 @@ const connectAndJoin = async (
   return { client, playerId: welcome.playerId, token: welcome.token, snapshot: welcome.snapshot }
 }
 
-const main = async (): Promise<void> => {
+const main = async (database: Database): Promise<void> => {
   const dataDir = mkdtempSync(join(tmpdir(), 'factory-server-'))
+  await initializeSmoke(database, dataDir)
   let server: RunningServer = await startServer({
+    database,
     port: 0,
     host: '127.0.0.1',
     staticDir: 'docs',
@@ -251,6 +255,7 @@ const main = async (): Promise<void> => {
     await server.close()
 
     server = await startServer({
+      database,
       port: 0,
       host: '127.0.0.1',
       staticDir: 'docs',
@@ -270,7 +275,7 @@ const main = async (): Promise<void> => {
   }
 }
 
-main().catch(error => {
+withSmokeDatabase(main).catch(error => {
   console.error('❌ 服务端冒烟测试异常：', error)
   process.exit(1)
 })

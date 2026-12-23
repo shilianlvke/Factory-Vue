@@ -1,17 +1,17 @@
+import { clearCharacterTraces } from './character/service'
+import { syncGlobalMarketMirror } from '@/logic/factory/globalMarket'
 /**
  * 存档后台门面：存档摘要、重置、删除、恢复、迁移与立即落盘。
  *
  * 后台管理与 Room 都通过这里操作玩家存档，避免把存档领域逻辑散落在房间里。
  */
-import { join } from 'node:path'
+import { requestSave } from './db/operations'
 import type { Player } from '@/types/game'
 import type { World } from '@/core/types'
 import { deserializeSiteCoordinate } from '@/core/coordinates'
 import { positionKey } from '@/core/world'
 import { createFactoryAccount } from '@/logic/factory/account'
 import type { PluginSupervisor } from '@/plugins/supervisor'
-import { removePlayerShard, saveWorld } from './persist'
-import { logEvent, metrics } from './observability'
 import type { Account, ServerState } from './state'
 import type { SessionRegistry } from './sessionRegistry'
 
@@ -43,6 +43,12 @@ export class SaveAdminFacade {
 
   constructor(host: SaveAdminHost) {
     this.host = host
+  }
+
+  private clearOrders(playerId: string) {
+    const market = this.host.world.globalMarket
+    if (market) market.orders = market.orders.filter(o => o.ownerId !== playerId)
+    syncGlobalMarketMirror(this.host.world)
   }
 
   /** 玩家存档摘要（在线状态 + 存档元信息） */
@@ -79,6 +85,7 @@ export class SaveAdminFacade {
     const wasOnline = this.host.sessions.has(playerId)
     this.host.kick(playerId, 'save_reset')
     player.factory = createFactoryAccount()
+    this.clearOrders(playerId)
     player.points = 0
     player.cycle = 1
     delete player.warpMission
@@ -141,6 +148,7 @@ export class SaveAdminFacade {
     this.host.markPlayerDirty(player.id)
     this.host.markDirty()
     this.host.syncPlayers()
+    this.clearOrders(player.id)
     return true
   }
 
@@ -184,6 +192,7 @@ export class SaveAdminFacade {
     migrated.name = targetAccount?.name ?? target.name
     migrated.profile = { ...(targetAccount?.profile ?? target.profile ?? { bio: '', avatarUrl: '' }) }
     // 母星归属以目标账号为准；源存档的 spawn 不能覆盖它，否则坐标归属与玩家位置会错位。
+    migrated.homeworldPlanetId = target.homeworldPlanetId
     migrated.spawn = target.spawn
     migrated.planets = target.planets
     migrated.isGMEnabled = target.isGMEnabled
@@ -205,6 +214,7 @@ export class SaveAdminFacade {
     this.host.markPlayerDirty(targetId)
     this.host.markDirty()
     this.host.syncPlayers()
+    this.clearOrders(targetId)
     return { ok: true, targetOnline, sourceOnline }
   }
 
@@ -217,22 +227,18 @@ export class SaveAdminFacade {
         if (this.host.state.planets[key]?.ownerId === playerId) delete this.host.state.planets[key]
       }
     }
+    clearCharacterTraces(this.host.state, playerId, this.host.state.universeId)
+    this.clearOrders(playerId)
+    delete this.host.state.marketReceipts?.[playerId]
     delete this.host.state.players[playerId]
-    const dataDir = this.host.dataDir()
-    if (dataDir) removePlayerShard(dataDir, playerId)
     this.host.clearPlayerDirty(playerId)
     this.host.markDirty()
     this.host.syncPlayers()
   }
 
-  /** 后台改档后立即落盘（全局 + 全部玩家分片），避免等待自动存档 */
+  /** 请求在当前操作结束时提交，调用端在提交成功后才发布结果。 */
   persistNow(): boolean {
-    const dataDir = this.host.dataDir()
-    if (!dataDir) return false
-    const startedAt = Date.now()
-    const ok = saveWorld(join(dataDir, 'world.json'), this.host.state, undefined, { plugins: this.host.plugins() })
-    metrics.observeSave(ok, Date.now() - startedAt)
-    if (!ok) logEvent('error', 'persist.persist_now_failed', { players: Object.keys(this.host.state.players).length })
-    return ok
+    this.host.markDirty()
+    return requestSave()
   }
 }

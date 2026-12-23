@@ -38,12 +38,11 @@ const main = async (): Promise<void> => {
     const store = new CatalogStore({ dataDir })
     await store.init()
     server = await startServer({
-  requireEmailVerification: false,
+      requireEmailVerification: false,
       port: 0,
       host: '127.0.0.1',
       staticDir: resolve('docs'),
       serveStatic: false,
-      dataDir,
       tickMs: 3_600_000,
       autosaveMs: 3_600_000
     })
@@ -85,7 +84,10 @@ const main = async (): Promise<void> => {
     const session = (await (await fetch(`${base}/api/session`, { headers: { cookie } })).json()) as { csrf: string }
     assert.ok(session.csrf, '缺少 CSRF token')
 
-    const api = async <T>(path: string, init: { method?: string; body?: unknown; csrf?: boolean } = {}): Promise<ApiResult<T>> => {
+    const api = async <T>(
+      path: string,
+      init: { method?: string; body?: unknown; csrf?: boolean } = {}
+    ): Promise<ApiResult<T>> => {
       const method = init.method ?? 'GET'
       const headers: Record<string, string> = { cookie, 'content-type': 'application/json' }
       if (init.csrf !== false && method !== 'GET') headers['x-admin-csrf'] = session.csrf
@@ -107,7 +109,9 @@ const main = async (): Promise<void> => {
     const badCsrf = await api('/api/progression/validate', { method: 'POST', body: {}, csrf: false })
     assert.equal(badCsrf.status, 403, '缺少 CSRF 应返回 403')
 
-    const summary = await api<{ ok: true; published: { version: number }; draft: { version: number } }>('/api/progression/catalog')
+    const summary = await api<{ ok: true; published: { version: number }; draft: { version: number } }>(
+      '/api/progression/catalog'
+    )
     assert.equal(summary.status, 200)
     assert.equal(summary.body.published.version, 1)
     let draftVersion = summary.body.draft.version
@@ -128,7 +132,9 @@ const main = async (): Promise<void> => {
     const noMaintenance = await api('/api/progression/publish?version=1', { method: 'POST', body: {} })
     assert.equal(noMaintenance.status, 409, '未声明维护窗口的发布应返回 409')
 
-    const builtinDetail = await api<{ ok: true; quest: { version: number } }>('/api/progression/quests/1-1?status=draft')
+    const builtinDetail = await api<{ ok: true; quest: { version: number } }>(
+      '/api/progression/quests/1-1?status=draft'
+    )
     const builtinEdit = await api<{ ok: true; draft: { version: number } }>(
       `/api/progression/quests/1-1?version=${draftVersion}&itemVersion=${builtinDetail.body.quest.version}`,
       { method: 'PUT', body: { desc: '' } }
@@ -136,16 +142,19 @@ const main = async (): Promise<void> => {
     assert.equal(builtinEdit.status, 200, '编辑无描述的内置任务并保存空描述应成功')
     draftVersion = builtinEdit.body.draft.version
 
-    const createQuest = await api<{ ok: true; draft: { version: number } }>(`/api/progression/quests?version=${draftVersion}`, {
-      method: 'POST',
-      body: {
-        ...source,
-        id: 'admin-smoke-api',
-        name: '后台 API 冒烟任务',
-        order: Math.max(...store.draftCatalog.quests.map(quest => quest.order)) + 1,
-        source: undefined
+    const createQuest = await api<{ ok: true; draft: { version: number } }>(
+      `/api/progression/quests?version=${draftVersion}`,
+      {
+        method: 'POST',
+        body: {
+          ...source,
+          id: 'admin-smoke-api',
+          name: '后台 API 冒烟任务',
+          order: Math.max(...store.draftCatalog.quests.map(quest => quest.order)) + 1,
+          source: undefined
+        }
       }
-    })
+    )
     assert.equal(createQuest.status, 200)
     draftVersion = createQuest.body.draft.version
 
@@ -155,21 +164,26 @@ const main = async (): Promise<void> => {
     })
     assert.equal(duplicateAdmin.status, 409, '重复的 admin 任务 id 应返回 409')
 
-    const createAchievement = await api<{ ok: true; draft: { version: number } }>(`/api/progression/achievements?version=${draftVersion}`, {
-      method: 'POST',
-      body: {
-        id: 'admin-smoke-ach',
-        name: '后台 API 冒烟成就',
-        desc: '由冒烟测试创建，不应进入正式数据',
-        reward: { materials: { ironPlate: 1 } },
-        rule: { kind: 'counter', key: 'launch.count', gte: 1 },
-        enabled: true
+    const createAchievement = await api<{ ok: true; draft: { version: number } }>(
+      `/api/progression/achievements?version=${draftVersion}`,
+      {
+        method: 'POST',
+        body: {
+          id: 'admin-smoke-ach',
+          name: '后台 API 冒烟成就',
+          desc: '由冒烟测试创建，不应进入正式数据',
+          reward: { materials: { ironPlate: 1 } },
+          rule: { kind: 'counter', key: 'launch.count', gte: 1 },
+          enabled: true
+        }
       }
-    })
+    )
     assert.equal(createAchievement.status, 200)
     draftVersion = createAchievement.body.draft.version
 
-    const questDetail = await api<{ ok: true; quest: { version: number; main: unknown } }>('/api/progression/quests/admin-smoke-api?status=draft')
+    const questDetail = await api<{ ok: true; quest: { version: number; main: unknown } }>(
+      '/api/progression/quests/admin-smoke-api?status=draft'
+    )
     const updateQuest = await api<{ ok: true; draft: { version: number } }>(
       `/api/progression/quests/admin-smoke-api?version=${draftVersion}&itemVersion=${questDetail.body.quest.version}`,
       { method: 'PUT', body: { name: '后台 API 冒烟任务·改' } }
@@ -177,30 +191,45 @@ const main = async (): Promise<void> => {
     assert.equal(updateQuest.status, 200)
     draftVersion = updateQuest.body.draft.version
 
-    const retireQuest = await api<{ ok: true; draft: { version: number } }>(`/api/progression/quests/admin-smoke-api?version=${draftVersion}`, { method: 'DELETE' })
+    const retireQuest = await api<{ ok: true; draft: { version: number } }>(
+      `/api/progression/quests/admin-smoke-api?version=${draftVersion}`,
+      { method: 'DELETE' }
+    )
     assert.equal(retireQuest.status, 200)
     draftVersion = retireQuest.body.draft.version
-    const restoreQuest = await api<{ ok: true; draft: { version: number } }>(`/api/progression/quests/admin-smoke-api/restore?version=${draftVersion}`, { method: 'POST' })
+    const restoreQuest = await api<{ ok: true; draft: { version: number } }>(
+      `/api/progression/quests/admin-smoke-api/restore?version=${draftVersion}`,
+      { method: 'POST' }
+    )
     assert.equal(restoreQuest.status, 200)
     draftVersion = restoreQuest.body.draft.version
 
-    const retireAchievement = await api<{ ok: true; draft: { version: number } }>(`/api/progression/achievements/admin-smoke-ach?version=${draftVersion}`, { method: 'DELETE' })
+    const retireAchievement = await api<{ ok: true; draft: { version: number } }>(
+      `/api/progression/achievements/admin-smoke-ach?version=${draftVersion}`,
+      { method: 'DELETE' }
+    )
     assert.equal(retireAchievement.status, 200)
     draftVersion = retireAchievement.body.draft.version
-    const restoreAchievement = await api<{ ok: true; draft: { version: number } }>(`/api/progression/achievements/admin-smoke-ach/restore?version=${draftVersion}`, { method: 'POST' })
+    const restoreAchievement = await api<{ ok: true; draft: { version: number } }>(
+      `/api/progression/achievements/admin-smoke-ach/restore?version=${draftVersion}`,
+      { method: 'POST' }
+    )
     assert.equal(restoreAchievement.status, 200)
     draftVersion = restoreAchievement.body.draft.version
 
-    const purgeSource = await api<{ ok: true; draft: { version: number } }>(`/api/progression/quests?version=${draftVersion}`, {
-      method: 'POST',
-      body: {
-        ...source,
-        id: 'admin-smoke-purge',
-        name: '后台 API 待清除任务',
-        order: Math.max(...store.draftCatalog.quests.map(quest => quest.order)) + 2,
-        source: undefined
+    const purgeSource = await api<{ ok: true; draft: { version: number } }>(
+      `/api/progression/quests?version=${draftVersion}`,
+      {
+        method: 'POST',
+        body: {
+          ...source,
+          id: 'admin-smoke-purge',
+          name: '后台 API 待清除任务',
+          order: Math.max(...store.draftCatalog.quests.map(quest => quest.order)) + 2,
+          source: undefined
+        }
       }
-    })
+    )
     assert.equal(purgeSource.status, 200)
     draftVersion = purgeSource.body.draft.version
     const purge = await api<{ ok: true; draft: { version: number } }>(
@@ -210,7 +239,10 @@ const main = async (): Promise<void> => {
     assert.equal(purge.status, 200)
     draftVersion = purge.body.draft.version
 
-    const validate = await api<{ ok: boolean; validation: { issues: unknown[] } }>('/api/progression/validate', { method: 'POST', body: {} })
+    const validate = await api<{ ok: boolean; validation: { issues: unknown[] } }>('/api/progression/validate', {
+      method: 'POST',
+      body: {}
+    })
     assert.equal(validate.status, 200)
     assert.equal(validate.body.ok, true)
     assert.equal(validate.body.validation.issues.length, 0)
@@ -230,10 +262,13 @@ const main = async (): Promise<void> => {
     assert.equal(publishAgain.status, 200)
     assert.equal(publishAgain.body.published.quests, 133)
 
-    const rollback = await api<{ ok: true; published: { version: number; quests: number } }>('/api/progression/rollback', {
-      method: 'POST',
-      body: { version: 1 }
-    })
+    const rollback = await api<{ ok: true; published: { version: number; quests: number } }>(
+      '/api/progression/rollback',
+      {
+        method: 'POST',
+        body: { version: 1 }
+      }
+    )
     assert.equal(rollback.status, 200)
     assert.equal(rollback.body.published.quests, 132)
 
@@ -242,7 +277,9 @@ const main = async (): Promise<void> => {
 
     const backups = await api<{ ok: true; backups: Array<{ id: string }> }>('/api/progression/backups')
     assert.ok(backups.body.backups.length >= 2)
-    const baseline = await api<{ ok: true; baseline: { catalog: { quests: unknown[]; achievements: unknown[] } } }>('/api/progression/baseline')
+    const baseline = await api<{ ok: true; baseline: { catalog: { quests: unknown[]; achievements: unknown[] } } }>(
+      '/api/progression/baseline'
+    )
     assert.equal(baseline.body.baseline.catalog.quests.length, 132)
     assert.equal(baseline.body.baseline.catalog.achievements.length, 12)
 
@@ -260,10 +297,14 @@ const main = async (): Promise<void> => {
     assert.equal(baselineRestore.status, 200)
     assert.equal(baselineRestore.body.published.quests, 132)
 
-    const audit = await api<{ ok: true; entries: Array<{ type: string }> }>('/api/audit?type=admin.progression.&limit=20')
+    const audit = await api<{ ok: true; entries: Array<{ type: string }> }>(
+      '/api/audit?type=admin.progression.&limit=20'
+    )
     assert.ok(audit.body.entries.some(entry => entry.type === 'admin.progression.catalog.publish'))
 
-    const leaderboardPage = await api<{ ok: true; page: { total: number; entries: unknown[] } }>('/api/leaderboard?category=production&page=1&pageSize=20')
+    const leaderboardPage = await api<{ ok: true; page: { total: number; entries: unknown[] } }>(
+      '/api/leaderboard?category=production&page=1&pageSize=20'
+    )
     assert.equal(leaderboardPage.status, 200)
     assert.equal(leaderboardPage.body.page.total, 0)
     const csv = await api<string>('/api/leaderboard/export?category=production', { csrf: false })
@@ -271,7 +312,9 @@ const main = async (): Promise<void> => {
     assert.ok(csv.headers.get('content-type')?.includes('text/csv'))
     assert.ok(csv.body.includes('名次,玩家ID,昵称'))
 
-    console.log('[progression-admin] 通过：401/403、任务/成就 CRUD、退役/恢复/purge、校验/非法输入、发布/回滚、备份/baseline 恢复、审计、排行榜分页/CSV')
+    console.log(
+      '[progression-admin] 通过：401/403、任务/成就 CRUD、退役/恢复/purge、校验/非法输入、发布/回滚、备份/baseline 恢复、审计、排行榜分页/CSV'
+    )
   } finally {
     if (admin) await admin.close()
     if (server) await server.close()

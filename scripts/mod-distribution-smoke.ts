@@ -53,7 +53,6 @@ const running = await startServer({
   requireEmailVerification: false,
   port: 0,
   host: '127.0.0.1',
-  dataDir,
   contentDir: modsDir,
   staticDir: join(root, 'docs'),
   serveStatic: false,

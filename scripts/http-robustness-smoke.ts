@@ -127,11 +127,10 @@ const main = async (): Promise<void> => {
 
     // 4) 真实游戏服务：连续 100 次畸形请求后仍存活
     running = await startServer({
-  requireEmailVerification: false,
+      requireEmailVerification: false,
       port: 0,
       host: '127.0.0.1',
       staticDir: goodDir,
-      dataDir,
       tickMs: 3_600_000,
       autosaveMs: 3_600_000
     })

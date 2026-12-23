@@ -30,7 +30,10 @@ import {
 } from '../modAdmin'
 import { readModDirectoryEntries } from '../modCatalog'
 import { metrics, renderMetrics } from '../observability'
-import { backupPlayerShard, listPlayerBackups, playerShardInfo, readPlayerBackup, removePlayerShard } from '../persist'
+import { backupPlayerShard } from '../persist'
+import { afterCommit, type OperationQueue } from '../db/operations'
+import { adminAudit, listBackups, verifiedBackup, hasTrades } from '../db/backups'
+import type { Database } from '../db/pool'
 import type { AlertEvaluation, AlertSample } from './adminAlerts'
 import {
   ALERT_METRIC_LABEL,
@@ -85,6 +88,8 @@ export interface AdminContext {
 }
 
 export interface AdminServerOptions {
+  database?: Database
+  operations?: OperationQueue
   port: number
   host: string
   dataDir: string
@@ -115,7 +120,7 @@ const json = (res: ServerResponse, status: number, payload: unknown, extra: Reco
   res.setHeader('Content-Length', Buffer.byteLength(body))
   res.setHeader('Cache-Control', 'no-store')
   for (const [key, value] of Object.entries(extra)) res.setHeader(key, value)
-  res.end(body)
+  afterCommit(() => res.end(body))
 }
 
 /** 读取二进制请求体（模组 zip 上传），超过上限直接拒绝。 */
@@ -247,7 +252,15 @@ const noteOf = (body: unknown): string => {
 const withNote = (detail: string, note: string): string => (note ? `${detail}；原因=${note}` : detail)
 
 export const startAdminServer = async (options: AdminServerOptions): Promise<RunningAdminServer> => {
-  const { context } = options
+  const { context, database } = options
+  const saveInfo = (id: string) => {
+    const player = context.domain.getPlayer(id)
+    return {
+      exists: !!player,
+      sizeBytes: player ? Buffer.byteLength(JSON.stringify(player)) : 0,
+      mtime: player?.saveMeta?.savedAt ?? 0
+    }
+  }
   const auth = new AdminAuth(options.dataDir, { totpSecret: options.totpSecret })
   const init = auth.init(options.adminPassword)
 
@@ -336,7 +349,10 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           level: transition.online ? 'info' : 'warn',
           title: transition.online ? '部署代理已连接' : '部署代理已断开',
           detail: transition.online
-            ? [transition.agent?.repo, transition.agent?.branch && `${transition.agent.branch}@${transition.agent.commit}`]
+            ? [
+                transition.agent?.repo,
+                transition.agent?.branch && `${transition.agent.branch}@${transition.agent.commit}`
+              ]
                 .filter(Boolean)
                 .join(' · ')
             : '后台仍可排队，任务会在代理上线后执行'
@@ -346,7 +362,12 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       const job = transition.job
       const label = DEPLOY_ACTION_LABEL[job.action as DeployAction] ?? job.action
       if (job.state === 'running') {
-        events.publish({ kind: 'audit', level: 'info', title: `部署任务开始 · ${label}`, detail: job.note || undefined })
+        events.publish({
+          kind: 'audit',
+          level: 'info',
+          title: `部署任务开始 · ${label}`,
+          detail: job.note || undefined
+        })
         continue
       }
       if (job.state !== 'succeeded' && job.state !== 'failed' && job.state !== 'canceled') continue
@@ -377,7 +398,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     const activePluginIds = new Set((context.plugins() ?? []).map(plugin => plugin.pluginId))
     const activePackIds = new Set(activeContent.packs.map(pack => pack.id))
     const rows = context.domain.listSaveSummaries().map(save => {
-      const info = playerShardInfo(options.dataDir, save.id)
+      const info = saveInfo(save.id)
       const accountName = names.get(save.accountId) ?? save.name
       const savePlugins = save.saveMeta?.plugins ?? []
       const savePacks = save.saveMeta?.contentPacks ?? []
@@ -408,7 +429,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     return { rows, accounts }
   }
 
-  const server = http.createServer(async (req, res) => {
+  const handleAdmin = async (req: IncomingMessage, res: ServerResponse) => {
     let url: URL
     try {
       url = new URL(req.url ?? '/', 'http://localhost')
@@ -429,6 +450,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
 
     /** 记审计 + 高危操作同步推事件：页面开着时立刻看到，没开时下次连接补发 */
     const auditWithEvent = (event: Parameters<typeof appendAudit>[2]) => {
+      if (/^admin\.(save_|account_|homeworld_)/.test(event.type)) adminAudit(event.type, event.accountId)
       const entry = appendAudit(options.dataDir, `admin:${address}`, event)
       if (isHighRiskAuditType(entry.type)) {
         events.publish({
@@ -529,7 +551,11 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       return
     }
 
-    if (pathname.startsWith('/api/progression') || pathname === '/api/leaderboard' || pathname.startsWith('/api/leaderboard/')) {
+    if (
+      pathname.startsWith('/api/progression') ||
+      pathname === '/api/leaderboard' ||
+      pathname.startsWith('/api/leaderboard/')
+    ) {
       if (!context.progression || !context.leaderboard) {
         json(res, 503, { ok: false, error: 'progression_service_unavailable' })
         return
@@ -1043,6 +1069,14 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         return
       }
 
+      if (
+        database &&
+        ((await hasTrades(database, resolved.targetId)) || (await hasTrades(database, resolved.sourceId)))
+      ) {
+        adminAudit('admin.save_import', resolved.targetId, 'blocked', '外部存档缺少成交边界')
+        json(res, 409, { ok: false, error: 'backup_reconciliation_required' })
+        return
+      }
       const current = context.domain.getPlayer(resolved.targetId)
       const wasOnline = context.domain.isOnline(resolved.targetId)
       let safety: ReturnType<typeof backupPlayerShard> = null
@@ -1148,6 +1182,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         }
         try {
           const backup = backupPlayerShard(options.dataDir, step.id, `batch_${action}`, player)
+          if (!backup) throw new Error('backup_failed')
           if (action === 'backup') {
             results.push({
               id: step.id,
@@ -1158,7 +1193,6 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
             continue
           }
           const outcome = action === 'reset' ? context.domain.resetSave(step.id) : context.domain.deleteSave(step.id)
-          if (action === 'delete') removePlayerShard(options.dataDir, step.id)
           results.push({
             id: step.id,
             name: step.name,
@@ -1200,7 +1234,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       }
 
       if (!action && method === 'GET') {
-        json(res, 200, { save: player, backups: listPlayerBackups(options.dataDir, playerId) })
+        json(res, 200, { save: player, backups: database ? await listBackups(database, playerId) : [] })
         return
       }
 
@@ -1220,7 +1254,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
       }
 
       if (action === 'backups' && method === 'GET') {
-        json(res, 200, { backups: listPlayerBackups(options.dataDir, playerId) })
+        json(res, 200, { backups: database ? await listBackups(database, playerId) : [] })
         return
       }
 
@@ -1248,8 +1282,11 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           note = ''
         }
         const meta = backupPlayerShard(options.dataDir, playerId, 'before_reset', player)
+        if (!meta) {
+          json(res, 500, { ok: false, error: 'backup_failed' })
+          return
+        }
         const result = context.domain.resetSave(playerId)
-        removePlayerShard(options.dataDir, playerId)
         const saved = context.domain.persistNow()
         auditWithEvent({
           type: 'admin.save_reset',
@@ -1271,12 +1308,22 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         }
         const backupId = typeof body.backupId === 'string' ? body.backupId : ''
         const note = noteOf(body)
-        const restored = readPlayerBackup(options.dataDir, backupId)
-        if (!restored || restored.id !== playerId) {
-          json(res, 400, { ok: false, error: 'backup_not_found' })
+        const restored = database ? await verifiedBackup(database, options.dataDir, playerId, backupId) : null
+        if (
+          !restored ||
+          restored.id !== playerId ||
+          restored.spawn?.claimId !== player.spawn?.claimId ||
+          restored.homeworldPlanetId !== player.homeworldPlanetId
+        ) {
+          adminAudit('admin.save_restore', playerId, 'blocked', '备份归属、摘要或后续交易无法核对')
+          json(res, 409, { ok: false, error: 'backup_reconciliation_required' })
           return
         }
         const safety = backupPlayerShard(options.dataDir, playerId, 'before_restore', player)
+        if (!safety) {
+          json(res, 500, { ok: false, error: 'backup_failed' })
+          return
+        }
         const ok = context.domain.restoreSave(restored)
         const saved = ok ? context.domain.persistNow() : false
         auditWithEvent({
@@ -1356,8 +1403,11 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           note = ''
         }
         const meta = backupPlayerShard(options.dataDir, playerId, 'before_delete', player)
+        if (!meta) {
+          json(res, 500, { ok: false, error: 'backup_failed' })
+          return
+        }
         const result = context.domain.deleteSave(playerId)
-        removePlayerShard(options.dataDir, playerId)
         const saved = context.domain.persistNow()
         auditWithEvent({
           type: 'admin.save_delete',
@@ -1412,6 +1462,10 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         'before_homeworld_release',
         context.domain.getPlayer(accountId)
       )
+      if (context.domain.getPlayer(accountId) && !backup) {
+        json(res, 500, { ok: false, error: 'backup_failed' })
+        return
+      }
       const result = context.domain.releaseHomeworld(accountId, note || 'admin_release')
       if (!result.ok) {
         json(res, 400, { ok: false, error: result.error })
@@ -1422,7 +1476,8 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         type: 'admin.homeworld_release',
         accountId,
         accountName: account?.name ?? accountId,
-        detail: `address=${result.address}；backup=${backup?.id ?? 'none'}` +
+        detail:
+          `address=${result.address}；backup=${backup?.id ?? 'none'}` +
           `${account ? '' : '；account=deleted'}${note ? `；${note}` : ''}`
       })
       json(res, 200, { ok: true, address: result.address, addresses: result.addresses, backup, saved })
@@ -1451,7 +1506,7 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
                 online: context.domain.isOnline(account.id),
                 points: player.points,
                 lastSeenAt: player.lastSeenAt,
-                saveSize: playerShardInfo(options.dataDir, account.id).sizeBytes
+                saveSize: saveInfo(account.id).sizeBytes
               }
             : null
         }
@@ -1477,22 +1532,23 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
         } catch {
           note = ''
         }
-        backupPlayerShard(options.dataDir, accountId, 'before_account_delete', context.domain.getPlayer(accountId))
+        const beforeDelete = context.domain.getPlayer(accountId)
+        if (beforeDelete && !backupPlayerShard(options.dataDir, accountId, 'before_account_delete', beforeDelete)) {
+          json(res, 500, { ok: false, error: 'backup_failed' })
+          return
+        }
         const result = context.domain.removeAccount(accountId)
         if (!result.ok) {
           json(res, 400, { ok: false, error: result.error })
           return
         }
-        removePlayerShard(options.dataDir, accountId)
         context.domain.persistNow()
         auditWithEvent({
           type: 'admin.account_delete',
           accountId,
           accountName: account.name,
           detail: withNote(
-            result.released.length
-              ? `注销账号与存档；释放坐标=${result.released.join('、')}`
-              : '注销账号与存档',
+            result.released.length ? `注销账号与存档；释放坐标=${result.released.join('、')}` : '注销账号与存档',
             note
           )
         })
@@ -1545,7 +1601,6 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
           return
         }
         const saveMigrated = merged.saveMigrated
-        removePlayerShard(options.dataDir, mergeId)
         const mergedPlayerNow = context.domain.getPlayer(accountId)
         if (mergedPlayerNow) mergedPlayerNow.profile = { ...merged.account.profile }
         const saved = context.domain.persistNow()
@@ -1826,6 +1881,14 @@ export const startAdminServer = async (options: AdminServerOptions): Promise<Run
     }
 
     json(res, 404, { ok: false, error: 'not_found' })
+  }
+  const server = http.createServer((req, res) => {
+    const task = options.operations ? options.operations.run(() => handleAdmin(req, res)) : handleAdmin(req, res)
+    void task.catch(error => {
+      console.error('[admin] 请求处理失败', error)
+      if (res.headersSent) res.destroy()
+      else json(res, 503, { ok: false, error: 'save_unavailable' })
+    })
   })
 
   await new Promise<void>((resolve, reject) => {

@@ -3,13 +3,14 @@
 #  飞牛 fnOS / Linux 一键部署（git clone 源码方式）
 #
 #  首次部署：   ./deploy-fnos.sh
+#  首次建世界： ./deploy-fnos.sh --init-world（先停原游戏，禁止重复执行）
 #  更新部署：   ./deploy-fnos.sh --update
 #  只启动：     ./deploy-fnos.sh --start
 #  查看日志：   ./deploy-fnos.sh --logs
 #  停止：       ./deploy-fnos.sh --stop
 #
 #  正式服 / 测试服（两套容器）：
-#     ./deploy-fnos.sh              正式服：容器 noskyman，端口 25122/25123
+#     ./deploy-fnos.sh              默认实例（当前内测）：容器 noskyman，端口 25122/25123
 #     ./deploy-fnos.sh --test       测试服：容器 noskyman-test，端口 25124/25125
 #
 #     --test 会切到测试服代码目录（默认与本目录同级的 Factory-Vue-test，
@@ -25,8 +26,8 @@
 #  可选参数：
 #    --tree "Factory"                 部署前切换到指定分支 / 标签
 #    --test-dir /path/to/clone        指定测试服代码目录（默认 ../Factory-Vue-test）
-#    --clear                          清空 data/ 存档（需确认；配合 --yes 跳过确认）
-#    --yes                            跳过 --clear 的交互确认
+#    --clear                          数据库模式禁用，保留坐标密钥
+#    --yes                            跳过强制同步的交互确认
 #    --port 8080                      改游戏宿主机端口（正式 25122 / 测试 25124）
 #    --admin-port 25124               改后台宿主机端口（正式 25123 / 测试 25125）
 #    --admin-bind 0.0.0.0             后台绑定的宿主网卡（默认 127.0.0.1 仅本机；0.0.0.0 开放到局域网）
@@ -41,6 +42,7 @@ set -euo pipefail
 export DOCKER_BUILDKIT=1
 
 ACTION="deploy"
+INIT_WORLD=0
 FORCE_BUILD=0
 TAG=""
 REG="https://registry.npmjs.org"
@@ -91,7 +93,7 @@ valid_bind() {
 
 usage() {
   cat <<'EOF'
-首次部署：   ./deploy-fnos.sh
+首次建世界： ./deploy-fnos.sh --init-world（现有内测实例，不传 --test，先停原游戏）
 更新部署：   ./deploy-fnos.sh --update
 只启动：     ./deploy-fnos.sh --start
 查看日志：   ./deploy-fnos.sh --logs
@@ -100,7 +102,7 @@ usage() {
 单次代理：   ./deploy-fnos.sh --agent-once
 
 正式服 / 测试服：
-  （不带参数）                     正式服：容器 noskyman，端口 25122/25123
+  （不带参数）                     默认实例（当前内测）：容器 noskyman，端口 25122/25123
   --test                           测试服：容器 noskyman-test，端口 25124/25125
                                    切到测试服代码目录（默认 ../Factory-Vue-test，
                                    不存在则按 origin 自动克隆），数据与代理各自独立
@@ -115,8 +117,8 @@ Git 维护：
 
 可选参数：
   --tree "Factory"                 部署前切换到指定分支 / 标签
-  --clear                          清空 data/ 存档（需确认；配合 --yes 跳过确认）
-  --yes                            跳过 --clear 的交互确认
+  --clear                          数据库模式禁用，保留坐标密钥
+  --yes                            跳过强制同步的交互确认
   --port 8080                      改游戏宿主机端口（正式 25122 / 测试 25124）
   --admin-port 25124               改后台宿主机端口（正式 25123 / 测试 25125）
   --admin-bind 0.0.0.0             后台绑定的宿主网卡（默认 127.0.0.1 仅本机；0.0.0.0 开放到局域网）
@@ -133,6 +135,7 @@ EOF
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --init-world) INIT_WORLD=1; shift ;;
     --update|-u)  ACTION="update"; shift ;;
     --start)      ACTION="start"; shift ;;
     --stop)       ACTION="stop"; shift ;;
@@ -219,6 +222,11 @@ while [[ $# -gt 0 ]]; do
     *) echo "未知参数：$1"; exit 1 ;;
   esac
 done
+
+if [[ $INIT_WORLD -eq 1 && "$ACTION" != "deploy" ]]; then
+  echo "错误：--init-world 只能单独用于首次部署" >&2
+  exit 1
+fi
 
 PROD_ROOT="$(cd "$(dirname "$0")" && pwd)"
 
@@ -475,54 +483,6 @@ ensure_admin_password() {
   echo "    请登录后台后立即修改密码，并妥善保存。"
 }
 
-# ---------- 清空存档 ----------
-clear_data_dir() {
-  DATA_DIR="$PWD/data"
-  if [[ -z "$DATA_DIR" || "$DATA_DIR" != */data ]]; then
-    echo "错误：存档目录解析异常，已中止：$DATA_DIR"
-    exit 1
-  fi
-  echo "警告：即将删除存档目录：$DATA_DIR"
-  if [[ $ASSUME_YES -eq 0 ]]; then
-    if [[ ! -t 0 ]]; then
-      echo "错误：非交互环境使用 --clear 时必须同时加 --yes"
-      exit 1
-    fi
-    read -r -p "确认清空全部存档？输入 yes 继续：" answer
-    if [[ "$answer" != "yes" ]]; then
-      echo "已取消"
-      exit 1
-    fi
-  fi
-
-  # data/deploy 是后台与代理的任务通道，清档时暂存到仓库根目录再放回；
-  # 否则正在写的任务日志、状态与心跳会随 data/ 一起被删掉。
-  compose down >/dev/null 2>&1 || true
-
-  local deploy_backup="$PWD/.deploy-clear.$$"
-  local had_deploy=0
-  if [[ -d "$DATA_DIR/deploy" ]]; then
-    rm -rf -- "$deploy_backup"
-    if mv "$DATA_DIR/deploy" "$deploy_backup"; then
-      had_deploy=1
-    else
-      echo "错误：无法暂存 data/deploy，已中止清档" >&2
-      exit 1
-    fi
-  fi
-
-  rm -rf -- "$DATA_DIR"
-  mkdir -p "$DATA_DIR"
-
-  if [[ $had_deploy -eq 1 ]]; then
-    if ! mv "$deploy_backup" "$DATA_DIR/deploy"; then
-      echo "错误：data/deploy 未能放回，请手动从 $deploy_backup 恢复" >&2
-      exit 1
-    fi
-  fi
-  echo "==> 已清空 $DATA_DIR"
-}
-
 # ---------- 切换到指定分支 / 标签（--tree） ----------
 switch_tree() {
   local mode="${1:-$ACTION}"
@@ -650,7 +610,8 @@ wait_for_health() {
 # ---------- 动作实现（CLI 与代理共用） ----------
 do_deploy() {
   if [[ $CLEAR_DATA -eq 1 ]]; then
-    clear_data_dir
+    echo "错误：数据库模式禁止清空数据目录，避免丢失坐标密钥" >&2
+    return 1
   fi
   ensure_admin_password
   export FACTORY_ADMIN_PASSWORD="$ADMIN_PASSWORD"
@@ -697,6 +658,15 @@ do_deploy() {
       --build-arg "BASE_IMAGE=$BASE_IMAGE" \
       -t "$TAG" .
     echo "$BUILD_KEY" > "$STAMP_FILE"
+  fi
+  if [[ $INIT_WORLD -eq 1 ]]; then
+    local running_id
+    running_id="$(compose ps -q noskyman)" || return 1
+    if [[ -n "$running_id" ]]; then
+      echo "错误：请先停用原游戏实例，再初始化新宇宙" >&2
+      return 1
+    fi
+    compose run --rm --no-deps -T noskyman node server-dist/main.js --init-world || return 1
   fi
   echo "==> [$INSTANCE_LABEL] 启动容器 $CONTAINER"
   # shellcheck disable=SC2086  # 需要拆成 --pull never 两个参数
@@ -1017,9 +987,7 @@ validate_job() {
     echo "clean_not_supported"; return 1
   fi
   if [[ "$JOB_CLEAR" == "1" ]]; then
-    if [[ "$JOB_CONFIRM" != "清空存档" ]]; then echo "confirm_mismatch"; return 1; fi
-    if [[ -z "$JOB_NOTE" ]]; then echo "note_required"; return 1; fi
-    if [[ "$JOB_ACTION" != "deploy" && "$JOB_ACTION" != "update" ]]; then echo "clear_not_supported"; return 1; fi
+    echo "clear_not_supported"; return 1
   fi
   if [[ "$JOB_ACTION" == "git_reset" ]]; then
     if [[ "$JOB_CONFIRM" != "强制同步" ]]; then echo "confirm_mismatch"; return 1; fi

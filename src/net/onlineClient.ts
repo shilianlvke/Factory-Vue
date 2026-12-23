@@ -78,6 +78,47 @@ export class OnlineClient {
   private pingTimer: ReturnType<typeof setInterval> | null = null
   private manuallyClosed = false
   private seq = 0
+  private marketScope = ''
+  private readonly pendingMarket = new Map<number, string>()
+
+  private sendGameCommand(seq: number, command: GameCommand): boolean {
+    if (!command.type.startsWith('factory.market.')) return this.send({ t: 'cmd', seq, command })
+    const random = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
+    const marketId = Date.now() + '.' + random
+    this.pendingMarket.set(seq, marketId)
+    this.rememberMarket()
+    const sent = this.send({ t: 'cmd', seq, command, marketId })
+    if (!sent) this.finishMarket(seq)
+    return sent
+  }
+
+  private finishMarket(seq: number) {
+    if (this.pendingMarket.delete(seq)) this.rememberMarket()
+  }
+
+  private rememberMarket() {
+    if (!this.marketScope) return
+    try {
+      sessionStorage.setItem(this.marketScope, JSON.stringify([...this.pendingMarket.values()]))
+    } catch {
+      /* 隐私模式下仅保留本连接内的待查编号。 */
+    }
+  }
+
+  private resumeMarket(player: string, universe: string) {
+    const scope = JSON.stringify(['market', this.options.url, universe, player])
+    if (this.marketScope !== scope) {
+      this.marketScope = scope
+      this.pendingMarket.clear()
+      try {
+        const ids: unknown = JSON.parse(sessionStorage.getItem(scope) ?? '[]')
+        if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') this.pendingMarket.set(++this.seq, id)
+      } catch {
+        /* 损坏的本地记录不得触发重新交易。 */
+      }
+    }
+    for (const [seq, marketId] of this.pendingMarket) this.send({ t: 'market.status', seq, marketId })
+  }
   private token: string | undefined
   /** 主菜单期间暂停补丁；重连后需要重新告诉服务端 */
   private paused = false
@@ -216,6 +257,7 @@ export class OnlineClient {
         case 'welcome':
           this.token = message.token
           this.options.onStatus('online')
+          if (!message.pending) this.resumeMarket(message.playerId, message.universeId ?? 'default')
           this.options.onWelcome(message)
           // 如果重连发生在主菜单，握手完成后立刻恢复暂停状态
           if (this.paused) this.send({ t: 'pause' })
@@ -231,9 +273,16 @@ export class OnlineClient {
           this.options.onPatch(message)
           break
         case 'ack':
-          this.commandWaiters.get(message.seq)?.({ ok: true, batchAction: message.batchAction, batchBuild: message.batchBuild, batchConfig: message.batchConfig })
+          this.finishMarket(message.seq)
+          this.commandWaiters.get(message.seq)?.({
+            ok: true,
+            batchAction: message.batchAction,
+            batchBuild: message.batchBuild,
+            batchConfig: message.batchConfig
+          })
           break
         case 'reject': {
+          if (message.seq !== undefined) this.finishMarket(message.seq)
           const waiter = message.seq === undefined ? undefined : this.commandWaiters.get(message.seq)
           if (waiter) waiter({ ok: false, reason: message.reason })
           else this.options.onReject(message)
@@ -318,7 +367,8 @@ export class OnlineClient {
         getFactoryDiagnostics()?.suspect('联机会话断开', detail)
         getFactoryDiagnostics()?.record('WebSocket 断开', detail)
       }
-      for (const finish of this.commandWaiters.values()) finish({ ok: false, reason: 'connection_lost' })
+      for (const [seq, finish] of this.commandWaiters)
+        if (!this.pendingMarket.has(seq)) finish({ ok: false, reason: 'connection_lost' })
       this.stopPing()
       this.ws = null
       this.selfSite?.finish(null)
@@ -741,7 +791,7 @@ export class OnlineClient {
 
   /** 发送命令；未连接时立即失败 */
   sendCommand(command: GameCommand): CommandResult {
-    const sent = this.send({ t: 'cmd', seq: ++this.seq, command })
+    const sent = this.sendGameCommand(++this.seq, command)
     return sent ? { ok: true } : { ok: false }
   }
 
@@ -761,7 +811,7 @@ export class OnlineClient {
         finish({ ok: false, reason: 'upgrade_timeout' })
       }, 8000)
       this.commandWaiters.set(seq, finish)
-      if (!this.send({ t: 'cmd', seq, command })) finish({ ok: false, reason: 'connection_lost' })
+      if (!this.sendGameCommand(seq, command)) finish({ ok: false, reason: 'connection_lost' })
     })
   }
 

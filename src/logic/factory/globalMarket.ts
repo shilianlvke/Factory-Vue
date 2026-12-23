@@ -19,6 +19,20 @@ import type { MarketLogEntry, MarketNotice, MarketOrder, OrderSide } from './mar
  * 与单机本地市场的区别：订单簿跨玩家共享，成交时把材料/星币结算到各自账户。
  * 客户端仍然只看到自己的挂单（由 Player.factory.market.orders 镜像）。
  */
+export interface MarketFill {
+  kind: 'guild' | 'player'
+  buyer?: string
+  seller?: string
+  buyOrder?: string
+  sellOrder?: string
+  material: MaterialId
+  amount: number
+  price: number
+  gross: number
+  fee: number
+  time: number
+}
+
 export interface GlobalOrder extends MarketOrder {
   ownerId: string
 }
@@ -138,7 +152,7 @@ export function placeGlobalOrder(
 
 /** 公会即时交易（服务端） */
 export function guildTradeGlobal(
-  _world: World,
+  world: World,
   player: Player,
   side: OrderSide,
   material: MaterialId,
@@ -166,6 +180,18 @@ export function guildTradeGlobal(
     market.minersGuildRep = Math.min(1000, market.minersGuildRep + n / 10_000)
     pushLog(player, { time: now, material, side: 'buy', units: n, price, fee: 0, counterparty: 'faction' })
   }
+  const entry = market.log[market.log.length - 1]!
+  world.onMarketFill?.({
+    kind: 'guild',
+    buyer: side === 'buy' ? player.id : undefined,
+    seller: side === 'sell' ? player.id : undefined,
+    material,
+    amount: n,
+    price,
+    gross: round2(price * n),
+    fee: entry.fee,
+    time: now
+  })
   return { ok: true }
 }
 
@@ -289,6 +315,19 @@ export function matchGlobalMarket(world: World, now: number): number {
       sell.amount -= units
       filled = true
       lastPrice = tradePrice
+      world.onMarketFill?.({
+        kind: 'player',
+        buyer: buyer.id,
+        seller: seller.id,
+        buyOrder: buy.id,
+        sellOrder: sell.id,
+        material,
+        amount: units,
+        price: tradePrice,
+        gross,
+        fee,
+        time: now
+      })
       fills += 1
       if (buy.amount <= 0) bi += 1
       if (sell.amount <= 0) si += 1

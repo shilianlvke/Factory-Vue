@@ -604,6 +604,7 @@ export interface HelloMessage {
 /** 派发命令 */
 export interface CommandMessage {
   t: 'cmd'
+  marketId?: string
   seq: number
   command: GameCommand
 }
@@ -718,6 +719,7 @@ export interface InviteClaimRequestMessage {
 export type ClientMessage =
   | HelloMessage
   | CommandMessage
+  | { t: 'market.status'; marketId: string; seq: number }
   | PingMessage
   | PauseMessage
   | ResumeMessage

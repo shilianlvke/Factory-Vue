@@ -2,13 +2,14 @@
  * 服务端入口
  *
  * 用法：
- *   pnpm build:server && node server-dist/main.js
+ *   pnpm build:node-server && node server-dist/main.js
+ *   首次创建新宇宙时单独执行 node server-dist/main.js --init-world
  *
  * 环境变量：
  *   PORT=25122            监听端口
  *   HOST=0.0.0.0          监听地址
  *   STATIC_DIR=docs       前端构建产物目录
- *   DATA_DIR=data         存档目录（world.json）
+ *   DATA_DIR=data         配置、密钥与备份目录
  *   GAME_SPEED=1          游戏速度倍率
  *   NPC_COUNT=200         新建世界时的 NPC 星球数（已废弃，NPC 已下线）
  *   VISIBILITY=public     public | full
@@ -44,6 +45,11 @@
  */
 import { networkInterfaces } from 'node:os'
 import { resolve } from 'node:path'
+import { openDatabase } from './db/pool'
+import { worldRepository } from './db/repository'
+import { initializeCoordinateKeys } from './registry'
+import { createState } from './state'
+import { acquireServerLock } from './lock'
 import { startServer } from './app'
 import { loadServerContent, parseContentAllowlist } from './contentNode'
 import { readPluginDirectoryPackages } from './pluginNode'
@@ -67,6 +73,9 @@ import { setActiveProgressionCatalog } from '@/logic/progression/runtime'
 import { logEvent, metrics } from './observability'
 
 const env = process.env
+// Worker 默认继承进程环境，启动插件前移除数据库口令。
+const databasePassword = env.PGPASSWORD
+delete env.PGPASSWORD
 
 /* --------------------------- 进程级异常兜底 --------------------------- */
 
@@ -188,17 +197,13 @@ if (loadedContent.packs.length === 1) {
   console.warn('[content] 未发现 mods/ 内容包，服务端只加载了 core；客户端安装插件后会出现 content mismatch')
 }
 if (excludedPackIds.length > 0) {
-  console.log(
-    `[content] 已排除插件内容：${excludedPackIds.join(', ')}（allowlist/disabled）`
-  )
+  console.log(`[content] 已排除插件内容：${excludedPackIds.join(', ')}（allowlist/disabled）`)
 }
 
 // 插件在内容之后、世界状态读取之前加载；坏插件只禁用自己。
 // FACTORY_PLUGIN_ALLOWLIST 非空时作为官方房间白名单：未列出插件不进入服务端模拟。
 if (pluginAllowlist.length > 0) {
-  console.log(
-    `[plugin] allowlist 已启用：${pluginAllowlist.join(', ')}（trust=${pluginPolicy.trust.mode}）`
-  )
+  console.log(`[plugin] allowlist 已启用：${pluginAllowlist.join(', ')}（trust=${pluginPolicy.trust.mode}）`)
 }
 const pluginSupervisor = await PluginSupervisor.create(pluginPackages, {
   content: loadedContent.index,
@@ -243,7 +248,39 @@ const progressionStore = new CatalogStore({ dataDir, logger: message => console.
 await progressionStore.init()
 setActiveProgressionCatalog(progressionStore.publishedCatalog)
 
+const universeId = env.UNIVERSE_ID?.trim() || 'default'
+const database = await openDatabase(
+  universeId,
+  error => {
+    console.error('[db] 写锁失效，停止服务', error.message)
+    process.exit(1)
+  },
+  databasePassword
+)
+if (process.argv.includes('--init-world')) {
+  const lock = acquireServerLock(dataDir)
+  try {
+    if (!env.UNIVERSE_ID?.trim()) throw new Error('显式初始化必须指定 UNIVERSE_ID')
+    await worldRepository(database, gameContext).initialize(() =>
+      createState({
+        universeId,
+        context: gameContext,
+        gameSpeed: config.get().gameSpeed,
+        locale: config.get().locale,
+        coordinateKeys: initializeCoordinateKeys(env, resolve(dataDir, 'keys/coordinates.json'))
+      })
+    )
+    console.log('[db] 新宇宙已初始化')
+  } finally {
+    lock.release()
+    await database.close()
+    pluginSupervisor.dispose()
+  }
+  process.exit(0)
+}
 const running = await startServer({
+  database,
+  universeId,
   port,
   host: env.HOST ?? '0.0.0.0',
   staticDir: resolve(env.STATIC_DIR ?? 'docs'),
@@ -266,6 +303,10 @@ const running = await startServer({
   audit: event => {
     appendAudit(dataDir, 'system', event)
   }
+}).catch(async error => {
+  await database.close()
+  pluginSupervisor.dispose()
+  throw error
 })
 
 // ----------------------------- 独立后台管理 -----------------------------
@@ -306,6 +347,8 @@ if (env.ADMIN_ENABLED !== '0') {
         }
       })
       admin = await startAdminServer({
+        database,
+        operations: running.operations,
         port: adminPort,
         host: adminHost,
         dataDir,

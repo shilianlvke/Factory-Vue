@@ -40,6 +40,7 @@ yarn.lock
 # 环境变量与签名材料
 .env
 .env.*
+!/.env.example
 *.keystore
 *.jks
 *.p12

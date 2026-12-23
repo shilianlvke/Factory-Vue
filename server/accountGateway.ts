@@ -34,10 +34,10 @@ export class AccountGateway {
    *
    * @returns `disconnect` 为 true 时，调用方在发送结果后关闭连接（退出登录 / 注销）。
    */
-  handle(
+  async handle(
     playerId: string,
     request: AccountRequestMessage
-  ): { result: AccountResultMessage; disconnect: boolean } | Promise<{ result: AccountResultMessage; disconnect: boolean }> {
+  ): Promise<{ result: AccountResultMessage; disconnect: boolean }> {
     const account = this.host.state.accounts[playerId]
     const session = this.host.sessions.get(playerId)
     if (!account || !session) {
@@ -66,18 +66,15 @@ export class AccountGateway {
         return respond({ ok: true, account: this.host.accounts.summary(account) })
 
       case 'profile': {
-        const updated = this.host.accounts.updateProfile(
-          account.id,
-          {
-            nickname: request.nickname,
-            email: request.email,
-            bio: request.bio,
-            avatarUrl: request.avatarUrl,
-            displayName: request.displayName,
-            faction: request.faction,
-            homeworld: request.homeworld
-          }
-        )
+        const updated = this.host.accounts.updateProfile(account.id, {
+          nickname: request.nickname,
+          email: request.email,
+          bio: request.bio,
+          avatarUrl: request.avatarUrl,
+          displayName: request.displayName,
+          faction: request.faction,
+          homeworld: request.homeworld
+        })
         if (!updated.ok) return respond({ ok: false, error: updated.error })
         // 昵称 / 头像会进入公开玩家档案，立即广播
         this.host.markDirty()
@@ -90,7 +87,8 @@ export class AccountGateway {
         const updated = this.host.accounts.changePassword(
           account.id,
           request.current ?? '',
-          request.next ?? ''
+          request.next ?? '',
+          await this.host.accounts.credentialsFor(account)
         )
         if (!updated.ok) return respond({ ok: false, error: updated.error })
         this.host.persistNow()
@@ -98,7 +96,11 @@ export class AccountGateway {
       }
 
       case 'logout': {
-        const updated = this.host.accounts.revokeSession(account.id, request.password ?? '')
+        const updated = this.host.accounts.revokeSession(
+          account.id,
+          request.password ?? '',
+          await this.host.accounts.credentialsFor(account)
+        )
         if (!updated.ok) return respond({ ok: false, error: updated.error })
         this.host.sessions.delete(playerId)
         this.host.persistNow()
@@ -115,7 +117,11 @@ export class AccountGateway {
       }
 
       case 'delete': {
-        const removed = this.host.accounts.deleteAccount(account.id, request.password ?? '')
+        const removed = this.host.accounts.deleteAccount(
+          account.id,
+          request.password ?? '',
+          await this.host.accounts.credentialsFor(account)
+        )
         if (!removed.ok) return respond({ ok: false, error: removed.error })
         this.host.sessions.delete(playerId)
         this.host.removePlayerData(playerId)
@@ -142,9 +148,10 @@ export class AccountGateway {
   private async handleEmailAction(
     accountId: string,
     request: AccountRequestMessage,
-    respond: (
-      result: Omit<AccountResultMessage, 't' | 'action' | 'requestId'>
-    ) => { result: AccountResultMessage; disconnect: boolean }
+    respond: (result: Omit<AccountResultMessage, 't' | 'action' | 'requestId'>) => {
+      result: AccountResultMessage
+      disconnect: boolean
+    }
   ): Promise<{ result: AccountResultMessage; disconnect: boolean }> {
     const account = this.host.state.accounts[accountId]
     if (!account) return respond({ ok: false, error: 'not_found' })

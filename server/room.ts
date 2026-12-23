@@ -34,7 +34,7 @@ import { type GenerationConfig, previewTemplate, TemplateError, type TemplateSco
 import type { Planet, Player, PlayerSpawn } from '@/types/game'
 import { type AccessAction, QueryGuard } from './access/queryGuard'
 import type { AccountAuditEvent } from './accounts'
-import { AccountService } from './accounts'
+import { AccountService, type AccountServiceOptions } from './accounts'
 import { CandidateService } from './candidates/service'
 import { clearCharacterTraces, hasCharacter } from './character/service'
 import type { ServerConfigStore } from './config'
@@ -79,6 +79,7 @@ export type { SaveMigrationResult } from './saveAdminFacade'
 export type { ClientConnection, Session } from './session'
 
 export interface RoomOptions {
+  loadPassword?: AccountServiceOptions['loadPassword']
   /** 联机运行时配置的唯一权威来源（热更新由 ServerConfigStore 通知） */
   config: ServerConfigStore
   /** 每个连接最多缓存多少条待发事件 */
@@ -138,6 +139,7 @@ export class Room {
     state.gameSpeed = this.configStore.get().gameSpeed
     state.locale = this.configStore.get().locale
     this.accounts = new AccountService(state, {
+      loadPassword: options.loadPassword,
       policy: () => {
         const config = this.configStore.get()
         return {

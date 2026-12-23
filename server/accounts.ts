@@ -6,15 +6,11 @@
  * - 同一账号只保留一个活跃会话，新登录替换旧会话；
  * - 旧世界的设备字段在读档边界删除一次。
  */
+import { operation } from './db/operations'
 import { createToken, hashPassword, hashToken, verifyPassword } from './auth'
 import type { Account, ServerState } from './state'
 import { defaultAccountProfile, normalizeAccount, normalizeHomeworld } from './state'
-import type {
-  AccountProfile,
-  AccountSummary,
-  ArrivalFactionId,
-  HomeworldSelection
-} from '@/core/protocol'
+import type { AccountProfile, AccountSummary, ArrivalFactionId, HomeworldSelection } from '@/core/protocol'
 import { ARRIVAL_FACTION_IDS } from '@/core/protocol'
 import type { Locale } from '@/locales'
 import { RegionBinder } from './regions/binder'
@@ -176,7 +172,10 @@ export type AccountActionResult<T = AccountSummary> =
   | { ok: true; account?: T; message?: string }
   | { ok: false; error: AccountActionError }
 
+type Credentials = Pick<Account, 'passwordHash' | 'passwordSalt'>
+
 export interface AccountServiceOptions {
+  loadPassword?: (id: string) => Promise<Credentials | null>
   policy: () => AccountPolicy
   audit?: (event: AccountAuditEvent) => void
   /** 令牌有效期（毫秒）；未配置或非法时使用 30 天默认值 */
@@ -351,7 +350,7 @@ export class AccountService {
       status: account.status === 'disabled' ? 'disabled' : 'active',
       createdAt: account.createdAt,
       lastSeenAt: account.lastSeenAt,
-      hasPassword: Boolean(account.passwordHash && account.passwordSalt),
+      hasPassword: account.hasPassword ?? Boolean(account.passwordHash && account.passwordSalt),
       passwordWeak: Boolean(account.passwordWeak),
       profile: {
         bio: profile.bio,
@@ -440,7 +439,7 @@ export class AccountService {
    * - 凭据类失败统一返回 `invalid_credentials`，不暴露账号是否存在。
    */
   async authenticate(input: AccountAuthInput): Promise<AccountAuthResult> {
-    const result = this.authenticateInternal(input)
+    const result = await this.authenticateInternal(input)
     const addressKey = this.addressKey(input.address)
     if (result.ok) {
       this.clearAddressFailures(addressKey)
@@ -473,15 +472,16 @@ export class AccountService {
       result = { ok: false, error: 'invalid_credentials' }
     } else {
       const blocked = this.assertAccountUsable(account)
+      const credentials = blocked ? null : await this.credentialsFor(account)
       if (blocked) {
         result = { ok: false, error: blocked }
-      } else if (!account.passwordHash) {
+      } else if (!credentials?.passwordHash) {
         result = { ok: false, error: 'invalid_credentials' }
       } else if (account.lockedUntil && account.lockedUntil > now) {
         result = { ok: false, error: 'account_locked' }
       } else if (!password) {
         result = { ok: false, error: 'password_required' }
-      } else if (!verifyPassword(password, account.passwordHash, account.passwordSalt)) {
+      } else if (!verifyPassword(password, credentials.passwordHash, credentials.passwordSalt)) {
         this.recordFailedPassword(account, now)
         this.audit({
           type: 'account.login_failed',
@@ -511,6 +511,28 @@ export class AccountService {
     return result
   }
 
+  /** 只在当前请求校验密码，数据库模式不回退到内存。 */
+  async credentialsFor(account: Account): Promise<Credentials | null> {
+    return this.options.loadPassword ? this.options.loadPassword(account.id) : account
+  }
+
+  private replacePassword(account: Account, password: string): void {
+    const credentials = hashPassword(password)
+    if (this.options.loadPassword) {
+      const op = operation()
+      if (!op) throw new Error('联机改密必须在账号事务内执行')
+      op.passwordChanges.set(account.id, credentials)
+      account.hasPassword = true
+    } else {
+      account.passwordHash = credentials.hash
+      account.passwordSalt = credentials.salt
+    }
+  }
+
+  private memoryCredentials(id: string): Credentials | null {
+    return this.options.loadPassword ? null : (this.state.accounts[id] ?? null)
+  }
+
   private issueSession(account: Account): string {
     const now = Date.now()
     const token = createToken()
@@ -535,7 +557,7 @@ export class AccountService {
     return Object.values(this.state.accounts).find(account => account.session?.hash === hash)
   }
 
-  private authenticateInternal(input: AccountAuthInput): AccountAuthResult {
+  private async authenticateInternal(input: AccountAuthInput): Promise<AccountAuthResult> {
     const now = Date.now()
     if (this.tooManyAddressFailures(this.addressKey(input.address), now)) {
       return { ok: false, error: 'too_many_attempts' }
@@ -566,9 +588,7 @@ export class AccountService {
         this.audit({ type: 'account.token_expired', accountId: expired.id, accountName: expired.name })
         return { ok: false, error: 'token_expired' }
       }
-      const replaced = Object.values(this.state.accounts).find(account =>
-        this.isReplacedSession(account, presented)
-      )
+      const replaced = Object.values(this.state.accounts).find(account => this.isReplacedSession(account, presented))
       if (replaced) return { ok: false, error: 'session_replaced' }
       // 只带失效令牌、没有昵称/邮箱/密码时不能落到新建账号分支
       if (!String(input.name ?? '').trim() && !input.email && !input.password) {
@@ -589,12 +609,13 @@ export class AccountService {
     if (existing) {
       const blocked = this.assertAccountUsable(existing)
       if (blocked) return { ok: false, error: blocked }
-      if (!existing.passwordHash) return { ok: false, error: 'invalid_credentials' }
+      const credentials = await this.credentialsFor(existing)
+      if (!credentials?.passwordHash) return { ok: false, error: 'invalid_credentials' }
       if (!input.password) return { ok: false, error: 'password_required' }
       if (existing.lockedUntil && existing.lockedUntil > now) {
         return { ok: false, error: 'account_locked' }
       }
-      if (!verifyPassword(input.password, existing.passwordHash, existing.passwordSalt)) {
+      if (!verifyPassword(input.password, credentials.passwordHash, credentials.passwordSalt)) {
         this.recordFailedPassword(existing, now)
         this.audit({ type: 'account.login_failed', accountId: existing.id, accountName: existing.name })
         return { ok: false, error: 'invalid_credentials' }
@@ -697,7 +718,6 @@ export class AccountService {
     do {
       id = `p_${createToken(6)}`
     } while (this.state.accounts[id])
-    const { hash, salt } = hashPassword(password)
     const account: Account = {
       id,
       name,
@@ -705,12 +725,11 @@ export class AccountService {
       locale,
       createdAt: Date.now(),
       lastSeenAt: Date.now(),
-      passwordHash: hash,
-      passwordSalt: salt,
       profile: normalizeAccountProfile({ ...defaultAccountProfile(), ...profile }),
       status: 'active',
       role: 'player'
     }
+    this.replacePassword(account, password)
     const regionBinding = this.regionBinder.bind(registrationIp)
     account.regionBinding = regionBinding
     this.state.accounts[id] = account
@@ -824,11 +843,7 @@ export class AccountService {
    * 验证并更新邮箱（补验当前邮箱 / 换绑新邮箱共用）。
    * 验证码由账号页通过 WS 申请，服务端按 accountId 暂存，不依赖票据。
    */
-  async changeEmail(
-    accountId: string,
-    email: string,
-    code: string
-  ): Promise<AccountActionResult> {
+  async changeEmail(accountId: string, email: string, code: string): Promise<AccountActionResult> {
     const account = this.state.accounts[accountId]
     if (!account) return { ok: false, error: 'not_found' }
     if (account.status === 'disabled') return { ok: false, error: 'account_disabled' }
@@ -891,9 +906,7 @@ export class AccountService {
     }
     if (input.password.length > MAX_PASSWORD_LENGTH) return { ok: false, error: 'password_too_long' }
 
-    const { hash, salt } = hashPassword(input.password)
-    account.passwordHash = hash
-    account.passwordSalt = salt
+    this.replacePassword(account, input.password)
     account.failedAttempts = 0
     delete account.lockedUntil
     delete account.passwordWeak
@@ -908,21 +921,24 @@ export class AccountService {
     return { ok: true, accountId: account.id }
   }
 
-  changePassword(accountId: string, current: string, next: string): AccountActionResult {
+  changePassword(
+    accountId: string,
+    current: string,
+    next: string,
+    credentials = this.memoryCredentials(accountId)
+  ): AccountActionResult {
     const account = this.state.accounts[accountId]
-    if (!account) return { ok: false, error: 'not_found' }
-    const hasPassword = Boolean(account.passwordHash && account.passwordSalt)
+    if (!account || !credentials) return { ok: false, error: 'not_found' }
+    const hasPassword = Boolean(credentials.passwordHash && credentials.passwordSalt)
     if (hasPassword) {
       if (!current) return { ok: false, error: 'password_required' }
-      if (!verifyPassword(current, account.passwordHash, account.passwordSalt)) {
+      if (!verifyPassword(current, credentials.passwordHash, credentials.passwordSalt)) {
         return { ok: false, error: 'wrong_password' }
       }
     }
     if (!next || next.length < MIN_PASSWORD_LENGTH) return { ok: false, error: 'password_too_short' }
     if (next.length > MAX_PASSWORD_LENGTH) return { ok: false, error: 'password_too_long' }
-    const { hash, salt } = hashPassword(next)
-    account.passwordHash = hash
-    account.passwordSalt = salt
+    this.replacePassword(account, next)
     account.failedAttempts = 0
     delete account.lockedUntil
     delete account.passwordWeak
@@ -936,12 +952,16 @@ export class AccountService {
   }
 
   /** 让当前会话失效；单会话模型下一次登录会换发新令牌。 */
-  revokeSession(accountId: string, password: string): AccountActionResult {
+  revokeSession(
+    accountId: string,
+    password: string,
+    credentials = this.memoryCredentials(accountId)
+  ): AccountActionResult {
     const account = this.state.accounts[accountId]
-    if (!account) return { ok: false, error: 'not_found' }
-    if (account.passwordHash) {
+    if (!account || !credentials) return { ok: false, error: 'not_found' }
+    if (credentials.passwordHash) {
       if (!password) return { ok: false, error: 'password_required' }
-      if (!verifyPassword(password, account.passwordHash, account.passwordSalt)) {
+      if (!verifyPassword(password, credentials.passwordHash, credentials.passwordSalt)) {
         return { ok: false, error: 'wrong_password' }
       }
     }
@@ -958,13 +978,14 @@ export class AccountService {
   /** 注销账号：返回被一并删除的玩家 ID，由 Room 清理世界数据 */
   deleteAccount(
     accountId: string,
-    password: string
+    password: string,
+    credentials = this.memoryCredentials(accountId)
   ): { ok: true; playerId: string } | { ok: false; error: AccountActionError } {
     const account = this.state.accounts[accountId]
-    if (!account) return { ok: false, error: 'not_found' }
-    if (account.passwordHash) {
+    if (!account || !credentials) return { ok: false, error: 'not_found' }
+    if (credentials.passwordHash) {
       if (!password) return { ok: false, error: 'password_required' }
-      if (!verifyPassword(password, account.passwordHash, account.passwordSalt)) {
+      if (!verifyPassword(password, credentials.passwordHash, credentials.passwordSalt)) {
         return { ok: false, error: 'wrong_password' }
       }
     }
@@ -1010,9 +1031,7 @@ export class AccountService {
     if (!account) return { ok: false, error: 'not_found' }
     if (!password || password.length < MIN_PASSWORD_LENGTH) return { ok: false, error: 'password_too_short' }
     if (password.length > MAX_PASSWORD_LENGTH) return { ok: false, error: 'password_too_long' }
-    const { hash, salt } = hashPassword(password)
-    account.passwordHash = hash
-    account.passwordSalt = salt
+    this.replacePassword(account, password)
     account.failedAttempts = 0
     delete account.lockedUntil
     delete account.passwordWeak

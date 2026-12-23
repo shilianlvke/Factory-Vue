@@ -254,6 +254,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
   const lock = options.dataDir ? acquireServerLock(options.dataDir) : null
   const mail = options.mail ?? new MailService({ dataDir: options.dataDir ?? null })
   const room = new Room(state, {
+    loadPassword: repository?.loadPassword,
     config,
     dataDir: options.dataDir,
     audit: options.audit,

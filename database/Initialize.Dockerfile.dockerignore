@@ -1,0 +1,6 @@
+*
+!TestDatabase.java
+!init-dictionary.sql
+!grant-test.sql
+!migrations/
+!migrations/*.sql

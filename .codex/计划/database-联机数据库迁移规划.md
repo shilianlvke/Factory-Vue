@@ -10,7 +10,9 @@
 
 **第三阶段 3.1～3.7 开发完成，待负责人手动验收。** 原分支隔离开发，未部署，未导入真实档。
 
-**下一步** 原分支提 PR，由部署负责人合并 main 并按[首次发布说明](../项目文档/运维/飞牛容器部署.md#数据库版测试服首次发布)更新唯一的 noskyman 内测实例。连接 test，保留原端口，不迁移旧档，不启用 prod。部署和现场验收待进行。
+**内测现状** PR #33 已合入 main（019389b），现有 noskyman 已连接 test 并创建 fnos-test。无旧档迁移。2026-12-23 用建表账号执行中文数据字典初始化，运行账号逐条读回 97 项，差异 0。保留两个宇宙和两份世界存档，结构仍为 002。
+
+**下一步** 新主机可用[一键初始化](../../database/README.md#一键初始化)。本机已验证 PostgreSQL 17.10 空库、重复初始化、权限、失败回滚，Docker 整套部署待独立新环境演练。现有服务器无需重新部署数据库。手动游戏验收仍待负责人确认。
 
 ## 实施约定
 
@@ -115,6 +117,10 @@ git diff --stat 15f0a27 origin/main -- server src/core src/types src/logic scrip
 - `src/core/types.ts`
 - `src/logic/factory/globalMarket.ts`
 - `src/net/onlineClient.ts`
+
+### 数据库初始化记录 · 2026-12-23
+
+原分支 mzgrxi/database-design，main 基线 019389b。database/deploy.sh 调用 Initialize.Dockerfile 构建的一次性工具，构建上下文由 Initialize.Dockerfile.dockerignore 限定。TestDatabase.java 复用原迁移机制，init-dictionary.sql 统一维护 10 张表、83 个字段和 4 个业务索引的中文说明。部署脚本在库就绪后执行 initialize，已有 002 库仅执行 dictionary。未修改 001、002 或游戏启动校验。隔离环境模拟授权失败，核对 97 项说明未被部分覆盖。远程 test 使用命令行写入说明后逐项比对通过，未重启服务、未操作 prod。
 
 ### 1.1 决策单
 
@@ -427,9 +433,9 @@ git grep -nE 'world\.json|save\.txn|coordinates\.json|DATA_DIR|UNIVERSE_ID' -- s
 
 由服务器负责人按[数据库部署说明](../../database/README.md)准备 PostgreSQL 17。本实例仅绑定服务器回环端口 15432，开发经 DataGrip 内置 SSH 隧道进入 test。Mac 侧动态端口随连接变化，JDBC 另需密码，不能依赖固定端口或复用已登录会话。无需重复部署。开发只接收 test 的建表凭据。禁止提交凭据或把连接口令放进命令行。两库共用一个集群，重启、资源耗尽和物理恢复会同时影响两库。破坏性演练使用隔离副本。
 
-实际执行见[数据库维护说明](../../database/README.md#远程-test-结构和权限)与[版本清单](../../database/migrations/README.md)。通过 Java 17 和 JDBC 执行 empty、migrate、grant、permissions。迁移按版本执行，不能单独运行 001 代替完整初始化。运行角色实测见[服务器检查脚本](../../database/check-test-app.sh)。运行端 SQL 显式使用 factory 前缀，不能借用建表身份。远程直连须校验证书，容器内的 localhost 指向容器本身。
+实际执行见[数据库维护说明](../../database/README.md#远程-test-结构和权限)与[版本清单](../../database/migrations/README.md)。通过 Java 17 和 JDBC 执行 initialize，单独同步说明用 dictionary。迁移按版本执行，不能单独运行 001 代替完整初始化。运行角色实测见[服务器检查脚本](../../database/check-test-app.sh)。运行端 SQL 显式使用 factory 前缀，不能借用建表身份。远程直连须校验证书，容器内的 localhost 指向容器本身。
 
-### D2. 当前初始化入口
+### D2. 游戏世界初始化入口
 
 镜像内显式执行 `node server-dist/main.js --init-world`。必须指定新宇宙 ID 和独立持久化目录。日常运行使用 `node server-dist/main.js`。不执行旧档导入命令。具体前提见飞牛部署文档。
 

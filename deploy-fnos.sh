@@ -30,7 +30,7 @@
 #    --yes                            跳过强制同步的交互确认
 #    --port 8080                      改游戏宿主机端口（正式 25122 / 测试 25124）
 #    --admin-port 25124               改后台宿主机端口（正式 25123 / 测试 25125）
-#    --admin-bind 0.0.0.0             后台绑定的宿主网卡（默认 127.0.0.1 仅本机；0.0.0.0 开放到局域网）
+#    --admin-bind 0.0.0.0             本次覆盖 .env.test 的 FACTORY_ADMIN_BIND（默认仅本机）
 #    --admin-password "***"           设置后台密码（至少 8 位；首次部署不填会自动生成）
 #    --registry https://registry.npmmirror.com   国内 npm 加速
 #    --base-image docker.m.daocloud.io/library/node:22-alpine   基础镜像换源
@@ -49,7 +49,7 @@ REG="https://registry.npmjs.org"
 BASE_IMAGE="node:22-alpine"
 PORT=""
 ADMIN_PORT=""
-ADMIN_BIND="127.0.0.1"
+ADMIN_BIND=""
 PROFILE="prod"
 SELF_IS_TEST=0
 PROD_ROOT=""
@@ -86,7 +86,7 @@ valid_bind() {
   [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
   local octet
   for octet in ${1//./ }; do
-    (( octet <= 255 )) || return 1
+    [[ "$octet" == 0 || "$octet" != 0* ]] && (( 10#$octet <= 255 )) || return 1
   done
   return 0
 }
@@ -121,7 +121,7 @@ Git 维护：
   --yes                            跳过强制同步的交互确认
   --port 8080                      改游戏宿主机端口（正式 25122 / 测试 25124）
   --admin-port 25124               改后台宿主机端口（正式 25123 / 测试 25125）
-  --admin-bind 0.0.0.0             后台绑定的宿主网卡（默认 127.0.0.1 仅本机；0.0.0.0 开放到局域网）
+  --admin-bind 0.0.0.0             本次覆盖 .env.test 的 FACTORY_ADMIN_BIND（默认仅本机）
   --admin-password "***"           设置后台密码（至少 8 位；首次部署不填会自动生成）
   --registry https://registry.npmmirror.com   国内 npm 加速
   --base-image docker.m.daocloud.io/library/node:22-alpine   基础镜像换源
@@ -300,6 +300,24 @@ TAG="${TAG:-$DEFAULT_TAG}"
 
 cd "$INSTANCE_DIR"
 
+# env_file 只向容器传值，宿主机端口映射要在 Compose 解析前单独导出。
+if [[ -z "$ADMIN_BIND" && -f .env.test ]]; then
+  ADMIN_BIND="$(awk '
+    /^[[:space:]]*(export[[:space:]]+)?FACTORY_ADMIN_BIND[[:space:]]*=/ {
+      sub(/^[^=]*=[[:space:]]*/, "")
+      sub(/[[:space:]]+#.*/, "")
+      sub(/[[:space:]]+$/, "")
+      if (/^"[^"]*"$/ || /^\047[^\047]*\047$/) $0 = substr($0, 2, length($0) - 2)
+      print
+    }
+  ' .env.test)" || exit 1
+fi
+ADMIN_BIND="${ADMIN_BIND:-127.0.0.1}"
+if ! valid_bind "$ADMIN_BIND"; then
+  echo "错误：.env.test 中 FACTORY_ADMIN_BIND 需为单个有效的监听地址" >&2
+  exit 1
+fi
+
 if [[ ! -f Dockerfile || ! -f package.json ]]; then
   echo "错误：$INSTANCE_LABEL 目录不是项目根（需要 Dockerfile 和 package.json）：$INSTANCE_DIR"
   exit 1
@@ -429,7 +447,7 @@ fi
 mkdir -p data
 
 if [[ "$ADMIN_BIND" != "127.0.0.1" ]]; then
-  echo "警告：后台绑定 $ADMIN_BIND:$ADMIN_PORT，网络内可直接访问管理页。" >&2
+  echo "警告：后台绑定 $ADMIN_BIND:${ADMIN_PORT}，请限制后台访问来源。" >&2
   echo "      确认使用强密码，并用防火墙或反向代理限制来源。" >&2
 fi
 

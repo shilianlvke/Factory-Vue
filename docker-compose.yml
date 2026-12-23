@@ -30,7 +30,7 @@ services:
     restart: unless-stopped
     ports:
       - "${FACTORIO_PORT:-25122}:25122"
-      # 后台绑定地址由 deploy-fnos.sh 的 --admin-bind 控制，默认只绑宿主机回环；
+      # 后台绑定地址由 deploy-fnos.sh 从 .env.test 读取，--admin-bind 可临时覆盖，默认只绑宿主机回环；
       # 传 0.0.0.0 才开放到局域网（务必配合强密码与来源限制）。
       - "${FACTORY_ADMIN_BIND:-127.0.0.1}:${FACTORY_ADMIN_PORT:-25123}:25123"
     volumes:

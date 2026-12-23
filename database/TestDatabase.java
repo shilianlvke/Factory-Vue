@@ -2,7 +2,7 @@ import java.nio.file.*;
 import java.sql.*;
 import java.util.*;
 
-/** 仅用于通过本机 SSH 隧道检查 test 库，缺少配置时不尝试连接。 */
+/** 通过 SSH 隧道或数据库容器回环连接维护 test，禁止连接其他库。 */
 class TestDatabase {
     private static String required(String key) {
         String value = System.getenv(key);
@@ -19,7 +19,10 @@ class TestDatabase {
                 || !Set.of("factory_test_owner", "factory_test_app").contains(user)) {
             throw new IllegalArgumentException("仅允许通过本机隧道使用 test 专用账号");
         }
-        String password = Files.readString(Path.of(required("PGPASSWORD_FILE"))).stripTrailing();
+        String source = required("PGPASSWORD_FILE");
+        String password = source.equals("-")
+                ? new String(System.in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
+                : Files.readString(Path.of(source)).stripTrailing();
         if (password.isEmpty()) throw new IllegalArgumentException("密码文件为空");
         return DriverManager.getConnection("jdbc:postgresql://127.0.0.1:" + port
                 + "/test?connectTimeout=5&socketTimeout=20", user, password);
@@ -60,7 +63,7 @@ class TestDatabase {
     }
 
     // 清单与结构同事务提交，不覆盖已有的人工模式说明。
-    private static void migrate(Connection db, Statement sql, int limit) throws Exception {
+    private static void migrate(Connection db, Statement sql, int limit, boolean initialize) throws Exception {
         db.setAutoCommit(false);
         sql.execute("set local lock_timeout='5s'");
         sql.execute("select pg_advisory_xact_lock(170017, 810)");
@@ -102,6 +105,11 @@ class TestDatabase {
                 sql.execute("comment on schema factory is " + sql.enquoteLiteral(manifest));
                 System.out.println("待提交 " + entry);
             }
+        }
+        if (initialize) {
+            sql.execute(Files.readString(Path.of("database/init-dictionary.sql")));
+            sql.execute(Files.readString(Path.of("database/grant-test.sql")));
+            permissions(sql);
         }
         db.commit();
         System.out.println("已提交版本数 " + history.size());
@@ -148,9 +156,9 @@ class TestDatabase {
     public static void main(String[] args) throws Exception {
         try (Connection db = connect(); Statement sql = db.createStatement()) {
             String mode = args.length == 0 ? "check" : args[0];
-            if (args.length > 1 || !Set.of("check","empty","migrate","initial","grant","permissions").contains(mode))
+            if (args.length > 1 || !Set.of("check","empty","migrate","initial","grant","permissions","initialize","dictionary").contains(mode))
                 throw new IllegalArgumentException("未知命令");
-            boolean write = mode.equals("grant") || mode.equals("migrate") || mode.equals("initial");
+            boolean write = Set.of("grant", "migrate", "initial", "initialize", "dictionary").contains(mode);
             if (write && !required("PGUSER").equals("factory_test_owner"))
                 throw new SQLException("迁移仅允许建表账号");
             db.setReadOnly(!write);
@@ -168,6 +176,13 @@ class TestDatabase {
                 System.out.println("test " + user + " factory PostgreSQL " + r.getString(4)
                         + " CREATE=" + r.getBoolean(5));
             }
+            if (mode.equals("dictionary")) {
+                db.setAutoCommit(false);
+                sql.execute(Files.readString(Path.of("database/init-dictionary.sql")));
+                db.commit();
+                System.out.println("已核对并写入中文说明");
+                return;
+            }
             if (mode.equals("grant")) {
                 db.setAutoCommit(false);
                 sql.execute(Files.readString(Path.of("database/grant-test.sql")));
@@ -180,7 +195,7 @@ class TestDatabase {
                 return;
             }
             if (write) {
-                migrate(db, sql, mode.equals("initial") ? 1 : Integer.MAX_VALUE);
+                migrate(db, sql, mode.equals("initial") ? 1 : Integer.MAX_VALUE, mode.equals("initialize"));
                 return;
             }
             int count = 0;

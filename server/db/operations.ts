@@ -2,6 +2,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 
 interface Operation {
+  passwordChanges: Map<string, { hash: string; salt: string }>
   backups: import('./backups').BackupRecord[]
   audit: import('./backups').AuditRecord[]
   trades: import('./market').Trade[]
@@ -37,7 +38,15 @@ export function operationQueue(save: () => Promise<void>, stop: (error: unknown)
     if (closing || failed) return Promise.reject(new Error('宇宙已停止接单'))
     const result = tail.then(async () => {
       if (failed) throw new Error('写入失败，等待重新加载')
-      const op: Operation = { write, publish: [], trades: [], rollback: [], backups: [], audit: [] }
+      const op: Operation = {
+        passwordChanges: new Map(),
+        write,
+        publish: [],
+        trades: [],
+        rollback: [],
+        backups: [],
+        audit: []
+      }
       try {
         await active.run(op, async () => {
           await work()
@@ -49,6 +58,8 @@ export function operationQueue(save: () => Promise<void>, stop: (error: unknown)
         for (const undo of op.rollback.reverse()) undo()
         stop(error)
         throw error
+      } finally {
+        op.passwordChanges.clear()
       }
       op.completed = true
       for (const send of op.publish) send()

@@ -61,7 +61,8 @@ export interface Account {
   locale: Locale
   createdAt: number
   lastSeenAt: number
-  /** 密码哈希（scrypt） */
+  /** 联机只保留是否已设置密码，哈希和盐仅供纯内存房间使用。 */
+  hasPassword?: boolean
   passwordHash?: string
   passwordSalt?: string
   /** 联机账号资料（头像/简介）；昵称就是 name */

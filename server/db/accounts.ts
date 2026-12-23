@@ -1,5 +1,6 @@
 /** 账号公共资料与单会话使用同一修订号。 */
 import type { PoolClient } from 'pg'
+import { operation } from './operations'
 import { normalizeEmail } from '../accounts'
 import type { Account, ServerState } from '../state'
 
@@ -11,6 +12,7 @@ function split(account: Account, universe: string) {
     id,
     name,
     email,
+    hasPassword,
     passwordHash,
     passwordSalt,
     regionBinding,
@@ -31,8 +33,7 @@ function split(account: Account, universe: string) {
     id,
     name,
     email: address || null,
-    passwordHash,
-    passwordSalt,
+    hasPassword,
     regionBinding,
     profile: publicProfile,
     templates,
@@ -42,11 +43,21 @@ function split(account: Account, universe: string) {
   }
 }
 
+/** 密码由数据库维护，查不到账号时不能使用启动时的旧值。 */
+export async function readPassword(client: PoolClient, id: string) {
+  const { rows } = await client.query('select password_hash, password_salt from factory.account where id=$1', [id])
+  const row = rows[0]
+  if (!row) return null
+  return { passwordHash: row.password_hash ?? undefined, passwordSalt: row.password_salt ?? undefined }
+}
+
 /** 在同一数据库快照中读取账号与令牌哈希。 */
 export async function readAccounts(client: PoolClient, universe: string) {
   const accounts: ServerState['accounts'] = Object.create(null)
   const versions: Versions = new Map()
-  const { rows } = await client.query(`select a.*,s.token_hash,s.previous_hash,s.issued_ms,s.last_used_ms,s.expires_ms
+  const { rows } =
+    await client.query(`select a.id,a.name,a.email,a.region_binding,a.profile,a.templates,a.extra,a.revision,
+    a.password_hash is not null as has_password,s.token_hash,s.previous_hash,s.issued_ms,s.last_used_ms,s.expires_ms
     from factory.account a left join factory.account_session s on s.account_id=a.id order by a.id`)
   for (const row of rows) {
     const account: Account = {
@@ -54,8 +65,7 @@ export async function readAccounts(client: PoolClient, universe: string) {
       id: row.id,
       name: row.name,
       email: row.email ?? undefined,
-      passwordHash: row.password_hash ?? undefined,
-      passwordSalt: row.password_salt ?? undefined,
+      hasPassword: row.has_password,
       regionBinding: row.region_binding ?? undefined,
       profile: row.profile ?? undefined,
       templates: row.templates ?? undefined,
@@ -70,7 +80,11 @@ export async function readAccounts(client: PoolClient, universe: string) {
         : undefined
     }
     const data = split(account, universe)
-    if (Object.keys(row.extra).some(key => Object.hasOwn(data, key) || key === 'extra'))
+    if (
+      Object.keys(row.extra).some(
+        key => Object.hasOwn(data, key) || key === 'extra' || key === 'passwordHash' || key === 'passwordSalt'
+      )
+    )
       throw new Error(`账号扩展字段冲突：${row.id}`)
     accounts[row.id] = account
     versions.set(row.id, { revision: row.revision, body: JSON.stringify(data) })
@@ -86,13 +100,13 @@ export async function writeAccounts(client: PoolClient, state: ServerState, prev
     if (id !== data.id) throw new Error('账号标识不一致')
     const body = JSON.stringify(data)
     const old = previous.get(id)
-    if (old?.body === body) continue
+    const password = operation()?.passwordChanges.get(id)
+    if (!password && old?.body === body) continue
+    // 普通存档和登录回执不写密码列，避免把外部刚改过的密码覆盖掉。
     const values = [
       id,
       data.name,
       data.email,
-      data.passwordHash,
-      data.passwordSalt,
       data.regionBinding,
       data.profile,
       data.templates ? JSON.stringify(data.templates) : null,
@@ -100,14 +114,15 @@ export async function writeAccounts(client: PoolClient, state: ServerState, prev
     ]
     const result = old
       ? await client.query(
-          `update factory.account set name=$2,email=$3,password_hash=$4,password_salt=$5,
-      region_binding=$6,profile=$7,templates=$8,extra=$9,revision=revision+1 where id=$1 and revision=$10 returning revision`,
-          [...values, old.revision]
+          `update factory.account set name=$2,email=$3,region_binding=$4,profile=$5,templates=$6,
+          extra=$7,revision=revision+1${password ? ',password_hash=$9,password_salt=$10' : ''}
+          where id=$1 and revision=$8 returning revision`,
+          password ? [...values, old.revision, password.hash, password.salt] : [...values, old.revision]
         )
       : await client.query(
-          `insert into factory.account(id,name,email,password_hash,password_salt,region_binding,profile,templates,extra)
-      values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning revision`,
-          values
+          `insert into factory.account(id,name,email,region_binding,profile,templates,extra,password_hash,password_salt)
+          values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning revision`,
+          [...values, password?.hash, password?.salt]
         )
     if (result.rowCount !== 1) throw new Error(`账号修订冲突：${id}`)
     const session = data.session

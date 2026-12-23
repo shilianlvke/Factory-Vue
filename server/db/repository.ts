@@ -3,7 +3,7 @@
 import type { GameContextRef } from '@/core/context'
 import type { CoordinateKeyRing } from '../registry'
 import type { ServerState } from '../state'
-import { readAccounts, removeAccounts, type Versions, writeAccounts } from './accounts'
+import { readAccounts, readPassword, removeAccounts, type Versions, writeAccounts } from './accounts'
 import { writeAdmin } from './backups'
 import { readOrders, writeMarket } from './market'
 import { operation } from './operations'
@@ -99,5 +99,9 @@ export function worldRepository(db: Database, context: GameContextRef) {
     }
   }
 
-  return { initialize, load, save }
+  function loadPassword(accountId: string) {
+    return db.transaction(client => readPassword(client, accountId))
+  }
+
+  return { initialize, load, save, loadPassword }
 }

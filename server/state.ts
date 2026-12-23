@@ -81,6 +81,7 @@ export interface Account {
 
 /** 服务端完整世界 */
 export interface ServerState {
+  marketReceipts?: Record<string, Record<string, import('./db/market').Receipt>>
   version: number
   /** 当前世界文件所属宇宙；账号 `spawns` 以它为键。 */
   universeId: string
@@ -327,8 +328,7 @@ export const normalizeAccount = (account: Account): Account => {
 }
 
 /**
- * 世界整体重建：v7 以前的存档不迁移，只在启动入口备份。
- * 保留函数是为了让调用方明确失败，而不是半载入旧结构。
+ * 只允许当前版本进入业务层，避免部分加载后覆盖原存档。
  */
 export const migrateState = (state: ServerState): void => {
   if (state.version !== STATE_VERSION) {

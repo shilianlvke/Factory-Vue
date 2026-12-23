@@ -10,13 +10,15 @@
  */
 import './node-shims'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import WebSocket from 'ws'
 import type { ClientMessage, ServerMessage } from '@/core/protocol'
 import { PROTOCOL_VERSION } from '@/core/protocol'
 import { contentMetaOf, getActiveContent } from '@/content/active'
+import { withSmokeDatabase, initializeSmoke } from './smokeDatabase'
+import type { Database } from '../server/db/pool'
 import { startServer } from '../server/app'
 import type { RunningServer } from '../server/app'
 import { startAdminServer } from '../server/admin/adminServer'
@@ -24,7 +26,6 @@ import type { RunningAdminServer } from '../server/admin/adminServer'
 import { AdminDomainService } from '../server/admin/adminDomain'
 import { AdminAuth } from '../server/admin/adminAuth'
 import { sanitizeName } from '../server/accounts'
-import { playerShardPath, saveWorld } from '../server/persist'
 
 class TestClient {
   readonly ws: WebSocket
@@ -165,8 +166,9 @@ const connectPlayer = async (
   return { client, welcome }
 }
 
-const main = async (): Promise<void> => {
+const main = async (database: Database): Promise<void> => {
   const dataDir = mkdtempSync(join(tmpdir(), 'factorio-account-'))
+  await initializeSmoke(database, dataDir)
   // 首次部署没有环境变量和 admin.json 时，必须生成随机强密码（不得使用 123456），且落盘后再次启动沿用文件
   {
     const defaultAdminDir = mkdtempSync(join(tmpdir(), 'factorio-admin-default-'))
@@ -196,9 +198,20 @@ const main = async (): Promise<void> => {
   let server: RunningServer | null = null
   let admin: RunningAdminServer | null = null
   const clients: TestClient[] = []
+  const hasSave = (id: string) =>
+    database.transaction(
+      async client =>
+        (
+          await client.query('select 1 from factory.player_save where universe_id=$1 and player_id=$2', [
+            database.universeId,
+            id
+          ])
+        ).rowCount === 1
+    )
   try {
     server = await startServer({
-  requireEmailVerification: false,
+      database,
+      requireEmailVerification: false,
       port: 0,
       host: '127.0.0.1',
       staticDir: resolve('docs'),
@@ -211,6 +224,8 @@ const main = async (): Promise<void> => {
     const gameBase = `http://127.0.0.1:${server.port}`
     activeRoom = server.room
     admin = await startAdminServer({
+      database,
+      operations: server.operations,
       port: 0,
       host: '127.0.0.1',
       dataDir,
@@ -398,11 +413,7 @@ const main = async (): Promise<void> => {
     assert.equal(importResult.status, 200, `导入存档失败：${JSON.stringify(importResult.body)}`)
     assert.equal(importResult.body.ok, true, '导入存档未成功')
     assert.equal(importResult.body.saved, true, '导入后没有立即写回玩家分片')
-    assert.equal(
-      (importResult.body.backup as { reason: string }).reason,
-      'before_import',
-      '导入前没有自动备份目标存档'
-    )
+    assert.equal((importResult.body.backup as { reason: string }).reason, 'before_import', '导入前没有自动备份目标存档')
     assert.equal(server.room.state.players[alice.welcome.playerId]!.points, 654, '导入后目标进度不正确')
 
     // 存档迁移 / 复制：目标保留账号身份与母星，只接管游戏进度
@@ -430,9 +441,7 @@ const main = async (): Promise<void> => {
     const carol = await connectPlayer(server.port, 'Carol', 'device-carol-0001', { password: 'carol-pass' })
     clients.push(carol.client)
     server.room.state.players[carol.welcome.playerId]!.points = 789
-    const carolShard = playerShardPath(dataDir, carol.welcome.playerId)
-    saveWorld(join(dataDir, 'world.json'), server.room.state, [carol.welcome.playerId])
-    assert.equal(existsSync(carolShard), true, '迁移前源分片不存在')
+    assert.equal(await hasSave(carol.welcome.playerId), true, '迁移前源分片不存在')
     const moveMigration = await adminJson(`/api/saves/${bob.welcome.playerId}/migrate`, {
       method: 'POST',
       body: { sourceId: carol.welcome.playerId, mode: 'move' }
@@ -443,7 +452,7 @@ const main = async (): Promise<void> => {
     assert.equal(server.room.state.players[bob.welcome.playerId]!.points, 789, '迁移后目标进度不正确')
     assert.equal(server.room.state.players[carol.welcome.playerId], undefined, '迁移后源玩家仍然存在')
     assert.ok(server.room.state.accounts[carol.welcome.playerId], '迁移后源账号不应被删除')
-    assert.equal(existsSync(carolShard), false, '迁移后源分片仍然存在')
+    assert.equal(await hasSave(carol.welcome.playerId), false, '迁移后源分片仍然存在')
 
     // 重复 / 孤儿存档标记
     assert.equal(sanitizeName('Ssss\u200b '), 'Ssss', '昵称清洗没有去掉零宽字符 / 首尾空格')
@@ -572,9 +581,7 @@ const main = async (): Promise<void> => {
     await adminJson('/api/config', { method: 'PUT', body: { registrationMode: 'open' } })
     const dave = await connectPlayer(server.port, 'Dave', 'device-dave-0001', { password: 'dave-pass' })
     clients.push(dave.client)
-    const daveShard = playerShardPath(dataDir, dave.welcome.playerId)
-    saveWorld(join(dataDir, 'world.json'), server.room.state, [dave.welcome.playerId])
-    assert.equal(existsSync(daveShard), true, '注销前玩家分片不存在')
+    assert.equal(await hasSave(dave.welcome.playerId), true, '注销前玩家分片不存在')
     dave.client.send({ t: 'account', requestId: 'delete-dave', action: 'delete', password: 'dave-pass' })
     const deleted = (await dave.client.next(
       m => m.t === 'account' && m.requestId === 'delete-dave',
@@ -582,7 +589,7 @@ const main = async (): Promise<void> => {
       '注销账号'
     )) as Extract<ServerMessage, { t: 'account' }>
     assert.equal(deleted.ok, true, `注销账号失败：${deleted.error}`)
-    assert.equal(existsSync(daveShard), false, '注销后玩家分片仍然存在')
+    assert.equal(await hasSave(dave.welcome.playerId), false, '注销后玩家分片仍然存在')
     assert.equal(server.room.state.accounts[dave.welcome.playerId], undefined, '注销后账号仍然存在')
 
     // 修改后台密码后旧会话必须失效
@@ -611,7 +618,7 @@ const main = async (): Promise<void> => {
   }
 }
 
-main().catch(error => {
+withSmokeDatabase(main).catch(error => {
   console.error('❌ 账号 / 后台冒烟失败', error)
   process.exit(1)
 })

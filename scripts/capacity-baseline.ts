@@ -440,19 +440,16 @@ const benchmarkCcu = async (
   const dataDir = mkdtempSync(join(tmpdir(), `factory-capacity-ccu-${ccu}-`))
   const server = await (async () => {
     try {
-      const state = createState({ context })
-      const credentials = seedAccounts(state, ccu)
-      assert.equal(saveWorld(join(dataDir, 'world.json'), state, undefined, context), true)
       const running = await startServer({
         port: 0,
         host: '127.0.0.1',
-        dataDir,
         staticDir: join(root, 'docs'),
         serveStatic: false,
         tickMs: TICK_MS,
         autosaveMs: 3_600_000,
         context
       })
+      const credentials = seedAccounts(running.room.state, ccu)
       return { running, credentials }
     } catch (error) {
       rmSync(dataDir, { recursive: true, force: true })

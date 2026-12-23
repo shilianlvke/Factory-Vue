@@ -8,7 +8,9 @@
  * - 世界 tick 与自动存档
  */
 
-import { existsSync } from 'node:fs'
+import type { Database } from './db/pool'
+import { worldRepository } from './db/repository'
+import { afterCommit, operationQueue, requestSave, type OperationQueue } from './db/operations'
 import http from 'node:http'
 import { join } from 'node:path'
 import type { WebSocket } from 'ws'
@@ -29,16 +31,14 @@ import { acquireServerLock } from './lock'
 import { MailService } from './mail/mailService'
 import { buildModManifest, normalizeModDownload } from './modDistribution'
 import { logEvent, metrics, renderMetrics } from './observability'
-import { loadWorld, saveWorld } from './persist'
 import { RegionBinder } from './regions/binder'
 import { resolveClientAddresses } from './regions/clientIp'
 import type { GeoIpSource } from './regions/geoip'
 import { openGeoIp } from './regions/geoip'
 import { regionDisplayName } from './regions/types'
-import { CoordinateRegistry, ensureCoordinateKeyRing, ephemeralCoordinateKeyRing, prepareWorldReset } from './registry'
+import { loadCoordinateKeyRing, ephemeralCoordinateKeyRing } from './registry'
 import type { ClientConnection } from './room'
 import { Room } from './room'
-import type { ServerState } from './state'
 import { createState } from './state'
 
 export interface StartOptions {
@@ -46,7 +46,8 @@ export interface StartOptions {
   host?: string
   /** 前端构建产物目录 */
   staticDir: string
-  /** 存档目录；不传则只在内存中运行（测试用） */
+  database?: Database
+  /** 配置和密钥目录，纯内存测试不传。 */
   dataDir?: string
   /** 当前世界所属宇宙；用于注册表与重建备份命名 */
   universeId?: string
@@ -88,6 +89,8 @@ export interface StartOptions {
 }
 
 export interface RunningServer {
+  autosave: () => Promise<void>
+  operations: OperationQueue
   port: number
   room: Room
   config: ServerConfigStore
@@ -135,10 +138,13 @@ const readJsonBody = async (req: http.IncomingMessage, limit: number): Promise<u
 }
 
 export const startServer = async (options: StartOptions): Promise<RunningServer> => {
-  const stateFile = options.dataDir ? join(options.dataDir, 'world.json') : null
+  if (Boolean(options.dataDir) !== Boolean(options.database)) throw new Error('持久化启动必须同时提供数据库和密钥目录')
+  const repository = options.database
+    ? worldRepository(options.database, options.context ?? defaultGameContext())
+    : null
   const context = options.context ?? defaultGameContext()
   const coordinateKeys = options.dataDir
-    ? ensureCoordinateKeyRing(process.env, join(options.dataDir, 'keys', 'coordinates.json'))
+    ? loadCoordinateKeyRing(process.env, join(options.dataDir, 'keys', 'coordinates.json'))
     : ephemeralCoordinateKeyRing(process.env)
 
   const config =
@@ -157,31 +163,17 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
   const initialConfig: OnlineConfig = { ...config.get() }
 
   const universeId = options.universeId ?? process.env.UNIVERSE_ID ?? 'default'
-  let state: ServerState | null = stateFile ? loadWorld(stateFile, context, coordinateKeys) : null
-  // 宇宙隔离：一个 data 目录只属于一个宇宙，避免把 A 宇宙的星图与落户记录挂到 B 宇宙。
-  if (state && state.universeId && state.universeId !== universeId) {
-    throw new Error(
-      `[server] 存档属于宇宙 ${state.universeId}，当前 UNIVERSE_ID=${universeId}；拒绝在错误的宇宙目录启动`
-    )
-  }
-  if (!state && stateFile && existsSync(stateFile)) {
-    const backup = prepareWorldReset({
-      dataDir: options.dataDir!,
-      universeId,
-      env: process.env
-    })
-    console.warn(`[server] 旧世界与当前坐标体系不兼容，已重建；旧档备份在 ${backup?.backupDir ?? stateFile}`)
-  }
-  if (!state) {
-    state = createState({
-      universeId,
-      gameSpeed: initialConfig.gameSpeed,
-      locale: initialConfig.locale,
-      context,
-      coordinateKeys
-    })
-    console.log('[server] 创建新世界：NPC 已按工厂版 §14.2 下线，星图地点由信号系统生成')
-  } else {
+  if (options.database && options.database.universeId !== universeId) throw new Error('宇宙写锁与配置不符')
+  const state = repository
+    ? await repository.load(coordinateKeys)
+    : createState({
+        universeId,
+        gameSpeed: initialConfig.gameSpeed,
+        locale: initialConfig.locale,
+        context,
+        coordinateKeys
+      })
+  if (repository) {
     console.log(`[server] 读取存档：${Object.keys(state.players).length} 名玩家`)
     const activeContent = contentMetaOf(context.content)
     if (state.content && state.content.hash !== activeContent.hash) {
@@ -191,7 +183,6 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     }
     state.content = activeContent
     state.gameSpeed = initialConfig.gameSpeed
-    if (!state.coordinateRegistry) state.coordinateRegistry = new CoordinateRegistry(coordinateKeys)
   }
   state.universeId = universeId
 
@@ -271,13 +262,38 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
     mail,
     regionBinder
   })
-  await room.settleServerRestart()
+  const save = async () => {
+    if (!repository) return
+    const started = Date.now()
+    const generation = room.saveGeneration
+    const dirty = room.consumeDirtyPlayers()
+    try {
+      await repository.save(state)
+      room.markClean(generation)
+      metrics.observeSave(true, Date.now() - started)
+    } catch (error) {
+      room.restoreDirtyPlayers(dirty)
+      metrics.observeSave(false, Date.now() - started)
+      throw error
+    }
+  }
+  const operations = operationQueue(save, error => {
+    console.error('[db] 当前操作失败，停止接单', error)
+    if (repository) void close().catch(error => console.error('[db] 停服失败', error))
+  })
+  await room.settleServerRestart().catch(error => {
+    lock?.release()
+    throw error
+  })
 
   // 配置热更新：配置本身由 ServerConfigStore 保存，Room 只同步世界状态与账号策略
   const unsubscribeConfig = config.onChange(() => room.applyOnlineConfig())
 
   // 预加载默认语言（报告文案需要）
-  await room.ensureTranslator(state.locale)
+  await room.ensureTranslator(state.locale).catch(error => {
+    lock?.release()
+    throw error
+  })
 
   const staticHandler = options.serveStatic === false ? null : createStaticHandler(options.staticDir)
 
@@ -904,7 +920,10 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
   }
 
   const server = http.createServer((req, res) => {
-    void handleRequest(req, res).catch(error => {
+    const task = pathnameOf(req.url)?.startsWith('/api/')
+      ? operations.run(() => handleRequest(req, res), req.method === 'POST')
+      : handleRequest(req, res)
+    void task.catch(error => {
       // 兜底：任何未被 http.ts 消化的异常都不能冒泡到进程顶层
       console.error('[http] 请求处理失败', error)
       if (!res.headersSent) sendJson(res, 500, { error: 'internal_error' })
@@ -936,12 +955,15 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       send: (message: ServerMessage) => {
         // 1 = OPEN
         if (socket.readyState === 1) {
-          socket.send(JSON.stringify(message))
+          const body = JSON.stringify(message)
+          afterCommit(() => {
+            if (socket.readyState === 1) socket.send(body)
+          })
         }
       },
       close: (reason?: string) => {
         try {
-          socket.close(1000, reason)
+          afterCommit(() => socket.close(1000, reason))
         } catch {
           socket.terminate()
         }
@@ -950,7 +972,7 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
 
     const sendError = (message: string): void => connection.send({ t: 'error', message })
 
-    socket.on('message', async (raw: Buffer | string) => {
+    const handleMessage = async (raw: Buffer | string) => {
       let message: ClientMessage
       try {
         message = JSON.parse(typeof raw === 'string' ? raw : raw.toString('utf8')) as ClientMessage
@@ -964,6 +986,12 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         return
       }
 
+      if (
+        /^(hello$|account$|template\.(custom|share)\.|homeworld\.claim$|invite\.(create|claim|revoke)$|explore\.claim$|warp\.execute$)/.test(
+          message.t
+        )
+      )
+        requestSave()
       // 未登录：只接受 hello
       if (!playerId) {
         if (message.t !== 'hello') {
@@ -1099,8 +1127,21 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
         connection.send({ t: 'error', message: 'arrival pending: 请先完成母星落位' })
         return
       }
-      if (message.t === 'cmd') {
-        room.enqueueCommandFor(playerId, message.seq, message.command)
+      if (message.t === 'market.status') {
+        if (typeof message.marketId !== 'string' || !Number.isSafeInteger(message.seq)) return
+        const receipt = state.marketReceipts?.[playerId]?.[message.marketId]
+        connection.send(
+          receipt?.ok
+            ? { t: 'ack', seq: message.seq }
+            : { t: 'reject', seq: message.seq, reason: receipt?.reason ?? '未找到成交回执，请核对资产' }
+        )
+      } else if (message.t === 'cmd') {
+        if (
+          typeof message.command?.type !== 'string' ||
+          (message.marketId !== undefined && typeof message.marketId !== 'string')
+        )
+          return
+        room.enqueueCommandFor(playerId, message.seq, message.command, message.marketId)
       } else if (message.t === 'template.list') {
         if (!Number.isSafeInteger(message.requestId)) return
         connection.send({
@@ -1836,13 +1877,20 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       } else if (message.t === 'hello') {
         sendError('already joined')
       }
+    }
+    socket.on('message', (raw: Buffer | string) => {
+      void operations.run(() => handleMessage(raw)).catch(() => socket.terminate())
     })
 
     socket.on('close', () => {
-      if (playerId) {
-        room.leave(playerId, connection)
-        console.log(`[server] ${playerId} 断开，在线 ${room.onlineCount} 人`)
-      }
+      void operations
+        .run(() => {
+          if (playerId) {
+            room.leave(playerId, connection)
+            console.log(`[server] ${playerId} 断开，在线 ${room.onlineCount} 人`)
+          }
+        })
+        .catch(() => socket.terminate())
     })
 
     socket.on('error', error => {
@@ -1852,24 +1900,39 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
 
   // ----------------------------- tick 循环 -----------------------------
   const tickMs = options.tickMs ?? initialConfig.tickMs
+  let ticking = false
   const tickTimer = setInterval(() => {
-    room.tickOnce(Date.now()).catch(error => console.error('[server] tick 失败', error))
+    if (ticking) return
+    ticking = true
+    void operations
+      .run(() => room.tickOnce(Date.now()))
+      .catch(error => console.error('[server] tick 失败', error))
+      .finally(() => {
+        ticking = false
+      })
   }, tickMs)
-
-  // ----------------------------- 自动存档 -----------------------------
   const autosaveMs = options.autosaveMs ?? initialConfig.autosaveMs
-  const saveTimer = stateFile
-    ? setInterval(() => {
-        if (!room.isDirty()) return
-        const dirty = room.consumeDirtyPlayers()
-        const startedAt = Date.now()
-        const ok = saveWorld(stateFile, state, dirty, context)
-        metrics.observeSave(ok, Date.now() - startedAt)
-        if (ok) room.markClean()
-        else {
-          room.restoreDirtyPlayers(dirty)
-          logEvent('error', 'persist.autosave_failed', { players: dirty.length })
+  let saving = false
+  const autosave = async () => {
+    if (saving || !room.isDirty()) return
+    saving = true
+    try {
+      await operations.run(async () => {
+        try {
+          await save()
+        } catch (error) {
+          const code = (error as { code?: string }).code
+          if (!['40001', '55P03', '57014'].includes(code ?? '')) throw error
+          logEvent('error', 'persist.autosave_failed', { retry: true })
         }
+      })
+    } finally {
+      saving = false
+    }
+  }
+  const saveTimer = repository
+    ? setInterval(() => {
+        void autosave().catch(error => console.error('[db] 自动保存失败', error))
       }, autosaveMs)
     : null
 
@@ -1880,6 +1943,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
       resolve()
     })
   }).catch(error => {
+    clearInterval(tickTimer)
+    if (saveTimer) clearInterval(saveTimer)
     lock?.release()
     throw error
   })
@@ -1888,26 +1953,25 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
   const port = typeof address === 'object' && address ? address.port : (options.port ?? 25122)
   logEvent('info', 'server.single_world', { worlds: 1, rooms: 1, dataDir: options.dataDir ?? null })
 
-  const close = async (): Promise<void> => {
+  let shutdown: Promise<void> | undefined
+  function close(): Promise<void> {
+    shutdown ??= stop()
+    return shutdown
+  }
+  async function stop() {
     unsubscribeConfig()
     clearInterval(tickTimer)
     if (saveTimer) clearInterval(saveTimer)
-    if (stateFile) {
-      const startedAt = Date.now()
-      const ok = saveWorld(stateFile, state, undefined, context)
-      metrics.observeSave(ok, Date.now() - startedAt)
-      if (!ok) logEvent('error', 'persist.shutdown_save_failed')
+    const stopped = new Promise<void>(resolve => server.close(() => resolve()))
+    for (const client of wss.clients) client.terminate()
+    wss.close()
+    try {
+      await operations.close()
+    } finally {
+      await options.database?.close()
+      lock?.release()
+      await stopped
     }
-    for (const client of wss.clients) {
-      try {
-        client.terminate()
-      } catch {
-        // ignore
-      }
-    }
-    await new Promise<void>(resolve => wss.close(() => resolve()))
-    await new Promise<void>(resolve => server.close(() => resolve()))
-    lock?.release()
   }
 
   const broadcastProgression = (): void => {
@@ -1922,6 +1986,8 @@ export const startServer = async (options: StartOptions): Promise<RunningServer>
   }
 
   return {
+    operations,
+    autosave,
     port,
     room,
     config,

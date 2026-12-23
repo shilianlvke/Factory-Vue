@@ -104,7 +104,10 @@ const startFakeSmtp = async (): Promise<FakeSmtp> => {
 class TestClient {
   private readonly ws: WebSocket
   private readonly queue: ServerMessage[] = []
-  private readonly waiters: Array<{ match: (message: ServerMessage) => boolean; resolve: (message: ServerMessage) => void }> = []
+  private readonly waiters: Array<{
+    match: (message: ServerMessage) => boolean
+    resolve: (message: ServerMessage) => void
+  }> = []
 
   constructor(url: string) {
     this.ws = new WebSocket(url)
@@ -212,7 +215,10 @@ const joinGame = async (
     contentHash: content.hash,
     contentPacks: content.packs
   })
-  const message = (await client.next(m => m.t === 'welcome' || m.t === 'error', 8000)) as Extract<ServerMessage, { t: 'welcome' } | { t: 'error' }>
+  const message = (await client.next(m => m.t === 'welcome' || m.t === 'error', 8000)) as Extract<
+    ServerMessage,
+    { t: 'welcome' } | { t: 'error' }
+  >
   if (message.t === 'welcome') {
     return {
       client,
@@ -229,7 +235,11 @@ const joinGame = async (
   return { client, outcome: { ok: false, message: message.message } }
 }
 
-const post = async (base: string, path: string, body: Record<string, unknown>): Promise<{ status: number; body: any }> => {
+const post = async (
+  base: string,
+  path: string,
+  body: Record<string, unknown>
+): Promise<{ status: number; body: any }> => {
   const response = await fetch(`${base}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -248,7 +258,8 @@ const accountRequest = async (
   return client.next(message => message.t === 'account' && message.requestId === requestId, 6000)
 }
 
-const sendCode = async (  base: string,
+const sendCode = async (
+  base: string,
   email: string,
   purpose: 'register' | 'reset'
 ): Promise<{ code: string; maskedEmail: string }> => {
@@ -264,8 +275,7 @@ const verifyCode = async (
   purpose: 'register' | 'reset',
   code: string,
   _deviceId?: string
-): Promise<{ status: number; body: any }> =>
-  post(base, '/api/account/email/verify', { email, purpose, code })
+): Promise<{ status: number; body: any }> => post(base, '/api/account/email/verify', { email, purpose, code })
 
 const main = async (): Promise<void> => {
   const dataDir = mkdtempSync(joinPath(tmpdir(), 'factory-email-'))
@@ -295,7 +305,6 @@ const main = async (): Promise<void> => {
       port: 0,
       host: '127.0.0.1',
       staticDir,
-      dataDir,
       visibility: 'public',
       tickMs: 3_600_000,
       autosaveMs: 3_600_000,
@@ -357,7 +366,7 @@ const main = async (): Promise<void> => {
     const noTicket = await joinGame(server.port, {
       name: 'Alice',
       email: 'alice@example.com',
-      password: 'alice-pass-1234',
+      password: 'alice-pass-1234'
     })
     assert.equal(noTicket.outcome.ok, false, '无票据注册不应成功')
     assert.equal(noTicket.outcome.message, 'auth:email_verification_required', '无票据错误码不正确')
@@ -372,7 +381,7 @@ const main = async (): Promise<void> => {
       name: 'Alice',
       email: 'alice@example.com',
       emailTicket: aliceTicket.body.ticket,
-      password: 'alice-pass-1234',
+      password: 'alice-pass-1234'
     })
     assert.equal(alice.outcome.ok, true, `带票据注册失败：${alice.outcome.message}`)
     assert.equal(alice.outcome.account?.emailVerified, true, '注册后邮箱应标记已验证')
@@ -394,7 +403,7 @@ const main = async (): Promise<void> => {
     assert.ok(String(daveRegister.body.token).length > 10, 'HTTP 注册未返回令牌')
     const daveLogin = await joinGame(server.port, {
       name: 'Dave',
-      password: 'dave-pass-1234',
+      password: 'dave-pass-1234'
     })
     assert.equal(daveLogin.outcome.ok, true, `HTTP 注册的账号无法登录：${daveLogin.outcome.message}`)
     daveLogin.client.close()
@@ -404,7 +413,7 @@ const main = async (): Promise<void> => {
       name: 'DaveTwo',
       email: 'dave@example.com',
       password: 'dave-pass-5678',
-      emailTicket: 'unused-ticket',
+      emailTicket: 'unused-ticket'
     })
     assert.equal(daveAgain.status, 409, '重复邮箱应被注册入口拒绝')
     assert.equal(daveAgain.body.error, 'email_taken')
@@ -415,7 +424,7 @@ const main = async (): Promise<void> => {
       name: 'Dave',
       email: 'erin@example.com',
       password: 'erin-pass-1234',
-      emailTicket: erinTicket.body.ticket,
+      emailTicket: erinTicket.body.ticket
     })
     assert.equal(erin.status, 409, '重复呼号应被注册入口拒绝')
     assert.equal(erin.body.error, 'name_taken')
@@ -430,7 +439,7 @@ const main = async (): Promise<void> => {
       name: 'Bob',
       email: 'bob@example.com',
       emailTicket: bobTicket.body.ticket,
-      password: 'bob-pass-1234',
+      password: 'bob-pass-1234'
     })
     assert.equal(bobExpired.outcome.ok, false, '过期票据不应注册成功')
     assert.equal(bobExpired.outcome.message, 'auth:email_ticket_expired', '过期票据错误码不正确')
@@ -442,7 +451,7 @@ const main = async (): Promise<void> => {
       name: 'Bob',
       email: 'bob@example.com',
       emailTicket: bobTicket2.body.ticket,
-      password: 'bob-pass-1234',
+      password: 'bob-pass-1234'
     })
     assert.equal(bob.outcome.ok, true, `Bob 注册失败：${bob.outcome.message}`)
     const bobAccountId = bob.outcome.account?.id ?? ''
@@ -450,7 +459,7 @@ const main = async (): Promise<void> => {
     // 5) 邮箱 + 密码登录
     const bobByEmail = await joinGame(server.port, {
       name: 'bob@example.com',
-      password: 'bob-pass-1234',
+      password: 'bob-pass-1234'
     })
     assert.equal(bobByEmail.outcome.ok, true, `邮箱登录失败：${bobByEmail.outcome.message}`)
     assert.equal(bobByEmail.outcome.playerId, bob.outcome.playerId, '邮箱登录没有回到同一账号')
@@ -469,21 +478,21 @@ const main = async (): Promise<void> => {
 
     const oldToken = await joinGame(server.port, {
       name: 'Bob',
-      token: bob.outcome.token,
+      token: bob.outcome.token
     })
     assert.equal(oldToken.outcome.ok, false, '重置后旧令牌不应继续有效')
     oldToken.client.close()
 
     const oldPassword = await joinGame(server.port, {
       name: 'Bob',
-      password: 'bob-pass-1234',
+      password: 'bob-pass-1234'
     })
     assert.equal(oldPassword.outcome.ok, false, '旧密码不应再可登录')
     oldPassword.client.close()
 
     const newPassword = await joinGame(server.port, {
       name: 'Bob',
-      password: 'bob-pass-5678',
+      password: 'bob-pass-5678'
     })
     assert.equal(newPassword.outcome.ok, true, `新密码登录失败：${newPassword.outcome.message}`)
     newPassword.client.close()
@@ -491,7 +500,7 @@ const main = async (): Promise<void> => {
     // 7) 换绑邮箱：发码（真实投递）→ 提交；旧邮箱收到变更通知
     const bobSession = await joinGame(server.port, {
       name: 'Bob',
-      password: 'bob-pass-5678',
+      password: 'bob-pass-5678'
     })
     assert.equal(bobSession.outcome.ok, true, '换绑前登录失败')
     const bobPlayerId = bobSession.outcome.playerId
@@ -534,17 +543,26 @@ const main = async (): Promise<void> => {
 
     // 重复邮箱被拒（Charlie 先注册）
     const charlieCode = await sendCode(base, 'charlie@example.com', 'register')
-    const charlieTicket = await verifyCode(base, 'charlie@example.com', 'register', charlieCode.code, 'smoke-device-charlie')
+    const charlieTicket = await verifyCode(
+      base,
+      'charlie@example.com',
+      'register',
+      charlieCode.code,
+      'smoke-device-charlie'
+    )
     const charlie = await joinGame(server.port, {
       name: 'Charlie',
       email: 'charlie@example.com',
       emailTicket: charlieTicket.body.ticket,
-      password: 'charlie-pass-1234',
+      password: 'charlie-pass-1234'
     })
     assert.equal(charlie.outcome.ok, true, `Charlie 注册失败：${charlie.outcome.message}`)
     charlie.client.close()
 
-    const duplicateCode = mail.verification.requestAccountCode({ accountId: bobAccountId, email: 'charlie@example.com' })
+    const duplicateCode = mail.verification.requestAccountCode({
+      accountId: bobAccountId,
+      email: 'charlie@example.com'
+    })
     const dup = await accountRequest(bobRejoined.client, {
       action: 'email',
       email: 'charlie@example.com',

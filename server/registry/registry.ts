@@ -1,7 +1,7 @@
 /**
  * 宇宙内坐标注册表（内存核心）。
  *
- * 记录以宇宙为作用域；调用方负责把本类序列化进各自的 world.json。
+ * 记录以宇宙为作用域；调用方负责把本类序列化进各自的世界快照。
  * 这里不依赖 ServerState，也不直接处理 HTTP 协议。
  */
 import { randomBytes } from 'node:crypto'
@@ -358,7 +358,10 @@ export class CoordinateRegistry {
         existing.coordinate.system === input.system &&
         existing.coordinate.planet === input.planet
       if (!sameTarget) throw new RegistryError('PLANET_OCCUPIED', 'requestId 已用于其他落位')
-      return { body: this.findBody(existing.coordinate)!, claim: existing }
+      const body = this.findBody(existing.coordinate)
+      if (!body || body.ownerId !== input.accountId || body.status !== 'active')
+        throw new RegistryError('PLANET_OCCUPIED', '原落户记录已释放')
+      return { body, claim: existing }
     }
     const owned = this.findOwnedPlanet(input.universeId, input.accountId)
     if (owned) {
@@ -603,6 +606,7 @@ export class CoordinateRegistry {
     for (const raw of snapshot.galaxies) {
       const item = raw as Omit<GalaxyRecord, 'galaxy'> & { galaxy: string }
       const record: GalaxyRecord = { ...item, galaxy: BigInt(item.galaxy) }
+      keys.get(record.keyId)
       registry.galaxies.set(galaxyKeyOf(record.universeId, record.region, record.galaxy), record)
     }
     for (const raw of snapshot.systems) {
@@ -613,6 +617,7 @@ export class CoordinateRegistry {
         ...item,
         record: { ...item.record, galaxy: BigInt(item.record.galaxy), system: BigInt(item.record.system) }
       }
+      keys.get(entry.keyId)
       registry.systems.set(
         coordinateSystemKey({
           universeId: entry.record.universeId,

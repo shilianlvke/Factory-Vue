@@ -83,7 +83,7 @@ export interface RoomOptions {
   config: ServerConfigStore
   /** 每个连接最多缓存多少条待发事件 */
   maxEventsPerSession?: number
-  /** 存档目录；账号注销时用于删除玩家分片，避免重启后“复活” */
+  /** 服务端本地配置与备份目录。 */
   dataDir?: string
   /** 账号审计回调 */
   audit?: (event: AccountAuditEvent) => void
@@ -119,7 +119,8 @@ export class Room {
   /** 启动期离线补算的秒数与基准时间；由 settleServerRestart 消费。 */
   private restartAt = Date.now()
   private pendingRestartSeconds = 0
-  private dirty = true
+  private generation = 1
+  private savedGeneration = 0
   /** 自上次落盘以来发生变化的玩家 ID（用于分片存档） */
   private readonly dirtyPlayers = new Set<string>()
 
@@ -165,6 +166,7 @@ export class Room {
     })
     // 联机市场为全局共享订单簿；单机仍使用账户本地市场
     this.world.globalMarket = state.globalMarket ?? createGlobalMarketState(Math.floor(Date.now() / 1000))
+    state.globalMarket = this.world.globalMarket
     for (const player of players) player.factory.market.global = true
     syncGlobalMarketMirror(this.world)
 
@@ -184,13 +186,12 @@ export class Room {
       ensureTranslator: locale => this.translators.ensure(locale),
       ctxFor: (player, locale) => this.translators.ctxFor(player, locale),
       markDirty: () => {
-        this.dirty = true
+        this.generation += 1
       },
       markPlayerDirty: playerId => this.dirtyPlayers.add(playerId),
       clearPlayerDirty: playerId => this.dirtyPlayers.delete(playerId),
       syncPlayers: () => syncWorldPlayers(this.state, this.world),
-      createPlayer: account =>
-        createPlayerForAccount(this.state, account, player => this.dirtyPlayers.add(player.id)),
+      createPlayer: account => createPlayerForAccount(this.state, account, player => this.dirtyPlayers.add(player.id)),
       revokeVisits: playerId => this.revokeVisits(playerId),
       releaseHomeworld: playerId => this.releaseHomeworld(playerId),
       clearCandidates: playerId => this.clearCandidates(playerId),
@@ -231,11 +232,16 @@ export class Room {
   }
 
   isDirty(): boolean {
-    return this.dirty
+    return this.generation !== this.savedGeneration || this.dirtyPlayers.size > 0
   }
 
-  markClean(): void {
-    this.dirty = false
+  get saveGeneration(): number {
+    return this.generation
+  }
+
+  /** 只确认开始保存时的代次，等待期间新加入的玩家仍在脏集合内。 */
+  markClean(generation: number): void {
+    this.savedGeneration = generation
   }
 
   consumeDirtyPlayers(): string[] {
@@ -283,7 +289,7 @@ export class Room {
     const config = this.configStore.get()
     this.state.gameSpeed = config.gameSpeed
     this.state.locale = config.locale
-    this.dirty = true
+    this.generation += 1
   }
 
   /* ----------------------------- 存档 / 后台 ----------------------------- */
@@ -306,8 +312,8 @@ export class Room {
     this.services.queue.enqueue(session, seq, command)
   }
 
-  enqueueCommandFor(playerId: string, seq: number, command: GameCommand): void {
-    this.services.queue.enqueueFor(playerId, seq, command)
+  enqueueCommandFor(playerId: string, seq: number, command: GameCommand, marketId?: string): void {
+    this.services.queue.enqueueFor(playerId, seq, command, marketId)
   }
 
   /* -------------------------------- 推进 --------------------------------- */
@@ -467,7 +473,7 @@ export class Room {
         invites: traces.invites
       })
     })
-    this.dirty = true
+    this.generation += 1
     this.persistNow()
     return { ok: true, ...traces }
   }
@@ -485,14 +491,7 @@ export class Room {
     const warpTier = viewer.warpDriveTier ?? 1
     return {
       ok: true as const,
-      view: localView(
-        this.state,
-        viewer,
-        region,
-        anchor,
-        catalogKey,
-        WARP_DRIVES[warpTier].rangeLy
-      )
+      view: localView(this.state, viewer, region, anchor, catalogKey, WARP_DRIVES[warpTier].rangeLy)
     }
   }
 
@@ -517,7 +516,7 @@ export class Room {
     const result = executeWarp(this.state, viewer, region, system, requestId)
     if (result.ok && result.mission) {
       this.dirtyPlayers.add(playerId)
-      this.dirty = true
+      this.generation += 1
       this.persistNow()
       this.audit?.({
         type: 'warp.execute',
@@ -946,8 +945,7 @@ export class Room {
   private grantInviteReward(record: InviteRecord, inviteeId: string): void {
     const inviterAccount = this.state.accounts[record.inviterId]
     if (!inviterAccount) {
-      this.audit?.({ type: 'invite.reward_skipped', accountId: record.inviterId, detail: 'ACCOUNT_NOT_FOUND' })
-      return
+      throw new Error('邀请人不存在，不能提交落户')
     }
     try {
       let inviter = this.state.players[record.inviterId]
@@ -957,19 +955,18 @@ export class Room {
       }
       const market = inviter.factory.market
       if (!market) {
-        this.audit?.({ type: 'invite.reward_skipped', accountId: inviter.id, detail: 'MARKET_MISSING' })
-        return
+        throw new Error('邀请人市场缺失，不能提交落户')
       }
       market.credit = applyInviteReward(Number.isFinite(market.credit) ? market.credit : 0)
       this.dirtyPlayers.add(inviter.id)
-      this.dirty = true
+      this.generation += 1
       this.audit?.({
         type: 'invite.rewarded',
         accountId: inviter.id,
         detail: `credit=${INVITE_REWARD_CREDIT};invitee=${inviteeId};code=${sha256Hex(record.code).slice(0, 16)}`
       })
-    } catch {
-      this.audit?.({ type: 'invite.reward_skipped', accountId: record.inviterId, detail: 'REWARD_FAILED' })
+    } catch (cause) {
+      throw new Error('邀请奖励发放失败，不能提交落户', { cause })
     }
   }
 

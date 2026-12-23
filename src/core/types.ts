@@ -42,6 +42,7 @@ export interface World {
   /** 星图布局种子（见 core/galaxyContext.ts） */
   layoutSeed?: number
   /** 服务端全局异步市场（单机不设置，使用本地市场） */
+  onMarketFill?: (fill: import('@/logic/factory/globalMarket').MarketFill) => void
   globalMarket?: import('@/logic/factory/globalMarket').GlobalMarketState
   /** 当前周目的星图缓存（不落盘，按需构建） */
   galaxyLayout?: import('@/types/galaxy').CycleLayout

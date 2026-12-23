@@ -18,6 +18,8 @@ import WebSocket from 'ws'
 import type { ClientMessage, ServerMessage } from '@/core/protocol'
 import { PROTOCOL_VERSION } from '@/core/protocol'
 import { contentMetaOf, getActiveContent } from '@/content/active'
+import { withSmokeDatabase, initializeSmoke } from './smokeDatabase'
+import type { Database } from '../server/db/pool'
 import { startServer } from '../server/app'
 import type { RunningServer } from '../server/app'
 import { logEvent, renderMetrics } from '../server/observability'
@@ -38,7 +40,7 @@ const fetchMetrics = async (base: string): Promise<Map<string, number>> => {
   return values
 }
 
-const main = async (): Promise<void> => {
+const main = async (database: Database): Promise<void> => {
   // 1) 日志脱敏
   {
     const lines: string[] = []
@@ -90,12 +92,14 @@ const main = async (): Promise<void> => {
   // 3) 真实服务：命令拒绝 / tick / 存档失败
   const root = mkdtempSync(join(tmpdir(), 'factory-observability-'))
   const dataDir = join(root, 'data')
+  await initializeSmoke(database, dataDir)
   mkdirSync(dataDir, { recursive: true })
   let server: RunningServer | null = null
   let socket: WebSocket | null = null
   try {
     server = await startServer({
-  requireEmailVerification: false,
+      database,
+      requireEmailVerification: false,
       port: 0,
       host: '127.0.0.1',
       staticDir: resolve('docs'),
@@ -195,12 +199,16 @@ const main = async (): Promise<void> => {
     assert.ok((before.get('factory_tick_count') ?? 0) >= 1, 'tick 指标未增长')
     const beforeFailures = before.get('factory_save_failures_total') ?? 0
 
-    // 服务正常启动后再制造落盘失败：world.json 被替换为目录
-    const worldFile = join(dataDir, 'world.json')
-    rmSync(worldFile, { force: true })
-    mkdirSync(worldFile, { recursive: true })
-    const saved = server.room.persistNow()
-    assert.equal(saved, false, '持久化失败未被检出')
+    // 只在隔离事务中制造一次可重试的锁超时。
+    const transact = database.transaction
+    database.transaction = async () => {
+      throw Object.assign(new Error('模拟锁超时'), { code: '55P03' })
+    }
+    try {
+      await server.autosave()
+    } finally {
+      database.transaction = transact
+    }
     await wait(20)
     const after = await fetchMetrics(base)
     assert.ok((after.get('factory_save_failures_total') ?? 0) > beforeFailures, '存档失败指标未增长')
@@ -222,7 +230,7 @@ const main = async (): Promise<void> => {
   console.log('✅ 可观测性冒烟测试通过')
 }
 
-main().catch(error => {
+withSmokeDatabase(main).catch(error => {
   console.error('[metrics] 冒烟测试失败', error)
   process.exit(1)
 })

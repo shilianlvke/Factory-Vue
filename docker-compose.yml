@@ -11,7 +11,7 @@
 #
 # 源码一键部署直接执行：./deploy-fnos.sh
 # 正式服 / 测试服两套容器由 deploy-fnos.sh 注入 FACTORY_IMAGE / FACTORY_CONTAINER /
-# COMPOSE_PROJECT_NAME 与端口变量；手工 compose 时这些值就是正式服默认值。
+# COMPOSE_PROJECT_NAME 与端口变量；当前内测沿用默认实例，不传 --test。
 
 services:
   noskyman:
@@ -20,6 +20,12 @@ services:
     # 与宿主机当前用户对齐，避免 ./data bind mount 对容器内 node(1000) 不可写。
     # 单独使用 compose 时可通过 PUID=$(id -u) PGID=$(id -g) 覆盖。
     user: "${PUID:-1000}:${PGID:-1000}"
+    # 当前只部署一个内测实例，数据库由独立的 Compose 项目维护。
+    env_file:
+      - ./.env.test
+    networks:
+      - default
+      - storage
     init: true
     restart: unless-stopped
     ports:
@@ -32,6 +38,7 @@ services:
       # 需要模组时把签名后的内容包/插件放到这里，并配置信任公钥与 allowlist
       # - ./mods:/app/mods
     environment:
+      APP_ENV: "test"
       PORT: "25122"
       # 注册入口必须有 IPv4；容器内固定双栈监听，由端口映射暴露。
       HOST: "0.0.0.0"
@@ -70,3 +77,9 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+
+
+networks:
+  storage:
+    external: true
+    name: factory-vue-storage_default

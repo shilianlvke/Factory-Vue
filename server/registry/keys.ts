@@ -5,7 +5,7 @@
  * 密钥轮换只影响新分配，历史记录通过 `keyId` 继续解析。
  */
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 export interface CoordinateKey {
@@ -45,7 +45,9 @@ export const createCoordinateKeyRing = (
   activeKeyId?: string,
   now = Date.now()
 ): CoordinateKeyRing => {
+  if (typeof secrets !== 'object' || !secrets || Array.isArray(secrets)) throw new Error('坐标密钥格式错误')
   const keys = Object.entries(secrets).map(([id, secret]) => {
+    if (!id.trim() || typeof secret !== 'string' || !secret.trim()) throw new Error('坐标密钥为空')
     const digest = deriveKey(secret)
     return {
       id,
@@ -79,32 +81,23 @@ export const loadCoordinateKeyRing = (
     if (parsed.keys && Object.keys(parsed.keys).length > 0) {
       return createCoordinateKeyRing(parsed.keys, parsed.activeKeyId, Date.now())
     }
-  } catch {
-    // 统一在下方抛出，不把文件系统细节暴露到业务层。
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('坐标密钥无法读取或格式损坏，原文件未修改')
   }
   throw new Error('缺少坐标密钥：设置 COORD_KEY_<ID> 或 data/keys/coordinates.json')
 }
 
-/**
- * 启动入口：环境变量或密钥文件优先；都没有时为首个部署生成一套并落盘。
- *
- * 坐标密钥决定坐标签名与解签，生成后必须随数据目录一起备份：
- * 丢失后已注册的星系与恒星系无法再解析出原坐标。
- */
-export const ensureCoordinateKeyRing = (
-  env: NodeJS.ProcessEnv = process.env,
-  filePath = 'data/keys/coordinates.json'
-): CoordinateKeyRing => {
-  try {
+/** 仅供显式创建新宇宙使用。损坏、无权限或并发创建时均禁止覆盖。 */
+export const initializeCoordinateKeys = (env: NodeJS.ProcessEnv, filePath: string): CoordinateKeyRing => {
+  if (existsSync(filePath) || Object.keys(env).some(name => name.startsWith('COORD_KEY_')) || env.COORD_ACTIVE_KEY_ID) {
     return loadCoordinateKeyRing(env, filePath)
-  } catch {
-    // 首次部署：下面生成一套
   }
   const activeKeyId = 'k1'
   const secret = randomBytes(32).toString('hex')
   mkdirSync(dirname(filePath), { recursive: true })
   writeFileSync(filePath, `${JSON.stringify({ activeKeyId, keys: { [activeKeyId]: secret } }, null, 2)}\n`, {
-    mode: 0o600
+    mode: 0o600,
+    flag: 'wx'
   })
   console.warn(`[registry] 已生成坐标密钥 ${filePath}；请随数据目录一起备份，丢失后历史坐标无法解析`)
   return createCoordinateKeyRing({ [activeKeyId]: secret }, activeKeyId)

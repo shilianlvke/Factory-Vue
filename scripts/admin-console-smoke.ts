@@ -120,12 +120,11 @@ const main = async (): Promise<void> => {
   let admin: RunningAdminServer | null = null
   try {
     server = await startServer({
-  requireEmailVerification: false,
+      requireEmailVerification: false,
       port: 0,
       host: '127.0.0.1',
       staticDir: resolve('docs'),
       serveStatic: false,
-      dataDir,
       tickMs: 3_600_000,
       autosaveMs: 3_600_000
     })
@@ -431,10 +430,7 @@ const main = async (): Promise<void> => {
       body: { action: 'git_reset', confirm: '强制同步', options: { clean: true }, note: '冒烟强制同步' }
     })
     assert.equal(gitResetQueued.status, 202)
-    const gitRequest = readFileSync(
-      join(dataDir, 'deploy', 'requests', `${gitResetQueued.json.job.id}.req`),
-      'utf8'
-    )
+    const gitRequest = readFileSync(join(dataDir, 'deploy', 'requests', `${gitResetQueued.json.job.id}.req`), 'utf8')
     assert.ok(gitRequest.includes('action=git_reset'), '强制同步请求缺少动作')
     assert.ok(gitRequest.includes('clean=1'), '强制同步请求缺少清理标记')
     await call<DeployJobPayload>(`/api/deploy/jobs/${gitResetQueued.json.job.id}/cancel`, { method: 'POST', body: {} })
@@ -548,7 +544,9 @@ const main = async (): Promise<void> => {
     assert.ok(chunk.includes('"type":"hello"'), 'SSE 首帧不是 hello')
     assert.ok(chunk.includes('"alerts"'), 'SSE 首帧缺少告警快照')
     await reader.cancel()
-    console.log('[admin-console] 态势感知 / 告警 / 配置预演与回滚 / 存档体检 / 审计检索 / 部署排队与代理心跳 / 搜索 / 事件流 全部正常')
+    console.log(
+      '[admin-console] 态势感知 / 告警 / 配置预演与回滚 / 存档体检 / 审计检索 / 部署排队与代理心跳 / 搜索 / 事件流 全部正常'
+    )
   } finally {
     if (admin) await admin.close()
     if (server) await server.close()

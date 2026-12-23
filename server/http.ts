@@ -1,3 +1,4 @@
+import { afterCommit } from './db/operations'
 /**
  * 静态资源服务：托管构建产物（docs/），并支持 SPA 回退
  *
@@ -107,6 +108,12 @@ export const createStaticHandler = (rootDir: string) => {
       return
     }
 
+    // 文件系统对反斜杠的解释不同，统一在 SPA 回退之前拒绝。
+    if (pathname.includes('\\')) {
+      sendText(res, 403, 'Forbidden')
+      return
+    }
+
     // 逃生页：清掉 Service Worker 缓存并回到首页
     if (pathname === '/reset-sw') {
       res.setHeader('Content-Type', 'text/html; charset=utf-8')
@@ -201,5 +208,5 @@ export const sendJson = (res: ServerResponse, status: number, payload: unknown):
   res.statusCode = status
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
   res.setHeader('Content-Length', Buffer.byteLength(body))
-  res.end(body)
+  afterCommit(() => res.end(body))
 }

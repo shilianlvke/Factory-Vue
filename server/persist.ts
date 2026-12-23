@@ -1,13 +1,5 @@
-/**
- * 服务端存档（§14.4）
- *
- * 目录结构：
- *   data/world.json             全局：账号、市场、星门、残骸
- *   data/players/<id>.json      每个玩家一份（工厂 + 聊天等）
- *   data/backups/<id>/          后台管理生成的单档备份
- *
- * 保存时只重写脏玩家；读取时合并全局与玩家分片。
- */
+/** 在线存档元数据和备份原件。文件读写仅供离线样例和容量基线使用。 */
+import { registerBackup } from './db/backups'
 import {
   closeSync,
   existsSync,
@@ -18,7 +10,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   unlinkSync,
   writeSync
 } from 'node:fs'
@@ -191,43 +182,6 @@ export const saveWorld = (
 
 /* ------------------------------ 后台存档文件操作 ------------------------------ */
 
-export const playerShardPath = (dataDir: string, playerId: string): string =>
-  playerFile(join(dataDir, 'players'), playerId)
-
-export const playerShardInfo = (
-  dataDir: string,
-  playerId: string
-): { exists: boolean; sizeBytes: number; mtime: number } => {
-  const path = playerShardPath(dataDir, playerId)
-  if (!existsSync(path)) return { exists: false, sizeBytes: 0, mtime: 0 }
-  const stat = statSync(path)
-  return { exists: true, sizeBytes: stat.size, mtime: stat.mtimeMs }
-}
-
-/** 删除玩家分片；用于后台删除存档，避免自动存档不再重写后残留旧文件 */
-export const removePlayerShard = (dataDir: string, playerId: string): boolean => {
-  const path = playerShardPath(dataDir, playerId)
-  if (!existsSync(path)) return false
-  try {
-    unlinkSync(path)
-    return true
-  } catch (error) {
-    console.error('[persist] 删除玩家分片失败', error)
-    return false
-  }
-}
-
-export const readPlayerShard = (dataDir: string, playerId: string): Player | null => {
-  const path = playerShardPath(dataDir, playerId)
-  if (!existsSync(path)) return null
-  try {
-    const player = JSON.parse(readFileSync(path, 'utf8')) as Player
-    return player && player.id === playerId ? player : null
-  } catch {
-    return null
-  }
-}
-
 export interface PlayerBackupMeta {
   id: string
   playerId: string
@@ -256,14 +210,15 @@ export const backupPlayerShard = (
   livePlayer?: Player,
   plugins?: PluginSupervisor | null
 ): PlayerBackupMeta | null => {
-  const player = livePlayer ?? readPlayerShard(dataDir, playerId)
+  const player = livePlayer
   if (!player) return null
   // 在线玩家备份前同步插件状态，避免备份丢失 WASM/行为插件数据
   if (player.factory?.factory) resolvePlugins(plugins)?.captureState(player.factory.factory)
   const id = backupIdOf(playerId)
   const dir = join(backupsDir(dataDir), id)
   try {
-    mkdirSync(dir, { recursive: true })
+    mkdirSync(backupsDir(dataDir), { recursive: true, mode: 0o700 })
+    mkdirSync(dir, { mode: 0o700 })
     const raw = JSON.stringify(player)
     writeAtomic(join(dir, 'player.json'), raw)
     const meta: PlayerBackupMeta = {
@@ -275,7 +230,7 @@ export const backupPlayerShard = (
       sizeBytes: Buffer.byteLength(raw)
     }
     writeAtomic(join(dir, 'meta.json'), JSON.stringify(meta, null, 2))
-    prunePlayerBackups(dataDir, playerId, 20)
+    registerBackup(dataDir, meta)
     return meta
   } catch (error) {
     console.error('[persist] 备份玩家分片失败', error)
@@ -283,8 +238,8 @@ export const backupPlayerShard = (
   }
 }
 
-/** 列出某个玩家的备份（按时间倒序） */
-export const listPlayerBackups = (dataDir: string, playerId: string): PlayerBackupMeta[] => {
+/** 离线文件清理使用，在线恢复只认数据库登记。 */
+const listPlayerBackups = (dataDir: string, playerId: string): PlayerBackupMeta[] => {
   const root = backupsDir(dataDir)
   if (!existsSync(root)) return []
   const out: PlayerBackupMeta[] = []
@@ -315,17 +270,4 @@ export const prunePlayerBackups = (dataDir: string, playerId: string, keep = 20)
     }
   }
   return removed
-}
-
-/** 读取备份中的玩家分片 */
-export const readPlayerBackup = (dataDir: string, backupId: string): Player | null => {
-  if (!/^[a-zA-Z0-9._-]{1,80}$/.test(backupId) || backupId.includes('..') || backupId.startsWith('.')) return null
-  const file = join(backupsDir(dataDir), backupId, 'player.json')
-  if (!existsSync(file)) return null
-  try {
-    const player = JSON.parse(readFileSync(file, 'utf8')) as Player
-    return player && typeof player.id === 'string' ? player : null
-  } catch {
-    return null
-  }
 }

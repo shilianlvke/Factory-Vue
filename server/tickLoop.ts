@@ -8,6 +8,8 @@ import { DISCONNECT_FREEZE_SECONDS } from '@/config/factory/balance'
 import { tickPlayerPhase, tickPlayerPostPhase } from '@/core/engine'
 import type { EngineContext, World } from '@/core/types'
 import type { Locale } from '@/locales'
+import { recordMatch, stageMarket } from './db/market'
+import { requestSave } from './db/operations'
 import { tickGlobalMarket } from '@/logic/factory/globalMarket'
 import type { PluginSupervisor } from '@/plugins/supervisor'
 import type { Player } from '@/types/game'
@@ -141,7 +143,19 @@ export class TickLoop {
 
         // 阶段 2：全局异步市场撮合（60 秒一次）
         const marketStartedAt = Date.now()
-        const marketFills = tickGlobalMarket(this.host.world, Math.floor(now / 1000))
+        const market = this.host.world.globalMarket
+        const round = market?.nextMatchAt ?? 0
+        const seconds = Math.floor(now / 1000)
+        if (market && seconds >= round && market.orders.length) stageMarket(this.host.world, this.host.state)
+        const before = market?.orders.length
+        const marketFills = tickGlobalMarket(
+          {
+            ...this.host.world,
+            onMarketFill: fill => recordMatch(this.host.state.universeId, round, fill)
+          },
+          seconds
+        )
+        if (before !== this.host.world.globalMarket?.orders.length) requestSave()
         metrics.observeMarket(Date.now() - marketStartedAt)
         if (marketFills > 0) this.host.markAllDirty()
         this.host.state.globalMarket = this.host.world.globalMarket

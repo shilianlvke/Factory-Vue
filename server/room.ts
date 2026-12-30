@@ -5,6 +5,8 @@
  * SessionRegistry、CommandQueue、TickLoop、BroadcastService、
  * SaveAdminFacade、JoinService 与 AccountGateway；不依赖 `ws`。
  */
+import { deserializeSiteCoordinate as deserializeLandingSite } from '@/core/coordinates'
+import { isOutpostOccupied } from './homeworld/service'
 import { createHmac } from 'node:crypto'
 import { OFFLINE_SETTLE_MAX_SECONDS } from '@/config/factory/balance'
 import { WARP_DRIVES } from '@/config/warpConfig'
@@ -164,6 +166,18 @@ export class Room {
       gameSpeed: state.gameSpeed,
       context: this.context
     })
+    this.world.resolveLanding = (player, position) => {
+      const registry = state.coordinateRegistry
+      if (!registry || !player.spawn) return
+      const { universeId, region, galaxy, system, planet: home } = deserializeLandingSite(player.spawn.coordinate)
+      const entry = registry.findSystem(universeId, region, galaxy, system)
+      const planet = entry?.record.planets.find(item => item.index === position)
+      if (entry?.status !== 'active' || !planet || planet.biome === 'gas' || home === position ||
+        registry.isPlanetOccupied(universeId, region, galaxy, system, position)) return
+      const systemKey = [region, galaxy, system].join('/')
+      if (isOutpostOccupied(state, systemKey, position)) return
+      return { systemKey, home, bias: planet.resourceBias }
+    }
     // 联机市场为全局共享订单簿；单机仍使用账户本地市场
     this.world.globalMarket = state.globalMarket ?? createGlobalMarketState(Math.floor(Date.now() / 1000))
     state.globalMarket = this.world.globalMarket

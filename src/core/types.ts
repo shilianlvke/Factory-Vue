@@ -19,6 +19,7 @@ import type { Locale } from '@/locales'
 export interface World {
   /** 当前行动玩家（单机：本地玩家；服务端：该阶段正在处理的玩家） */
   player: Player
+  resolveLanding?: (player: Player, position: number) => { systemKey: string; home: number; bias: string } | undefined
   /**
    * 当前所处的周目（1 起）。
    * 所有"按玩家/按星球遍历"的查询都会按它过滤；未设置时视为单层世界（兼容旧逻辑）。

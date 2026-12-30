@@ -15,6 +15,7 @@ import type {
 } from '@/types/factory'
 import type { CampaignContext } from './campaign'
 import {
+  createFactoryState,
   addBuilding,
   updateZone,
   applyConfigToBuildings,
@@ -45,13 +46,14 @@ import {
 import { shipCargoCapacity } from './ships'
 import {
   BUILDINGS,
+  MATERIALS,
   SHIP_COSTS,
   INFINITE_RESEARCH,
   TECH_MAP,
   RECIPE_MAP,
   SOLAR_SATELLITE_MAX_COUNT
 } from '@/config/gameConfig'
-import { outpostStockCap, type OutpostControl, createOutpost, MAX_OUTPOSTS, OUTPOST_ORES, OUTPOST_UPGRADES, type OutpostUpgrade } from './outposts'
+import { COLONY_BUILDINGS, type ColonyAction, outpostStockCap, type OutpostControl, createOutpost, MAX_OUTPOSTS, OUTPOST_ORES, OUTPOST_UPGRADES, type OutpostUpgrade } from './outposts'
 import {
   cancelAllOrders as cancelAllMarketOrders,
   cancelOrder as cancelMarketOrder,
@@ -154,11 +156,19 @@ export const dismantleShipAccount = (account: FactoryAccount, name: string, coun
   return true
 }
 
-export const colonizeAccount = (account: FactoryAccount, name: string, ore: MaterialId): boolean => {
+export const colonizeAccount = (account: FactoryAccount, name: string, ore: MaterialId, site?: { systemKey: string; position: number; seconds: number; distance: number }): boolean => {
   if (!OUTPOST_ORES.includes(ore) || account.outposts.length >= MAX_OUTPOSTS) return false
   if ((account.ships['殖民船'] ?? 0) < 1) return false
+  const fleet = { ...account.ships, 殖民船: (account.ships['殖民船'] ?? 0) - 1 }
+  if (site && shipCargoCapacity(fleet) < account.outposts.reduce((sum, op) => sum + Math.max(op.cargo, op.shipment?.capacity ?? 0), 0)) return false
   account.ships['殖民船'] = (account.ships['殖民船'] ?? 0) - 1
-  account.outposts.push(createOutpost(name, ore, account.preset))
+  const op = createOutpost(name, ore, account.preset, site?.distance)
+  if (site) {
+    op.site = { systemKey: site.systemKey, position: site.position, seconds: site.seconds, remaining: site.seconds }
+    const free = shipCargoCapacity(fleet) - account.outposts.reduce((sum, item) => sum + item.cargo, 0)
+    op.cargo = Math.min(30, free)
+  }
+  account.outposts.push(op)
   clampOutpostCargo(account)
   return true
 }
@@ -251,7 +261,7 @@ export const deleteOutpostAccount = (account: FactoryAccount, id: string): boole
   const index = account.outposts.findIndex(o => o.id === id)
   if (index < 0) return false
   const op = account.outposts[index]!
-  if (!refundFacilities(account, op)) return false
+  if (op.colony || (op.site && op.shipment) || !refundFacilities(account, op)) return false
   account.outposts.splice(index, 1)
   clampOutpostCargo(account)
   return true
@@ -259,7 +269,7 @@ export const deleteOutpostAccount = (account: FactoryAccount, id: string): boole
 
 export const assignCargoAccount = (account: FactoryAccount, id: string, cargo: number): boolean => {
   const op = account.outposts.find(o => o.id === id)
-  if (!op) return false
+  if (!op || !Number.isSafeInteger(cargo) || cargo < 0) return false
   const used = account.outposts.filter(o => o.id !== id).reduce((a, o) => a + o.cargo, 0)
   const totalCargo = shipCargoCapacity(account.ships)
   op.cargo = Math.max(0, Math.min(cargo, totalCargo - used))
@@ -796,4 +806,52 @@ export const buyInfiniteAccount = (account: FactoryAccount, id: InfiniteResearch
   for (const p of packs) account.factory.stock[p] = (account.factory.stock[p] ?? 0) - cost
   account.factory.infiniteResearch[id] = level + 1
   return true
+}
+
+
+/** 殖民地只使用本地仓库建造，母星补给必须先走运输。 */
+export function manageColony(account: FactoryAccount, id: string, task: ColonyAction): string | undefined {
+  const op = account.outposts.find(item => item.id === id)
+  if (!op?.site || op.site.remaining || !task) return '请先完成着陆'
+  if (task.action === 'settle') {
+    if (op.colony) return '已建立殖民地'
+    if ((account.ships['殖民船'] ?? 0) < 1) return '升级需要一艘殖民船'
+    const fleet = { ...account.ships, 殖民船: (account.ships['殖民船'] ?? 0) - 1 }
+    if (shipCargoCapacity(fleet) < account.outposts.reduce((n, item) => n + Math.max(item.cargo, item.shipment?.capacity ?? 0), 0))
+      return '请先减少航线运力分配或等待卸货'
+    const factory = createFactoryState(account.preset)
+    factory.stock = {}
+    factory.oreReserve = {}
+    factory.oreReserveMax = {}
+    factory.techs = [...account.factory.techs]
+    account.ships['殖民船'] = fleet.殖民船
+    op.colony = { factory, send: null, receive: op.ore, keep: 0, limit: 500, nextOutbound: true }
+    return
+  }
+  const colony = op.colony
+  if (!colony) return '请先升级为殖民地'
+  const local = colony.factory
+  if (task.action === 'supply' && (task.building === null || COLONY_BUILDINGS.includes(task.building))) {
+    colony.supply = task.building
+    colony.nextOutbound = true
+    return
+  }
+  if (task.action === 'build' && COLONY_BUILDINGS.includes(task.building)) {
+    if (!addBuilding(local, task.building)) return '当地材料不足、科技未解锁或空间不足'
+    if (colony.supply === task.building) colony.supply = null
+    return
+  }
+  if (task.action === 'recipe' && (task.recipe === null || typeof task.recipe === 'string')) {
+    if (task.recipe !== null && !Object.keys(RECIPE_MAP).includes(task.recipe)) return '未知配方'
+    return setSlot(local, task.machine, 0, task.recipe) ? undefined : '无法设置配方'
+  }
+  if (task.action === 'route') {
+    const valid = (m: MaterialId) => typeof m === 'string' && Object.keys(MATERIALS).includes(m) && !MATERIALS[m].fluid
+    if ((task.send !== null && !valid(task.send)) || (task.receive !== op.ore && !valid(task.receive)) ||
+      task.send === task.receive || !Number.isSafeInteger(task.keep) || task.keep < 0 ||
+      !Number.isSafeInteger(task.limit) || task.limit < 1) return '请检查货物、保留量和补给上限'
+    Object.assign(colony, { send: task.send, receive: task.receive, keep: task.keep, limit: task.limit, nextOutbound: true })
+    return
+  }
+  return '无效操作'
 }

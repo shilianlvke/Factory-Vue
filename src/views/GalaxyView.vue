@@ -122,7 +122,7 @@
           <div class="galaxy-kicker">{{ t('galaxyResources.orbitIndex') }}</div>
           <div class="galaxy-roster-title">{{ selectedSystemName || t('galaxyMap.system') }}</div>
         </div>
-        <span class="galaxy-roster-count">{{ occupiedSlots }}/{{ systemSlots.length }}</span>
+        <span class="galaxy-roster-count">{{ occupiedSlots + flightLabels.size }}/{{ systemSlots.length }}</span>
       </div>
 
       <div class="galaxy-roster-list">
@@ -145,7 +145,7 @@
             <span class="galaxy-roster-name">{{ entry.name }}</span>
             <span class="galaxy-roster-meta">{{ entry.meta }}</span>
           </span>
-          <span class="galaxy-roster-resource">{{ entry.traitLabel }}</span>
+          <span class="galaxy-roster-resource">{{ flightLabels.get(entry.slot.position) || entry.traitLabel }}</span>
         </button>
       </div>
     </aside>
@@ -212,10 +212,32 @@
 
               <div class="galaxy-chiprow">
                 <span class="galaxy-chip" :class="{ 'is-ok': systemDetail?.scanned }">{{ systemDetail?.scanned ? t('galaxyMap.scanned') : t('galaxyMap.unscanned') }}</span>
-                <span class="galaxy-chip">{{ slotOwnerLabel }}</span>
+                <span class="galaxy-chip">{{ flightLabels.get(selectedSlot.position) || slotOwnerLabel }}</span>
               </div>
 
-              <div class="galaxy-actions">
+              <div v-if="landing" class="galaxy-resource-panel space-y-2">
+                <div class="galaxy-chiprow">
+                  <span class="galaxy-chip">母星 → 轨道 {{ landing.position }}</span>
+                  <span v-if="!landing.reason || landing.op" class="galaxy-chip">{{ MATERIALS[landing.ore].name }}</span>
+                </div>
+                <template v-if="landing.op">
+                  <div v-if="landing.op.site?.remaining" class="space-y-1 text-xs">
+                    航行中 · 剩余 {{ Math.ceil(landing.op.site.remaining) }} 秒
+                    <progress class="w-full" :value="landing.seconds - landing.op.site.remaining" :max="landing.seconds" />
+                  </div>
+                  <div v-else class="text-xs">已着陆 · {{ landing.op.name }}</div>
+                </template>
+                <template v-else>
+                  <div v-if="!landing.reason" class="text-xs">消耗 1 艘殖民船 · 航程 {{ landing.seconds }} 秒 · 着陆后自动采矿</div>
+                  <Button class="galaxy-action w-full" :disabled="!!landing.reason || launching" @click="launchColony">
+                    {{ landing.reason || (launching ? '等待发射确认' : '发射殖民船') }}
+                  </Button>
+                </template>
+                <Button variant="outline" class="galaxy-action w-full" @click="router.push({ path: '/base', query: { tab: 'outpost', site: landing.op?.id } })">
+                  {{ landing.op ? '管理前哨与航线' : '查看舰队与造船' }}
+                </Button>
+              </div>
+              <div v-else class="galaxy-actions">
                 <Button v-if="selectedSlot.own" class="galaxy-action flex-1" @click="goToPlanet">
                   <Home class="mr-2 h-4 w-4" />{{ t('galaxyMap.goToPlanet') }}
                 </Button>
@@ -360,6 +382,11 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useFactoryStore } from '@/stores/factoryStore'
+import { dispatchConfirmed } from '@/core/runtime'
+import { flightPlan, MAX_OUTPOSTS } from '@/logic/factory/outposts'
+import { MATERIALS } from '@/config/gameConfig'
 import { Button } from '@/components/ui/button'
 import PlanetOrb from '@/components/galaxy/PlanetOrb.vue'
 import LocalStarMapCanvas from '@/components/starmap/LocalStarMapCanvas.vue'
@@ -420,6 +447,40 @@ const {
   resolveVisit,
   goToPlanet
 } = useGalaxyView()
+
+const factory = useFactoryStore()
+const router = useRouter()
+const launching = ref(false)
+const homeOrbit = computed(() => systemSlots.value.find(slot => slot.own)?.position)
+const flightLabels = computed(() => {
+  const labels = new Map<number, string>()
+  if (homeOrbit.value) for (const op of factory.outposts) {
+    if (op.site) labels.set(op.site.position, op.site.remaining ? '航行中' : op.colony ? '我的殖民地' : '我的前哨')
+  }
+  return labels
+})
+const landing = computed(() => {
+  const slot = selectedSlot.value
+  if (!homeOrbit.value || !slot?.planet || slot.own || !netStore.isOnline) return
+  const op = factory.outposts.find(item => item.site?.position === slot.position)
+  const plan = flightPlan(homeOrbit.value, slot.position, slot.planet.resourceBias)
+  const reason = slot.occupied ? '已有基地' : slot.planet.biome === 'gas' ? '气态行星无法着陆'
+    : factory.outposts.length >= MAX_OUTPOSTS ? '前哨已达上限' : !factory.ships['殖民船'] ? '需要殖民船' : ''
+  return { ...plan, position: slot.position, op, reason }
+})
+
+async function launchColony() {
+  const target = landing.value
+  if (!target || target.op || target.reason || launching.value) return
+  launching.value = true
+  try {
+    const result = await dispatchConfirmed({ type: 'factory.outpost.launch', position: target.position })
+    if (result.ok) toast.success('殖民船已发射 · 轨道 ' + target.position)
+    else toast.error(result.reason === 'upgrade_timeout' ? '确认超时，请先查看前哨航程' : result.reason || '未能发射')
+  } finally {
+    launching.value = false
+  }
+}
 
 const orbitPlanets = computed<OrbitScenePlanet[]>(() =>
   systemSlots.value

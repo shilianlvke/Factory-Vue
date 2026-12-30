@@ -77,6 +77,15 @@ export const systemView = (
         visualId: planet.visualId ?? '',
         occupied: true as const
       }))
+    const key = [region, galaxy, system].join('/')
+    for (const player of Object.values(state.players)) {
+      if (player.id === viewer.id) continue
+      for (const op of player.factory.outposts) {
+        if (op.site?.systemKey === key) detail.neighbors.push({
+          position: op.site.position, name: '已占用的前哨', visualId: '', occupied: true
+        })
+      }
+    }
   }
   return {
     t: 'starmap.system',

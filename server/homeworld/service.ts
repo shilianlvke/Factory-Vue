@@ -37,6 +37,12 @@ export interface ClaimHomeworldInput {
 const claimIdOf = (input: Pick<ClaimHomeworldInput, 'requestId' | 'claimId'>): string =>
   `claim_${input.claimId || input.requestId}`
 
+/** 在途船也占用落点，避免邀请落户与建站冲突。 */
+export function isOutpostOccupied(state: ServerState, key: string, position: number): boolean {
+  return Object.values(state.players).some(player => player.factory.outposts.some(op =>
+    op.site?.systemKey === key && op.site.position === position))
+}
+
 export const claimHomeworld = (input: ClaimHomeworldInput): PlayerSpawn => {
   const { state, account, universeId, candidate, template, config, planetIndex } = input
   const claimId = claimIdOf(input)
@@ -100,6 +106,8 @@ export const claimHomeworld = (input: ClaimHomeworldInput): PlayerSpawn => {
     throw new HomeworldClaimError('COORDINATE_TAKEN', '候选恒星系已被其他记录占用，请刷新候选')
   }
 
+  if (isOutpostOccupied(state, [region, candidate.galaxy, candidate.system].join('/'), planetIndex))
+    throw new HomeworldClaimError('COORDINATE_TAKEN', '该行星已有前哨或殖民船正在前往')
   const planetId = `planet_${account.id}_1`
   const baseId = `base_${planetId}`
   let body: BodyEntry

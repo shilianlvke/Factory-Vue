@@ -10,7 +10,16 @@
       </template>
     </FactoryPageHeader>
 
-    <Card>
+    <Card v-if="net.isOnline">
+      <CardContent class="flex flex-wrap items-center justify-between gap-3 pt-5">
+        <div class="space-y-1">
+          <div class="text-sm font-semibold">母星航线 · 可用殖民船 {{ colonyShips }} 艘</div>
+          <p class="text-xs text-muted-foreground">在母星系选择空闲行星发射。着陆后自动建矿，有空余运力时分配最多 30 货舱。</p>
+        </div>
+        <Button as-child><RouterLink to="/galaxy">前往星图选址</RouterLink></Button>
+      </CardContent>
+    </Card>
+    <Card v-else>
       <CardHeader class="pb-2">
         <CardTitle class="flex items-center gap-2 text-sm"><Flag class="h-4 w-4 text-primary" />建立前哨</CardTitle>
         <CardDescription class="text-xs">消耗一艘殖民船，在选定的矿种上建立新的采矿前哨。</CardDescription>
@@ -40,17 +49,17 @@
     </div>
 
     <div v-if="!store.outposts.length" class="rounded-lg border border-dashed p-8 text-center text-xs text-muted-foreground">
-      还没有前哨。建造殖民船后，在上方选择矿种建立第一座前哨。
+      还没有前哨。可在下方建造殖民船。
     </div>
 
     <div v-else class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-      <Card v-for="op in store.outposts" :key="op.id">
+      <Card v-for="op in orderedOutposts" :key="op.id">
         <CardHeader class="pb-2">
           <CardTitle class="flex items-center justify-between gap-2 text-sm">
             <span class="flex min-w-0 items-center gap-1.5"><FactoryIcon :id="op.ore" size="md" class="text-foreground" /><span class="truncate">{{ op.name }}</span></span>
             <div class="flex shrink-0 items-center gap-1">
               <Badge variant="outline" class="text-3xs">{{ MATERIALS[op.ore].name }}</Badge>
-              <Button variant="ghost" size="icon" class="h-6 w-6 text-muted-foreground hover:text-destructive" title="拆除前哨" @click="deleteTarget = op">
+              <Button variant="ghost" size="icon" class="h-6 w-6 text-muted-foreground hover:text-destructive" :disabled="!!op.site?.remaining || !!(op.site && op.shipment) || !!op.colony" title="仅可拆除没有在途货物的普通前哨" @click="deleteTarget = op">
                 <Trash2 class="h-3.5 w-3.5" />
               </Button>
             </div>
@@ -61,7 +70,65 @@
           </CardDescription>
           <Progress :model-value="reservePercent(op)" class="mt-1 h-1.5" />
         </CardHeader>
-        <CardContent class="space-y-3">
+        <CardContent v-if="op.site?.remaining" class="space-y-2">
+          <div class="text-xs tabular-nums">母星 → 轨道 {{ op.site.position }} · {{ Math.ceil(op.site.remaining) }} 秒后着陆</div>
+          <Progress :model-value="100 * (1 - op.site.remaining / op.site.seconds)" class="h-1.5" />
+        </CardContent>
+        <CardContent v-else class="space-y-3">
+          <div v-if="op.site" class="text-xs text-muted-foreground">
+            轨道 {{ op.site.position }} → 母星 · {{ op.cargo ? '已分配 ' + op.cargo + ' 货舱' : '请分配货舱以运回矿石' }}
+          </div>
+          <Button v-if="op.site && !op.colony" variant="outline" size="sm" :disabled="busy || !colonyShips" @click="manage(op,{action:'settle'})">
+            升级为殖民地 · 消耗 1 艘殖民船
+          </Button>
+          <section v-if="op.colony" class="space-y-3 rounded-lg border border-primary/30 bg-muted/20 p-3 text-xs">
+            <div class="flex justify-between font-semibold">
+              <span>殖民地工厂 · 独立仓库</span>
+              <span>供电 {{ Math.round(op.colony.factory.powerRatio * 100) }}%</span>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <MaterialToken v-for="part in materialCosts({ ...op.colony.factory.stock, ...op.colony.factory.fluids }).filter(p => p.amount > 0)"
+                :key="part.id" :id="part.id" :amount="part.amount" size="xs" />
+            </div>
+            <p class="text-muted-foreground">先点备料，航线会从母星逐趟运来缺少的建材。到齐后点建造。太阳能阵列白天供电。</p>
+            <div v-for="kind in COLONY_BUILDINGS" :key="kind" class="flex flex-wrap items-center gap-1.5">
+              <span>{{ BUILDINGS[kind].name }}</span>
+              <MaterialToken v-for="part in materialCosts(newCost(kind))" :key="part.id" :id="part.id" :amount="part.amount" size="xs" />
+              <Button class="ml-auto h-7 px-2" size="sm" variant="outline" :disabled="busy"
+                @click="manage(op,{action:'supply',building:op.colony.supply===kind ? null : kind})">
+                {{ op.colony.supply===kind ? '停止备料' : '备料' }}
+              </Button>
+              <Button size="sm" class="h-7 px-2" :disabled="busy" @click="manage(op,{action:'build',building:kind})">建造</Button>
+            </div>
+            <div v-for="machine in op.colony.factory.buildings" :key="machine.id" class="flex items-center gap-2">
+              <span>{{ BUILDINGS[machine.type].name }}</span>
+              <span v-if="machine.slots[0]?.recipeId" class="text-muted-foreground">
+                {{ machine.slots[0].status === 'starved' ? '缺料' : machine.slots[0].status === 'undervolt' ? '缺电' : machine.slots[0].status === 'blocked' ? '满仓' : Math.floor(machine.slots[0].progress * 100) + '%' }}
+              </span>
+              <select v-if="BUILDINGS[machine.type].categories.length" class="min-w-0 flex-1 rounded border bg-background p-1"
+                aria-label="生产配方" :value="machine.slots[0]?.recipeId || ''"
+                @change="manage(op,{action:'recipe',machine:machine.id,recipe:($event.target as HTMLSelectElement).value || null})">
+                <option value="">停止生产</option>
+                <option v-for="recipe in availableRecipes(op.colony.factory,machine.type)" :key="recipe.id" :value="recipe.id">{{ recipe.name }}</option>
+              </select>
+            </div>
+            <form class="grid grid-cols-2 gap-2 border-t pt-3" @submit.prevent="saveRoute(op,$event)">
+              <label>母星送出
+                <select name="send" class="mt-1 block w-full rounded border bg-background p-1" :value="op.colony.send || ''">
+                  <option value="">仅备料</option>
+                  <option v-for="m in solids" :key="m" :value="m">{{ MATERIALS[m].name }}</option>
+                </select>
+              </label>
+              <label>当地运回
+                <select name="receive" class="mt-1 block w-full rounded border bg-background p-1" :value="op.colony.receive">
+                  <option v-for="m in [op.ore,...solids.filter(id=>id!==op.ore)]" :key="m" :value="m">{{ MATERIALS[m].name }}</option>
+                </select>
+              </label>
+              <label>母星保留量<input name="keep" class="mt-1 w-full rounded border bg-background p-1" type="number" min="0" required :value="op.colony.keep" /></label>
+              <label>当地补给上限<input name="limit" class="mt-1 w-full rounded border bg-background p-1" type="number" min="1" required :value="op.colony.limit" /></label>
+              <Button class="col-span-2" size="sm" type="submit" :disabled="busy">保存双向航线</Button>
+            </form>
+          </section>
           <div class="flex flex-wrap items-center gap-1">
             <Button size="sm" variant="outline" @click="control(op,{action:'paused',value:!op.paused})">{{ op.paused ? '恢复运行' : '暂停全部' }}</Button>
             <Button size="sm" variant="outline" :disabled="op.paused" @click="control(op,{action:'miningPaused',value:!op.miningPaused})">{{ op.miningPaused ? '恢复采矿' : '暂停采矿' }}</Button>
@@ -75,7 +142,7 @@
           <div class="grid grid-cols-3 gap-1.5 text-center text-2xs">
             <div class="rounded-md border bg-muted/20 p-1.5"><div class="text-muted-foreground">开采上限</div><div class="font-semibold tabular-nums">{{ formatNumber(outpostYieldRate(op) * 3600) }}/h</div></div>
             <div class="rounded-md border bg-muted/20 p-1.5"><div class="text-muted-foreground">运输上限</div><div class="font-semibold tabular-nums">{{ formatNumber(outpostLoadCapacity(op) * 3600 / tripSeconds(op)) }}/h</div></div>
-            <div class="rounded-md border bg-muted/20 p-1.5" title="按游戏时间统计最近一小时的实际入库量"><div class="text-muted-foreground">近一小时入库</div><div class="font-semibold tabular-nums">{{ formatNumber(outpostDeliveredLastHour(op, store.lastTickAt)) }}</div></div>
+            <div class="rounded-md border bg-muted/20 p-1.5" title="按游戏时间统计最近一小时的实际入库量"><div class="text-muted-foreground">近一小时卸货</div><div class="font-semibold tabular-nums">{{ formatNumber(outpostDeliveredLastHour(op, store.lastTickAt)) }}</div></div>
           </div>
 
           <div class="space-y-1 text-2xs">
@@ -268,6 +335,7 @@
 </template>
 
 <script setup lang="ts">
+  import { useRoute } from 'vue-router'
   import { computed, ref, type Component } from 'vue'
   import { toast } from 'vue-sonner'
   import { Crosshair, Eye, Flag, Globe2, Orbit, Package, Plus, Route, Satellite, Sparkles, Sun, Swords, Trash2, Zap } from 'lucide-vue-next'
@@ -283,7 +351,9 @@
   import FactoryPageHeader from '@/components/factory/FactoryPageHeader.vue'
   import { useFactoryStore } from '@/stores/factoryStore'
   import { useNetStore } from '@/stores/netStore'
-  import { MATERIALS } from '@/config/gameConfig'
+  import { availableRecipes, newCost } from '@/logic/factory/engine'
+  import { COLONY_BUILDINGS, type ColonyAction } from '@/logic/factory/outposts'
+  import { MATERIALS, BUILDINGS } from '@/config/gameConfig'
   import { MAX_OUTPOSTS, SHIP_COSTS, SOLAR_SATELLITE_MAX_COUNT, type ShipCostDef } from '@/config/gameConfig'
   import { SHIP_NAMES, shipMeta, type ShipRole } from '@/config/gameConfig'
   import { dispatchConfirmed } from '@/core/runtime'
@@ -293,6 +363,11 @@
 
   const props = defineProps<{ embedded?: boolean }>()
   const store = useFactoryStore()
+  const route = useRoute()
+  const orderedOutposts = computed(() => {
+    const selected = route.query.site
+    return selected ? [...store.outposts].sort((a,b) => Number(b.id === selected) - Number(a.id === selected)) : store.outposts
+  })
   const net = useNetStore()
   const newName = ref('前哨')
   const newOre = ref<MaterialId>(OUTPOST_ORES[0]!)
@@ -429,7 +504,7 @@
       if (isWaitingForCargo(op)) return '等待运力 · 其他航线仍在运输或卸货'
       return '等待装货'
     }
-    const cargo = formatNumber(shipment.cargo)
+    const cargo = (shipment.outbound ? '送往当地 ' : '运回母星 ') + MATERIALS[shipment.material ?? op.ore].name + ' × ' + formatNumber(shipment.cargo)
     if (shipment.remainingSeconds <= 0) return `等待卸货 · 基地仓容不足，船上还有 ${cargo}`
     return `运输中 · 船上 ${cargo} · 约 ${formatDuration(shipment.remainingSeconds)}后到站`
   }
@@ -512,6 +587,23 @@
     quantityAction.value = null
   }
 
+  const solids = computed(() => (Object.keys(MATERIALS) as MaterialId[]).filter(id => !MATERIALS[id].fluid))
+  const busy = ref(false)
+  async function manage(op: Outpost, task: ColonyAction) {
+    if (busy.value) return
+    busy.value = true
+    try {
+      const result = await dispatchConfirmed({ type: 'factory.outpost.colony', id: op.id, task })
+      if (!result.ok) toast.warning(['upgrade_timeout', 'connection_lost'].includes(result.reason ?? '')
+        ? '结果未确认，请先查看殖民地状态' : result.reason || '操作失败')
+      else if (task.action === 'route') toast.success('航线已更新，下一趟生效')
+    } finally { busy.value = false }
+  }
+  function saveRoute(op: Outpost, event: Event) {
+    const data = new FormData(event.currentTarget as HTMLFormElement)
+    void manage(op, { action: 'route', send: (data.get('send') || null) as MaterialId | null,
+      receive: data.get('receive') as MaterialId, keep: Number(data.get('keep')), limit: Number(data.get('limit')) })
+  }
   const removal = ref<{ op: Outpost; key: OutpostUpgrade; count: number } | null>(null)
   async function control(op: Outpost, command: OutpostControl) {
     const result = await dispatchConfirmed({ type: 'factory.outpost.control', id: op.id, control: command })

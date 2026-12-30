@@ -1,9 +1,36 @@
-import type { MaterialId, TechId } from '@/types/factory'
+import type { MaterialId, TechId, PlanetFactory } from '@/types/factory'
 import { MINEABLE } from '@/config/gameConfig'
 import { MAX_OUTPOSTS, MINE_YIELD_PER_SLOT, ORE_PRESETS, TRANSPORT_SPEED } from '@/config/gameConfig'
 import type { OrePresetKey } from './waves'
 
+/** 同一恒星系内用轨道间隔估算距离，发射和预览共用。 */
+export function flightPlan(home: number, position: number, bias: string) {
+  const distance = 1000 + Math.abs(position - home) * 250
+  const ores: MaterialId[] = ['coal', 'ironOre', 'copperOre', 'stone']
+  const ore = OUTPOST_ORES.find(item => item === bias) ?? ores[(position - 1) % ores.length]!
+  return { distance, ore, seconds: Math.ceil(distance / 100) }
+}
+
+export const COLONY_BUILDINGS = ['solarArray', 'electricFurnace', 'assembler', 'warehouse'] as const
+export type ColonyAction =
+  | { action: 'settle' }
+  | { action: 'supply'; building: typeof COLONY_BUILDINGS[number] | null }
+  | { action: 'build'; building: typeof COLONY_BUILDINGS[number] }
+  | { action: 'recipe'; machine: string; recipe: string | null }
+  | { action: 'route'; send: MaterialId | null; receive: MaterialId; keep: number; limit: number }
+
 export interface Outpost {
+  colony?: {
+    factory: PlanetFactory
+    supply?: typeof COLONY_BUILDINGS[number] | null
+    send: MaterialId | null
+    receive: MaterialId
+    keep: number
+    limit: number
+    nextOutbound: boolean
+  }
+  site?: { systemKey: string; position: number; seconds: number; remaining: number }
+
   id: string
   name: string
   ore: MaterialId
@@ -23,7 +50,7 @@ export interface Outpost {
   cargo: number
   /** 航程距离 */
   distance: number
-  shipment?: { cargo: number; capacity: number; remainingSeconds: number }
+  shipment?: { material?: MaterialId; outbound?: boolean; cargo: number; capacity: number; remainingSeconds: number }
   deliveries?: { minute: number; amount: number }[]
 }
 
@@ -123,6 +150,13 @@ export function outpostStockCap(o: Outpost): number {
 
 /** 采矿、往返和卸货共用游戏时间；基地只接收有空位的货物。 */
 export function tickOutpost(o: Outpost, dt: number, room: number, availableCargo: number, now: number, transportMultiplier = 1): number {
+  if (o.site && o.site.remaining > 0) {
+    const elapsed = Math.min(dt, o.site.remaining)
+    o.site.remaining -= elapsed
+    if (o.site.remaining > 0) return 0
+    o.mineSlots = 1
+    dt -= elapsed
+  }
   const rate = outpostYieldRate(o)
   const mined = Math.min(rate * dt, o.reserve, Math.max(0, outpostStockCap(o) - o.stock))
   o.reserve -= mined
@@ -147,6 +181,7 @@ export function tickOutpost(o: Outpost, dt: number, room: number, availableCargo
     return delivered
   }
 
+  if (o.colony) return 0
   const capacity = Math.min(outpostLoadCapacity(o), availableCargo)
   if (capacity > 0 && o.stock > 0 && (o.stock >= capacity || o.reserve <= 0 || rate <= 0)) {
     const cargo = Math.min(capacity, o.stock)

@@ -1,5 +1,6 @@
 import type { FactoryAccount, PlanetFactory } from '@/types/factory'
 import {
+  newCost,
   createFactoryState,
   fluidCap,
   liveMaterialRates,
@@ -12,7 +13,7 @@ import {
 } from './engine'
 import { productionWindowOf } from './diagnostics'
 import { applyDrops, baseDrops, isElite, rewardFactor, stepBattle } from './waves'
-import { outpostTransportMultiplier, tickOutpost } from './outposts'
+import { type Outpost, outpostLoadCapacity, outpostTripSeconds, outpostTransportMultiplier, tickOutpost } from './outposts'
 import { createMarketState, expireOrders, matchMarket, type MarketState } from './market'
 import { MARKET_MATCH_INTERVAL, MATERIALS } from '@/config/gameConfig'
 import { createCycleState } from './cycle'
@@ -414,14 +415,28 @@ export function* tickFactoryAccountSteps(
       const solidCapacity = storageCap(account.factory)
       const liquidCapacity = account.outposts.some(op => MATERIALS[op.ore]?.fluid) ? fluidCap(account.factory) : 0
       for (const op of account.outposts) {
-        const isFluid = MATERIALS[op.ore]?.fluid
-        const inventory = isFluid ? account.factory.fluids : account.factory.stock
-        const stock = inventory[op.ore] ?? 0
-        const room = (isFluid ? liquidCapacity : solidCapacity) - stock
+        const colony = op.colony
+        if (colony && !op.paused) {
+          const local = colony.factory
+          if (local.techs.length !== account.factory.techs.length) local.techs = [...account.factory.techs]
+          const stock = MATERIALS[op.ore].fluid ? local.fluids : local.stock
+          const cap = MATERIALS[op.ore].fluid ? fluidCap(local) : storageCap(local)
+          const amount = Math.min(op.stock, Math.max(0, cap - (stock[op.ore] ?? 0)))
+          stock[op.ore] = (stock[op.ore] ?? 0) + amount
+          op.stock -= amount
+          tickFactory(local, { ...ctx, satellitePower: 0 }, step)
+        }
+        const material = op.shipment?.material ?? op.ore
+        const isFluid = MATERIALS[material]?.fluid
+        const outbound = op.shipment?.outbound && colony
+        const inventory = outbound ? colony.factory.stock : isFluid ? account.factory.fluids : account.factory.stock
+        const stock = inventory[material] ?? 0
+        const room = (outbound ? storageCap(colony.factory) : isFluid ? liquidCapacity : solidCapacity) - stock
         const reserved = op.shipment?.capacity ?? 0
         const delivered = tickOutpost(op, step, room, availableCargo, account.lastTickAt, multiplier)
+        if (colony && !reserved && !op.shipment) dispatchColonyCargo(op, account.factory, availableCargo, multiplier)
         availableCargo += reserved - (op.shipment?.capacity ?? 0)
-        if (delivered > 0) inventory[op.ore] = stock + delivered
+        if (delivered > 0) inventory[material] = stock + delivered
       }
     }
 
@@ -492,4 +507,28 @@ export function machineMaterials(account: FactoryAccount, id: string) {
     const stock = (MATERIALS[row.id].fluid ? state.fluids : state.stock)[row.id] ?? 0
     return { ...row, stock, missing: Math.max(0, row.need - stock) }
   }).sort((a,b) => Number(b.missing > 0) - Number(a.missing > 0))
+}
+
+
+/** 两个方向共用一份运力。装船后锁定货物和方向，改航线只影响下一趟。 */
+function dispatchColonyCargo(op: Outpost, home: PlanetFactory, free: number, speed: number) {
+  const colony = op.colony!
+  const capacity = Math.min(outpostLoadCapacity(op), free)
+  if (capacity <= 0) return
+  for (const outbound of [colony.nextOutbound, !colony.nextOutbound]) {
+    const kit = outbound && colony.supply ? Object.entries(newCost(colony.supply)).find(([key, need]) =>
+      (colony.factory.stock[key as MaterialId] ?? 0) < need && (home.stock[key as MaterialId] ?? 0) > colony.keep) : undefined
+    const material = kit ? kit[0] as MaterialId : outbound ? colony.send : colony.receive
+    if (!material || (!outbound && colony.supply && newCost(colony.supply)[material])) continue
+    const origin = outbound ? home : colony.factory
+    const stock = MATERIALS[material].fluid ? origin.fluids : origin.stock
+    const available = (stock[material] ?? 0) - (outbound ? colony.keep : 0)
+    const room = outbound ? Math.min(kit?.[1] ?? colony.limit, storageCap(colony.factory)) - (colony.factory.stock[material] ?? 0) : capacity
+    const cargo = Math.floor(Math.min(capacity, available, room))
+    if (cargo <= 0) continue
+    stock[material] = (stock[material] ?? 0) - cargo
+    op.shipment = { material, outbound, cargo, capacity, remainingSeconds: outpostTripSeconds(op, speed) }
+    colony.nextOutbound = !outbound
+    return
+  }
 }

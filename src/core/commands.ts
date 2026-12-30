@@ -12,6 +12,7 @@
  * - 成功返回 `{ ok: true }`（需要时带产物）；
  * - 失败返回 `{ ok: false, reason? }`，reason 是 i18n key，缺省时由调用方给出兜底文案。
  */
+import { flightPlan } from '@/logic/factory/outposts'
 import type { ChatMessage, Player } from '@/types/game'
 import type { EngineContext, World } from './types'
 import { allPlayers, findPlayerById } from './world'
@@ -123,6 +124,8 @@ export type GameCommand =
   | { type: 'factory.ship.build'; name: string; count?: number }
   | { type: 'factory.ship.dismantle'; name: string; count?: number }
   | { type: 'factory.outpost.colonize'; name: string; ore: MaterialId }
+  | { type: 'factory.outpost.colony'; id: string; task: import('@/logic/factory/outposts').ColonyAction }
+  | { type: 'factory.outpost.launch'; position: number }
   | { type: 'factory.outpost.buildMine'; id: string; levels?: number }
   | { type: 'factory.outpost.buildWarehouse'; id: string; levels?: number }
   | { type: 'factory.outpost.buildSolar'; id: string; levels?: number }
@@ -177,6 +180,8 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
   const now = ctx.now?.() ?? Date.now()
   const player = world.player
 
+  if (command.type.startsWith('factory.outpost.') && 'id' in command &&
+    player.factory.outposts.some(op => op.id === command.id && op.site?.remaining)) return fail('殖民船尚未抵达')
   switch (command.type) {
     /* ---------------------------------- 建筑 ---------------------------------- */
     case 'chat.send': {
@@ -621,7 +626,21 @@ export const applyCommand = (world: World, ctx: EngineContext, command: GameComm
         ? succeed()
         : fail('errors.requirementsNotMet')
     }
+    case 'factory.outpost.colony': {
+      const error = factoryActions.manageColony(player.factory, command.id, command.task)
+      return error ? fail(error) : succeed()
+    }
+    case 'factory.outpost.launch': {
+      const position = command.position
+      if (!Number.isSafeInteger(position)) return fail('轨道无效')
+      const target = world.resolveLanding?.(player, position)
+      if (!target) return fail('目标不可用或已被占用，请重新选星')
+      const plan = flightPlan(target.home, position, target.bias)
+      return factoryActions.colonizeAccount(player.factory, '轨道 ' + position + ' 前哨', plan.ore,
+        { ...plan, systemKey: target.systemKey, position }) ? succeed() : fail('请检查殖民船、前哨名额及现有航线运力')
+    }
     case 'factory.outpost.colonize': {
+      if (world.resolveLanding) return fail('请从星图选择目标行星')
       return factoryActions.colonizeAccount(player.factory, command.name, command.ore)
         ? succeed()
         : fail('errors.requirementsNotMet')
